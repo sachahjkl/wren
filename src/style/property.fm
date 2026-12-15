@@ -28,15 +28,15 @@ Syntax_Mult :: enum u8 { One, Space, Comma }
 Syntax_Part :: struct {
 	type:  Syntax_Type,
 	mult:  Syntax_Mult,
-	ident: string,       // Ident: the keyword
+	ident: string, // Ident: the keyword
 }
 
 Registered_Prop :: struct {
 	name:        string,
-	universal:   bool,            // syntax "*": any value, kept as written
-	parts:       []Syntax_Part,   // alternatives, tried in order
+	universal:   bool, // syntax "*": any value, kept as written
+	parts:       []Syntax_Part, // alternatives, tried in order
 	inherits:    bool,
-	initial:     string,          // computed initial value as text ("" with has_initial = false: guaranteed-invalid)
+	initial:     string, // computed initial value as text ("" with has_initial = false: guaranteed-invalid)
 	has_initial: bool,
 }
 
@@ -52,6 +52,7 @@ parse_syntax :: proc(text: string, a: Allocator = context.allocator) -> (univers
 	if t == "*" { return true, nil, true }
 	if t == "" { return false, nil, false }
 	out := collections.array_make(Syntax_Part, 0, a)
+
 	for alt in (strings.split(t, "|", context.temp_allocator) or_else nil) {
 		s := strings.trim_space(alt)
 		if s == "" { return false, nil, false }
@@ -75,7 +76,7 @@ parse_syntax :: proc(text: string, a: Allocator = context.allocator) -> (univers
 			case "resolution": part.type = .Resolution
 			case "transform-function": part.type = .Transform_Function
 			case "transform-list":
-				if part.mult != .One { return false, nil, false }   // already a list
+				if part.mult != .One { return false, nil, false } // already a list
 				part.type = .Transform_List
 			case "custom-ident": part.type = .Custom_Ident
 			case "string": part.type = .String
@@ -86,6 +87,7 @@ parse_syntax :: proc(text: string, a: Allocator = context.allocator) -> (univers
 			for ch in s {
 				if !(ch == '-' || ch == '_' || ch >= 'a' && ch <= 'z' || ch >= 'A' && ch <= 'Z' || ch >= '0' && ch <= '9' || ch >= 0x80) { return false, nil, false }
 			}
+
 			switch base.ascii_lower(s) {
 			case "initial", "inherit", "unset", "revert", "revert-layer", "default": return false, nil, false
 			}
@@ -93,6 +95,7 @@ parse_syntax :: proc(text: string, a: Allocator = context.allocator) -> (univers
 		}
 		collections.array_append(&out, part)
 	}
+
 	return false, collections.array_to_slice(&out), true
 }
 
@@ -101,6 +104,7 @@ register_property :: proc(e: ^Engine, r: ^css.Rule) {
 	syntax_text, has_syntax, has_inherits, inherits := "", false, false, false
 	initial: []css.Value
 	has_initial := false
+
 	for d in r.declarations {
 		switch d.name {
 		case "syntax":
@@ -117,20 +121,21 @@ register_property :: proc(e: ^Engine, r: ^css.Rule) {
 			initial, has_initial = d.value, true
 		}
 	}
+
 	if !has_syntax || !has_inherits { return }
 	universal, parts, ok := parse_syntax(syntax_text, e.alloc)
 	if !ok { return }
 	reg := (memory.new(Registered_Prop, e.alloc) or_else nil)
-	reg^ = Registered_Prop{name = (strings.clone(r.name, e.alloc) or_else ""), universal = universal, parts = parts, inherits = inherits}
+	reg^ = Registered_Prop {name = (strings.clone(r.name, e.alloc) or_else ""), universal = universal, parts = parts, inherits = inherits}
 	if has_initial {
 		// computationally independent: no var(), no unit that depends on an element
 		if contains_var(initial) || has_relative_unit(initial) { return }
-		cx := probe_context(e, e.alloc)
+		cx         := probe_context(e, e.alloc)
 		text, good := registered_compute(&cx, reg, initial, e.alloc)
 		if !good { return }
 		reg.initial, reg.has_initial = text, true
 	} else if !universal {
-		return   // only "*" may leave the initial value out
+		return // only "*" may leave the initial value out
 	}
 	if (e.registered.entries == nil) { e.registered = collections.map_make(string, ^Registered_Prop, 0, context.allocator) }
 	if old := collections.map_get(&e.registered, reg.name) or_else nil; old != nil && !old.inherits { e.registered_noninherited -= 1 }
@@ -148,6 +153,7 @@ has_relative_unit :: proc(vs: []css.Value) -> bool {
 			if has_relative_unit(v.children) { return true }
 		}
 	}
+
 	return false
 }
 
@@ -156,11 +162,13 @@ registered_compute :: proc(cx: ^Cx, reg: ^Registered_Prop, vs_in: []css.Value, a
 	vs := css.trim_values(vs_in)
 	if reg.universal { return css.serialize_values(vs, a), true }
 	if len(vs) == 0 { return "", false }
+
 	for part in reg.parts {
 		sb := strings.builder_make(0, a)
 		if syntax_match(cx, part, vs, &sb) { return strings.to_string(&sb), true }
 		strings.destroy(&sb)
 	}
+
 	return "", false
 }
 
@@ -178,10 +186,12 @@ syntax_match :: proc(cx: ^Cx, part: Syntax_Part, vs: []css.Value, sb: ^strings.B
 	case .Space:
 		items := split_items(vs)
 		if len(items) == 0 { return false }
+
 		for it, i in items {
 			if i > 0 { strings.builder_write_byte(sb, ' ') }
 			if !syntax_one(cx, part, it, sb) { return false }
 		}
+
 		return true
 	case .Comma:
 		for item, i in css.split_commas(vs, context.temp_allocator) {
@@ -190,6 +200,7 @@ syntax_match :: proc(cx: ^Cx, part: Syntax_Part, vs: []css.Value, sb: ^strings.B
 			if i > 0 { strings.builder_write_string(sb, ", ") }
 			if !syntax_one(cx, part, parts[0], sb) { return false }
 		}
+
 		return true
 	}
 	return false
@@ -237,8 +248,8 @@ syntax_one :: proc(cx: ^Cx, part: Syntax_Part, v: css.Value, sb: ^strings.Builde
 		if tree == nil || !calc_only_unit(tree, .Percent) { return false }
 		write_num(sb, css.eval_calc(tree, {percent_base = 100}), "%")
 	case .Length, .Length_Percentage:
-		flags := Len_Flags{.Negative}
-		if part.type == .Length_Percentage { flags += {.Percent} }
+		flags := Len_Flags {.Negative}
+		if part.type == .Length_Percentage { flags += { .Percent } }
 		l, ok := parse_length(cx, one[:], flags)
 		if !ok { return false }
 		#partial switch l.kind {
@@ -282,7 +293,7 @@ syntax_one :: proc(cx: ^Cx, part: Syntax_Part, v: css.Value, sb: ^strings.Builde
 		if _, ok := parse_transform_function(cx, v); !ok { return false }
 		strings.builder_write_string(sb, css.serialize_values(one[:], context.temp_allocator))
 	case .Transform_List:
-		return false   // handled as a whole in syntax_match
+		return false // handled as a whole in syntax_match
 	}
 	return true
 }
@@ -305,7 +316,7 @@ write_calc :: proc(sb: ^strings.Builder, n: ^css.Calc) {
 	}
 	#partial switch n.op {
 	case .Number: write_num(sb, n.num, "")
-	case .Dimension: write_num(sb, n.num, n.unit == .Percent ? "%" : "px")
+	case .Dimension: write_num(sb, n.num, n.unit == .Percent ?"%": "px")
 	case .Add: bin(sb, n, " + ")
 	case .Sub: bin(sb, n, " - ")
 	case .Mul: bin(sb, n, " * ")
@@ -324,10 +335,12 @@ write_calc :: proc(sb: ^strings.Builder, n: ^css.Calc) {
 			case .To_Zero: strings.builder_write_string(sb, "to-zero, ")
 			}
 		}
+
 		for arg, i in args[:count] {
 			if i > 0 { strings.builder_write_string(sb, ", ") }
 			write_calc(sb, arg)
 		}
+
 		strings.builder_write_byte(sb, ')')
 	}
 }

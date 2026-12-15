@@ -35,17 +35,19 @@ FILE_FLUSH_ROUNDS :: 50
 // How long after the `failures`-th failure in a row the next try comes (pure: profile_file_test.odin).
 file_retry_ms :: proc(failures: int) -> int {
 	ms := FILE_RETRY_FIRST_MS
-	for _ in 1 ..< max(failures, 1) {
+
+	for _ in 1..<max(failures, 1) {
 		ms *= 2
 		if ms >= FILE_RETRY_LAST_MS { return FILE_RETRY_LAST_MS }
 	}
+
 	return ms
 }
 
 // The failures of one file's writes.
 Write_Health :: struct {
-	failures: int,    // writes failed in a row
-	warned:   bool,   // the user was told of this streak
+	failures: int, // writes failed in a row
+	warned:   bool, // the user was told of this streak
 }
 
 // Tells the user that `path` could not be written. Returns false when it cannot be told now (no window): the next
@@ -53,14 +55,14 @@ Write_Health :: struct {
 File_Tell :: proc(user: rawptr, path: string) -> bool
 
 File_Writer :: struct {
-	ready:     bool,                       // file_writer_init ran (a zero writer writes everything on the calling thread)
+	ready:     bool, // file_writer_init ran (a zero writer writes everything on the calling thread)
 	loop:      ^Loop,
 	blocking:  ^Blocking_Pool,
-	tell:      File_Tell,                  // nil: failures are logged only
+	tell:      File_Tell, // nil: failures are logged only
 	tell_user: rawptr,
-	closing:   bool,                       // file_writer_flush ran: every text is written on the loop thread
-	files:     collections.Array(^Profile_File),     // every file set up, for the flush at exit
-	by_path:   collections.Map(string, ^Profile_File),   // the files profile_write made (keys: the file's own path)
+	closing:   bool, // file_writer_flush ran: every text is written on the loop thread
+	files:     collections.Array(^Profile_File), // every file set up, for the flush at exit
+	by_path:   collections.Map(string, ^Profile_File), // the files profile_write made (keys: the file's own path)
 }
 
 // Loop thread.
@@ -72,6 +74,7 @@ file_writer_init :: proc(w: ^File_Writer, loop: ^Loop, blocking: ^Blocking_Pool,
 file_writer_flush :: proc(w: ^File_Writer) {
 	if w == nil || !w.ready { return }
 	w.closing = true
+
 	// (by index: a task that blocking_settle runs can set up another file meanwhile)
 	for i := 0; i < w.files.count; i += 1 { profile_file_flush(w.files.data[i]) }
 }
@@ -79,10 +82,12 @@ file_writer_flush :: proc(w: ^File_Writer) {
 // After file_writer_flush and the blocking pool's end. A Profile_File of an owner can be destroyed after this.
 file_writer_destroy :: proc(w: ^File_Writer) {
 	if w == nil || !w.ready { return }
+
 	for _me0 in w.by_path.entries { if _me0.state != .Occupied do continue; f := _me0.value;
 		profile_file_destroy(f)
 		memory.free(f, context.allocator)
 	}
+
 	collections.destroy(&w.by_path)
 	collections.destroy(&w.files)
 	w^ = {}
@@ -150,17 +155,19 @@ file_append :: proc(w: ^File_Writer, path: string, data: []byte, by := #caller_l
 	if err != .None { return false }
 	defer os.close(f)
 	rest := data
+
 	for len(rest) > 0 {
 		n, werr := os.write(f, rest)
 		if werr != .None || n <= 0 { return false }
 		rest = rest[n:]
 	}
+
 	return os.sync(f) == .None
 }
 
 @(private = "file")
 put_now :: proc(path: string, data: []byte, flush, private: bool) -> bool {
-	if base.file_write_atomic(path, data, {flush = flush, private = private}) { return true }
+	if base.file_write_atomic(path, data, { flush = flush, private = private }) { return true }
 	// (a missing folder is made here, off the interface thread, so that no owner makes it on its own thread first)
 	dir := filepath.parent(path)
 	if dir == "" || dir == "." || os.exists(dir) || os.make_directory_all(dir) != .None { return false }
@@ -175,16 +182,16 @@ drop_now :: proc(path: string) -> bool { return os.remove(path) == .None || !os.
 
 Profile_File :: struct {
 	writer:  ^File_Writer,
-	path:    string,        // owned ("": not set up, nothing is written)
-	flush:   bool,          // on the disk before the rename (fsync)
-	private: bool,          // readable by the user only
-	busy:    bool,          // a write is out on the blocking pool
-	next:    string,        // owned: the newest text not handed to a write
-	waiting: bool,          // `next` is to be written
-	remove:  bool,          // ... or rather the file removed
+	path:    string, // owned ("": not set up, nothing is written)
+	flush:   bool, // on the disk before the rename (fsync)
+	private: bool, // readable by the user only
+	busy:    bool, // a write is out on the blocking pool
+	next:    string, // owned: the newest text not handed to a write
+	waiting: bool, // `next` is to be written
+	remove:  bool, // ... or rather the file removed
 	health:  Write_Health,
-	retry:   base.Handle,   // the timer of the next try after a failure
-	closing: bool,          // profile_file_flush ran: texts are written on the loop thread
+	retry:   base.Handle, // the timer of the next try after a failure
+	closing: bool, // profile_file_flush ran: texts are written on the loop thread
 }
 
 // Sets the file up (once: a second call keeps the first path). `w` nil or not set up: every text is written at once.
@@ -215,7 +222,7 @@ writer_file :: proc(w: ^File_Writer, path: string, flush: bool = false, private:
 profile_write :: proc(w: ^File_Writer, path, text: string, flush: bool = false, private: bool = false) {
 	if w == nil || !w.ready {
 		h: Write_Health
-		file_write_report(w, &h, path, put_now(path, transmute([]byte)text, flush, private), tell = false)
+		file_write_report(w, &h, path, put_now(path, transmute([]byte) text, flush, private), tell = false)
 		return
 	}
 	profile_file_write(writer_file(w, path, flush, private), text)
@@ -241,8 +248,8 @@ profile_pending :: proc(w: ^File_Writer, path: string) -> bool {
 
 @(private = "file")
 Posted_Text :: struct {
-	w:          ^File_Writer,
-	path, text: string,   // the process allocator's
+	w: ^File_Writer,
+	path, text: string, // the process allocator's
 }
 
 // profile_write from any thread (a page's worker, under its owner's lock): the text goes to the loop thread, which hands
@@ -251,20 +258,20 @@ Posted_Text :: struct {
 profile_post :: proc(w: ^File_Writer, path, text: string) {
 	if w == nil || !w.ready {
 		h: Write_Health
-		file_write_report(w, &h, path, put_now(path, transmute([]byte)text, false, false), tell = false)
+		file_write_report(w, &h, path, put_now(path, transmute([]byte) text, false, false), tell = false)
 		return
 	}
 	pa := base.process_allocator()
-	t := (memory.new(Posted_Text, pa) or_else nil)
-	t^ = {w = w, path = (strings.clone(path, pa) or_else ""), text = (strings.clone(text, pa) or_else "")}
+	t  := (memory.new(Posted_Text, pa) or_else nil)
+	t^  = {w = w, path = (strings.clone(path, pa) or_else ""), text = (strings.clone(text, pa) or_else "")}
 	post(w.loop, proc(data: rawptr) {
-		t := (^Posted_Text)(data)
-		pa := base.process_allocator()
-		if t.w.ready { profile_write(t.w, t.path, t.text) }
-		memory.free(t.path, pa)
-		memory.free(t.text, pa)
-		memory.free(t, pa)
-	}, t)
+			t  := (^Posted_Text)(data)
+			pa := base.process_allocator()
+			if t.w.ready { profile_write(t.w, t.path, t.text) }
+			memory.free(t.path, pa)
+			memory.free(t.text, pa)
+			memory.free(t, pa)
+		}, t)
 }
 
 @(private = "file")
@@ -279,8 +286,8 @@ profile_file_put :: proc(f: ^Profile_File, text: string, remove: bool) {
 File_Write_Job :: struct {
 	file:    ^Profile_File,
 	writer:  ^File_Writer,
-	path:    string,   // owned
-	text:    string,   // owned
+	path:    string, // owned
+	text:    string, // owned
 	remove:  bool,
 	flush:   bool,
 	private: bool,
@@ -289,15 +296,15 @@ File_Write_Job :: struct {
 
 @(private = "file")
 file_write_work :: proc(data: rawptr) {
-	j := (^File_Write_Job)(data)
-	j.ok = j.remove ? file_drop(j.writer, j.path) : file_put(j.writer, j.path, transmute([]byte)j.text, j.flush, j.private)
+	j   := (^File_Write_Job)(data)
+	j.ok = j.remove ?file_drop(j.writer, j.path): file_put(j.writer, j.path, transmute([]byte) j.text, j.flush, j.private)
 }
 
 // The pool ended before the job started: the text waits again (profile_file_destroy frees it).
 @(private = "file")
 file_write_discard :: proc(data: rawptr) {
-	j := (^File_Write_Job)(data)
-	f := j.file
+	j     := (^File_Write_Job)(data)
+	f     := j.file
 	f.busy = false
 	if f.waiting { memory.free(j.text, context.allocator) } else { f.next, f.remove, f.waiting = j.text, j.remove, true }
 	memory.free(j.path, context.allocator)
@@ -310,18 +317,18 @@ profile_file_kick :: proc(f: ^Profile_File) {
 	if !f.waiting || f.busy || f.retry != base.NIL_HANDLE { return }
 	text, remove := f.next, f.remove
 	f.next, f.waiting, f.remove = "", false, false
-	w := f.writer
+	w       := f.writer
 	at_exit := f.closing || (w != nil && w.closing)
 	if at_exit || !writer_pool_ready(w) {
 		// (the exit, or no pool: this thread is the only one left to write. A file flushed alone, by an owner that stops,
 		// is written here too: what it holds must be on the disk before the owner frees it.)
-		ok := remove ? drop_now(f.path) : put_now(f.path, transmute([]byte)text, f.flush, f.private)
+		ok := remove ?drop_now(f.path): put_now(f.path, transmute([]byte) text, f.flush, f.private)
 		file_write_report(w, &f.health, f.path, ok, tell = !at_exit)
 		memory.free(text, context.allocator)
 		return
 	}
-	job := (memory.new(File_Write_Job, context.allocator) or_else nil)
-	job^ = {file = f, writer = w, path = (strings.clone(f.path, context.allocator) or_else ""), text = text, remove = remove, flush = f.flush, private = f.private}
+	job   := (memory.new(File_Write_Job, context.allocator) or_else nil)
+	job^   = {file = f, writer = w, path = (strings.clone(f.path, context.allocator) or_else ""), text = text, remove = remove, flush = f.flush, private = f.private}
 	f.busy = true
 	run_blocking(w.blocking, file_write_work, file_write_done, job, file_write_discard)
 }
@@ -332,7 +339,7 @@ file_write_done :: proc(data: rawptr) {
 	f := j.file
 	w := j.writer
 	defer { memory.free(j.path, context.allocator); memory.free(j, context.allocator) }
-	quiet_note(w.loop)   // (the disk, not the screen)
+	quiet_note(w.loop) // (the disk, not the screen)
 	f.busy = false
 	retry := file_write_report(w, &f.health, f.path, j.ok)
 	if j.ok {
@@ -344,23 +351,25 @@ file_write_done :: proc(data: rawptr) {
 	if f.waiting { memory.free(j.text, context.allocator) } else { f.next, f.remove, f.waiting = j.text, j.remove, true }
 	if f.closing || w.closing { profile_file_kick(f); return }
 	f.retry = set_timer(w.loop, f64(retry), 0, proc(data: rawptr) {
-		f := (^Profile_File)(data)
-		f.retry = base.NIL_HANDLE
-		quiet_note(f.writer.loop)
-		profile_file_kick(f)
-	}, f)
+			f      := (^Profile_File)(data)
+			f.retry = base.NIL_HANDLE
+			quiet_note(f.writer.loop)
+			profile_file_kick(f)
+		}, f)
 }
 
 // At exit (loop thread): the write that runs finishes, what waits is written now, and later texts are written at once.
 profile_file_flush :: proc(f: ^Profile_File) {
-	f.closing = true   // (also for a file set up later: a write queued now could be dropped by the pool's end)
+	f.closing = true // (also for a file set up later: a write queued now could be dropped by the pool's end)
 	if f.path == "" { return }
 	w := f.writer
 	if f.retry != base.NIL_HANDLE { clear_timer(w.loop, f.retry); f.retry = base.NIL_HANDLE }
-	for _ in 0 ..< FILE_FLUSH_ROUNDS {
+
+	for _ in 0..<FILE_FLUSH_ROUNDS {
 		if !f.busy { break }
 		blocking_settle(w.blocking)
 	}
+
 	profile_file_kick(f)
 }
 

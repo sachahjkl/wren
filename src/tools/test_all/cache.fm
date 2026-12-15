@@ -33,18 +33,18 @@ CACHE_DIR :: "build/test_cache"
 // The file every step's result depends on: what the steps inherit.
 ENV_SOURCE :: "src/tools/test_all/env.fm"
 
-TREE_DIRS := []string{"src", "ext/trame", "tools", "wpt", "native", "api", "sdk", "examples", "assets"}
-TREE_FILES := []string{
+TREE_DIRS := []string {"src", "ext/trame", "tools", "wpt", "native", "api", "sdk", "examples", "assets"}
+TREE_FILES := []string {
 	"build.bat", "build.sh", "flake.lock", "build/js/wren_js.wasm", "build/lexbor/lexbor.lib", "build/native/wren_native.lib", "build/native/STAMP",
 	"build/D3D12/D3D12Core.dll.zlib", "build/D3D12/LICENSE-Agility-SDK.txt", "build/D3D12/d3d12SDKLayers.dll", "build/d3d10warp.dll",
 }
-ALL_DIRS := []string{"docs", "site", "changelog.d", "licence"}
-ALL_FILES := []string{"CHANGELOG.md", "README.md", "CONTRIBUTING.md", "THIRD_PARTY.md", "LICENSE"}
-DATA_PATH_ROOTS := []string{"ext", "examples", "assets", "tools", "wpt", "docs", "site", "licence", "native", "api", "sdk", "src"}
+ALL_DIRS        := []string {"docs", "site", "changelog.d", "licence"}
+ALL_FILES       := []string {"CHANGELOG.md", "README.md", "CONTRIBUTING.md", "THIRD_PARTY.md", "LICENSE"}
+DATA_PATH_ROOTS := []string {"ext", "examples", "assets", "tools", "wpt", "docs", "site", "licence", "native", "api", "sdk", "src"}
 // What ends a path written in a string: a format verb, a pattern.
 DATA_PATH_STOP :: "%*:|<>? \t"
-LIBRARY_SUFFIXES := []string{".lib", ".a", ".obj", ".res", ".o"}
-LOAD_DIRECTIVES := []string{"#load(", "#load_directory(", "#load_hash("}
+LIBRARY_SUFFIXES := []string {".lib", ".a", ".obj", ".res", ".o"}
+LOAD_DIRECTIVES  := []string {"#load(", "#load_directory(", "#load_hash("}
 
 File_Stamp :: struct { modified: time.Instant, size: i64 }
 Hash_Memo :: struct { stamp: File_Stamp, hash: string }
@@ -59,11 +59,11 @@ Cached_Result :: struct { seconds, checks: int, when_: string }
 
 Cache :: struct {
 	root, dir, prefix: string,
-	names:   collections.Map(string, string),       // every path of a run, once
-	stamps, other_stamps: collections.Map(string, File_Stamp),   // the tree as last looked at, and the map of the next look
-	outside: collections.Map(string, bool),         // the files a package reaches outside the walk: inputs of what imports it, of no other step: a key must not depend on the packages read before it
-	memo:    collections.Map(string, Hash_Memo),    // what its files hashed to, while they stay as they were
-	nodes:   collections.Map(string, ^Package_Node),// the packages read since the tree last changed
+	names: collections.Map(string, string), // every path of a run, once
+	stamps, other_stamps: collections.Map(string, File_Stamp), // the tree as last looked at, and the map of the next look
+	outside: collections.Map(string, bool), // the files a package reaches outside the walk: inputs of what imports it, of no other step: a key must not depend on the packages read before it
+	memo:    collections.Map(string, Hash_Memo), // what its files hashed to, while they stay as they were
+	nodes:   collections.Map(string, ^Package_Node), // the packages read since the tree last changed
 }
 
 // Shared file reader and Formula AST helpers used across test_all lints and cache.
@@ -81,8 +81,8 @@ parse_formula_source :: proc(parse_buf: ^[]u8, text: string) -> (parser.Ast, boo
 }
 
 parse_formula_temp :: proc(text: string) -> (parser.Ast, bool) {
-	need := max(len(text) * 192 + 256 * 1024, 1024 * 1024)
-	buf := (memory.make_slice(u8, need, context.temp_allocator) or_else nil)
+	need  := max(len(text) * 192 + 256 * 1024, 1024 * 1024)
+	buf   := (memory.make_slice(u8, need, context.temp_allocator) or_else nil)
 	arena := memory.arena_make(buf)
 	return parser.parse_source(text, memory.arena_allocator(&arena))
 }
@@ -103,12 +103,14 @@ ast_decl_has_attr_token :: proc(a: ^parser.Ast, decl: parser.Ast_Node, want: str
 	if int(decl.token) >= len(a.tokens) { return false }
 	name_start := a.tokens[decl.token].start
 	if decl.span_start >= name_start { return false }
+
 	for i := 0; i < len(a.tokens); i += 1 {
 		t := a.tokens[i]
 		if t.start < decl.span_start { continue }
 		if t.start >= name_start { break }
 		if t.kind == .Identifier && lexer.token_text(a.source, t) == want { return true }
 	}
+
 	return false
 }
 
@@ -121,19 +123,20 @@ normalize_source_ext :: proc(path: string, allocator: Allocator = context.alloca
 }
 
 full_path :: proc(c: ^Cache, rel: string) -> string {
-	return c.root == "." ? rel : (strings.concatenate([]string{c.root, "/", rel}, context.temp_allocator) or_else "")
+	return c.root == "." ?rel: (strings.concatenate([]string {c.root, "/", rel}, context.temp_allocator) or_else "")
 }
 
 // Starts the cache of this run: `flags` say what changes a result besides the files. The old results go, they will not be read again.
 cache_init :: proc(c: ^Cache, root, flags: string) {
 	c.root = (strings.clone(root, context.allocator) or_else "")
-	c.dir = (strings.clone(full_path(c, CACHE_DIR), context.allocator) or_else "")
-	_ = os.make_directory_all(c.dir)
-	version, _ := tooling.capture({formula_program(), "--version"})
-	c.prefix = fmt.to_string("{}\n{}\n{}", CACHE_FORMAT, strings.trim_space(version), flags)
+	c.dir  = (strings.clone(full_path(c, CACHE_DIR), context.allocator) or_else "")
+	_      = os.make_directory_all(c.dir)
+	version, _   := tooling.capture({formula_program(), "--version"})
+	c.prefix      = fmt.to_string("{}\n{}\n{}", CACHE_FORMAT, strings.trim_space(version), flags)
 	entries, err := os.read_directory(c.dir, context.temp_allocator)
 	if err == .None {
 		limit := time.instant_add(time.instant_now(), -time.Duration(CACHE_MAX_AGE_DAYS * SECONDS_PER_DAY) * time.Second)
+
 		for e in entries { if time.instant_difference(e.modification_time, limit) > 0 { _ = os.remove(e.fullpath) } }
 	}
 	cache_look_again(c)
@@ -157,14 +160,15 @@ intern :: proc(c: ^Cache, s: string) -> string {
 walk :: proc(c: ^Cache, rel: string, into: ^collections.Map(string, File_Stamp)) {
 	entries, err := os.read_directory(full_path(c, rel), context.temp_allocator)
 	if err != .None { return }
+
 	for e in entries {
 		if e.name == ".git" { continue }
-		child := (strings.concatenate([]string{rel, "/", e.name}, context.temp_allocator) or_else "")
+		child := (strings.concatenate([]string {rel, "/", e.name}, context.temp_allocator) or_else "")
 		if e.type == .Directory {
 			walk(c, child, into)
 			continue
 		}
-		if !is_output(child) { collections.set(into, intern(c, child), {e.modification_time, e.size}) }
+		if !is_output(child) { collections.set(into, intern(c, child), { e.modification_time, e.size }) }
 	}
 }
 
@@ -172,17 +176,23 @@ walk :: proc(c: ^Cache, rel: string, into: ^collections.Map(string, File_Stamp))
 cache_look_again :: proc(c: ^Cache) {
 	fresh := &c.other_stamps
 	collections.clear(fresh)
+
 	for d in TREE_DIRS { walk(c, d, fresh) }
+
 	for d in ALL_DIRS { walk(c, d, fresh) }
-	singles := [2][]string{TREE_FILES, ALL_FILES}
+
+	singles := [2][]string {TREE_FILES, ALL_FILES}
+
 	for list in singles {
 		for f in list {
-			if fi, err := os.stat(full_path(c, f), context.temp_allocator); err == .None { collections.set(fresh, intern(c, f), {fi.modification_time, fi.size}) }
+			if fi, err := os.stat(full_path(c, f), context.temp_allocator); err == .None { collections.set(fresh, intern(c, f), { fi.modification_time, fi.size }) }
 		}
 	}
+
 	for _me0 in c.outside.entries { if _me0.state != .Occupied do continue; f := _me0.key;
-		if fi, err := os.stat(full_path(c, f), context.temp_allocator); err == .None { collections.set(fresh, f, {fi.modification_time, fi.size}) }
+		if fi, err := os.stat(full_path(c, f), context.temp_allocator); err == .None { collections.set(fresh, f, { fi.modification_time, fi.size }) }
 	}
+
 	same := fresh.count == c.stamps.count
 	if same {
 		for _me1 in fresh.entries { if _me1.state != .Occupied do continue; k := _me1.key; v := _me1.value;
@@ -191,7 +201,9 @@ cache_look_again :: proc(c: ^Cache) {
 	}
 	c.stamps, c.other_stamps = c.other_stamps, c.stamps
 	if same { return }
+
 	for _me2 in c.nodes.entries { if _me2.state != .Occupied do continue; n := _me2.value; collections.destroy(&n.files); collections.destroy(&n.imports); memory.free(n, context.allocator) }
+
 	collections.clear(&c.nodes)
 }
 
@@ -200,6 +212,7 @@ in_dirs :: proc(rel: string, dirs: []string) -> bool {
 	for d in dirs {
 		if len(rel) > len(d) && rel[len(d)] == '/' && strings.has_prefix(rel, d) { return true }
 	}
+
 	return false
 }
 
@@ -210,26 +223,30 @@ is_test_source :: proc(rel: string) -> bool {
 // Every file a build or a script can read; `everything`: the documentation and the changelog too; `tests`: test modules as well.
 tree_files :: proc(c: ^Cache, everything, tests: bool, allocator: Allocator = context.temp_allocator) -> []string {
 	out := collections.array_make(string, c.stamps.count, allocator)
+
 	for _me0 in c.stamps.entries { if _me0.state != .Occupied do continue; rel := _me0.key;
 		if collections.has(&c.outside, rel) { continue }
 		wanted := in_dirs(rel, TREE_DIRS) || slice.contains(TREE_FILES, rel)
 		if everything { wanted = wanted || in_dirs(rel, ALL_DIRS) || slice.contains(ALL_FILES, rel) }
 		if wanted && (tests || !is_test_source(rel)) { collections.append(&out, rel) }
 	}
+
 	return collections.to_slice(&out)
 }
 
 // What the test server and the tests read while they run, and how a step is run.
 data_files :: proc(c: ^Cache, allocator: Allocator = context.temp_allocator) -> []string {
 	out := collections.array_make(string, 0, allocator)
+
 	for _me0 in c.stamps.entries { if _me0.state != .Occupied do continue; rel := _me0.key;
 		if collections.has(&c.outside, rel) { continue }
 		if strings.has_prefix(rel, "examples/") || strings.has_prefix(rel, "assets/") || strings.has_prefix(rel, "tools/testserver/") || strings.has_prefix(rel, "sdk/") || strings.has_prefix(rel, "api/") ||
-		   strings.has_prefix(rel, "build/native/") || strings.has_prefix(rel, "build/lexbor/") || strings.has_prefix(rel, "build/D3D12/") ||
-		   rel == "build/d3d10warp.dll" || rel == ENV_SOURCE || rel == "flake.lock" {
+		strings.has_prefix(rel, "build/native/") || strings.has_prefix(rel, "build/lexbor/") || strings.has_prefix(rel, "build/D3D12/") ||
+		rel == "build/d3d10warp.dll" || rel == ENV_SOURCE || rel == "flake.lock" {
 			collections.append(&out, rel)
 		}
 	}
+
 	return collections.to_slice(&out)
 }
 
@@ -239,57 +256,68 @@ Source_Facts :: struct { imports, loads, data: collections.Array(string) }
 scan_source :: proc(text: string) -> (f: Source_Facts) {
 	// A raw source fixture can contain entire lines that look like imports.
 	tokens, ok := lexer.tokenize(text, context.temp_allocator)
+
 	for tok, i in tokens.tokens[:tokens.count] {
 		if i == 0 || lexer.token_text(text, tokens.tokens[i - 1]) != "#import" { continue }
 		path := lexer.token_text(text, tok)
 		if len(path) >= 2 && path[0] == '"' { collections.append(&f.imports, path[1:len(path) - 1]) }
 	}
+
 	rest := text
+
 	for raw in strings.lines_iterator(&rest) {
 		line := strings.trim_left_space(raw)
 		if line == "" || strings.has_prefix(line, "//") { continue }
 		quote := strings.index_byte(line, '"')
+
 		for quote >= 0 {
 			end := strings.index_byte(line[quote + 1:], '"')
 			if end < 0 { break }
-			value := line[quote + 1:quote + 1 + end]
+			value  := line[quote + 1:quote + 1 + end]
 			before := strings.trim_right_space(line[:quote])
 			if strings.has_suffix(before, "#import") {
 				if !ok { collections.append(&f.imports, value) }
 				break
 			}
 			loaded := false
+
 			for d in LOAD_DIRECTIVES { if strings.has_suffix(before, d) { loaded = true } }
+
 			if loaded {
 				collections.append(&f.loads, value)
 			} else {
 				library := !strings.contains_any(value, " \t") && !strings.contains_rune(value, ':')
 				if library {
 					suffix := false
+
 					for s in LIBRARY_SUFFIXES { if strings.has_suffix(value, s) { suffix = true } }
+
 					library = suffix
 				}
 				if library { collections.append(&f.loads, value) }
+
 				// what a test reads while it runs, up to the first format verb
 				for r in DATA_PATH_ROOTS {
 					if len(value) > len(r) && strings.has_prefix(value, r) && (value[len(r)] == '/' || value[len(r)] == '\\') {
 						stop := strings.index_any(value, DATA_PATH_STOP)
-						collections.append(&f.data, stop >= 0 ? value[:stop] : value)
+						collections.append(&f.data, stop >= 0 ?value[:stop]: value)
 						break
 					}
 				}
 			}
-			line = line[quote + 1 + end + 1:]
+			line  = line[quote + 1 + end + 1:]
 			quote = strings.index_byte(line, '"')
 		}
 	}
+
 	return
 }
 
 // A path made canonical: forward slashes, no . or .. ; "" when it goes above the root.
 canon :: proc(path: string, allocator: Allocator = context.temp_allocator) -> string {
-	p, _ := strings.replace_all(path, "\\", "/", context.temp_allocator)
+	p, _  := strings.replace_all(path, "\\", "/", context.temp_allocator)
 	parts := collections.array_make(string, 0, context.temp_allocator)
+
 	for part in (strings.split(p, "/", context.temp_allocator) or_else nil) {
 		switch part {
 		case "", ".":
@@ -299,6 +327,7 @@ canon :: proc(path: string, allocator: Allocator = context.temp_allocator) -> st
 		case: collections.append(&parts, part)
 		}
 	}
+
 	return (strings.join(collections.to_slice(&parts), "/", allocator) or_else "")
 }
 
@@ -309,14 +338,14 @@ resolve_import :: proc(c: ^Cache, dir, path: string) -> (pkg: string, known: boo
 		rest := path[colon + 1:]
 		switch path[:colon] {
 		case "std", "core", "base": return "", true
-		case "wb": resolved = (strings.concatenate([]string{"src/", rest}, context.temp_allocator) or_else "")
-		case "trame", "toolkit", "gt": resolved = (strings.concatenate([]string{"ext/trame/src/", rest}, context.temp_allocator) or_else "")
-		case "vendor": resolved = (strings.concatenate([]string{"ext/trame/vendor/", rest}, context.temp_allocator) or_else "")
-		case "wren": resolved = (strings.concatenate([]string{"sdk/odin/", rest}, context.temp_allocator) or_else "")
+		case "wb": resolved = (strings.concatenate([]string {"src/", rest}, context.temp_allocator) or_else "")
+		case "trame", "toolkit", "gt": resolved = (strings.concatenate([]string {"ext/trame/src/", rest}, context.temp_allocator) or_else "")
+		case "vendor": resolved = (strings.concatenate([]string {"ext/trame/vendor/", rest}, context.temp_allocator) or_else "")
+		case "wren": resolved = (strings.concatenate([]string {"sdk/odin/", rest}, context.temp_allocator) or_else "")
 		case: return "", false
 		}
 	} else {
-		resolved = (strings.concatenate([]string{dir, "/", path}, context.temp_allocator) or_else "")
+		resolved = (strings.concatenate([]string {dir, "/", path}, context.temp_allocator) or_else "")
 	}
 	resolved = canon(resolved)
 	return resolved, resolved != "" && os.is_dir(full_path(c, resolved))
@@ -338,7 +367,8 @@ add_path_or_dir :: proc(c: ^Cache, n: ^Package_Node, target: string) {
 		return
 	}
 	if os.is_dir(full) {
-		prefix := (strings.concatenate([]string{target, "/"}, context.temp_allocator) or_else "")
+		prefix := (strings.concatenate([]string {target, "/"}, context.temp_allocator) or_else "")
+
 		for _me0 in c.stamps.entries { if _me0.state != .Occupied do continue; rel := _me0.key; if strings.has_prefix(rel, prefix) { collections.append(&n.files, rel) } }
 	}
 }
@@ -350,8 +380,9 @@ node_of :: proc(c: ^Cache, dir: string) -> ^Package_Node {
 	collections.set(&c.nodes, intern(c, dir), n)
 	entries, err := os.read_directory(full_path(c, dir), context.temp_allocator)
 	if err != .None { return n }
+
 	for e in entries {
-		rel := (strings.concatenate([]string{dir, "/", e.name}, context.temp_allocator) or_else "")
+		rel := (strings.concatenate([]string {dir, "/", e.name}, context.temp_allocator) or_else "")
 		if e.type == .Directory {
 			// a folder of data beside a package's sources (not a package: no .fm file in it)
 			if !has_source_files(c, rel) { add_path_or_dir(c, n, rel) }
@@ -363,14 +394,18 @@ node_of :: proc(c: ^Cache, dir: string) -> ^Package_Node {
 		data, rerr := read_file_bytes(context.temp_allocator, e.fullpath)
 		if rerr != .None { continue }
 		facts := scan_source(string(data))
+
 		for imp in collections.to_slice(&facts.imports) {
 			pkg, known := resolve_import(c, dir, imp)
 			if !known { n.unresolved = true; continue }
 			if pkg != "" { collections.append(&n.imports, intern(c, pkg)) }
 		}
-		for load in collections.to_slice(&facts.loads) { add_path_or_dir(c, n, canon((strings.concatenate([]string{dir, "/", load}, context.temp_allocator) or_else ""))) }
+
+		for load in collections.to_slice(&facts.loads) { add_path_or_dir(c, n, canon((strings.concatenate([]string { dir, "/", load }, context.temp_allocator) or_else ""))) }
+
 		for path in collections.to_slice(&facts.data) { add_path_or_dir(c, n, canon(path)) }
 	}
+
 	return n
 }
 
@@ -378,32 +413,41 @@ node_of :: proc(c: ^Cache, dir: string) -> ^Package_Node {
 has_source_files :: proc(c: ^Cache, dir: string) -> bool {
 	entries, err := os.read_directory(full_path(c, dir), context.temp_allocator)
 	if err != .None { return false }
+
 	for e in entries {
-		if e.type == .Directory { if has_source_files(c, (strings.concatenate([]string{dir, "/", e.name}, context.temp_allocator) or_else "")) { return true } }
+		if e.type == .Directory { if has_source_files(c, (strings.concatenate([]string { dir, "/", e.name }, context.temp_allocator) or_else "")) { return true } }
 		if strings.has_suffix(e.name, ".fm") { return true }
 	}
+
 	return false
 }
 
 // The files of `packages` and of everything they import; not ok when something cannot be resolved: the caller takes the whole tree.
 closure :: proc(c: ^Cache, packages: []string, allocator: Allocator = context.temp_allocator) -> (files: []string, ok: bool) {
 	seen := collections.map_make(string, bool, 64, context.temp_allocator)
-	set := collections.map_make(string, bool, 1024, context.temp_allocator)
+	set  := collections.map_make(string, bool, 1024, context.temp_allocator)
 	todo := collections.array_make(string, 0, context.temp_allocator)
+
 	for p in packages {
 		pkg := canon(p)
 		if !os.is_dir(full_path(c, pkg)) { return nil, false }
 		if !collections.has(&seen, pkg) { collections.set(&seen, pkg, true); collections.append(&todo, pkg) }
 	}
+
 	for todo.count > 0 {
 		n := node_of(c, (collections.pop(&todo) or_else {}))
 		if n.unresolved { return nil, false }
+
 		for f in collections.to_slice(&n.files) { collections.set(&set, f, true) }
+
 		for pkg in collections.to_slice(&n.imports) { if !collections.has(&seen, pkg) { collections.set(&seen, pkg, true); collections.append(&todo, pkg) } }
 	}
+
 	out := (memory.make_slice(string, set.count, allocator) or_else nil)
-	i := 0
+	i   := 0
+
 	for _me0 in set.entries { if _me0.state != .Occupied do continue; f := _me0.key; out[i] = f; i += 1 }
+
 	return out, true
 }
 
@@ -412,31 +456,40 @@ closure_packages :: proc(c: ^Cache, packages: []string, allocator: Allocator = c
 	files, good := closure(c, packages)
 	if !good { return nil, false }
 	set := collections.map_make(string, bool, 64, context.temp_allocator)
+
 	for f in files { if strings.has_suffix(f, ".fm") { collections.set(&set, f[:strings.last_index_byte(f, '/')], true) } }
+
 	list := (memory.make_slice(string, set.count, allocator) or_else nil)
-	i := 0
+	i    := 0
+
 	for _me0 in set.entries { if _me0.state != .Occupied do continue; p := _me0.key; list[i] = p; i += 1 }
+
 	return list, true
 }
 
 // `sources` read one by one: `own`, themselves and what they load and read; the packages they import go into `pkgs`. false: an import that names no folder, or a file that cannot be read: the caller takes the whole tree.
 @(private = "file")
 source_inputs :: proc(c: ^Cache, sources: []string, pkgs: ^collections.Array(string)) -> (own: []string, ok: bool) {
-	n := Package_Node{files = collections.array_make(string, 0, context.temp_allocator)}
+	n := Package_Node {files = collections.array_make(string, 0, context.temp_allocator)}
+
 	for rel in sources {
 		data, err := read_file_bytes(context.temp_allocator, full_path(c, rel))
 		if err != .None { return }
-		dir := rel[:strings.last_index_byte(rel, '/')]
+		dir   := rel[:strings.last_index_byte(rel, '/')]
 		facts := scan_source(string(data))
 		add_path_or_dir(c, &n, rel)
+
 		for imp in collections.to_slice(&facts.imports) {
 			pkg, known := resolve_import(c, dir, imp)
 			if !known { return }
 			if pkg != "" { collections.append(pkgs, pkg) }
 		}
-		for load in collections.to_slice(&facts.loads) { add_path_or_dir(c, &n, canon((strings.concatenate([]string{dir, "/", load}, context.temp_allocator) or_else ""))) }
+
+		for load in collections.to_slice(&facts.loads) { add_path_or_dir(c, &n, canon((strings.concatenate([]string { dir, "/", load }, context.temp_allocator) or_else ""))) }
+
 		for path in collections.to_slice(&facts.data) { add_path_or_dir(c, &n, canon(path)) }
 	}
+
 	return collections.to_slice(&n.files), true
 }
 
@@ -449,13 +502,17 @@ step_inputs :: proc(c: ^Cache, s: ^Step, allocator: Allocator = context.temp_all
 	case .Sources: files = tree_files(c, false, true, allocator)
 	case .Dirs:
 		list := collections.array_make(string, 0, allocator)
+
 		for _me0 in c.stamps.entries { if _me0.state != .Occupied do continue; rel := _me0.key; if !collections.has(&c.outside, rel) && in_dirs(rel, s.packages) { collections.append(&list, rel) } }
+
 		files = collections.to_slice(&list)
 	case .Packages:
 		pkgs := collections.array_make(string, 0, context.temp_allocator)
 		collections.append_slice(&pkgs, s.packages)
+
 		for a in s.actions { if cmd, is_command := a.(Command); is_command && cmd.pkg != "" { collections.append(&pkgs, cmd.pkg) } }
-		own, read := source_inputs(c, s.sources, &pkgs)
+
+		own, read      := source_inputs(c, s.sources, &pkgs)
 		code, resolved := closure(c, collections.to_slice(&pkgs), allocator)
 		if pkgs.count == 0 || !resolved || !read {
 			files = tree_files(c, false, false, allocator)
@@ -476,12 +533,14 @@ step_inputs :: proc(c: ^Cache, s: ^Step, allocator: Allocator = context.temp_all
 @(private = "file")
 hex_digest :: proc(data: []u8, allocator: Allocator = context.allocator) -> string {
 	HEX :: "0123456789abcdef"
-	d := xxhash.hash(data)
+	d   := xxhash.hash(data)
 	out := (memory.make_slice(u8, 32, allocator) or_else nil)
-	for i in 0 ..< 16 {
-		out[i * 2] = HEX[d[i] >> 4]
+
+	for i in 0..<16 {
+		out[i * 2]     = HEX[d[i] >> 4]
 		out[i * 2 + 1] = HEX[d[i] & 0x0f]
 	}
+
 	return string(out)
 }
 
@@ -500,33 +559,39 @@ hash_file :: proc(c: ^Cache, rel: string) -> string {
 // What a step does, as it goes into its key.
 step_text :: proc(s: ^Step, allocator: Allocator = context.temp_allocator) -> string {
 	b := strings.builder_make(0, allocator)
+
 	for a in s.actions {
 		switch v in a {
 		case Command:
 			argv_s := strings.join(v.argv, "\x1f", context.temp_allocator) or_else ""
-			env_s := strings.join(v.env, "\x1f", context.temp_allocator) or_else ""
+			env_s  := strings.join(v.env, "\x1f", context.temp_allocator) or_else ""
 			only_s := strings.join(v.only, "\x1f", context.temp_allocator) or_else ""
 			fmt.write(&b, "[{}] | [{}] | {} | {} | {} | [{}]\n", argv_s, env_s, v.dir, v.tests_of, v.also, only_s)
 		case Task:
 			fmt.write(&b, "task {} {}\n", v.name, v.arg)
 		}
 	}
+
 	return strings.to_string(&b)
 }
 
 step_key :: proc(c: ^Cache, s: ^Step) -> string {
 	files := step_inputs(c, s)
-	b := strings.builder_make(0, context.temp_allocator)
+	b     := strings.builder_make(0, context.temp_allocator)
 	fmt.write(&b, "{}\n{}\n{}", c.prefix, s.name, step_text(s))
+
 	for f in files { fmt.write(&b, "\n{} {}", f, hash_file(c, f)) }
-	return hex_digest(transmute([]u8)strings.to_string(&b), context.allocator)
+
+	return hex_digest(transmute([]u8) strings.to_string(&b), context.allocator)
 }
 
 // What a step wrote that a later step uses: a result stands only while they are what the step left (going back to sources of two changes ago finds the result, but the program on the disk is another's).
 step_outputs :: proc(s: ^Step, allocator: Allocator = context.temp_allocator) -> []string {
 	out := collections.array_make(string, 0, allocator)
 	collections.append_slice(&out, s.outs)
+
 	for a in s.actions { if cmd, ok := a.(Command); ok && cmd.out != "" { collections.append(&out, cmd.out) } }
+
 	return collections.to_slice(&out)
 }
 
@@ -538,27 +603,31 @@ file_id :: proc(c: ^Cache, rel: string, allocator: Allocator = context.temp_allo
 
 // A step's result for this key.
 result_of :: proc(c: ^Cache, key: string, s: ^Step) -> (r: Cached_Result, found: bool) {
-	path := fmt.temp("{}/{}.txt", c.dir, key)
+	path      := fmt.temp("{}/{}.txt", c.dir, key)
 	data, err := read_file_bytes(context.temp_allocator, path)
 	if err != .None { return }
 	lines := (strings.split_lines(string(data), context.temp_allocator) or_else nil)
 	FACTS :: 4
 	if len(lines) < FACTS || lines[0] != "PASS" { return }
+
 	for l in lines[FACTS:] {
 		if l == "" { continue }
 		bar := strings.index_byte(l, '|')
 		if bar < 0 || file_id(c, l[:bar]) != l { return {}, false }
 	}
+
 	r.seconds, _ = strconv.parse_int(lines[1])
-	r.checks, _ = strconv.parse_int(lines[2])
-	r.when_ = (strings.clone(lines[3], context.allocator) or_else "")
+	r.checks, _  = strconv.parse_int(lines[2])
+	r.when_      = (strings.clone(lines[3], context.allocator) or_else "")
 	return r, true
 }
 
 result_save :: proc(c: ^Cache, key: string, s: ^Step, seconds, checks: int) {
 	b := strings.builder_make(0, context.temp_allocator)
 	fmt.write(&b, "PASS\n{}\n{}\n{}\n", seconds, checks, now_stamp())
+
 	for o in step_outputs(s) { fmt.write(&b, "{}\n", file_id(c, o)) }
+
 	path := fmt.temp("{}/{}.txt", c.dir, key)
 	temp := fmt.temp("{}.{}.tmp", path, os.pid())
 	if os.write_entire_file(temp, transmute([]u8)(strings.to_string(&b))) == .None { _ = os.rename(temp, path) }

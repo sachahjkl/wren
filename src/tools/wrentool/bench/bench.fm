@@ -24,9 +24,9 @@ START_WAIT_MS :: 120_000
 WREN_EXE :: "build/wren" + tooling.EXE_SUFFIX
 WREN_PROF_EXE :: "build/wren_prof" + tooling.EXE_SUFFIX
 EXIT_USAGE :: 2
-DEFAULT_SIZE :: [2]int{1280, 800}
+DEFAULT_SIZE :: [2]int {1280, 800}
 // What the Wren of a bench does not touch: the environment of src/e2e, here for another process.
-QUIET_ENV := []string{"WREN_DESKTOP_INTEGRATION=off", "WREN_AUDIO_OUTPUT=null", "WREN_SINGLE_INSTANCE=off"}
+QUIET_ENV := []string {"WREN_DESKTOP_INTEGRATION=off", "WREN_AUDIO_OUTPUT=null", "WREN_SINGLE_INSTANCE=off"}
 // How long a page may take to settle before the measure goes on anyway (an animated page is never quiet).
 SETTLE_LIMIT :: 15 * time.Second
 FLAGS :: "-Exe= -Only= -Tag= -Pref= -Runs= -Seconds= -Shown -Hidden -Sample -GpuSteps= -Url= -Action= -Mode= -Benchmarks= -Engines= -Pages= -Modes= -Threads -Tabs= -Frames= -Perf -Profile= -Urls= -Out= -Software -List"
@@ -36,7 +36,7 @@ Bench :: struct {
 	run:         proc(o: ^Options) -> int,
 }
 
-BENCHES := []Bench{
+BENCHES := []Bench {
 	{"perf", "real pages with real input, by scenario: frames, CPU, memory; the profile build's report per scenario (build.bat profile). -Only a,b -Sample -GpuSteps n -Url u -Action a -Seconds n -Runs n (each scenario n times, then the medians)", bench_perf},
 	{"shell", "the latency of the shell while a page loads or keeps the browser busy (build.bat profile). -Only a,b", bench_shell},
 	{"js", "Octane in Wren's engine against QuickJS and Edge, DOM micro-benchmarks, realm start-up. -Mode octane|dom|startup|all -Runs n -Benchmarks a,b -Engines wasm,native,edge", bench_js},
@@ -49,36 +49,40 @@ BENCHES := []Bench{
 }
 
 Options :: struct {
-	flags: tooling.Flags,
-	exe:   string,
-	tag:   string,
-	only:  []string,
-	prefs: []string,
-	runs:  int,
+	flags:  tooling.Flags,
+	exe:    string,
+	tag:    string,
+	only:   []string,
+	prefs:  []string,
+	runs:   int,
 	window: api.Window_Mode,
 }
 
 run :: proc(args: []string) -> int {
 	if len(args) == 0 || args[0] == "help" {
 		_ = os.write_standard_output("wrentool bench <name> [-Exe path] [-Tag suffix] [-Pref name=value] [-Runs n] [-Hidden | -Shown] ...\n")
+
 		for b in BENCHES { _ = os.write_standard_output(fmt.to_string("  {:<9} {}\n", b.name, b.about)) }
-		return len(args) == 0 ? EXIT_USAGE : 0
+
+		return len(args) == 0 ?EXIT_USAGE: 0
 	}
+
 	for &b in BENCHES {
 		if b.name != args[0] { continue }
 		o: Options
 		ok: bool
 		o.flags, ok = tooling.parse_flags(args[1:], FLAGS)
 		if !ok { return EXIT_USAGE }
-		o.exe = tooling.flag(o.flags, "-Exe")
-		o.tag = tooling.flag(o.flags, "-Tag")
-		o.only = tooling.flag_list(o.flags, "-Only")
-		o.prefs = tooling.flag_list(o.flags, "-Pref")
-		o.runs = tooling.flag_int(o.flags, "-Runs", 0)
-		o.window = tooling.flag_has(o.flags, "-Shown") ? .Visible : tooling.flag_has(o.flags, "-Hidden") ? .Hidden : .Headless
-		_ = os.make_directory_all(OUT_DIR)
+		o.exe    = tooling.flag(o.flags, "-Exe")
+		o.tag    = tooling.flag(o.flags, "-Tag")
+		o.only   = tooling.flag_list(o.flags, "-Only")
+		o.prefs  = tooling.flag_list(o.flags, "-Pref")
+		o.runs   = tooling.flag_int(o.flags, "-Runs", 0)
+		o.window = tooling.flag_has(o.flags, "-Shown") ? .Visible: tooling.flag_has(o.flags, "-Hidden") ? .Hidden: .Headless
+		_        = os.make_directory_all(OUT_DIR)
 		return b.run(&o)
 	}
+
 	_ = os.write_standard_error(fmt.to_string("no bench {}\n", args[0]))
 	return EXIT_USAGE
 }
@@ -87,8 +91,8 @@ chosen :: proc(o: ^Options, name: string) -> bool { return len(o.only) == 0 || s
 
 // The program measured: -Exe, or what it defaults to; it must exist.
 program :: proc(o: ^Options, default_exe: string) -> (exe: string, ok: bool) {
-	exe = o.exe != "" ? o.exe : default_exe
-	if !os.exists(exe) { _ = os.write_standard_error(fmt.to_string("{} is missing (build.bat{})\n", exe, default_exe == WREN_PROF_EXE ? " profile" : "")); return exe, false }
+	exe = o.exe != "" ?o.exe: default_exe
+	if !os.exists(exe) { _ = os.write_standard_error(fmt.to_string("{} is missing (build.bat{})\n", exe, default_exe == WREN_PROF_EXE ?" profile": "")); return exe, false }
 	return exe, true
 }
 
@@ -108,16 +112,16 @@ Wren :: struct {
 Start :: struct {
 	exe:     string,
 	window:  api.Window_Mode,
-	size:    [2]int,      // 0: DEFAULT_SIZE
+	size:    [2]int, // 0: DEFAULT_SIZE
 	dpi:     f64,
-	profile: string,      // "": a throwaway one
+	profile: string, // "": a throwaway one
 	prefs:   []string,
 	extra:   []string,
-	env:     []string,    // on top of QUIET_ENV
-	stderr:  string,      // a file for its standard error
+	env:     []string, // on top of QUIET_ENV
+	stderr:  string, // a file for its standard error
 	url:     string,
 	no_url:  bool,
-	cold:    bool,        // no shared disk cache of compiled modules: what a new profile finds
+	cold:    bool, // no shared disk cache of compiled modules: what a new profile finds
 }
 
 // A Wren that answers. What it could not do is said on standard error.
@@ -130,19 +134,19 @@ start :: proc(w: ^Wren, o: Start) -> bool {
 	if o.url != "" { collections.append(&extra, o.url) }
 	// (the engine's compiled code shared on the disk, as a test's: a throwaway profile would compile it at each start, for half a minute under load)
 	cwd, _ := os.working_directory(context.temp_allocator)
-	collections.append(&env, fmt.temp("WREN_TEST_WASM_CACHE={}", o.cold ? "" : fmt.temp("{}/{}", cwd, WASM_CACHE)))
-	opt := api.Launch_Options{exe = o.exe, profile = o.profile, window = o.window, dpi = o.dpi, prefs = o.prefs, extra = collections.to_slice(&extra), no_address = o.url != "" || o.no_url,
+	collections.append(&env, fmt.temp("WREN_TEST_WASM_CACHE={}", o.cold ?"": fmt.temp("{}/{}", cwd, WASM_CACHE)))
+	opt := api.Launch_Options {exe = o.exe, profile = o.profile, window = o.window, dpi = o.dpi, prefs = o.prefs, extra = collections.to_slice(&extra), no_address = o.url != "" || o.no_url,
 		start = {env = collections.to_slice(&env), stderr = {file = o.stderr}}}
 	why: string
 	w.launched, why = api.launch(opt, context.allocator)
 	if why != "" { _ = os.write_standard_error(fmt.to_string("{} cannot start: {}\n", o.exe, why)); return false }
 	if api.connect_launched(&w.session, &w.launched, START_WAIT_MS) != .None {
-		_ = os.write_standard_error(fmt.to_string("{}: {}\n", o.exe, api.last_failure().message))
+		_    = os.write_standard_error(fmt.to_string("{}: {}\n", o.exe, api.last_failure().message))
 		_, _ = api.finish(&w.session, &w.launched, false)
 		return false
 	}
-	size := o.size.x > 0 ? o.size : DEFAULT_SIZE
-	if _, e := api.set_window(&w.session, {size = size}); e != .None { _ = os.write_standard_error(fmt.to_string("the window: {}\n", api.last_failure().message)) }
+	size := o.size.x > 0 ?o.size: DEFAULT_SIZE
+	if _, e := api.set_window(&w.session, { size = size }); e != .None { _ = os.write_standard_error(fmt.to_string("the window: {}\n", api.last_failure().message)) }
 	return true
 }
 
@@ -185,13 +189,13 @@ result_text :: proc(s: ^api.Session, name: string) -> string {
 // A folder for one bench's scratch files; `base.remove_tree` ends it.
 scratch :: proc(name: string) -> string {
 	dir := fmt.temp("{}/{}/wren-{}-{}", base.temp_dir(context.temp_allocator), "bench", name, base.unique_name(context.temp_allocator))
-	_ = os.make_directory_all(dir)
+	_    = os.make_directory_all(dir)
 	return dir
 }
 
 file_url :: proc(path: string) -> string {
 	p, _ := strings.replace_all(tooling_abs(path), `\`, "/", context.temp_allocator)
-	return strings.has_prefix(p, "/") ? fmt.temp("file://{}", p) : fmt.temp("file:///{}", p)
+	return strings.has_prefix(p, "/") ?fmt.temp("file://{}", p): fmt.temp("file:///{}", p)
 }
 
 @(private)
@@ -216,13 +220,16 @@ report_begin :: proc(name: string, columns: ..string) -> Report {
 
 report_row_strings :: proc(r: ^Report, values: []string) {
 	row := (memory.make_slice(string, len(values), context.allocator) or_else nil)
+
 	for v, i in values { row[i] = (strings.clone(v, context.allocator) or_else "") }
+
 	collections.append(&r.rows, row)
 	_ = os.write_standard_output(fmt.to_string("{}\n", (strings.join(row, "  ", context.temp_allocator) or_else "")))
 }
 
 report_row :: proc(r: ^Report, values: ..any) {
 	row := (memory.make_slice(string, len(values), context.allocator) or_else nil)
+
 	for v, i in values {
 		switch v.id {
 		case typeid_of(f64): row[i] = fmt.to_string("{:.1f}", (^f64)(v.data)^)
@@ -233,10 +240,11 @@ report_row :: proc(r: ^Report, values: ..any) {
 		case typeid_of(u64): row[i] = fmt.to_string("{}", (^u64)(v.data)^)
 		case typeid_of(i32): row[i] = fmt.to_string("{}", int((^i32)(v.data)^))
 		case typeid_of(u32): row[i] = fmt.to_string("{}", u64((^u32)(v.data)^))
-		case typeid_of(bool): row[i] = (^bool)(v.data)^ ? "true" : "false"
+		case typeid_of(bool): row[i] = (^bool)(v.data)^?"true": "false"
 		case: row[i] = "?"
 		}
 	}
+
 	collections.append(&r.rows, row)
 	_ = os.write_standard_output(fmt.to_string("{}\n", (strings.join(row, "  ", context.temp_allocator) or_else "")))
 }
@@ -244,8 +252,11 @@ report_row :: proc(r: ^Report, values: ..any) {
 // The table, aligned, and its .tsv.
 report_end :: proc(r: ^Report, o: ^Options) {
 	widths := (memory.make_slice(int, len(r.columns), context.temp_allocator) or_else nil)
+
 	for c, i in r.columns { widths[i] = len(c) }
+
 	for row in collections.to_slice(&r.rows) { for v, i in row { widths[i] = max(widths[i], len(v)) } }
+
 	tsv := strings.builder_make(0, context.temp_allocator)
 	line :: proc(values: []string, widths: []int, tsv: ^strings.Builder) {
 		for v, i in values {
@@ -253,15 +264,18 @@ report_end :: proc(r: ^Report, o: ^Options) {
 			if i > 0 { strings.builder_write_byte(tsv, '\t') }
 			strings.builder_write_string(tsv, v)
 		}
+
 		_ = os.write_standard_output("\n")
 		strings.builder_write_byte(tsv, '\n')
 	}
 	_ = os.write_standard_output("\n")
 	line(r.columns, widths, &tsv)
+
 	for row in collections.to_slice(&r.rows) { line(row, widths, &tsv) }
+
 	path := fmt.temp("{}/{}{}.tsv", OUT_DIR, r.name, o.tag)
-	_ = os.write_entire_file(path, transmute([]u8)(strings.to_string(&tsv)))
-	_ = os.write_standard_output(fmt.to_string("\n{}\n", path))
+	_     = os.write_entire_file(path, transmute([]u8)(strings.to_string(&tsv)))
+	_     = os.write_standard_output(fmt.to_string("\n{}\n", path))
 }
 
 median :: proc(values: []f64) -> f64 {

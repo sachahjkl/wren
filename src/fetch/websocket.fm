@@ -26,12 +26,12 @@ fmt :: #import "std:format"
 #import "std:os"
 
 Socket_Event_Kind :: enum u8 {
-	Open,      // `protocol`, `extensions` negotiated
-	Message,   // `data`, `binary`
-	Sent,      // `sent` bytes handed to the OS
-	Closing,   // the server started the closing handshake (`code`, `reason`)
-	Closed,    // terminal: `code`, `reason`, `clean`
-	Failed,    // terminal: `error`, `detail`
+	Open, // `protocol`, `extensions` negotiated
+	Message, // `data`, `binary`
+	Sent, // `sent` bytes handed to the OS
+	Closing, // the server started the closing handshake (`code`, `reason`)
+	Closed, // terminal: `code`, `reason`, `clean`
+	Failed, // terminal: `error`, `detail`
 }
 
 // Pointers inside an event are valid only during the callback.
@@ -54,12 +54,12 @@ Socket_Event :: struct {
 Socket_Proc :: proc(user: rawptr, sock: base.Handle, ev: ^Socket_Event)
 
 Socket_Desc :: struct {
-	url:       string,         // absolute ws: / wss: URL (see websocket_parse_url)
-	protocols: []string,       // already validated (websocket_protocols_valid); copied
-	initiator: ^Environment,   // the document; must outlive the socket (register both in its scope)
+	url:       string, // absolute ws: / wss: URL (see websocket_parse_url)
+	protocols: []string, // already validated (websocket_protocols_valid); copied
+	initiator: ^Environment, // the document; must outlive the socket (register both in its scope)
 	on_event:  Socket_Proc,
 	user:      rawptr,
-	scope:     ^base.Scope,    // closing it aborts the socket silently
+	scope:     ^base.Scope, // closing it aborts the socket silently
 	limits:    net.Ws_Limits,
 }
 
@@ -73,8 +73,8 @@ websocket_parse_url :: proc(input: string, base_url: ^url.URL, allocator: Alloca
 	href := parsed.href
 	switch parsed.scheme {
 	case "ws", "wss":
-	case "http":  href = (strings.concatenate([]string{"ws", href[len("http"):]}, context.temp_allocator) or_else "")
-	case "https": href = (strings.concatenate([]string{"wss", href[len("https"):]}, context.temp_allocator) or_else "")
+	case "http": href = (strings.concatenate([]string {"ws", href[len("http"):]}, context.temp_allocator) or_else "")
+	case "https": href = (strings.concatenate([]string {"wss", href[len("https"):]}, context.temp_allocator) or_else "")
 	case: return {}, false
 	}
 	if parsed.has_fragment { return {}, false }
@@ -85,8 +85,10 @@ websocket_parse_url :: proc(input: string, base_url: ^url.URL, allocator: Alloca
 websocket_protocols_valid :: proc(list: []string) -> bool {
 	for p, i in list {
 		if !http.is_token(p) { return false }
+
 		for q in list[:i] { if q == p { return false } }
 	}
+
 	return true
 }
 
@@ -111,37 +113,37 @@ websocket_close_check :: proc(code: int, has_code: bool, reason: string) -> Clos
 
 @(private)
 Ws_Delayed :: struct {
-	out:   bool,   // a message of the page, not yet sent
-	due:   f64,
-	ev:    Socket_Event,   // what the page is to be told (strings and data owned)
+	out: bool, // a message of the page, not yet sent
+	due: f64,
+	ev:  Socket_Event, // what the page is to be told (strings and data owned)
 }
 
 // The socket's record in the fetch layer: what its policy and its observer need, kept until the transport lets go of it.
 @(private)
 Ws_Ctx :: struct {
-	loader:    ^Loader,
-	sock:      base.Handle,
-	obs_id:    u64,
-	link:      ^net.Throttle_Link,
-	queue:     collections.Array(Ws_Delayed),   // events held back by the link, by when they are due
-	timer:     base.Handle,
-	last_in, last_out: f64,   // when the last held message of each direction is due (a direction keeps its order)
-	ended:     bool,           // the observer was told the socket is over
+	loader: ^Loader,
+	sock:   base.Handle,
+	obs_id: u64,
+	link:   ^net.Throttle_Link,
+	queue:  collections.Array(Ws_Delayed), // events held back by the link, by when they are due
+	timer:  base.Handle,
+	last_in, last_out: f64, // when the last held message of each direction is due (a direction keeps its order)
+	ended:     bool, // the observer was told the socket is over
 	env:       ^Environment,
 	target:    url.URL,
 	protocols: []string,
 	with_cookies: bool,
-	site_ctx:  cookies.Site_Context,
-	partition: string,   // owned: the cookie partition (storage.partitioned), "" first-party
-	on_event:  Socket_Proc,
-	user:      rawptr,
+	site_ctx:     cookies.Site_Context,
+	partition:    string, // owned: the cookie partition (storage.partitioned), "" first-party
+	on_event:     Socket_Proc,
+	user:         rawptr,
 }
 
 // The http(s) origin a ws(s) URL stands for (sites are schemeful: ws://a and http://a are the same site).
 @(private)
 http_origin_of :: proc(u: url.URL, allocator: Allocator = context.temp_allocator) -> url.Origin {
-	scheme := u.scheme == "wss" ? "https" : u.scheme == "ws" ? "http" : u.scheme
-	return url.Origin{scheme = (strings.clone(scheme, allocator) or_else ""), host = (strings.clone(u.host, allocator) or_else ""), port = url.effective_port(u)}
+	scheme := u.scheme == "wss" ?"https": u.scheme == "ws" ?"http": u.scheme
+	return url.Origin {scheme = (strings.clone(scheme, allocator) or_else ""), host = (strings.clone(u.host, allocator) or_else ""), port = url.effective_port(u)}
 }
 
 // The checks made before anything is sent, in Fetch order. May upgrade `u` to wss. Exposed for tests.
@@ -149,17 +151,17 @@ websocket_policy_check :: proc(l: ^Loader, env: ^Environment, u: ^url.URL) -> (e
 	p := l.profile
 	if u.scheme != "ws" && u.scheme != "wss" { return .Bad_Scheme, "not a WebSocket URL" }
 	if l.interceptor.request != nil {
-		q := Intercept_Query{url = u.href, method = "GET", destination = .Empty, mode = .Cors, initiator = env, websocket = true}
+		q := Intercept_Query {url = u.href, method = "GET", destination = .Empty, mode = .Cors, initiator = env, websocket = true}
 		r: Intercept_Result
 		l.interceptor.request(l.interceptor.user, &q, &r)
-		if r.action == .Block { return .Blocked_By_Client, r.reason != "" ? r.reason : "blocked by the content blocker" }
+		if r.action == .Block { return .Blocked_By_Client, r.reason != "" ?r.reason: "blocked by the content blocker" }
 	}
 	csp_on := env != nil && p.settings.csp && env.policies.policies.count > 0
 	if u.scheme == "ws" && !url.is_potentially_trustworthy(u^) {
-		upgrade := csp_on && csp.has_directive(&env.policies, "upgrade-insecure-requests")
+		upgrade  := csp_on && csp.has_directive(&env.policies, "upgrade-insecure-requests")
 		upgrade ||= p.settings.hsts && hsts_should_upgrade(&p.hsts, u.host, now_ms())
 		if upgrade {
-			next, ok := url.parse_absolute((strings.concatenate([]string{"wss", u.href[len("ws"):]}, context.temp_allocator) or_else ""))
+			next, ok := url.parse_absolute((strings.concatenate([]string {"wss", u.href[len("ws"):]}, context.temp_allocator) or_else ""))
 			if ok { url.destroy(u); u^ = next }
 		}
 	}
@@ -172,9 +174,11 @@ websocket_policy_check :: proc(l: ^Loader, env: ^Environment, u: ^url.URL) -> (e
 	if csp_on {
 		// Fetch makes the request for the http(s) form of the URL, and that is what CSP sees ('self', host sources
 		// without a scheme and the http->https upgrade then cover ws and wss the way CSP3 intends)
-		req, _ := url.parse_absolute((strings.concatenate([]string{u.scheme == "wss" ? "https" : "http", u.href[len(u.scheme):]}, context.temp_allocator) or_else ""), context.temp_allocator)
-		v := csp.check_request(&env.policies, .Connect_Src, req, env.origin)
+		req, _ := url.parse_absolute((strings.concatenate([]string {u.scheme == "wss" ?"https": "http", u.href[len(u.scheme):]}, context.temp_allocator) or_else ""), context.temp_allocator)
+		v      := csp.check_request(&env.policies, .Connect_Src, req, env.origin)
+
 		for viol in collections.to_slice(&v.violations) { if env.on_violation != nil { env.on_violation(env.violation_user, viol) } }
+
 		if !v.allowed { return .Blocked_Csp, "blocked by Content-Security-Policy (connect-src)" }
 	}
 	return .None, ""
@@ -189,25 +193,26 @@ websocket_connect :: proc(l: ^Loader, d: Socket_Desc) -> (sock: base.Handle, err
 	if e, why := websocket_policy_check(l, d.initiator, &u); e != .None {
 		if l.observer.event != nil {
 			l.next_obs += 1
-			id := l.next_obs
-			observe_id(l, id, Observed{kind = .Ws_Started, method = "GET", url = d.url, scope = d.scope, destination = .Empty, initiator_url = d.initiator != nil ? d.initiator.location.href : ""})
-			observe_id(l, id, Observed{kind = .Failed, error = e, detail = why})
+			id         := l.next_obs
+			observe_id(l, id, Observed {kind = .Ws_Started, method = "GET", url = d.url, scope = d.scope, destination = .Empty, initiator_url = d.initiator != nil ?d.initiator.location.href: ""})
+			observe_id(l, id, Observed {kind = .Failed, error = e, detail = why})
 		}
 		url.destroy(&u)
 		return base.NIL_HANDLE, e, why
 	}
 	env := d.initiator
-	p := l.profile
+	p   := l.profile
 
 	ctx := (memory.new(Ws_Ctx, context.allocator) or_else nil)
 	ctx.loader, ctx.env, ctx.target, ctx.on_event, ctx.user = l, env, u, d.on_event, d.user
 	if l.observer.event != nil {
 		l.next_obs += 1
-		ctx.obs_id = l.next_obs
+		ctx.obs_id  = l.next_obs
 	}
 	ctx.link = link_of(l, d.scope)
 	if !net.link_active(ctx.link) { ctx.link = nil }
 	ctx.protocols = (memory.make_slice(string, len(d.protocols), context.allocator) or_else nil)
+
 	for s, i in d.protocols { ctx.protocols[i] = (strings.clone(s, context.allocator) or_else "") }
 
 	// credentials mode "include": the jar decides, the third-party policy may veto
@@ -216,20 +221,20 @@ websocket_connect :: proc(l: ^Loader, d: Socket_Desc) -> (sock: base.Handle, err
 		site := url.site_of(http_origin_of(u), context.temp_allocator)
 		if !url.same_site(site, env.top_level_site) {
 			ctx.site_ctx = .Cross_Site
-			own := env.storage_access == .Active && url.same_site(site, env.site)   // (Storage Access API)
+			own         := env.storage_access == .Active && url.same_site(site, env.site) // (Storage Access API)
 			if p.settings.third_party_cookies == .Block && !own { ctx.with_cookies = false }
 			if p.settings.partitioned && !own { ctx.partition = (strings.clone(site_partition_text(env.top_level_site), context.allocator) or_else "") }
 		}
 	}
 
 	h := http.headers_make(context.temp_allocator)
-	http.append_header(&h, "Origin", env != nil ? url.origin_serialize(env.origin, context.temp_allocator) : "null")
+	http.append_header(&h, "Origin", env != nil ?url.origin_serialize(env.origin, context.temp_allocator): "null")
 	if len(ctx.protocols) > 0 { http.append_header(&h, "Sec-WebSocket-Protocol", (strings.join(ctx.protocols, ", ", context.temp_allocator) or_else "")) }
 	http.append_header(&h, "Cache-Control", "no-cache")
 	http.append_header(&h, "Pragma", "no-cache")
 	if p.settings.accept_language != "" { http.append_header(&h, "Accept-Language", p.settings.accept_language) }
 	if ctx.with_cookies {
-		cc := cookies.Context{url = u, site_context = ctx.site_ctx, http_api = true, now_ms = now_ms(), partition = ctx.partition}
+		cc := cookies.Context {url = u, site_context = ctx.site_ctx, http_api = true, now_ms = now_ms(), partition = ctx.partition}
 		if c := cookies.header_for(&p.jar, cc, context.temp_allocator); c != "" { http.append_header(&h, "Cookie", c) }
 	}
 	if p.settings.fetch_metadata && url.is_potentially_trustworthy(u) {
@@ -240,21 +245,21 @@ websocket_connect :: proc(l: ^Loader, d: Socket_Desc) -> (sock: base.Handle, err
 			target_origin := http_origin_of(u)
 			switch {
 			case url.same_origin(env.origin, target_origin): site = "same-origin"
-			case ctx.site_ctx == .Same_Site:                 site = "same-site"
-			case:                                             site = "cross-site"
+			case ctx.site_ctx == .Same_Site: site = "same-site"
+			case: site = "cross-site"
 			}
 		}
 		http.append_header(&h, "Sec-Fetch-Site", site)
 	}
 
 	if ctx.obs_id != 0 {
-		observe_id(l, ctx.obs_id, Observed{kind = .Ws_Started, method = "GET", url = u.href, scope = d.scope, destination = .Empty, initiator_url = env != nil ? env.location.href : "",
-			headers = join_headers(h), detail = (strings.join(ctx.protocols, ", ", context.temp_allocator) or_else "")})
+		observe_id(l, ctx.obs_id, Observed {kind = .Ws_Started, method = "GET", url = u.href, scope = d.scope, destination = .Empty, initiator_url = env != nil ?env.location.href: "",
+				headers = join_headers(h), detail = (strings.join(ctx.protocols, ", ", context.temp_allocator) or_else "")})
 	}
 	sock = net.websocket_open(l.net, {
-		url = u.href, headers = join_headers(h), on_event = ws_net_event, user = ctx, free_user = ws_ctx_free,
-		scope = d.scope, limits = d.limits,
-	})
+			url = u.href, headers = join_headers(h), on_event = ws_net_event, user = ctx, free_user = ws_ctx_free,
+			scope = d.scope, limits = d.limits,
+		})
 	ctx.sock = sock
 	if (l.ws_ctx.entries == nil) { l.ws_ctx = collections.map_make(base.Handle, ^Ws_Ctx, 0, context.allocator) }
 	collections.set(&l.ws_ctx, sock, ctx)
@@ -278,11 +283,11 @@ websocket_send :: proc(l: ^Loader, sock: base.Handle, data: []byte, binary: bool
 		due := max(net.link_schedule(ctx.link, now, len(data), true) + f64(ctx.link.latency_ms), ctx.last_out)
 		if due > now + 0.5 || ctx.queue.count > 0 {
 			ctx.last_out = due
-			ws_hold(ctx, Ws_Delayed{out = true, due = due, ev = Socket_Event{kind = .Message, data = slice_clone(data), binary = binary}})
+			ws_hold(ctx, Ws_Delayed {out = true, due = due, ev = Socket_Event {kind = .Message, data = slice_clone(data), binary = binary}})
 			return true
 		}
 	}
-	if ctx != nil { observe_id(l, ctx.obs_id, Observed{kind = .Ws_Frame, data = data, binary = binary, outgoing = true}) }
+	if ctx != nil { observe_id(l, ctx.obs_id, Observed { kind = .Ws_Frame, data = data, binary = binary, outgoing = true }) }
 	return net.websocket_send(l.net, sock, data, binary)
 }
 
@@ -290,10 +295,10 @@ websocket_close :: proc(l: ^Loader, sock: base.Handle, code: u16, reason: string
 	ctx := ws_ctx_of(l, sock)
 	if ctx != nil && ctx.link != nil && ctx.last_out > ws_now(l) {
 		// after the messages still on their way up
-		ws_hold(ctx, Ws_Delayed{out = true, due = ctx.last_out, ev = Socket_Event{kind = .Closing, code = code, reason = (strings.clone(reason, context.allocator) or_else "")}})
+		ws_hold(ctx, Ws_Delayed {out = true, due = ctx.last_out, ev = Socket_Event {kind = .Closing, code = code, reason = (strings.clone(reason, context.allocator) or_else "")}})
 		return true
 	}
-	if ctx != nil { observe_id(l, ctx.obs_id, Observed{kind = .Ws_Frame, outgoing = true, detail = fmt.temp("close {} {}", code, reason)}) }
+	if ctx != nil { observe_id(l, ctx.obs_id, Observed { kind = .Ws_Frame, outgoing = true, detail = fmt.temp("close {} {}", code, reason) }) }
 	return net.websocket_close(l.net, sock, code, reason)
 }
 
@@ -323,7 +328,9 @@ ws_delayed_free :: proc(d: ^Ws_Delayed) {
 @(private)
 ws_hold :: proc(ctx: ^Ws_Ctx, d: Ws_Delayed) {
 	at := ctx.queue.count
-	for i in 0 ..< ctx.queue.count { if ctx.queue.data[i].due > d.due { at = i; break } }
+
+	for i in 0..<ctx.queue.count { if ctx.queue.data[i].due > d.due { at = i; break } }
+
 	collections.insert(&ctx.queue, at, d)
 	ws_arm(ctx)
 }
@@ -338,21 +345,21 @@ ws_arm :: proc(ctx: ^Ws_Ctx) {
 // The timer: the first held event goes on its way (up to the transport, or down to the page).
 @(private)
 ws_fire :: proc(data: rawptr) {
-	ctx := (^Ws_Ctx)(data)
+	ctx      := (^Ws_Ctx)(data)
 	ctx.timer = base.NIL_HANDLE
 	if ctx.queue.count == 0 { return }
 	d := ctx.queue.data[0]
 	collections.ordered_remove(&ctx.queue, 0)
 	l, sock := ctx.loader, ctx.sock
-	ws_arm(ctx)   // before delivering: the page may drop the socket, and the record's release clears this timer
+	ws_arm(ctx) // before delivering: the page may drop the socket, and the record's release clears this timer
 	defer ws_delayed_free(&d)
 	if d.out {
 		#partial switch d.ev.kind {
 		case .Message:
-			observe_id(l, ctx.obs_id, Observed{kind = .Ws_Frame, data = d.ev.data, binary = d.ev.binary, outgoing = true})
+			observe_id(l, ctx.obs_id, Observed {kind = .Ws_Frame, data = d.ev.data, binary = d.ev.binary, outgoing = true})
 			net.websocket_send(l.net, sock, d.ev.data, d.ev.binary)
 		case .Closing:
-			observe_id(l, ctx.obs_id, Observed{kind = .Ws_Frame, outgoing = true, detail = fmt.temp("close {} {}", d.ev.code, d.ev.reason)})
+			observe_id(l, ctx.obs_id, Observed {kind = .Ws_Frame, outgoing = true, detail = fmt.temp("close {} {}", d.ev.code, d.ev.reason)})
 			net.websocket_close(l.net, sock, d.ev.code, d.ev.reason)
 		}
 		return
@@ -364,14 +371,18 @@ ws_fire :: proc(data: rawptr) {
 @(private)
 ws_ctx_free :: proc(user: rawptr) {
 	ctx := (^Ws_Ctx)(user)
-	l := ctx.loader
+	l   := ctx.loader
 	if ctx.timer != base.NIL_HANDLE { host.clear_timer(l.loop, ctx.timer) }
+
 	for &d in collections.to_slice(&ctx.queue) { ws_delayed_free(&d) }
+
 	collections.destroy(&ctx.queue)
-	if !ctx.ended { observe_id(l, ctx.obs_id, Observed{kind = .Ws_Closed, status = 1006, detail = "the connection was dropped"}) }
+	if !ctx.ended { observe_id(l, ctx.obs_id, Observed { kind = .Ws_Closed, status = 1006, detail = "the connection was dropped" }) }
 	if (l.ws_ctx.entries != nil) { collections.remove(&l.ws_ctx, ctx.sock) }
 	url.destroy(&ctx.target)
+
 	for s in ctx.protocols { memory.free(s, context.allocator) }
+
 	memory.free(ctx.protocols, context.allocator)
 	memory.free(ctx.partition, context.allocator)
 	memory.free(ctx, context.allocator)
@@ -391,15 +402,19 @@ check_websocket_handshake :: proc(status: int, h: http.Headers, offered: []strin
 	protos := http.get_all(h, "sec-websocket-protocol")
 	if len(protos) > 1 { v.reason = "several Sec-WebSocket-Protocol headers in the response"; return v }
 	if len(protos) == 1 {
-		p := http.trim_http_whitespace(protos[0])
+		p     := http.trim_http_whitespace(protos[0])
 		found := false
+
 		for o in offered { if o == p { found = true; break } }
+
 		if !found { v.reason = fmt.temp("the server selected subprotocol {:q} which was not offered", p); return v }
 		v.protocol = p
 	}
+
 	for e in http.get_all(h, "sec-websocket-extensions") {
 		if http.trim_http_whitespace(e) != "" { v.reason = fmt.temp("the server selected extension {:q} which was not offered", e); return v }
 	}
+
 	v.ok = true
 	return v
 }
@@ -407,48 +422,49 @@ check_websocket_handshake :: proc(status: int, h: http.Headers, offered: []strin
 @(private)
 ws_net_event :: proc(user: rawptr, sock: base.Handle, ev: ^net.Ws_Event) {
 	ctx := (^Ws_Ctx)(user)
-	l := ctx.loader
+	l   := ctx.loader
 	// Every branch delivers last: the page may abort the socket from its listener, which frees `ctx`.
 	switch ev.kind {
 	case .Handshake:
 		raw := http.parse_header_block(ev.headers, context.temp_allocator)
 		if ctx.with_cookies {
-			cc := cookies.Context{url = ctx.target, site_context = ctx.site_ctx, http_api = true, now_ms = now_ms(), partition = ctx.partition}
+			cc := cookies.Context {url = ctx.target, site_context = ctx.site_ctx, http_api = true, now_ms = now_ms(), partition = ctx.partition}
+
 			for v in http.get_all(raw, "set-cookie") { cookies.store(&l.profile.jar, v, cc) }
 		}
 		if ctx.target.scheme == "wss" && l.profile.settings.hsts {
 			if v, found := http.get_header(raw, "strict-transport-security"); found { hsts_note(&l.profile.hsts, ctx.target.host, v, now_ms()) }
 		}
 		v := check_websocket_handshake(ev.status, raw, ctx.protocols)
-		observe_id(l, ctx.obs_id, Observed{kind = .Ws_Response, status = ev.status, headers = ev.headers, protocol = v.protocol})
+		observe_id(l, ctx.obs_id, Observed {kind = .Ws_Response, status = ev.status, headers = ev.headers, protocol = v.protocol})
 		if !v.ok {
-			on, u := ctx.on_event, ctx.user
-			reason := (strings.clone(v.reason, context.temp_allocator) or_else "")
+			on, u    := ctx.on_event, ctx.user
+			reason   := (strings.clone(v.reason, context.temp_allocator) or_else "")
 			ctx.ended = true
-			observe_id(l, ctx.obs_id, Observed{kind = .Failed, error = .Transport, detail = reason})
-			net.websocket_abort(l.net, sock)   // frees ctx
-			out := Socket_Event{kind = .Failed, error = .Transport, detail = reason}
+			observe_id(l, ctx.obs_id, Observed {kind = .Failed, error = .Transport, detail = reason})
+			net.websocket_abort(l.net, sock) // frees ctx
+			out := Socket_Event {kind = .Failed, error = .Transport, detail = reason}
 			if on != nil { on(u, sock, &out) }
 			return
 		}
 		protocol := (strings.clone(v.protocol, context.temp_allocator) or_else "")
-		if !net.websocket_accept(l.net, sock) { return }   // a Failed event follows
-		out := Socket_Event{kind = .Open, protocol = protocol}
+		if !net.websocket_accept(l.net, sock) { return } // a Failed event follows
+		out := Socket_Event {kind = .Open, protocol = protocol}
 		ctx_incoming(ctx, sock, &out)
 	case .Message:
-		out := Socket_Event{kind = .Message, data = ev.data, binary = ev.binary}
+		out := Socket_Event {kind = .Message, data = ev.data, binary = ev.binary}
 		ctx_incoming(ctx, sock, &out)
 	case .Sent:
-		out := Socket_Event{kind = .Sent, sent = ev.sent}
+		out := Socket_Event {kind = .Sent, sent = ev.sent}
 		ctx_incoming(ctx, sock, &out)
 	case .Closing:
-		out := Socket_Event{kind = .Closing, code = ev.code, reason = ev.reason}
+		out := Socket_Event {kind = .Closing, code = ev.code, reason = ev.reason}
 		ctx_incoming(ctx, sock, &out)
 	case .Closed:
-		out := Socket_Event{kind = .Closed, code = ev.code, reason = ev.reason, clean = ev.clean, net_code = ev.error}
+		out := Socket_Event {kind = .Closed, code = ev.code, reason = ev.reason, clean = ev.clean, net_code = ev.error}
 		ctx_incoming(ctx, sock, &out)
 	case .Failed:
-		out := Socket_Event{kind = .Failed, error = .Transport, detail = websocket_error_text(ev.error, ev.secure_flags), net_code = ev.error, net_flags = ev.secure_flags}
+		out := Socket_Event {kind = .Failed, error = .Transport, detail = websocket_error_text(ev.error, ev.secure_flags), net_code = ev.error, net_flags = ev.secure_flags}
 		ctx_incoming(ctx, sock, &out)
 	}
 }
@@ -458,17 +474,17 @@ ws_net_event :: proc(user: rawptr, sock: base.Handle, ev: ^net.Ws_Event) {
 @(private)
 ctx_incoming :: proc(ctx: ^Ws_Ctx, sock: base.Handle, ev: ^Socket_Event) {
 	if ctx.link != nil {
-		l := ctx.loader
+		l   := ctx.loader
 		now := ws_now(l)
 		due := now
 		#partial switch ev.kind {
 		case .Message: due = net.link_schedule(ctx.link, now, len(ev.data), false)
-		case .Open:    due = now + f64(ctx.link.latency_ms)
+		case .Open: due = now + f64(ctx.link.latency_ms)
 		}
 		due = max(due, ctx.last_in)
 		if due > now + 0.5 || ctx.queue.count > 0 {
 			ctx.last_in = due
-			d := Ws_Delayed{due = due, ev = ev^}
+			d := Ws_Delayed {due = due, ev = ev^}
 			d.ev.data, d.ev.protocol, d.ev.reason, d.ev.detail, d.ev.extensions = slice_clone(ev.data), (strings.clone(ev.protocol, context.allocator) or_else ""), (strings.clone(ev.reason, context.allocator) or_else ""), (strings.clone(ev.detail, context.allocator) or_else ""), (strings.clone(ev.extensions, context.allocator) or_else "")
 			ws_hold(ctx, d)
 			return
@@ -482,14 +498,14 @@ ctx_deliver_now :: proc(ctx: ^Ws_Ctx, sock: base.Handle, ev: ^Socket_Event) {
 	l, id := ctx.loader, ctx.obs_id
 	if id != 0 && l.observer.event != nil {
 		#partial switch ev.kind {
-		case .Message: observe_id(l, id, Observed{kind = .Ws_Frame, data = ev.data, binary = ev.binary})
-		case .Closing: observe_id(l, id, Observed{kind = .Ws_Frame, detail = fmt.temp("close {} {}", ev.code, ev.reason)})
+		case .Message: observe_id(l, id, Observed {kind = .Ws_Frame, data = ev.data, binary = ev.binary})
+		case .Closing: observe_id(l, id, Observed {kind = .Ws_Frame, detail = fmt.temp("close {} {}", ev.code, ev.reason)})
 		case .Closed:
 			ctx.ended = true
-			observe_id(l, id, Observed{kind = .Ws_Closed, status = int(ev.code), detail = ev.reason, clean = ev.clean})
+			observe_id(l, id, Observed {kind = .Ws_Closed, status = int(ev.code), detail = ev.reason, clean = ev.clean})
 		case .Failed:
 			ctx.ended = true
-			observe_id(l, id, Observed{kind = .Failed, error = ev.error, detail = ev.detail})
+			observe_id(l, id, Observed {kind = .Failed, error = ev.error, detail = ev.detail})
 		}
 	}
 	if ctx.on_event != nil { ctx.on_event(ctx.user, sock, ev) }
@@ -498,12 +514,12 @@ ctx_deliver_now :: proc(ctx: ^Ws_Ctx, sock: base.Handle, ev: ^Socket_Event) {
 websocket_error_text :: proc(code, secure_flags: u32, allocator: Allocator = context.temp_allocator) -> string {
 	switch code {
 	case net.WS_ERROR_HANDSHAKE_TIMEOUT: return "the WebSocket handshake timed out"
-	case net.WS_ERROR_MESSAGE_TOO_BIG:   return "a received WebSocket message exceeds websocket.max_message_bytes"
-	case net.WS_ERROR_INVALID_UTF8:      return "a received WebSocket text message is not valid UTF-8"
-	case net.WS_ERROR_TOO_MANY:          return "too many WebSockets are open (websocket.max_connections_total)"
-	case net.WS_ERROR_PROTOCOL:          return "WebSocket protocol error"
-	case net.WS_ERROR_CLOSE_TIMEOUT:     return "the server did not answer the close frame within websocket.close_timeout_ms"
-	case 12152:                          return "invalid data from the WebSocket server (malformed handshake, frame or UTF-8 text)"
+	case net.WS_ERROR_MESSAGE_TOO_BIG: return "a received WebSocket message exceeds websocket.max_message_bytes"
+	case net.WS_ERROR_INVALID_UTF8: return "a received WebSocket text message is not valid UTF-8"
+	case net.WS_ERROR_TOO_MANY: return "too many WebSockets are open (websocket.max_connections_total)"
+	case net.WS_ERROR_PROTOCOL: return "WebSocket protocol error"
+	case net.WS_ERROR_CLOSE_TIMEOUT: return "the server did not answer the close frame within websocket.close_timeout_ms"
+	case 12152: return "invalid data from the WebSocket server (malformed handshake, frame or UTF-8 text)"
 	}
 	return net.error_text(code, secure_flags, allocator)
 }

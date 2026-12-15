@@ -19,7 +19,7 @@ config :: #import "trame:config"
 @(private = "file") LOG_ID :: "log"
 @(private = "file") LOAD_LIMIT_MS :: 120_000.0
 @(private = "file") Mode :: struct { name: string, blocker, native: bool }
-@(private = "file") MODES := [3]Mode{{"no blocker", false, false}, {"native hooks", true, true}, {"JavaScript versions", true, false}}
+@(private = "file") MODES := [3]Mode {{"no blocker", false, false}, {"native hooks", true, true}, {"JavaScript versions", true, false}}
 
 hooks_cost :: proc() -> bool {
 	server, why := testserver.start()
@@ -29,7 +29,7 @@ hooks_cost :: proc() -> bool {
 	defer headless.destroy(&e)
 	_ = os.remove_all(PROFILE)
 	_ = os.make_directory_all(PROFILE + "/blocker")
-	_ = os.write_entire_file(PROFILE + "/blocker/blocker.conf", transmute([]byte)string(CONF + RULES))
+	_ = os.write_entire_file(PROFILE + "/blocker/blocker.conf", transmute([]byte) string(CONF + RULES))
 	defer os.remove_all(PROFILE)
 	prefs := config.prefs_make()
 	defer config.prefs_destroy(&prefs)
@@ -40,15 +40,19 @@ hooks_cost :: proc() -> bool {
 	defer blocker.shutdown(&b, &e.loader)
 	blocker.tab_register(&b, TAB, e.process)
 	url := fmt.temp("http://127.0.0.1:{}/site/blocker/hookbench.html", server)
+
 	for mode in MODES {
-		config.set_from_string(&prefs, "blocker.enabled", mode.blocker ? "true" : "false", .User)
-		config.set_from_string(&prefs, "blocker.hooks.native", mode.native ? "true" : "false", .User)
+		config.set_from_string(&prefs, "blocker.enabled", mode.blocker ?"true": "false", .User)
+		config.set_from_string(&prefs, "blocker.hooks.native", mode.native ?"true": "false", .User)
 		d := headless.open(&e, url)
 		defer headless.close(d)
-		if !headless.pump(d, LOAD_LIMIT_MS, headless.loaded) || d.failed != "" { _ = os.write_standard_error(fmt.to_string("{}: {}\n", url, d.failed != "" ? d.failed : "does not load")); return false }
+		if !headless.pump(d, LOAD_LIMIT_MS, headless.loaded) || d.failed != "" { _ = os.write_standard_error(fmt.to_string("{}: {}\n", url, d.failed != "" ?d.failed: "does not load")); return false }
 		log := base.NIL_HANDLE
+
 		for h in dom.ids_all(d.page.doc, LOG_ID) { log = h }
+
 		_ = os.write_standard_output(fmt.to_string("{}: {}\n", mode.name, dom.text_content(d.page.doc, log)))
 	}
+
 	return true
 }

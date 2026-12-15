@@ -12,17 +12,17 @@
 
 Spec_Kind :: enum u8 {
 	None,
-	Keyword,    // `keyword`: the value of the property's field (an enum, or a bool as 0 and 1)
-	Length,     // `keyword` is the Length_Kind, `num` the value (px or percent): the same for every element
-	Relative,   // `num` in `unit` (em, rem, vw...): px once the element resolves it
-	Color,      // `color`: a color the same for every element (hex, a named color, transparent)
+	Keyword, // `keyword`: the value of the property's field (an enum, or a bool as 0 and 1)
+	Length, // `keyword` is the Length_Kind, `num` the value (px or percent): the same for every element
+	Relative, // `num` in `unit` (em, rem, vw...): px once the element resolves it
+	Color, // `color`: a color the same for every element (hex, a named color, transparent)
 }
 
 Specified :: struct {
 	kind:    Spec_Kind,
 	keyword: u8,
 	unit:    css.Unit,
-	num:     f64,        // (a Length's f32 value is exact in an f64)
+	num:     f64, // (a Length's f32 value is exact in an f64)
 	color:   css.Color,
 }
 
@@ -43,7 +43,7 @@ specify :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> Specified {
 		}
 		k, ok := keyword_get(cx.c, p)
 		if !ok { return {} }
-		return Specified{kind = .Keyword, keyword = k}
+		return Specified {kind = .Keyword, keyword = k}
 	case is_length_prop(p):
 		#partial switch t.kind {
 		case .Dimension:
@@ -51,21 +51,21 @@ specify :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> Specified {
 			if _, absolute := css.dim_unit_to_px(t.num, du); !absolute {
 				u, rel := css.dim_unit_relative(du)
 				if !rel { return {} }
-				return Specified{kind = .Relative, unit = u, num = t.num}
+				return Specified {kind = .Relative, unit = u, num = t.num}
 			}
 		case .Number, .Percentage, .Ident:
 		case: return {}
 		}
 		l, ok := length_get(cx.c, p)
 		if !ok || l.calc != nil { return {} }
-		return Specified{kind = .Length, keyword = u8(l.kind), num = f64(l.v)}
+		return Specified {kind = .Length, keyword = u8(l.kind), num = f64(l.v)}
 	case is_color_prop_typed(p):
 		if t.kind != .Hash && t.kind != .Ident { return {} }
 		// without an environment, system colors are not known and currentcolor is told apart: what parses is the same
 		// for every element
 		cv, ok := css.parse_color(one, nil)
 		if !ok || cv.kind != .Rgba { return {} }
-		return Specified{kind = .Color, color = cv.rgba}
+		return Specified {kind = .Color, color = cv.rgba}
 	}
 	return {}
 }
@@ -78,16 +78,16 @@ apply_specified :: proc(cx: ^Cx, p: Prop, spec: Specified) {
 	switch spec.kind {
 	case .None:
 	case .Keyword: keyword_set(c, p, spec.keyword)
-	case .Length: length_set(c, p, Length{kind = Length_Kind(spec.keyword), v = f32(spec.num)})
+	case .Length: length_set(c, p, Length {kind = Length_Kind(spec.keyword), v = f32(spec.num)})
 	case .Relative: length_set(c, p, px(f32(css.resolve_unit(spec.num, spec.unit, cx.lc))))
 	case .Color:
 		if p == .Color {
 			// (apply_color: a color the same in both schemes)
-			c.color_pair = Scheme_Color{spec.color, spec.color}
-			c.color = scheme_pick(c.color_pair, c.used_scheme)
+			c.color_pair = Scheme_Color {spec.color, spec.color}
+			c.color      = scheme_pick(c.color_pair, c.used_scheme)
 			return
 		}
-		cx.cenv.current, cx.cenv.has_current = c.color, true   // (what parse_color leaves for the values after it)
+		cx.cenv.current, cx.cenv.has_current = c.color, true // (what parse_color leaves for the values after it)
 		#partial switch p {
 		case .Background_Color: c.background_color = spec.color; return
 		case .Border_Top_Color, .Border_Right_Color, .Border_Bottom_Color, .Border_Left_Color:
@@ -106,10 +106,10 @@ apply_specified :: proc(cx: ^Cx, p: Prop, spec: Specified) {
 is_keyword_prop :: proc(p: Prop) -> bool {
 	#partial switch p {
 	case .Stroke_Linecap, .Stroke_Linejoin, .Font_Style, .Text_Align, .Text_Transform, .Text_Overflow, .Word_Break,
-	     .Overflow_Wrap, .Direction, .Display, .Position, .Float, .Clear, .Box_Sizing,
-	     .Border_Top_Style, .Border_Right_Style, .Border_Bottom_Style, .Border_Left_Style, .Overflow_X, .Overflow_Y,
-	     .Visibility, .Object_Fit, .Image_Rendering, .Flex_Direction, .Flex_Wrap, .Justify_Content, .Align_Items, .Align_Self,
-	     .Align_Content, .List_Style_Position, .Pointer_Events, .User_Select, .Outline_Style, .Border_Collapse:
+		.Overflow_Wrap, .Direction, .Display, .Position, .Float, .Clear, .Box_Sizing,
+		.Border_Top_Style, .Border_Right_Style, .Border_Bottom_Style, .Border_Left_Style, .Overflow_X, .Overflow_Y,
+		.Visibility, .Object_Fit, .Image_Rendering, .Flex_Direction, .Flex_Wrap, .Justify_Content, .Align_Items, .Align_Self,
+		.Align_Content, .List_Style_Position, .Pointer_Events, .User_Select, .Outline_Style, .Border_Collapse:
 		return true
 	}
 	return false
@@ -124,7 +124,7 @@ keyword_get :: proc(c: ^Computed, p: Prop) -> (u8, bool) {
 	case .Font_Style: return u8(c.font_style), true
 	case .Text_Align: return u8(c.text_align), true
 	case .Text_Transform: return u8(c.text_transform), true
-	case .Text_Overflow: return c.text_ellipsis ? 1 : 0, true
+	case .Text_Overflow: return c.text_ellipsis ?1: 0, true
 	case .Word_Break: return u8(c.word_break), true
 	case .Overflow_Wrap: return u8(c.overflow_wrap), true
 	case .Direction: return u8(c.direction), true
@@ -147,10 +147,10 @@ keyword_get :: proc(c: ^Computed, p: Prop) -> (u8, bool) {
 	case .Align_Self: return u8(c.align_self), true
 	case .Align_Content: return u8(c.align_content), true
 	case .List_Style_Position: return u8(c.list_style_position), true
-	case .Pointer_Events: return c.pointer_events ? 1 : 0, true
+	case .Pointer_Events: return c.pointer_events ?1: 0, true
 	case .User_Select: return u8(c.user_select), true
 	case .Outline_Style: return u8(c.outline_style), true
-	case .Border_Collapse: return c.border_collapse ? 1 : 0, true
+	case .Border_Collapse: return c.border_collapse ?1: 0, true
 	}
 	return 0, false
 }
@@ -202,8 +202,8 @@ keyword_set :: proc(c: ^Computed, p: Prop, k: u8) {
 is_length_prop :: proc(p: Prop) -> bool {
 	#partial switch p {
 	case .Top, .Right, .Bottom, .Left, .Width, .Height, .Min_Width, .Min_Height, .Max_Width, .Max_Height,
-	     .Margin_Top, .Margin_Right, .Margin_Bottom, .Margin_Left, .Padding_Top, .Padding_Right, .Padding_Bottom,
-	     .Padding_Left, .Text_Indent, .Row_Gap, .Column_Gap, .Flex_Basis:
+		.Margin_Top, .Margin_Right, .Margin_Bottom, .Margin_Left, .Padding_Top, .Padding_Right, .Padding_Bottom,
+		.Padding_Left, .Text_Indent, .Row_Gap, .Column_Gap, .Flex_Basis:
 		return true
 	}
 	return false
@@ -255,7 +255,7 @@ length_set :: proc(c: ^Computed, p: Prop, l: Length) {
 is_color_prop_typed :: proc(p: Prop) -> bool {
 	#partial switch p {
 	case .Color, .Background_Color, .Border_Top_Color, .Border_Right_Color, .Border_Bottom_Color, .Border_Left_Color,
-	     .Outline_Color, .Text_Decoration_Color:
+		.Outline_Color, .Text_Decoration_Color:
 		return true
 	}
 	return false

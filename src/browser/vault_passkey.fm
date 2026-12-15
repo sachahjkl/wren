@@ -27,7 +27,7 @@ Vault_Passkey_Op :: struct {
 	c:        ^webauthn.Ceremony,
 	platform: ^webauthn.Platform,
 	thread:   ^host.Thread,
-	done:     Atomic(bool),   // atomic: worker finished (or failed to start)
+	done:     Atomic(bool), // atomic: worker finished (or failed to start)
 }
 
 // Why a passkey cannot open the Vault on this computer ("": it can). Bitwarden's passkeys open the keys with the PRF
@@ -55,7 +55,7 @@ vault_passkey_frame :: proc(app: ^App) {
 	options, _, ok := vault.vault_passkey_take(v)
 	if !ok { return }
 	origin_text := vault.web_vault_url(v.settings)
-	u, parsed := url.parse(origin_text, allocator = context.temp_allocator)
+	u, parsed   := url.parse(origin_text, allocator = context.temp_allocator)
 	if origin_text == "" || !parsed {
 		vault.vault_passkey_failed(v, "The web vault's address is not known: set vault.server.url.")
 		return
@@ -63,7 +63,7 @@ vault_passkey_frame :: proc(app: ^App) {
 	cer := webauthn.ceremony_make(.Get)
 	if cer == nil { vault.vault_passkey_failed(v, "Out of memory."); return }
 	caller := webauthn.caller_of(url.origin_of(u, webauthn.ceremony_allocator(cer)), true, webauthn.ceremony_allocator(cer))
-	st := webauthn.prepare_get(cer, options, caller, &app.page_settings.authn)
+	st     := webauthn.prepare_get(cer, options, caller, &app.page_settings.authn)
 	if st.error != .None {
 		vault.vault_passkey_failed(v, st.message)
 		webauthn.ceremony_destroy(cer)
@@ -81,11 +81,11 @@ vault_passkey_frame :: proc(app: ^App) {
 	op^ = {app = app, c = cer, platform = pl}
 	s.passkey_op = op
 	op.thread = host.thread_start(proc(data: rawptr) {
-		op := (^Vault_Passkey_Op)(data)
-		webauthn.run(op.c, op.platform)
-		op.done.store(true, .Release)
-		host.post(&op.app.loop, passkey_finished, op.app)
-	}, op, name = "wren-vault-passkey")
+			op := (^Vault_Passkey_Op)(data)
+			webauthn.run(op.c, op.platform)
+			op.done.store(true, .Release)
+			host.post(&op.app.loop, passkey_finished, op.app)
+		}, op, name = "wren-vault-passkey")
 	if op.thread == nil {
 		op.c.status = webauthn.fail(.Not_Allowed, "The passkey request could not start.")
 		op.done.store(true, .Release)
@@ -109,9 +109,11 @@ vault_passkey_destroy :: proc(app: ^App) {
 	webauthn.cancel(op.platform, &op.c.cancel, .Abort)
 	grace_ms := app.page_settings.authn.cancel_grace_ms
 	deadline := time.monotonic_now()
+
 	for !host.thread_finished(op.thread) && time.duration_milliseconds(time.monotonic_since(deadline)) < f64(grace_ms) {
 		threads.sleep(page.WEBAUTHN_SHUTDOWN_POLL)
 	}
+
 	app.vault.passkey_op = nil
 	if !host.thread_finished(op.thread) { return }
 	host.thread_join(op.thread)
@@ -131,10 +133,10 @@ passkey_finished :: proc(data: rawptr) {
 		if app.vault.passkey_op == op { app.vault.passkey_op = nil }
 		memory.free(op, base.process_allocator())
 	}
-	v := &app.vault.v
+	v  := &app.vault.v
 	st := op.c.status
 	if st.error != .None {
-		vault.vault_passkey_failed(v, st.error == .Abort ? "The passkey request was cancelled." : st.message)
+		vault.vault_passkey_failed(v, st.error == .Abort ?"The passkey request was cancelled.": st.message)
 		return
 	}
 	r := &op.c.result
@@ -142,13 +144,13 @@ passkey_finished :: proc(data: rawptr) {
 		vault.vault_passkey_failed(v, "This passkey cannot open the vault: it gave no PRF output (it must be one made for logging in to Bitwarden).")
 		return
 	}
-	a := vault.Passkey_Assertion{
+	a := vault.Passkey_Assertion {
 		credential_id      = webauthn.base64url_encode(r.raw_id, context.temp_allocator),
 		authenticator_data = webauthn.base64url_encode(r.authenticator_data, context.temp_allocator),
 		client_data_json   = webauthn.base64url_encode(r.client_data_json, context.temp_allocator),
-		signature          = webauthn.base64url_encode(r.signature, context.temp_allocator),
-		user_handle        = r.has_user_handle ? webauthn.base64url_encode(r.user_handle, context.temp_allocator) : "",
-		prf                = webauthn.base64url_encode(r.ext.prf_results.first, context.temp_allocator),
+		signature   = webauthn.base64url_encode(r.signature, context.temp_allocator),
+		user_handle = r.has_user_handle ?webauthn.base64url_encode(r.user_handle, context.temp_allocator): "",
+		prf         = webauthn.base64url_encode(r.ext.prf_results.first, context.temp_allocator),
 	}
 	vault.vault_passkey_done(v, a)
 	// (the PRF output and its text are secrets: gone from this process once the helper has them)

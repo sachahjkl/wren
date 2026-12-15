@@ -33,14 +33,16 @@ time :: #import "std:temporal"
 @(private = "file")
 reasons :: proc(s: ^e2e.Session) -> string {
 	b := strings.builder_make(0, context.temp_allocator)
+
 	for r in e2e.stats(s).loop.reasons { fmt.write(&b, "\n  {:.0f} ms: {}, {}", r.at_ms, r.causes, r.by) }
+
 	return strings.to_string(&b)
 }
 
 @(private = "file")
 draws_nothing :: proc(t: ^testing.T, url: string, prefs: []string = nil, loc := #caller_location) {
 	eff_prefs := prefs
-	if eff_prefs == nil { eff_prefs = []string{STATUS_WINDOW_PREF} }
+	if eff_prefs == nil { eff_prefs = []string { STATUS_WINDOW_PREF } }
 	s := e2e.start(t, {url = url, prefs = eff_prefs}, loc = loc)
 	e2e.wait_idle(s)
 	e2e.wait_at_rest(s)
@@ -65,7 +67,7 @@ a_timer_that_changes_nothing_draws_nothing_at_rest :: proc(t: ^testing.T) {
 	s := e2e.start(t, {dpi = e2e.DPI_ONE, url = e2e.url(e2e.test_server(t), "/site/remote/idle-timer.htm"), prefs = {STATUS_WINDOW_PREF}})
 	e2e.wait_idle(s)
 	e2e.wait_at_rest(s)
-	ticks := e2e.eval_f64(s, "window.ticks")
+	ticks  := e2e.eval_f64(s, "window.ticks")
 	before := e2e.stats(s).loop.frames
 	e2e.rest_turns(s, REST_TURNS)
 	frames := e2e.stats(s).loop.frames - before
@@ -95,10 +97,12 @@ caret_draws_its_own_pixels :: proc(t: ^testing.T, hidden: bool = false, software
 	e2e.rest_until_frames(s, first.frames + MOVING_FRAMES)
 	last := e2e.stats(s).loop
 	testing.expectf(t, last.causes[.Asked] - first.causes[.Asked] == last.frames - first.frames, "only the caret asks: {} of {}:{}", last.causes[.Asked] - first.causes[.Asked], last.frames - first.frames, reasons(s))
-	watched_from := first.reasons[len(first.reasons) - 1].at_ms   // (what the loop keeps goes back before the watch)
+	watched_from := first.reasons[len(first.reasons) - 1].at_ms // (what the loop keeps goes back before the watch)
+
 	for r in last.reasons {
 		if r.at_ms > watched_from && r.causes != "wake, no frame" { testing.expectf(t, strings.contains(r.by, "forms_shell.fm"), "who drew: {}, {}", r.causes, r.by) }
 	}
+
 	_, _, region, whole, partial := render.damage_stats(&s.app.r)
 	testing.expectf(t, partial && region * 100 < whole * CARET_PERCENT_OF_THE_WINDOW, "the caret's pixels alone: {} of {} ({})", region, whole, partial)
 	testing.expect_value(t, render.damage_verify_differences(&s.app.r), 0)
@@ -115,14 +119,14 @@ caret_draws_its_own_pixels :: proc(t: ^testing.T, hidden: bool = false, software
 the_address_bars_caret_draws_at_its_flips :: proc(t: ^testing.T) {
 	s := e2e.start(t, {url = "about:blank", prefs = {STATUS_WINDOW_PREF, NO_STATUS_BAR}})
 	e2e.wait_idle(s)
-	e2e.wait_at_rest(s)   // (what a start still has to draw is not the caret's)
+	e2e.wait_at_rest(s) // (what a start still has to draw is not the caret's)
 	e2e.address_bar_open(s)
 	e2e.wait_at_rest(s, moving_ok = true)
-	began := time.monotonic_now()
+	began  := time.monotonic_now()
 	before := e2e.stats(s).loop.frames
 	e2e.rest_turns(s, REST_TURNS)
 	frames := e2e.stats(s).loop.frames - before
-	flips := (int(time.duration_milliseconds(time.monotonic_since(began))) + INTERFACE_CARET_FLIP_MS - 1) / INTERFACE_CARET_FLIP_MS   // (what began counts: 2.1 s holds a fourth flip)
+	flips  := (int(time.duration_milliseconds(time.monotonic_since(began))) + INTERFACE_CARET_FLIP_MS - 1) / INTERFACE_CARET_FLIP_MS // (what began counts: 2.1 s holds a fourth flip)
 	testing.expectf(t, frames <= flips + 1, "{} frames for {} flips:{}", frames, flips, reasons(s))
 }
 
@@ -140,7 +144,7 @@ a_running_animation_draws :: proc(t: ^testing.T) {
 // An animation nobody can see asks for no frame of its own. Under display: none it does not run at all (CSS Animations 1: the style timeline ends it,
 // style/anim_seen_test.odin); far below the fold it ticks at style.animations.unseen_tick_ms (style.Seen_Probe, page/animations_seen.odin), past the turns watched
 // here, and its events (one iteration a minute) too: a frame among them would be a frame for it.
-@(private = "file") UNSEEN_PREFS :: []string{STATUS_WINDOW_PREF, "style.animations.unseen_tick_ms=10000"}
+@(private = "file") UNSEEN_PREFS :: []string {STATUS_WINDOW_PREF, "style.animations.unseen_tick_ms=10000"}
 @(private = "file") SPIN_STYLE :: `<style>@keyframes spin { from { transform: rotate(0deg) } to { transform: rotate(360deg) } } .spin { width: 40px; height: 40px; background: #06c; animation: spin 60s linear infinite } body { margin: 0 }</style>`
 @(private = "file") HIDDEN_SPINNER_PAGE :: `<!doctype html><meta charset="utf-8"><title>hidden spinner</title>` + SPIN_STYLE + `<p>A page.</p><div style="display: none"><div class="spin"></div></div>`
 @(private = "file") SPINNER_BELOW_PAGE :: `<!doctype html><meta charset="utf-8"><title>spinner below</title>` + SPIN_STYLE + `<p>A page.</p><div style="height: 20000px"></div><div class="spin" id="s"></div>`
@@ -181,32 +185,32 @@ an_animation_of_a_size_far_below_the_fold_draws :: proc(t: ^testing.T) {
 // indicators' rate, not at every refresh, and the page's look at what it waits for (js_load.odin poll_schedule, every 16 ms) draws nothing: frames against the time
 // gone by (a slow machine makes fewer, never more), a turn of the indicators and the status bar's numbers falling to rest after it. (Before: 87 frames in 1.1 s.)
 @(private = "file") LOADING_FPS :: 4
-@(private = "file") FRAMES_A_TURN :: 2   // (the turn's, the status bar's)
-@(private = "file") FRAMES_ASKED_BEFORE :: 4   // (what the navigation's last steps asked for before the watch: an input asks for 4)
-@(private = "file") LOADING_PREFS :: []string{STATUS_WINDOW_PREF, "browser.tabs.spinner_fps=4"}
+@(private = "file") FRAMES_A_TURN :: 2 // (the turn's, the status bar's)
+@(private = "file") FRAMES_ASKED_BEFORE :: 4 // (what the navigation's last steps asked for before the watch: an input asks for 4)
+@(private = "file") LOADING_PREFS :: []string {STATUS_WINDOW_PREF, "browser.tabs.spinner_fps=4"}
 @(private = "file") SHEET_GATE :: "loading-bar-sheet"
 
 @(private = "file")
 held_for_its_sheet :: proc(s: ^e2e.Session) -> bool {
 	context = s.ctx
-	t := browser.current_tab(s.app)
+	t      := browser.current_tab(s.app)
 	return t != nil && t.page != nil && browser.tab_loading(t)
 }
 
 @(test)
 the_loading_bar_moves_at_the_loading_indicators_rate :: proc(t: ^testing.T) {
 	server := e2e.test_server(t)
-	sheet := e2e.url(server, fmt.temp("/firstpaint/f/slow.css?gate={}", SHEET_GATE))
-	url := e2e.file_page(e2e.temp_folder(t), "held.html", fmt.temp(`<!doctype html><meta charset="utf-8"><title>held</title><link rel="stylesheet" href="{}"><p>Held for its sheet.</p>`, sheet))
-	s := e2e.start(t, {url = "about:blank", prefs = LOADING_PREFS})
+	sheet  := e2e.url(server, fmt.temp("/firstpaint/f/slow.css?gate={}", SHEET_GATE))
+	url    := e2e.file_page(e2e.temp_folder(t), "held.html", fmt.temp(`<!doctype html><meta charset="utf-8"><title>held</title><link rel="stylesheet" href="{}"><p>Held for its sheet.</p>`, sheet))
+	s      := e2e.start(t, {url = "about:blank", prefs = LOADING_PREFS})
 	e2e.wait_idle(s)
 	e2e.navigate_begin(s, url)
 	e2e.wait_until(s, held_for_its_sheet, "the document, held for its sheet")
-	began := time.monotonic_now()
+	began  := time.monotonic_now()
 	before := e2e.stats(s).loop.frames
 	e2e.rest_turns(s, REST_TURNS)
 	frames := e2e.stats(s).loop.frames - before
-	turns := (int(time.duration_milliseconds(time.monotonic_since(began))) * LOADING_FPS + 999) / 1000
+	turns  := (int(time.duration_milliseconds(time.monotonic_since(began))) * LOADING_FPS + 999) / 1000
 	testing.expect(t, held_for_its_sheet(s), "still held")
 	testing.expectf(t, frames <= FRAMES_A_TURN * turns + FRAMES_ASKED_BEFORE, "{} frames for {} turns of the bar:{}", frames, turns, reasons(s))
 	e2e.open_gate(server, SHEET_GATE)

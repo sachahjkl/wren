@@ -43,17 +43,17 @@ i18n :: #import "trame:i18n"
 #import "std:os"
 
 Row_State :: struct {
-	tokens:     ui.Token_Field,
-	token_text: string, // owns the labels borrowed by token_items
+	tokens:      ui.Token_Field,
+	token_text:  string, // owns the labels borrowed by token_items
 	token_items: collections.Array(ui.Token_Item),
-	field:      ui.Line_Edit,
-	synced:     string,     // the text the field was last synchronised with (owned)
-	has_synced: bool,       // synced holds a real value (distinguishes unsynced from empty string "")
-	error:      string,     // owned, shown under the row after a rejected edit
-	focused:    bool,       // the editor had keyboard focus in the previous frame
-	editor:     ui.Key,     // the editor's box (last frame), for keyboard activation
-	want_focus: bool,       // give the editor the focus at the next build
-	expanded:   bool,       // the details are open
+	field:       ui.Line_Edit,
+	synced:      string, // the text the field was last synchronised with (owned)
+	has_synced:  bool, // synced holds a real value (distinguishes unsynced from empty string "")
+	error:       string, // owned, shown under the row after a rejected edit
+	focused:     bool, // the editor had keyboard focus in the previous frame
+	editor:      ui.Key, // the editor's box (last frame), for keyboard activation
+	want_focus:  bool, // give the editor the focus at the next build
+	expanded:    bool, // the details are open
 }
 
 Config_Row_Kind :: enum u8 { Header, Pref, Desktop, Engines }
@@ -61,18 +61,18 @@ Config_Row_Kind :: enum u8 { Header, Pref, Desktop, Engines }
 // A row of the list: a group header, a preference, the desktop integration or the search engines' list.
 Config_Row :: struct {
 	kind:  Config_Row_Kind,
-	ref:   config.Ref,   // Pref
-	name:  string,       // the preference's name, or the group's (the registry's strings)
+	ref:   config.Ref, // Pref
+	name:  string, // the preference's name, or the group's (the registry's strings)
 	group: string,
-	count: int,          // Header: the preferences it holds for the current search and filter
+	count: int, // Header: the preferences it holds for the current search and filter
 }
 
 // A category of the sidebar.
 Config_Cat :: struct {
-	name:     string,   // the registry's string
-	total:    int,      // its preferences
-	modified: int,      // of which not at their default
-	shown:    int,      // of which the search and the "modified only" filter keep
+	name:     string, // the registry's string
+	total:    int, // its preferences
+	modified: int, // of which not at their default
+	shown:    int, // of which the search and the "modified only" filter keep
 }
 
 // The name of the desktop integration's row (search, labels): it has no preference of its own.
@@ -81,40 +81,41 @@ CONFIG_DESKTOP_ROW :: "browser.desktop_integration"
 Config_View :: struct {
 	search:        ui.Line_Edit,
 	modified_only: bool,
-	category:      string,              // the category shown ("" = all), owned
-	show_keys:     bool,                // the keyboard help is shown
-	narrow:        bool,                // too narrow for the sidebar: the categories are a choice in the header
-	stacked:       bool,                // too narrow for the editor column: each editor goes under its text
-	text_w:        f32,                 // the text column's width when capped (a wide window: the values stay near the titles); 0: what is left
-	editor_w:      f32,                 // the editor column's width
-	rows:          collections.Map(string, ^Row_State),
-	list:          ui.Virtual_List,
-	cat_list:      ui.List_State,
-	focus_search:  bool,
-	focus_list:    bool,
-	collapsed:     collections.Map(string, bool),     // folded groups (owned keys)
-	serial:        u64,                 // bumped when something that changes a row's height changes (an error, a fold)
+	category:      string, // the category shown ("" = all), owned
+	show_keys:     bool, // the keyboard help is shown
+	narrow:        bool, // too narrow for the sidebar: the categories are a choice in the header
+	stacked:       bool, // too narrow for the editor column: each editor goes under its text
+	text_w:        f32, // the text column's width when capped (a wide window: the values stay near the titles); 0: what is left
+	editor_w:      f32, // the editor column's width
+	rows:         collections.Map(string, ^Row_State),
+	list:         ui.Virtual_List,
+	cat_list:     ui.List_State,
+	focus_search: bool,
+	focus_list:   bool,
+	collapsed:    collections.Map(string, bool), // folded groups (owned keys)
+	serial:       u64, // bumped when something that changes a row's height changes (an error, a fold)
 	// the rows, worked out again only when what they depend on changes (model_key)
-	model:         collections.Array(Config_Row),
-	ids:           collections.Array(u64),        // identities for the list's height cache: name, source, error, details
-	labels:        collections.Array(string),     // the rows' titles (owned): what they show, type-ahead, screen readers
-	selectable:    collections.Array(bool),
-	cats:          collections.Array(Config_Cat),
-	shown:         int,                 // preferences the search and filter keep, over all categories
-	modified:      int,                 // preferences not at their default
-	desktop_row:   int,                 // index of the desktop row in `model` (-1: none)
-	engines_row:   int,                 // index of the search engines' row in `model` (-1: none)
-	engines:       Engines_Editor,      // its editor (search_engines_ui.odin)
-	model_query:   string,              // owned
-	model_key:     [6]u64,              // prefs version, entries, serial, modified_only, category, desktop row
-	model_valid:   bool,
-	started:       bool,                // the view was built once (no active row before the user picks one)
-	editing:       string,              // preference name whose text/number field currently holds focus (owned)
-	editing_seen:  bool,                // editing row was built and still focused in the current frame
+	model:       collections.Array(Config_Row),
+	ids:         collections.Array(u64), // identities for the list's height cache: name, source, error, details
+	labels:      collections.Array(string), // the rows' titles (owned): what they show, type-ahead, screen readers
+	selectable:  collections.Array(bool),
+	cats:        collections.Array(Config_Cat),
+	shown:       int, // preferences the search and filter keep, over all categories
+	modified:    int, // preferences not at their default
+	desktop_row: int, // index of the desktop row in `model` (-1: none)
+	engines_row: int, // index of the search engines' row in `model` (-1: none)
+	engines:     Engines_Editor, // its editor (search_engines_ui.odin)
+	model_query: string, // owned
+	model_key:   [6]u64, // prefs version, entries, serial, modified_only, category, desktop row
+	model_valid: bool,
+	started:     bool, // the view was built once (no active row before the user picks one)
+	editing:     string, // preference name whose text/number field currently holds focus (owned)
+	editing_seen: bool, // editing row was built and still focused in the current frame
 }
 
 config_view_destroy :: proc(v: ^Config_View) {
 	ui.line_edit_destroy(&v.search)
+
 	for entry in v.rows.entries {
 		if entry.state != .Occupied { continue }
 		r := entry.value
@@ -127,14 +128,19 @@ config_view_destroy :: proc(v: ^Config_View) {
 		memory.free(r, context.allocator)
 		memory.free(entry.key, context.allocator)
 	}
+
 	collections.destroy(&v.rows)
 	ui.vlist_destroy(&v.list)
 	ui.list_state_destroy(&v.cat_list)
+
 	for _me1 in v.collapsed.entries { if _me1.state != .Occupied do continue; k := _me1.key; memory.free(k, context.allocator) }
+
 	collections.destroy(&v.collapsed)
 	collections.destroy(&v.model)
 	collections.destroy(&v.ids)
+
 	for s in collections.to_slice(&v.labels) { memory.free(s, context.allocator) }
+
 	collections.destroy(&v.labels)
 	collections.destroy(&v.selectable)
 	collections.destroy(&v.cats)
@@ -178,11 +184,11 @@ range_text :: proc(d: config.Def) -> string {
 // The facts of the details: "Default 30000 ms  ·  0 ms to 3600000 ms  ·  a time: 300 ms, 1.5 s, 2 min, 1 d".
 @(private)
 facts_line :: proc(prefs: ^config.Prefs, r: config.Ref, e: ^config.Entry) -> string {
-	d := e.def
+	d     := e.def
 	parts := collections.array_make(string, 0, context.temp_allocator)
 	collections.append(&parts, fmt.temp(i18n.tr("Default {}"), shown_value(d, d.default)))
 	if d.bounded { collections.append(&parts, range_text(d)) }
-	if len(d.choices) > 0 { collections.append(&parts, (strings.concatenate([]string{i18n.tr("one of "), (strings.join(d.choices, ", ", context.temp_allocator) or_else "")}, context.temp_allocator) or_else "")) }
+	if len(d.choices) > 0 { collections.append(&parts, (strings.concatenate([]string { i18n.tr("one of "), (strings.join(d.choices, ", ", context.temp_allocator) or_else "") }, context.temp_allocator) or_else "")) }
 	// a size or a time takes its unit's suffixes ("4 MiB", "1.5 s"): say so, with examples
 	if config.is_measure(d.value_kind) && config.value_hint(d) != "" { collections.append(&parts, config.value_hint(d)) }
 	if d.restart { collections.append(&parts, i18n.tr("takes effect at the next start")) }
@@ -200,14 +206,16 @@ CFG_HASH_SEED :: u64(0xcbf29ce484222325)
 @(private = "file")
 cfg_hash :: proc(h: u64, s: string) -> u64 {
 	h := h
-	for c in transmute([]u8)s { h = (h ~ u64(c)) * 0x100000001b3 }
+
+	for c in transmute([]u8) s { h = (h ~ u64(c)) * 0x100000001b3 }
+
 	return h
 }
 
 // The desktop integration as the search sees it.
 @(private = "file")
 desktop_search_def :: proc() -> config.Def {
-	return {name = CONFIG_DESKTOP_ROW, kind = .Bool,   // title: "Desktop integration"
+	return {name = CONFIG_DESKTOP_ROW, kind = .Bool, // title: "Desktop integration"
 		description = "Integrate the browser with the desktop: Start menu, default apps, default browser, Windows, Setup."}
 }
 
@@ -215,36 +223,42 @@ desktop_search_def :: proc() -> config.Def {
 // registry changed). `with_desktop`: the platform has a desktop integration (a row of the Browser category).
 @(private)
 config_model :: proc(v: ^Config_View, prefs: ^config.Prefs, query: string, with_desktop: bool) {
-	key := [6]u64{prefs.version, u64(prefs.entries.count), v.serial, u64(v.modified_only), cfg_hash(CFG_HASH_SEED, v.category), u64(with_desktop)}
+	key := [6]u64 {prefs.version, u64(prefs.entries.count), v.serial, u64(v.modified_only), cfg_hash(CFG_HASH_SEED, v.category), u64(with_desktop)}
 	if v.model_valid && key == v.model_key && query == v.model_query { return }
 	v.model_valid, v.model_key = true, key
 	memory.free(v.model_query, context.allocator)
 	v.model_query = (strings.clone(query, context.allocator) or_else "")
 	collections.clear(&v.model); collections.clear(&v.ids); collections.clear(&v.selectable); collections.clear(&v.cats)
+
 	for s in collections.to_slice(&v.labels) { memory.free(s, context.allocator) }
+
 	collections.clear(&v.labels)
 	v.shown, v.modified, v.desktop_row, v.engines_row = 0, 0, -1, -1
 
 	// by category, then name
-	Item :: struct { cat, name: string, index: int }   // index -1: the desktop row, -2: the search engines' row
+	Item :: struct { cat, name: string, index: int } // index -1: the desktop row, -2: the search engines' row
 	items := collections.array_make(Item, prefs.entries.count + 2, context.temp_allocator)
-	for e, i in collections.to_slice(&prefs.entries) { collections.append(&items, Item{config_category(e.def.name), e.def.name, i}) }
-	if with_desktop { collections.append(&items, Item{"browser", "", -1}) }   // (first of its category)
-	if config.ref_of(prefs, SEARCH_ENGINE_PREF) != config.NO_REF { collections.append(&items, Item{config_category(SEARCH_ENGINE_PREF), "", -2}) }
-	slice.sort_by(collections.to_slice(&items), proc(a, b: Item) -> bool { return a.cat != b.cat ? a.cat < b.cat : a.name < b.name })
+
+	for e, i in collections.to_slice(&prefs.entries) { collections.append(&items, Item { config_category(e.def.name), e.def.name, i }) }
+
+	if with_desktop { collections.append(&items, Item { "browser", "", -1 }) } // (first of its category)
+	if config.ref_of(prefs, SEARCH_ENGINE_PREF) != config.NO_REF { collections.append(&items, Item { config_category(SEARCH_ENGINE_PREF), "", -2 }) }
+	slice.sort_by(collections.to_slice(&items), proc(a, b: Item) -> bool { return a.cat != b.cat ?a.cat < b.cat: a.name < b.name })
 
 	// titles two preferences of a category share once their unit word is dropped: those keep it
 	same := collections.map_make(string, int, items.count, context.temp_allocator)
+
 	for it in collections.to_slice(&items) {
-		if it.index >= 0 { _mk_0 := ((strings.concatenate([]string{it.cat, "\x00", config_title(prefs.entries.data[it.index].def, it.cat)}, context.temp_allocator) or_else "")); _ = collections.set(&same, _mk_0, (collections.get(&same, _mk_0) or_else {}) + (1)) }
+		if it.index >= 0 { _mk_0 := ((strings.concatenate([]string { it.cat, "\x00", config_title(prefs.entries.data[it.index].def, it.cat) }, context.temp_allocator) or_else "")); _ = collections.set(&same, _mk_0, (collections.get(&same, _mk_0) or_else {}) + (1)) }
 	}
 
 	filtering := query != "" || v.modified_only
-	group := ""
-	header := -1
-	folded := false
+	group     := ""
+	header    := -1
+	folded    := false
+
 	for it in collections.to_slice(&items) {
-		if v.cats.count == 0 || v.cats.data[v.cats.count - 1].name != it.cat { collections.append(&v.cats, Config_Cat{name = it.cat}) }
+		if v.cats.count == 0 || v.cats.data[v.cats.count - 1].name != it.cat { collections.append(&v.cats, Config_Cat { name = it.cat }) }
 		c := &v.cats.data[v.cats.count - 1]
 		r := config.Ref(it.index)
 		def: config.Def
@@ -252,21 +266,21 @@ config_model :: proc(v: ^Config_View, prefs: ^config.Prefs, query: string, with_
 		if it.index >= 0 {
 			e := config.entry(prefs, r)
 			def, changed = e.def, e.source != .Default
-			c.total += 1
+			c.total     += 1
 			if changed { c.modified += 1; v.modified += 1 }
 			if v.modified_only && !changed { continue }
 		} else {
-			def = it.index == -1 ? desktop_search_def() : engines_search_def()
+			def = it.index == -1 ?desktop_search_def(): engines_search_def()
 			if v.modified_only { continue }
 		}
 		if !config.matches(prefs, def, query) { continue }
 		if it.index >= 0 { c.shown += 1; v.shown += 1 }
 		if v.category != "" && it.cat != v.category { continue }
 		if v.category == "" && (header < 0 || it.cat != group) {
-			group = it.cat
+			group  = it.cat
 			folded = !filtering && (collections.get(&v.collapsed, group) or_else {})
 			header = v.model.count
-			collections.append(&v.model, Config_Row{kind = .Header, name = group, group = group})
+			collections.append(&v.model, Config_Row {kind = .Header, name = group, group = group})
 			collections.append(&v.ids, cfg_hash(CFG_HASH_SEED, "\x00group:") ~ cfg_hash(0x84222325cbf29ce4, group))
 			collections.append(&v.labels, config_category_title(group, context.allocator))
 			collections.append(&v.selectable, true)
@@ -275,21 +289,21 @@ config_model :: proc(v: ^Config_View, prefs: ^config.Prefs, query: string, with_
 		if folded { continue }
 		if it.index == -2 {
 			v.engines_row = v.model.count
-			collections.append(&v.model, Config_Row{kind = .Engines, name = CONFIG_ENGINES_ROW, group = it.cat})
-			collections.append(&v.ids, 0)   // config_page: from the list and the editor's state, at every frame
+			collections.append(&v.model, Config_Row {kind = .Engines, name = CONFIG_ENGINES_ROW, group = it.cat})
+			collections.append(&v.ids, 0) // config_page: from the list and the editor's state, at every frame
 			collections.append(&v.labels, config_title(def, it.cat, context.allocator))
 			collections.append(&v.selectable, true)
 			continue
 		}
 		if it.index < 0 {
 			v.desktop_row = v.model.count
-			collections.append(&v.model, Config_Row{kind = .Desktop, name = CONFIG_DESKTOP_ROW, group = it.cat})
-			collections.append(&v.ids, 0)   // config_page: from the row's note, at every frame
+			collections.append(&v.model, Config_Row {kind = .Desktop, name = CONFIG_DESKTOP_ROW, group = it.cat})
+			collections.append(&v.ids, 0) // config_page: from the row's note, at every frame
 			collections.append(&v.labels, config_title(def, it.cat, context.allocator))
 			collections.append(&v.selectable, true)
 			continue
 		}
-		collections.append(&v.model, Config_Row{kind = .Pref, ref = r, name = it.name, group = it.cat})
+		collections.append(&v.model, Config_Row {kind = .Pref, ref = r, name = it.name, group = it.cat})
 		// what changes the row's height: its flags (source), an error shown under it, its details
 		id := cfg_hash(CFG_HASH_SEED, it.name) ~ (u64(config.entry(prefs, r).source) << 56)
 		if st, ok := collections.get(&v.rows, it.name); ok {
@@ -298,7 +312,7 @@ config_model :: proc(v: ^Config_View, prefs: ^config.Prefs, query: string, with_
 			if st.tokens.overflow || st.tokens.error_text.count > 0 { id = cfg_hash(id, "\x00token-error") }
 		}
 		collections.append(&v.ids, id)
-		shared := (collections.get(&same, (strings.concatenate([]string{it.cat, "\x00", config_title(def, it.cat)}, context.temp_allocator) or_else "")) or_else {}) > 1
+		shared := (collections.get(&same, (strings.concatenate([]string {it.cat, "\x00", config_title(def, it.cat)}, context.temp_allocator) or_else "")) or_else {}) > 1
 		collections.append(&v.labels, config_title(def, it.cat, context.allocator, keep_unit = shared))
 		collections.append(&v.selectable, true)
 	}
@@ -327,8 +341,8 @@ config_category_title :: proc(category: string, allocator: Allocator = context.t
 config_title :: proc(def: config.Def, category: string, allocator: Allocator = context.temp_allocator, keep_unit: bool = false) -> string {
 	if def.title != "" { return (strings.clone(def.title, allocator) or_else "") }
 	rest := def.name
-	if i := strings.index_string(rest, (strings.concatenate([]string{category, "."}, context.temp_allocator) or_else "")); i >= 0 { rest = rest[i + len(category) + 1:] }
-	flat := def
+	if i := strings.index_string(rest, (strings.concatenate([]string { category, "." }, context.temp_allocator) or_else "")); i >= 0 { rest = rest[i + len(category) + 1:] }
+	flat        := def
 	flat.name, _ = strings.replace_all(rest, ".", "_", context.temp_allocator)
 	return config.title_of(flat, allocator, keep_unit)
 }
@@ -346,10 +360,10 @@ config_set_category :: proc(v: ^Config_View, category: string) {
 // Builds the page. `prefs` is the registry; changes go through `config.set_from_string` so every observer runs.
 config_page :: proc(app: ^App, v: ^Config_View, prefs: ^config.Prefs) {
 	v.editing_seen = false
-	with_desktop := desktop_available()
-	query := (strings.to_lower(strings.trim_space(ui.line_edit_string(&v.search)), context.temp_allocator) or_else "")
+	with_desktop  := desktop_available()
+	query         := (strings.to_lower(strings.trim_space(ui.line_edit_string(&v.search)), context.temp_allocator) or_else "")
 	if !v.started { v.started = true; v.list.sel = -1 }
-	if query != v.model_query { ui.list_select(&v.list.list, -1); ui.vlist_scroll_to(&v.list, 0) }   // another search: from the top
+	if query != v.model_query { ui.list_select(&v.list.list, -1); ui.vlist_scroll_to(&v.list, 0) } // another search: from the top
 	config_model(v, prefs, query, with_desktop)
 	if v.desktop_row >= 0 {
 		desktop_status_poll(app)
@@ -359,17 +373,17 @@ config_page :: proc(app: ^App, v: ^Config_View, prefs: ^config.Prefs) {
 	if v.engines_row >= 0 { v.ids.data[v.engines_row] = engines_row_id(app, &v.engines) }
 
 	// the layout follows the page's width (last frame's: the same unless the window was resized)
-	em := ui.font_size()
+	em         := ui.font_size()
 	page_w: f32 = 0
 	if b := ui.prev_box("###config_page"); b != nil { page_w = b.size.x }
-	v.narrow = page_w > 0 && page_w < em * SIDEBAR_FROM_EM
-	list_w := page_w - (v.narrow ? 0 : em * SIDEBAR_EM)
-	v.stacked = page_w > 0 && list_w < em * STACK_BELOW_EM
-	v.editor_w = em * (v.narrow ? EDITOR_NARROW_EM : EDITOR_EM)
-	text_room := list_w - em * (LEAD_EM + ui.ITEM_GAP + 2.4 + 0.6 + 1.2) - (v.stacked ? 0 : v.editor_w)
-	v.text_w = page_w > 0 && text_room > em * TEXT_MAX_EM ? em * TEXT_MAX_EM : 0
+	v.narrow   = page_w > 0 && page_w < em * SIDEBAR_FROM_EM
+	list_w    := page_w - (v.narrow ?0: em * SIDEBAR_EM)
+	v.stacked  = page_w > 0 && list_w < em * STACK_BELOW_EM
+	v.editor_w = em * (v.narrow ?EDITOR_NARROW_EM: EDITOR_EM)
+	text_room := list_w - em * (LEAD_EM + ui.ITEM_GAP + 2.4 + 0.6 + 1.2) - (v.stacked ?0: v.editor_w)
+	v.text_w   = page_w > 0 && text_room > em * TEXT_MAX_EM ?em * TEXT_MAX_EM: 0
 
-	if ui.style({width = ui.fill(), height = ui.fill()}) {
+	if ui.style({ width = ui.fill(), height = ui.fill() }) {
 		ui.next({axis = .Y})
 		page := ui.build_box({.Draw_Background}, "###config_page")
 		if ui.parent(page) {
@@ -394,31 +408,33 @@ config_page :: proc(app: ^App, v: ^Config_View, prefs: ^config.Prefs) {
 @(private = "file")
 config_header :: proc(v: ^Config_View) {
 	em := ui.font_size()
-	ui.space(ui.SPACE_2)   // (the header's top: no role names it)
+	ui.space(ui.SPACE_2) // (the header's top: no role names it)
 	ui.next({width = ui.fill(), height = ui.px(ui.dense(em * 2.4))})
 	if ui.row(.Center, {}, "###cfg_head") {
 		ui.space(ui.PAGE_MARGIN)
-		if !v.narrow {   // (narrow: the tab says it)
+		if !v.narrow { // (narrow: the tab says it)
 			ui.next({width = ui.text_size(0), height = ui.pct(1), font_size = em * 1.25, text_pad = 0})
 			ui.label(i18n.tr("Configuration###cfg_title"))
 			ui.space(ui.ITEM_GAP)
 		} else {
 			// no room for the sidebar: its categories as a choice
-			items := (memory.make_slice(string, v.cats.count + 1, context.temp_allocator) or_else nil)
+			items   := (memory.make_slice(string, v.cats.count + 1, context.temp_allocator) or_else nil)
 			items[0] = fmt.temp(i18n.tr("All ({})"), v.shown)
-			sel := 0
+			sel     := 0
+
 			for c, i in collections.to_slice(&v.cats) {
 				items[i + 1] = fmt.temp("{} ({})", config_category_title(c.name), c.shown)
 				if c.name == v.category { sel = i + 1 }
 			}
+
 			ui.next({width = ui.px(em * 11), height = ui.px(ui.dense(em * 2))})
 			ui.a11y({name = i18n.tr("Category")})
-			if ui.dropdown("###cfg_cat_choice", items, &sel) { config_set_category(v, sel == 0 ? "" : v.cats.data[sel - 1].name) }
+			if ui.dropdown("###cfg_cat_choice", items, &sel) { config_set_category(v, sel == 0 ?"": v.cats.data[sel - 1].name) }
 			ui.space(ui.CONTROL_GAP)
 		}
 		ui.next({width = ui.fill(), height = ui.px(ui.dense(em * 2))})
 		ui.a11y({name = i18n.tr("Search the preferences"), shortcut = "Ctrl+F"})
-		sres := ui.line_edit("###cfg_search", &v.search, {placeholder = v.narrow ? i18n.tr("Search (Ctrl+F)") : i18n.tr("Search by title, name or description (Ctrl+F)")})
+		sres := ui.line_edit("###cfg_search", &v.search, {placeholder = v.narrow ?i18n.tr("Search (Ctrl+F)"): i18n.tr("Search by title, name or description (Ctrl+F)")})
 		if v.focus_search { v.focus_search = false; ui.set_focus(sres.box.key); ui.line_edit_select_all(&v.search) }
 		if sres.focused && (ui.key_press(.Down) || sres.committed) { v.focus_list = true }
 		ui.space(ui.CONTROL_GAP)
@@ -426,7 +442,7 @@ config_header :: proc(v: ^Config_View) {
 		ui.checkbox("###cfg_modified", i18n.tr("Modified only"), &v.modified_only)
 		ui.space(ui.CONTROL_GAP)
 		ui.next({width = ui.text_size(em * 0.8), height = ui.px(ui.dense(em * 1.8))})
-		if ui.tags(v.show_keys ? "selected" : "ghost_button") {
+		if ui.tags(v.show_keys ?"selected": "ghost_button") {
 			keys := ui.button("cfg_keys", i18n.tr("Shortcuts"))
 			tip(keys, i18n.tr("Show the keyboard shortcuts of this page"))
 			if keys.clicked { v.show_keys = !v.show_keys }
@@ -445,7 +461,7 @@ config_header :: proc(v: ^Config_View) {
 		}
 		ui.space(ui.LINE_GAP)
 	}
-	ui.space(ui.SPACE_2)   // (the header's bottom, as its top)
+	ui.space(ui.SPACE_2) // (the header's bottom, as its top)
 }
 
 // The categories: "All", then each one, with its count for the search (and the modified ones in the accent's colour).
@@ -454,7 +470,9 @@ config_sidebar :: proc(v: ^Config_View) {
 	em := ui.font_size()
 	// the active row is the category shown (a click or the keys move it, and that shows it)
 	want := 0
+
 	for c, i in collections.to_slice(&v.cats) { if c.name == v.category { want = i + 1 } }
+
 	if !v.cat_list.focused || v.cat_list.sel < 0 { v.cat_list.sel = want }
 	// a margin on the left (the lit row does not touch the window's edge) and, in the list, one on the right for the scroll bar
 	// (the lit row does not go under it)
@@ -467,12 +485,14 @@ config_sidebar :: proc(v: ^Config_View) {
 			// (the sidebar's insets are bare steps: no role names them, spacing.md)
 			ui.space(ui.SPACE_2)
 			cat_item(v, 0, i18n.tr("All"), v.shown, v.modified, false)
+
 			for c, i in collections.to_slice(&v.cats) { cat_item(v, i + 1, config_category_title(c.name), c.shown, c.modified, c.shown == 0) }
+
 			ui.space(ui.SPACE_2)
 		}
 	}
 	if v.cat_list.changed && v.cat_list.sel >= 0 {
-		config_set_category(v, v.cat_list.sel == 0 ? "" : v.cats.data[v.cat_list.sel - 1].name)
+		config_set_category(v, v.cat_list.sel == 0 ?"": v.cats.data[v.cat_list.sel - 1].name)
 	}
 	// to the list at once: the keys that follow in this frame are the list's
 	if v.cat_list.activated || (v.cat_list.focused && ui.key_press(.Right)) {
@@ -513,10 +533,10 @@ cat_item :: proc(v: ^Config_View, i: int, title: string, shown, modified: int, e
 // same width (CAT_PILL_EM), its number centred.
 @(private = "file")
 modified_badge :: proc(text: string) {
-	em := ui.font_size()
+	em     := ui.font_size()
 	accent := ui.color("accent")
 	ui.next({width = ui.px(em * CAT_PILL_EM), height = ui.px(ui.dense(em * 1.25)), font_size = em * 0.78, radius = em * 0.62,
-		text_pad = 0, text_align = .Center, fg = accent, bg = ui.tuned(draw.Color{accent.r, accent.g, accent.b, 0.20})})
+			text_pad = 0, text_align = .Center, fg = accent, bg = ui.tuned(draw.Color {accent.r, accent.g, accent.b, 0.20})})
 	ui.build_box({.Draw_Text, .Draw_Background, .No_Text_Trunc}, text)
 }
 
@@ -527,20 +547,22 @@ config_list :: proc(app: ^App, v: ^Config_View, prefs: ^config.Prefs) {
 	ui.a11y({name = i18n.tr("Preferences")})
 	if rows, ok := ui.vlist("###cfg_list", &v.list, collections.to_slice(&v.ids), collections.to_slice(&v.labels), collections.to_slice(&v.selectable)); ok {
 		if v.focus_list { v.focus_list = false; ui.set_focus(v.list.key); if v.list.sel < 0 { ui.list_select(&v.list.list, 0) } }
-		for i in rows.first ..< rows.last {
+
+		for i in rows.first..<rows.last {
 			row := v.model.data[i]
 			switch row.kind {
-			case .Header:  group_header(v, i, row)
-			case .Pref:    config_row(app, v, prefs, row.ref, config.entry(prefs, row.ref), i)
+			case .Header: group_header(v, i, row)
+			case .Pref: config_row(app, v, prefs, row.ref, config.entry(prefs, row.ref), i)
 			case .Desktop: desktop_row(app, v, i)
 			case .Engines: engines_row(app, v, i)
 			}
 		}
+
 		if v.model.count == 0 {
 			ui.next({width = ui.fill(), height = ui.px(ui.dense(em * 4))})
 			if ui.tags("weak") {
-				if ui.style({text_align = .Center}) {
-					text := v.modified_only && v.model_query == "" ? i18n.tr("No preference is modified.###cfg_none") : i18n.tr("No preference matches.###cfg_none")
+				if ui.style({ text_align = .Center }) {
+					text := v.modified_only && v.model_query == "" ?i18n.tr("No preference is modified.###cfg_none"): i18n.tr("No preference matches.###cfg_none")
 					if v.category != "" && v.shown > 0 {
 						text = fmt.temp(i18n.tr("Nothing in {}; {} in the other categories.###cfg_none"), config_category_title(v.category), v.shown)
 					}
@@ -552,7 +574,7 @@ config_list :: proc(app: ^App, v: ^Config_View, prefs: ^config.Prefs) {
 				if ui.row(.Center) {
 					ui.spacer(ui.fill())
 					// (the words keep their ###: the translation's key)
-					if ui.button("cfg_all", i18n.tr("Show all categories"), lucide.LIST, {intent = .Primary}).clicked { config_set_category(v, "") }
+					if ui.button("cfg_all", i18n.tr("Show all categories"), lucide.LIST, { intent = .Primary }).clicked { config_set_category(v, "") }
 					ui.spacer(ui.fill())
 				}
 			}
@@ -579,18 +601,18 @@ toggle_details :: proc(v: ^Config_View, name: string, open: bool) {
 	st := row_for(v, name)
 	if st.expanded == open { return }
 	st.expanded = open
-	v.serial += 1
+	v.serial   += 1
 }
 
 @(private = "file")
 group_header :: proc(v: ^Config_View, index: int, r: Config_Row) {
-	em := ui.font_size()
+	em     := ui.font_size()
 	folded := (collections.get(&v.collapsed, r.group) or_else {}) && v.model_query == "" && !v.modified_only
 	ui.next({height = ui.px(ui.dense(em * 2.4))})
 	row := ui.list_row(&v.list.list, index, v.labels.data[index])
 	if ui.parent(row.box) {
 		ui.spacer(ui.px(em * 0.5))
-		if ui.tags("weak") { ui.icon(folded ? lucide.ARROW_RIGHT : lucide.CHEVRON_DOWN, em * 1.4) }
+		if ui.tags("weak") { ui.icon(folded ?lucide.ARROW_RIGHT: lucide.CHEVRON_DOWN, em * 1.4) }
 		ui.space(ui.ICON_GAP)
 		ui.next({width = ui.text_size(0), height = ui.pct(1), text_pad = 0, font_size = em * 1.08})
 		ui.label(fmt.temp("{}###grp_{}", v.labels.data[index], r.group))
@@ -606,11 +628,12 @@ group_header :: proc(v: ^Config_View, index: int, r: Config_Row) {
 // What the keyboard does on the active row (after the list took the moves).
 @(private = "file")
 config_list_keys :: proc(app: ^App, v: ^Config_View, prefs: ^config.Prefs) {
-	if (v.list.focused || v.cat_list.focused) && ui.key_press(.F, {.Ctrl}) { v.focus_search = true }
+	if (v.list.focused || v.cat_list.focused) && ui.key_press(.F, { .Ctrl }) { v.focus_search = true }
 	if v.list.focused {
-		if ui.key_press(.Left, {.Ctrl}) { for r in collections.to_slice(&v.model) { if r.kind == .Header { toggle_group(v, r.group, true) } } }
-		if ui.key_press(.Right, {.Ctrl}) {
+		if ui.key_press(.Left, { .Ctrl }) { for r in collections.to_slice(&v.model) { if r.kind == .Header { toggle_group(v, r.group, true) } } }
+		if ui.key_press(.Right, { .Ctrl }) {
 			for _me0 in v.collapsed.entries { if _me0.state != .Occupied do continue; k := _me0.key; memory.free(k, context.allocator) }
+
 			collections.clear(&v.collapsed)
 			v.model_valid = false
 		}
@@ -636,17 +659,17 @@ config_list_keys :: proc(app: ^App, v: ^Config_View, prefs: ^config.Prefs) {
 	case .Pref:
 	}
 	name := row.name
-	st := row_for(v, name)
+	st   := row_for(v, name)
 	if v.list.focused && ui.key_press(.Right) { toggle_details(v, name, true) }
 	if v.list.focused && ui.key_press(.Left) {
 		if st.expanded { toggle_details(v, name, false) } else { config_to_header(v, sel) }
 		return
 	}
-	e := config.entry(prefs, row.ref)
+	e      := config.entry(prefs, row.ref)
 	locked := e.source == .Policy || e.source == .Command_Line
 	if v.list.activated && !locked {
 		if e.def.kind == .Bool {
-			config_apply(v, prefs, st, name, e.value.b ? "false" : "true")
+			config_apply(v, prefs, st, name, e.value.b ?"false": "true")
 		} else {
 			st.want_focus = true
 		}
@@ -675,35 +698,35 @@ config_apply :: proc(v: ^Config_View, prefs: ^config.Prefs, st: ^Row_State, name
 		case .Not_A_Choice: msg = fmt.temp("{}: {}", msg, (strings.join(d.choices, ", ", context.temp_allocator) or_else ""))
 		}
 	}
-	st.error = err == .None ? "" : (strings.clone(msg, context.allocator) or_else "")
+	st.error = err == .None ?"": (strings.clone(msg, context.allocator) or_else "")
 	if had || st.error != "" { v.serial += 1 }
 }
 
 @(private = "file")
 row_unsync :: proc(st: ^Row_State) {
 	memory.free(st.synced, context.allocator)
-	st.synced = ""
+	st.synced     = ""
 	st.has_synced = false
 }
 
 @(private = "file")
 editing_clear :: proc(v: ^Config_View) {
 	memory.free(v.editing, context.allocator)
-	v.editing = ""
+	v.editing      = ""
 	v.editing_seen = false
 }
 
 // Commits any active about:config text or number edit (blur, scroll-out, filter/category change, tab leave, quit).
 config_commit_active :: proc(v: ^Config_View, prefs: ^config.Prefs) {
 	if v.editing == "" { return }
-	name := v.editing
+	name     := v.editing
 	v.editing = ""
 	v.editing_seen = false
 	defer memory.free(name, context.allocator)
 	st, ok := collections.get(&v.rows, name)
 	if !ok { return }
 	st.focused = false
-	r := config.ref_of(prefs, name)
+	r         := config.ref_of(prefs, name)
 	if r == config.NO_REF { return }
 	e := config.entry(prefs, r)
 	if e.source == .Policy || e.source == .Command_Line { return }
@@ -779,9 +802,9 @@ LEAD_EM :: 1.6
 
 @(private)
 config_row :: proc(app: ^App, v: ^Config_View, prefs: ^config.Prefs, r: config.Ref, e: ^config.Entry, index: int) {
-	em := ui.font_size()
-	name := e.def.name
-	st := row_for(v, name)
+	em    := ui.font_size()
+	name  := e.def.name
+	st    := row_for(v, name)
 	title := v.labels.data[index]
 	summary, more := config.summary_of(i18n.tr(e.def.description))
 
@@ -800,7 +823,7 @@ config_row :: proc(app: ^App, v: ^Config_View, prefs: ^config.Prefs, r: config.R
 			ui.custom(fmt.temp("###dot_{}", name), dot_draw, c)
 		}
 	}
-	ui.next({width = v.text_w > 0 ? ui.px(v.text_w) : ui.fill(), height = ui.children_sum()})
+	ui.next({width = v.text_w > 0 ?ui.px(v.text_w): ui.fill(), height = ui.children_sum()})
 	if ui.column() {
 		ui.space(ui.ROW_PAD)
 		ui.next({width = ui.fill(), height = ui.px(ui.dense(em * 1.6))})
@@ -818,9 +841,9 @@ config_row :: proc(app: ^App, v: ^Config_View, prefs: ^config.Prefs, r: config.R
 		if ui.row(.Center) {
 			if ui.tags("weak") {
 				ui.next({width = ui.text_size(0), height = ui.pct(1), text_pad = 0, font_size = em * 0.84, font = ui.mono_font()})
-				kb := ui.build_box({.Clickable, .Draw_Text, .No_Text_Trunc}, fmt.temp("{}###k_{}", name, name))
+				kb       := ui.build_box({.Clickable, .Draw_Text, .No_Text_Trunc}, fmt.temp("{}###k_{}", name, name))
 				kb.cursor = .Hand
-				ks := ui.signal(kb)
+				ks       := ui.signal(kb)
 				tip(ks, i18n.tr("Copy the name"))
 				if ks.clicked { clip_set(name); announce(app, .Info, fmt.temp(i18n.tr("Copied {}"), name)) }
 				if e.source != .Default {
@@ -858,7 +881,7 @@ config_row :: proc(app: ^App, v: ^Config_View, prefs: ^config.Prefs, r: config.R
 		}
 		ui.space(ui.ROW_PAD)
 	}
-	ui.space(ui.ITEM_GAP)   // (text_room counts it)
+	ui.space(ui.ITEM_GAP) // (text_room counts it)
 
 	// the editor column (Tab stops of the active row only: the list is one Tab stop)
 	if ui.tab_stops(index == v.list.sel) {
@@ -875,8 +898,8 @@ config_row :: proc(app: ^App, v: ^Config_View, prefs: ^config.Prefs, r: config.R
 		if ui.column(.Center) {
 			ui.space(ui.ROW_PAD)
 			ui.next({width = ui.px(em * 1.9), height = ui.px(ui.dense(em * 1.9)), radius = em * CHROME_BUTTON_RADIUS})
-			ds := ui.button(fmt.temp("###x_{}", name), icon = st.expanded ? lucide.CHEVRON_UP : lucide.CHEVRON_DOWN)
-			tip(ds, st.expanded ? i18n.tr("Hide the details (Left)") : i18n.tr("Show the details (Right)"))
+			ds := ui.button(fmt.temp("###x_{}", name), icon = st.expanded ?lucide.CHEVRON_UP: lucide.CHEVRON_DOWN)
+			tip(ds, st.expanded ?i18n.tr("Hide the details (Left)"): i18n.tr("Show the details (Right)"))
 			if ds.clicked { toggle_details(v, name, !st.expanded) }
 		}
 		ui.spacer(ui.px(em * 0.6))
@@ -903,22 +926,23 @@ config_status_tokens :: proc(v: ^Config_View, prefs: ^config.Prefs, st: ^Row_Sta
 		collections.clear(&st.token_items)
 		memory.free(st.token_text, context.allocator)
 		st.token_text = strings.clone(current, context.allocator) or_else ""
-		rest := st.token_text
+		rest         := st.token_text
+
 		for part in strings.split_iterator(&rest, ",") {
 			text := strings.trim_space(part)
-			if text != "" { collections.append(&st.token_items, ui.Token_Item{u64(st.token_items.count + 1), text}) }
+			if text != "" { collections.append(&st.token_items, ui.Token_Item { u64(st.token_items.count + 1), text }) }
 		}
 	}
 	st.editor = ui.key_from_string(ui.key_from_string(ui.parent_box().key, id), "###draft")
 	if st.want_focus && !locked { st.want_focus = false; ui.set_focus(st.editor) }
-	active := ui.focus_key() == st.editor
+	active    := ui.focus_key() == st.editor
 	had_error := f.overflow || f.error_text.count > 0
-	items := collections.to_slice(&st.token_items)
+	items     := collections.to_slice(&st.token_items)
 	result := ui.token_field(id, f, items, {
-		name = title, remove_label = i18n.tr("Remove"),
-		overflow_label = i18n.tr("Enter up to 128 values and 8192 bytes at a time"),
-		validate = name == "browser.status_bar.items" ? validate_status_item : validate_status_metric,
-	})
+			name = title, remove_label = i18n.tr("Remove"),
+			overflow_label = i18n.tr("Enter up to 128 values and 8192 bytes at a time"),
+			validate       = name == "browser.status_bar.items" ?validate_status_item: validate_status_metric,
+		})
 	if locked { return }
 	if active && ui.focus_key() == 0 && !f.composing {
 		ui.token_field_destroy(f)
@@ -927,12 +951,15 @@ config_status_tokens :: proc(v: ^Config_View, prefs: ^config.Prefs, st: ^Row_Sta
 	if had_error != (f.overflow || f.error_text.count > 0) { v.serial += 1 }
 	if result.remove == 0 && len(result.candidates) == 0 { return }
 	parts := collections.array_make(string, len(items) + len(result.candidates), context.temp_allocator)
+
 	for item in items {
 		if item.id != result.remove { collections.append(&parts, item.text) }
 	}
+
 	for candidate in result.candidates {
 		if candidate.reason == "" { collections.append(&parts, candidate.text) }
 	}
+
 	if result.remove == 0 && parts.count == len(items) { return }
 	value, err := strings.join(collections.to_slice(&parts), ",", context.temp_allocator)
 	if err != nil { return }
@@ -943,12 +970,12 @@ config_status_tokens :: proc(v: ^Config_View, prefs: ^config.Prefs, st: ^Row_Sta
 // parent gives.
 @(private = "file")
 config_editor :: proc(app: ^App, v: ^Config_View, prefs: ^config.Prefs, r: config.Ref, e: ^config.Entry, st: ^Row_State, title: string) {
-	em := ui.font_size()
-	name := e.def.name
+	em     := ui.font_size()
+	name   := e.def.name
 	locked := e.source == .Policy || e.source == .Command_Line
-	id := fmt.temp("###cfg_{}", name)
+	id     := fmt.temp("###cfg_{}", name)
 	tokens := !st.expanded && (name == "browser.status_bar.items" || name == "browser.status_bar.metrics")
-	ui.next({width = ui.fill(), height = tokens ? ui.children_sum() : ui.px(ui.dense(em * 2.1))})
+	ui.next({width = ui.fill(), height = tokens ?ui.children_sum(): ui.px(ui.dense(em * 2.1))})
 	if ui.row(.Center) {
 		if ui.disabled(locked) {
 			ui.a11y({name = title})
@@ -957,9 +984,9 @@ config_editor :: proc(app: ^App, v: ^Config_View, prefs: ^config.Prefs, r: confi
 				val := e.value.b
 				ui.next({width = ui.px(em * 3.4), height = ui.px(ui.dense(em * 2))})
 				toggle_id := fmt.temp("{}###b", id)
-				changed := ui.toggle(toggle_id, "", &val)
-				st.editor = ui.prev_box(toggle_id).key
-				if changed { config_apply(v, prefs, st, name, val ? "true" : "false") }
+				changed   := ui.toggle(toggle_id, "", &val)
+				st.editor  = ui.prev_box(toggle_id).key
+				if changed { config_apply(v, prefs, st, name, val ?"true": "false") }
 				ui.spacer(ui.fill())
 			case .String:
 				if tokens {
@@ -971,7 +998,9 @@ config_editor :: proc(app: ^App, v: ^Config_View, prefs: ^config.Prefs, r: confi
 				if name == SEARCH_ENGINE_PREF { items, values = engines_choices(app) }
 				if len(items) > 0 {
 					sel := 0
+
 					for c, i in values { if c == e.value.s { sel = i } }
+
 					if name == SEARCH_ENGINE_PREF { sel = max(search_default_index(app), 0) }
 					ui.next({width = ui.fill(), height = ui.px(ui.dense(em * 2))})
 					dd_id := fmt.temp("{}###dd", id)
@@ -989,12 +1018,12 @@ config_editor :: proc(app: ^App, v: ^Config_View, prefs: ^config.Prefs, r: confi
 				if (!st.has_synced || st.synced != current) && !st.focused {
 					ui.line_edit_set(&st.field, current)
 					memory.free(st.synced, context.allocator)
-					st.synced = (strings.clone(current, context.allocator) or_else "")
+					st.synced     = (strings.clone(current, context.allocator) or_else "")
 					st.has_synced = true
 				}
 				number := e.def.kind != .String
-				ui.next({width = number ? ui.px(em * 9) : ui.fill(), height = ui.px(ui.dense(em * 2))})
-				res := ui.line_edit(fmt.temp("{}###e", id), &st.field)
+				ui.next({width = number ?ui.px(em * 9): ui.fill(), height = ui.px(ui.dense(em * 2))})
+				res      := ui.line_edit(fmt.temp("{}###e", id), &st.field)
 				st.editor = res.box.key
 				if st.want_focus { st.want_focus = false; ui.set_focus(res.box.key); ui.line_edit_select_all(&st.field) }
 				was_focused := st.focused
@@ -1003,7 +1032,7 @@ config_editor :: proc(app: ^App, v: ^Config_View, prefs: ^config.Prefs, r: confi
 					config_apply(v, prefs, st, name, ui.line_edit_string(&st.field))
 					if v.editing == name { editing_clear(v) }
 					row_unsync(st)
-					st.focused = false
+					st.focused   = false
 					v.focus_list = true
 				case res.cancelled:
 					if v.editing == name { editing_clear(v) }
@@ -1018,7 +1047,7 @@ config_editor :: proc(app: ^App, v: ^Config_View, prefs: ^config.Prefs, r: confi
 						v.editing = (strings.clone(name, context.allocator) or_else "")
 					}
 					v.editing_seen = true
-					st.focused = true
+					st.focused     = true
 				case was_focused:
 					if v.editing == name { config_commit_active(v, prefs) } else { st.focused = false }
 				case:
@@ -1049,12 +1078,12 @@ config_editor :: proc(app: ^App, v: ^Config_View, prefs: ^config.Prefs, r: confi
 // The desktop integration's row: its title, what it touches, its state and buttons; the switch in the editor column.
 @(private = "file")
 desktop_row :: proc(app: ^App, v: ^Config_View, index: int) {
-	em := ui.font_size()
+	em  := ui.font_size()
 	row := ui.list_row(&v.list.list, index, v.labels.data[index])
 	ui.push_parent(row.box)
 	defer ui.pop_parent()
 	ui.spacer(ui.px(em * LEAD_EM))
-	ui.next({width = v.text_w > 0 ? ui.px(v.text_w) : ui.fill(), height = ui.children_sum()})
+	ui.next({width = v.text_w > 0 ?ui.px(v.text_w): ui.fill(), height = ui.children_sum()})
 	if ui.column() {
 		ui.space(ui.ROW_PAD)
 		ui.next({width = ui.fill(), height = ui.px(ui.dense(em * 1.6))})

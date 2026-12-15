@@ -39,7 +39,7 @@ the_art_page_says_that_a_painting_is_on_its_way :: proc(t: ^testing.T) {
 	testing.expect(t, strings.contains(html, "Fetching a painting"), "and its sentence")
 	// after a failure it says it tries again instead (the spinner is not shown for good)
 	app.art.fails = 1
-	html2 := art_page_html(app, nil, true)
+	html2        := art_page_html(app, nil, true)
 	testing.expect(t, !strings.contains(html2, `<div class="art-loading">`), "no spinner after a failure")
 	testing.expect(t, strings.contains(html2, "Trying again"), "it says it tries again")
 }
@@ -48,13 +48,13 @@ the_art_page_says_that_a_painting_is_on_its_way :: proc(t: ^testing.T) {
 // going through the text of the page.
 @(test)
 the_art_page_loads_the_painting_from_its_file :: proc(t: ^testing.T) {
-	app := test_app(t)
-	it := Art_Item{file = "C:/profile/it's/painting.jpg", width = 2000, height = 1000}
+	app  := test_app(t)
+	it   := Art_Item {file = "C:/profile/it's/painting.jpg", width = 2000, height = 1000}
 	html := art_page_html(app, &it, true)
 	testing.expect(t, !strings.contains(html, "data:"), "no data: URL")
 	testing.expect(t, strings.contains(html, "url('file:///C:/profile/it%27s/painting.jpg')"), "the file's address, its quote encoded")
-	testing.expect_value(t, strings.count(html, "file:///"), 1)   // where it fills the window
-	testing.expect_value(t, strings.count(art_page_html(app, &it, false), "file:///"), 2)   // with the blurred fill behind it
+	testing.expect_value(t, strings.count(html, "file:///"), 1) // where it fills the window
+	testing.expect_value(t, strings.count(art_page_html(app, &it, false), "file:///"), 2) // with the blurred fill behind it
 }
 
 // The source's bytes stay when there is nothing to gain: no reduction and a small file, or a JPEG that would be no smaller. Otherwise the
@@ -66,14 +66,16 @@ a_painting_is_encoded_again_only_for_a_gain :: proc(t: ^testing.T) {
 	SHORT :: 300
 	QUALITY :: f32(0.8)
 	rgba := (memory.make_slice(u8, int(W * H * 4), context.temp_allocator) or_else nil)
-	for i in 0 ..< W * H { rgba[i * 4], rgba[i * 4 + 1], rgba[i * 4 + 2], rgba[i * 4 + 3] = u8(i * 7), u8(i / W), u8(i * 13), 255 }
+
+	for i in 0..<W * H { rgba[i * 4], rgba[i * 4 + 1], rgba[i * 4 + 2], rgba[i * 4 + 3] = u8(i * 7), u8(i / W), u8(i * 13), 255 }
+
 	source, ok := images.encode_rgba(rgba, W, H, .Jpeg, 1, false, context.temp_allocator)
 	testing.expect(t, ok, "the source is encoded")
 
 	small, _, err := images.decode_now(source, art_decode_options(images.LIMITS_DEFAULT, SHORT))
 	testing.expect_value(t, err, images.Error.None)
 	defer images.image_destroy(small)
-	testing.expect_value(t, small.height, SHORT)   // (the shorter side)
+	testing.expect_value(t, small.height, SHORT) // (the shorter side)
 	testing.expect(t, small.reduced, "decoded at the smaller size")
 	out := art_reencoded(source, small, QUALITY, context.temp_allocator)
 	testing.expect(t, out != nil && len(out) < len(source), "a reduced painting is encoded, smaller")
@@ -94,20 +96,22 @@ a_painting_is_encoded_again_only_for_a_gain :: proc(t: ^testing.T) {
 @(test)
 pacing_budget_follows_the_rate :: proc(t: ^testing.T) {
 	test_app(t)
-	for hz in ([5]f64{60, 120, 144, 180, 240}) {
+
+	for hz in ([5]f64 { 60, 120, 144, 180, 240 }) {
 		period := 1000 / platform.cadence_target_rate(hz, 0, 0)
 		testing.expectf(t, abs(period - 1000 / hz) < 1e-9, "{} Hz: budget {}", hz, period)
 		// simulated on a 180 Hz monitor: the budget is the simulated rate's
 		testing.expectf(t, abs(1000 / platform.cadence_target_rate(180, hz, 0) - 1000 / hz) < 1e-9, "{} Hz simulated", hz)
 	}
+
 	period := f32(1000 / platform.cadence_target_rate(180, 0, 0))
 	testing.expect(t, abs(period - 5.5556) < 1e-3, "180 Hz: 5.56 ms")
 	// the status bar's budget: its own preference, else the frame period; thresholds in budgets
-	s := Hud_Settings{warn_budgets = 1, bad_budgets = 2}
+	s         := Hud_Settings {warn_budgets = 1, bad_budgets = 2}
 	b, w, bad := hud_thresholds(s, period)
 	testing.expect(t, abs(b - 5.5556) < 1e-3 && abs(w - 5.5556) < 1e-3 && abs(bad - 11.111) < 1e-3, "thresholds in budgets")
 	s.budget, s.bad = 10, 25
-	b, w, bad = hud_thresholds(s, period)
+	b, w, bad       = hud_thresholds(s, period)
 	testing.expect(t, b == 10 && w == 10 && bad == 25, "explicit values win")
 }
 
@@ -117,7 +121,7 @@ pacing_target_rate_preference :: proc(t: ^testing.T) {
 	testing.expect_value(t, parse_target_hz("auto"), 0)
 	testing.expect_value(t, parse_target_hz(" 144 "), 144)
 	testing.expect_value(t, parse_target_hz("59.94Hz"), 59.94)
-	testing.expect_value(t, parse_target_hz("5"), 10)               // clamped
+	testing.expect_value(t, parse_target_hz("5"), 10) // clamped
 	testing.expect_value(t, parse_target_hz("-3"), 0)
 }
 
@@ -135,7 +139,8 @@ the_frame_rate_is_the_standard_setting :: proc(t: ^testing.T) {
 	testing.expect(t, s.rate == "60" && s.target_hz == 60 && !s.uncapped)
 	testing.expect_value(t, config.set_from_string(&p, FRAME_RATE_PREF, FRAME_RATE_UNCAPPED, .User), config.Set_Error.None)
 	testing.expect(t, pacer_settings_from_prefs(&p).uncapped)
-	for gone in ([]string{"browser.frame.target_hz", "browser.frame.max_hz", "browser.frame.cap", "browser.frame.cap_custom_hz"}) {
+
+	for gone in ([]string { "browser.frame.target_hz", "browser.frame.max_hz", "browser.frame.cap", "browser.frame.cap_custom_hz" }) {
 		testing.expectf(t, config.ref_of(&p, gone) == config.NO_REF, "{} is gone", gone)
 	}
 }
@@ -149,10 +154,13 @@ retired_frame_preferences_are_ignored :: proc(t: ^testing.T) {
 	defer config.prefs_destroy(&p)
 	register_frame_prefs(&p)
 	before := pacer_settings_from_prefs(&p)
+
 	for name in RETIRED_FRAME_PREFS {
 		for d in FRAME_PREFS { testing.expectf(t, d.name != name, "{} is retired and registered", name) }
-		testing.expect_value(t, config.set_from_string(&p, name, "0", .User), config.Set_Error.Unknown)   // kept, applied to nothing
+
+		testing.expect_value(t, config.set_from_string(&p, name, "0", .User), config.Set_Error.Unknown) // kept, applied to nothing
 	}
+
 	testing.expect(t, pacer_settings_from_prefs(&p) == before, "nothing changes")
 	testing.expect_value(t, config.set_from_string(&p, "browser.frame.variable_refresh", "off", .User), config.Set_Error.None)
 	c := pacer_choices(pacer_settings_from_prefs(&p), true)
@@ -172,17 +180,17 @@ Legacy :: struct { resize_ns, present_ns: i64, slots: platform.Frame_Slots, vari
 @(private = "file")
 legacy_decide :: proc(l: ^Legacy, in_: platform.Cadence_Inputs) -> (at_once, wait_swap_chain: bool, latency: int, wait: i64) {
 	resizing := in_.resized && in_.presented
-	held := !resizing && in_.presented && l.resize_ns != 0 && in_.now_ns - l.resize_ns < 120 * 1_000_000
+	held     := !resizing && in_.presented && l.resize_ns != 0 && in_.now_ns - l.resize_ns < 120 * 1_000_000
 	if in_.resized { l.resize_ns = in_.now_ns }
 	// (the model measures the rest in whole nanoseconds of its slots' period: the browser's float period differs by less than
 	// a nanosecond, which only a wake on that nanosecond could tell)
 	input_frame := in_.input && in_.presented && (in_.idled || f64(in_.now_ns - l.present_ns) > f64(l.slots.period_ns) * 1.5)
-	drag := !resizing && !held && !input_frame && !in_.idled && in_.dragging
-	at_once = resizing || held || input_frame || (drag && l.variable)
-	latency = at_once ? 2 : 1
+	drag        := !resizing && !held && !input_frame && !in_.idled && in_.dragging
+	at_once      = resizing || held || input_frame || (drag && l.variable)
+	latency      = at_once ?2: 1
 	escalated_before := l.slots.escalated
 	wait, _ = platform.frame_slot_wait(&l.slots, in_.now_ns, in_.idled, resizing || input_frame)
-	if held { l.slots.delayed, l.slots.escalated = 0, escalated_before }   // (a burst's frame, an input's answer too)
+	if held { l.slots.delayed, l.slots.escalated = 0, escalated_before } // (a burst's frame, an input's answer too)
 	if resizing { return at_once, false, latency, 0 }
 	wait_swap_chain = in_.presented && !in_.slot_held && !input_frame
 	return
@@ -193,17 +201,19 @@ the_cadence_model_decides_as_the_browser_did :: proc(t: ^testing.T) {
 	test_app(t)
 	r := rand.random_from_seed(7)
 	_odin2fm_rng := (&r)
-	for plan in ([3]platform.Cadence_Plan{platform.cadence_plan({hz = 60.001, max_hz = 180}, {}), platform.cadence_plan({hz = 60, max_hz = 60}, {}), platform.cadence_plan({hz = 180, max_hz = 180}, {tearing = true})}) {
+
+	for plan in ([3]platform.Cadence_Plan { platform.cadence_plan({ hz = 60.001, max_hz = 180 }, {}), platform.cadence_plan({ hz = 60, max_hz = 60 }, {}), platform.cadence_plan({ hz = 180, max_hz = 180 }, { tearing = true }) }) {
 		c: platform.Cadence
 		platform.cadence_adopt(&c, plan)
-		l := Legacy{slots = plan.slots, variable = plan.variable}
-		now := i64(1_000_000_000)
+		l         := Legacy {slots = plan.slots, variable = plan.variable}
+		now       := i64(1_000_000_000)
 		presented := false
 		seen: [platform.Cadence_State]bool
-		for i in 0 ..< 20_000 {
+
+		for i in 0..<20_000 {
 			// a wake 0.1 to 30 ms after the last one, with any mix of what can happen
 			now += i64(int(rand.next_bounded_u64(_odin2fm_rng, u64(30_000)))) * 1000 + 100_000
-			in_ := platform.Cadence_Inputs{
+			in_ := platform.Cadence_Inputs {
 				now_ns = now, idled = int(rand.next_bounded_u64(_odin2fm_rng, u64(6))) == 0, input = int(rand.next_bounded_u64(_odin2fm_rng, u64(2))) == 0, presented = presented,
 				resized = int(rand.next_bounded_u64(_odin2fm_rng, u64(8))) == 0, dragging = int(rand.next_bounded_u64(_odin2fm_rng, u64(3))) == 0, slot_held = int(rand.next_bounded_u64(_odin2fm_rng, u64(4))) == 0,
 			}
@@ -217,36 +227,41 @@ the_cadence_model_decides_as_the_browser_did :: proc(t: ^testing.T) {
 			testing.expect_value(t, platform.cadence_at_once(&c), at_once)
 			// most frames are presented (a few wakes make none)
 			if int(rand.next_bounded_u64(_odin2fm_rng, u64(10))) != 0 {
-				now += i64(int(rand.next_bounded_u64(_odin2fm_rng, u64(3_000)))) * 1000
+				now      += i64(int(rand.next_bounded_u64(_odin2fm_rng, u64(3_000)))) * 1000
 				presented = true
 				platform.cadence_presented(&c, now)
 				l.present_ns = now
 			}
 		}
+
 		for s in platform.Cadence_State { testing.expectf(t, seen[s], "{} never decided", (proc "contextless" (_v: platform.Cadence_State) -> string { #partial switch _v { case .Rest: return "Rest"; case .Continuous: return "Continuous"; case .Drag: return "Drag"; case .Input_Answer: return "Input_Answer"; case .Resize_Step: return "Resize_Step"; case .Resize_Burst: return "Resize_Burst"; }; return "" })(s)) }
 	}
 }
 
 @(test)
 a_displayed_frame_gives_its_drag_sample_the_refresh_it_was_shown_at :: proc(t: ^testing.T) {
-	app := app_make()   // (no window: the pacing is the bare window's)
+	app := app_make() // (no window: the pacing is the bare window's)
 	defer app_free(app)
 	defer drag_probe_reset()
 	drag_probe_reset()
-	for i in 0 ..< 3 { app.drag_probe.ring[i] = {} }
+
+	for i in 0..<3 { app.drag_probe.ring[i] = {} }
+
 	app.pacing.cfg.drag_probe = true
-	for read in ([3]i64{1000, 2000, 3000}) {
+
+	for read in ([3]i64 { 1000, 2000, 3000 }) {
 		pacer_of(app).read_tick = read
 		drag_probe_note(app, 10, 12)
 	}
+
 	drag_probe_displayed(app, {read = time.Monotonic_Instant(2000), shown = time.Monotonic_Instant(9000)})
-	drag_probe_displayed(app, {read = time.Monotonic_Instant(7777), shown = time.Monotonic_Instant(1)})   // a chrome frame of no drag: nothing matches
+	drag_probe_displayed(app, {read = time.Monotonic_Instant(7777), shown = time.Monotonic_Instant(1)}) // a chrome frame of no drag: nothing matches
 	testing.expect_value(t, app.drag_probe.ring[0].shown, 0)
 	testing.expect_value(t, app.drag_probe.ring[1].shown, 9000)
 	testing.expect_value(t, app.drag_probe.ring[2].shown, 0)
 	app.pacing.cfg.drag_probe = false
 	drag_probe_note(app, 1, 1)
-	testing.expect_value(t, app.drag_probe.n, 3)   // off: nothing recorded
+	testing.expect_value(t, app.drag_probe.n, 3) // off: nothing recorded
 }
 
 // page autoscroll test
@@ -256,13 +271,15 @@ autoscroll_goes_faster_only_far_from_the_anchor :: proc(t: ^testing.T) {
 	NEAR_WITHIN :: 0.03
 	TOP_RATIO :: 1.55
 	FAR_AWAY :: 2000
-	before := ui.Autoscroll_Settings{dead_zone = 12, max_speed = 15000, full_dist = 300, doubling = 60}
-	now := before
+	before := ui.Autoscroll_Settings {dead_zone = 12, max_speed = 15000, full_dist = 300, doubling = 60}
+	now    := before
 	now.max_speed, now.full_dist = AUTOSCROLL_TOP_SPEED, AUTOSCROLL_FULL_DISTANCE
-	for off in ([]f32{30, 72, 160, 280}) {
+
+	for off in ([]f32 { 30, 72, 160, 280 }) {
 		a, b := ui.autoscroll_axis_speed(off, before), ui.autoscroll_axis_speed(off, now)
 		testing.expectf(t, abs(b - a) <= a * NEAR_WITHIN, "at {} px: {}, it was {}", off, b, a)
 	}
+
 	top, was := ui.autoscroll_axis_speed(FAR_AWAY, now), ui.autoscroll_axis_speed(FAR_AWAY, before)
 	testing.expectf(t, abs(top / was - TOP_RATIO) < 0.001, "the top: {}, it was {}", top, was)
 }
@@ -275,13 +292,19 @@ autoscroll_goes_as_far_at_any_frame_rate :: proc(t: ^testing.T) {
 	WITHIN :: 1
 	far :: proc(frames: []f32) -> f32 {
 		y: f32
-		for s in frames { y += autoscroll_frame_delta({0, SPEED}, s, SCALE).y }
+
+		for s in frames { y += autoscroll_frame_delta({ 0, SPEED }, s, SCALE).y }
+
 		return y
 	}
 	fast := (memory.make_slice(f32, 180, context.temp_allocator) or_else nil)
+
 	for &s in fast { s = 1.0 / 180 }
+
 	slow := (memory.make_slice(f32, 60, context.temp_allocator) or_else nil)
+
 	for &s in slow { s = 1.0 / 60 }
+
 	want := f32(SPEED * SCALE)
 	testing.expectf(t, abs(far(fast) - want) < WITHIN, "180 frames: {}", far(fast))
 	testing.expectf(t, abs(far(slow) - want) < WITHIN, "60 frames: {}", far(slow))
@@ -312,13 +335,13 @@ fx_open :: proc(f: ^Cursor_Fx, src: string) -> bool {
 	page_fonts_init(&the_app.page_render.fonts, &f.fonts, ui)
 	the_app.page_render.settings = lay.settings_default()
 	f.doc = dom.document_create(nil)
-	html.parse_into(f.doc, f.doc.root, transmute([]byte)src, 2_000_000)
-	f.ss = style.settings_default()
+	html.parse_into(f.doc, f.doc.root, transmute([]byte) src, 2_000_000)
+	f.ss  = style.settings_default()
 	f.eng = style.engine_make(f.ss)
 	style.sync_document_sheets(f.eng, f.doc, "about:test")
 	f.st = style.compute_styles(f.eng, f.doc, {})
-	lay.run(&f.l, lay.Input{doc = f.doc, styled = f.st, settings = &the_app.page_render.settings,
-		text = page_text_api(&the_app.page_render.fonts, &f.m, &f.ss), viewport = {600, 1000}, scale = 1, band_h = 256})
+	lay.run(&f.l, lay.Input {doc = f.doc, styled = f.st, settings = &the_app.page_render.settings,
+			text = page_text_api(&the_app.page_render.fonts, &f.m, &f.ss), viewport = {600, 1000}, scale = 1, band_h = 256})
 	return true
 }
 
@@ -337,10 +360,13 @@ fx_close :: proc(f: ^Cursor_Fx) {
 @(private = "file")
 center_of :: proc(f: ^Cursor_Fx, id: string) -> [2]f32 {
 	h := dom.find_by_id(f.doc, id)
+
 	for it in collections.to_slice(&f.l.items) {
 		if it.node == h && (it.kind == .Box || it.kind == .Control || it.kind == .Replaced) { return (it.rect.min + it.rect.max) * 0.5 }
 	}
+
 	for it in collections.to_slice(&f.l.items) { if it.node == h { return (it.rect.min + it.rect.max) * 0.5 } }
+
 	return {-1, -1}
 }
 
@@ -348,7 +374,9 @@ center_of :: proc(f: ^Cursor_Fx, id: string) -> [2]f32 {
 @(private = "file")
 text_of :: proc(f: ^Cursor_Fx, id: string) -> [2]f32 {
 	h := dom.find_by_id(f.doc, id)
+
 	for it in collections.to_slice(&f.l.items) { if it.node == h && it.kind == .Text { return (it.rect.min + it.rect.max) * 0.5 } }
+
 	return {-1, -1}
 }
 
@@ -422,13 +450,15 @@ page_cursor_resolution :: proc(t: ^testing.T) {
 	; {
 		g := dom.find_by_id(f.doc, "gap")
 		first, second := -1, -1
+
 		for it, i in collections.to_slice(&f.l.items) {
 			if it.node != g || it.kind != .Text { continue }
 			if first < 0 { first = i } else if second < 0 && it.rect.min.y > f.l.items.data[first].rect.max.y { second = i }
 		}
+
 		if first >= 0 && second >= 0 {
 			a, b := f.l.items.data[first].rect, f.l.items.data[second].rect
-			mid := [2]f32{a.min.x + 4, (a.max.y + b.min.y) * 0.5}
+			mid  := [2]f32 {a.min.x + 4, (a.max.y + b.min.y) * 0.5}
 			testing.expectf(t, b.min.y - a.max.y > 4, "a real gap between the lines ({:.1f} -> {:.1f})", a.max.y, b.min.y)
 			expect_at(t, &f, mid, .Text, "between two lines")
 		} else {
@@ -449,21 +479,24 @@ page_cursor_resolution :: proc(t: ^testing.T) {
 		testing.expect(t, ok && src.url == "b.png", "image-set: 1x for a 1 dppx screen")
 	}
 	// the scroll container's bar: the arrow, whatever the CSS says
-	sc := dom.find_by_id(f.doc, "scroller")
+	sc    := dom.find_by_id(f.doc, "scroller")
 	found := false
+
 	for it in collections.to_slice(&f.l.items) {
 		if it.kind == .Scrollbar && it.node == sc {
 			found = true
 			expect_at(t, &f, (it.rect.min + it.rect.max) * 0.5, .Arrow, "over a scroll bar")
 		}
 	}
-	if found { expect_at(t, &f, center_of(&f, "scroller") - {100, 0}, .Help, "the scroll box itself") }
+
+	if found { expect_at(t, &f, center_of(&f, "scroller") - { 100, 0 }, .Help, "the scroll box itself") }
 	_ = base.NIL_HANDLE
 }
 
 @(test)
 page_cursor_keywords :: proc(t: ^testing.T) {
 	test_app(t)
+
 	// every CSS keyword names a cursor of the toolkit with the same name (auto: the arrow until resolved)
 	for k in style.Cursor {
 		c := cursor_of_keyword(k)
@@ -478,15 +511,17 @@ pointer_events_order :: proc(t: ^testing.T) {
 	test_app(t)
 	doc := dom.document_create(nil)
 	defer dom.document_destroy(doc)
-	html.parse_into(doc, doc.root, transmute([]byte)string(`<!doctype html><body><div id=p><span id=a>a</span><span id=b>b</span></div><div id=q>q</div></body>`), 100_000)
+	html.parse_into(doc, doc.root, transmute([]byte) string(`<!doctype html><body><div id=p><span id=a>a</span><span id=b>b</span></div><div id=q>q</div></body>`), 100_000)
 	a, b, p, q := dom.find_by_id(doc, "a"), dom.find_by_id(doc, "b"), dom.find_by_id(doc, "p"), dom.find_by_id(doc, "q")
 	names :: proc(doc: ^dom.Document, plan: []Pointer_Event) -> string {
 		sb := strings.builder_make(0, context.temp_allocator)
+
 		for e in plan {
 			id, _ := dom.get_attribute(doc, e.target, "id")
 			if id == "" { id = dom.get(doc, e.target).name }
 			strings.builder_write_string(&sb, e.type); strings.builder_write_byte(&sb, '@'); strings.builder_write_string(&sb, id); strings.builder_write_byte(&sb, ' ')
 		}
+
 		return strings.trim_space(strings.to_string(&sb))
 	}
 	// still over the same element: a move
@@ -503,11 +538,13 @@ pointer_events_order :: proc(t: ^testing.T) {
 	// out of the page: leaves only, no move
 	out := names(doc, pointer_plan(doc, a, {}))
 	testing.expect_value(t, out, "pointerout@a pointerleave@a pointerleave@p pointerleave@body pointerleave@html mouseout@a mouseleave@a mouseleave@p mouseleave@body mouseleave@html")
+
 	// over and out bubble and may be cancelled; enter and leave do neither
 	for e in pointer_plan(doc, a, b) {
 		bubbling := strings.has_suffix(e.type, "over") || strings.has_suffix(e.type, "out") || strings.has_suffix(e.type, "move")
 		testing.expectf(t, e.bubbles == bubbling && e.cancelable == bubbling, "{}: bubbles {} cancelable {}", e.type, e.bubbles, e.cancelable)
 	}
+
 	_ = p
 }
 
@@ -528,14 +565,16 @@ Paint_Fx :: struct {
 	prefs: config.Prefs,
 }
 
-PAINT_SIZE :: [2]int{256, 128}
+PAINT_SIZE :: [2]int {256, 128}
 
 @(private = "file")
 pf_font :: proc(user: rawptr, families: []string, weight: u16, italic: bool) -> lay.Font { return lay.Font((^Paint_Fx)(user).face) }
+
 @(private = "file")
 pf_width :: proc(user: rawptr, f: lay.Font, size: f32, text: string) -> f32 { return font.text_width(&(^Paint_Fx)(user).fonts, font.Font_Id(f), size, text) }
+
 @(private = "file")
-pf_metrics :: proc(user: rawptr, f: lay.Font, size: f32) -> lay.Font_Metrics { return {ascent = 0.8 * size, descent = 0.2 * size, x_height = 0.5 * size} }
+pf_metrics :: proc(user: rawptr, f: lay.Font, size: f32) -> lay.Font_Metrics { return { ascent = 0.8 * size, descent = 0.2 * size, x_height = 0.5 * size } }
 
 @(private = "file")
 pf_open :: proc(f: ^Paint_Fx, src: string) -> bool {
@@ -549,23 +588,23 @@ pf_open :: proc(f: ^Paint_Fx, src: string) -> bool {
 	f.face, ok = font.load_embedded(&f.fonts, font.FALLBACK_UI_DATA)
 	draw.init(&f.dc, &f.r, &f.fonts)
 	the_app.page_render.settings = lay.settings_from_prefs(&f.prefs)
-	the_app.effects_settings = effects_settings_from_prefs(&f.prefs)
+	the_app.effects_settings     = effects_settings_from_prefs(&f.prefs)
 	f.doc = dom.document_create(nil)
-	html.parse_into(f.doc, f.doc.root, transmute([]byte)src, 2_000_000)
-	ss := style.settings_default()
+	html.parse_into(f.doc, f.doc.root, transmute([]byte) src, 2_000_000)
+	ss   := style.settings_default()
 	f.eng = style.engine_make(ss)
 	style.settings_destroy(&ss)
 	style.sync_document_sheets(f.eng, f.doc, "about:test")
 	f.st = style.compute_styles(f.eng, f.doc, {})
-	lay.run(&f.l, lay.Input{doc = f.doc, styled = f.st, settings = &the_app.page_render.settings,
-		text = lay.Text_Api{user = f, font = pf_font, width = pf_width, metrics = pf_metrics},
-		viewport = {f32(PAINT_SIZE.x), f32(PAINT_SIZE.y)}, scale = 1, band_h = 256})
+	lay.run(&f.l, lay.Input {doc = f.doc, styled = f.st, settings = &the_app.page_render.settings,
+			text = lay.Text_Api {user = f, font = pf_font, width = pf_width, metrics = pf_metrics},
+			viewport = {f32(PAINT_SIZE.x), f32(PAINT_SIZE.y)}, scale = 1, band_h = 256})
 	return ok
 }
 
 @(private = "file")
 pf_close :: proc(f: ^Paint_Fx) {
-	layout_destroy(&f.l)   // with its retained pictures
+	layout_destroy(&f.l) // with its retained pictures
 	style.styled_destroy(f.st)
 	style.engine_destroy(f.eng)
 	dom.document_destroy(f.doc)
@@ -577,7 +616,7 @@ pf_close :: proc(f: ^Paint_Fx) {
 
 @(private = "file")
 pf_paint :: proc(f: ^Paint_Fx, extra: proc(f: ^Paint_Fx) = nil) -> []u8 {
-	size := draw.Vec2{f32(PAINT_SIZE.x), f32(PAINT_SIZE.y)}
+	size := draw.Vec2 {f32(PAINT_SIZE.x), f32(PAINT_SIZE.y)}
 	draw.begin_frame(&f.dc, size)
 	render.frame_begin(&f.r, {1, 1, 1, 1})
 	paint(&f.l, &f.dc, f.doc, {0, 0}, size, 0, {{0, 0}, size})
@@ -627,16 +666,16 @@ srgb_painting_matches_browsers :: proc(t: ^testing.T) {
 
 	// a translucent PNG pixel rgba(255, 0, 0, 128) drawn like images_shell draws decoded images
 	png_tex = render.create_texture_rgba(&f.r, 2, 2)
-	pix := [16]u8{255, 0, 0, 128, 255, 0, 0, 128, 255, 0, 0, 128, 255, 0, 0, 128}
+	pix    := [16]u8 {255, 0, 0, 128, 255, 0, 0, 128, 255, 0, 0, 128, 255, 0, 0, 128}
 	render.update_texture_rgba(&f.r, png_tex, 0, 0, 2, 2, pix[:])
 	defer render.destroy_texture(&f.r, png_tex)
-	img := pf_paint(f, proc(f: ^Paint_Fx) { draw.image(&f.dc, png_tex, {{230, 0}, {256, 40}}) })
+	img := pf_paint(f, proc(f: ^Paint_Fx) { draw.image(&f.dc, png_tex, { { 230, 0 }, { 256, 40 } }) })
 
 	// rgba(0, 0, 0, .5) over white: 128 in every browser
 	testing.expectf(t, pnear(ppx(img, 20, 20), 128, 128, 128, 1), "rgba(0,0,0,.5) on white: {}", fmt.temp("[{}, {}, {}, {}]", ppx(img, 20, 20)[0], ppx(img, 20, 20)[1], ppx(img, 20, 20)[2], ppx(img, 20, 20)[3]))
 	// linear-gradient(red, blue): (128, 0, 128) in the middle (pixels 99 and 100 straddle it)
 	l, r := ppx(img, 99, 20), ppx(img, 100, 20)
-	mid := [4]int{(l[0] + r[0]) / 2, (l[1] + r[1]) / 2, (l[2] + r[2]) / 2, 255}
+	mid  := [4]int {(l[0] + r[0]) / 2, (l[1] + r[1]) / 2, (l[2] + r[2]) / 2, 255}
 	testing.expectf(t, pnear(mid, 128, 0, 128, 2), "linear-gradient(red, blue) middle: {} {}", fmt.temp("[{}, {}, {}, {}]", l[0], l[1], l[2], l[3]), fmt.temp("[{}, {}, {}, {}]", r[0], r[1], r[2], r[3]))
 	// red to transparent: premultiplied interpolation, half red over white in the middle (no grey band)
 	fm := ppx(img, 190, 20)
@@ -645,17 +684,19 @@ srgb_painting_matches_browsers :: proc(t: ^testing.T) {
 	testing.expectf(t, pnear(ppx(img, 20, 70), 128, 128, 128, 1), "opacity .5 white over black: {}", fmt.temp("[{}, {}, {}, {}]", ppx(img, 20, 70)[0], ppx(img, 20, 70)[1], ppx(img, 20, 70)[2], ppx(img, 20, 70)[3]))
 	testing.expectf(t, pnear(ppx(img, 70, 70), 128, 128, 128, 1) && pnear(ppx(img, 55, 70), 128, 128, 128, 1), "opacity group: {} {}", fmt.temp("[{}, {}, {}, {}]", ppx(img, 55, 70)[0], ppx(img, 55, 70)[1], ppx(img, 55, 70)[2], ppx(img, 55, 70)[3]), fmt.temp("[{}, {}, {}, {}]", ppx(img, 70, 70)[0], ppx(img, 70, 70)[1], ppx(img, 70, 70)[2], ppx(img, 70, 70)[3]))
 	// antialiased circle: the ring of partly covered pixels takes the sRGB value of its coverage (128 at 50 %)
-	ring := 0
+	ring  := 0
 	worst := 0
-	for y in 50 ..< 110 {
-		for x in 100 ..< 160 {
-			d := math.sqrt(math.pow(f32(x) + 0.5 - 130, 2) + math.pow(f32(y) + 0.5 - 80, 2))
+
+	for y in 50..<110 {
+		for x in 100..<160 {
+			d   := math.sqrt(math.pow(f32(x) + 0.5 - 130, 2) + math.pow(f32(y) + 0.5 - 80, 2))
 			cov := clamp(30.5 - d, 0, 1)
 			if cov < 0.2 || cov > 0.8 { continue }
 			ring += 1
 			worst = max(worst, abs(ppx(img, x, y)[0] - int(math.round(255 * (1 - cov)))))
 		}
 	}
+
 	testing.expectf(t, ring > 50 && worst <= 16, "circle edge: {} ring pixels, worst {} levels from the sRGB coverage", ring, worst)
 	// the translucent PNG over white: (255, 127, 127) as in Chromium
 	testing.expectf(t, pnear(ppx(img, 243, 20), 255, 127, 127, 1), "PNG rgba(255,0,0,128) on white: {}", fmt.temp("[{}, {}, {}, {}]", ppx(img, 243, 20)[0], ppx(img, 243, 20)[1], ppx(img, 243, 20)[2], ppx(img, 243, 20)[3]))
@@ -679,14 +720,18 @@ registry_well_formed :: proc(t: ^testing.T) {
 	r: Command_Registry
 	commands_build(&r)
 	defer commands_destroy(&r)
-	testing.expect_value(t, r.index.count, r.list.count)   // no name twice (commands_build also asserts it)
+	testing.expect_value(t, r.index.count, r.list.count) // no name twice (commands_build also asserts it)
 	seen := collections.map_make(ui.Chord, string, 0, context.temp_allocator)
+
 	for s in RESERVED_SHORTCUTS { collections.set(&seen, s, "(reserved)") }
+
 	// (Ctrl+K and Ctrl+Shift+P are the toolkit's palette's, in every program: the registry has no line for them)
 	for s in ui.palette_command().keys { collections.set(&seen, s, "the command palette") }
+
 	for c in collections.to_slice(&r.list) {
 		testing.expectf(t, c.id != "" && c.label != "" && c.group != "" && c.run != nil, "command {:q} incomplete", c.id)
 		testing.expectf(t, c.id == base.ascii_lower(c.id) && !strings.contains(c.id, " "), "command name {:q}: dotted, lower case", c.id)
+
 		for s in c.keys {
 			if s.key == .None { continue }
 			other, dup := collections.get(&seen, s)
@@ -694,13 +739,15 @@ registry_well_formed :: proc(t: ^testing.T) {
 			collections.set(&seen, s, c.id)
 		}
 	}
+
 	// what the chrome's menu and the palette name
-	for name in ([]string{"tab.new", "tab.reopen_closed", "tab.close", "nav.back", "nav.forward", "nav.reload", "nav.home", "page.zoom_in",
-		"page.zoom_out", "page.zoom_reset", "page.find", "page.save", "page.view_source", "page.print", "view.status_bar",
-		"view.frame_statistics", "view.title_statistics", "view.console", "view.full_screen", "view.tabs_in_title_bar",
-		"browser.settings", "view.theme.graphite", "view.theme.everforest"}) {
+	for name in ([]string { "tab.new", "tab.reopen_closed", "tab.close", "nav.back", "nav.forward", "nav.reload", "nav.home", "page.zoom_in",
+			"page.zoom_out", "page.zoom_reset", "page.find", "page.save", "page.view_source", "page.print", "view.status_bar",
+			"view.frame_statistics", "view.title_statistics", "view.console", "view.full_screen", "view.tabs_in_title_bar",
+			"browser.settings", "view.theme.graphite", "view.theme.everforest"}) {
 		testing.expectf(t, collections.has(&r.index, name), "no command {:q}", name)
 	}
+
 	testing.expect_value(t, ui.command_shortcut(r.list.data[(collections.get(&r.index, "tab.reopen_closed") or_else {})].spec), "Ctrl+Shift+T")
 	testing.expect_value(t, ui.command_shortcut(r.list.data[(collections.get(&r.index, "page.zoom_in") or_else {})].spec), "Ctrl+=")
 	testing.expect_value(t, ui.command_shortcut(r.list.data[(collections.get(&r.index, "nav.back") or_else {})].spec), "Alt+Left")
@@ -717,7 +764,9 @@ no_command_key_types_text :: proc(t: ^testing.T) {
 	commands_build(&r)
 	defer commands_destroy(&r)
 	specs := (memory.make_slice(ui.Command, r.list.count, context.temp_allocator) or_else nil)
+
 	for c, i in collections.to_slice(&r.list) { specs[i] = c.spec }
+
 	for line in ui.command_typing_keys(specs) { testing.expectf(t, false, "a command's key types text: {}", line) }
 }
 
@@ -725,22 +774,27 @@ no_command_key_types_text :: proc(t: ^testing.T) {
 // state; its keys follow the preferences (vault.fill.shortcut), and the table is made again when they change.
 @(test)
 palette_table_follows_the_registry :: proc(t: ^testing.T) {
-	app := test_app(t)
-	pt := palette_table(app)
+	app  := test_app(t)
+	pt   := palette_table(app)
 	list := commands(app)
 	testing.expect_value(t, len(pt.table), len(pt.rows))
+
 	for c, k in pt.table {
 		cmd := &list[pt.rows[k]]
 		testing.expectf(t, !cmd.hidden, "{} is hidden, and listed", cmd.id)
 		testing.expect_value(t, c.id, cmd.id)
 		testing.expectf(t, c.toggle == (cmd.checked != nil), "{}: a switch is a command with a state", cmd.id)
 	}
+
 	main_menu := command(app, "browser.main_menu")
 	testing.expect(t, main_menu != nil && main_menu.hidden)
+
 	for c in pt.table { testing.expect(t, c.id != "browser.main_menu") }
 
 	fill := -1
+
 	for c, k in pt.table { if c.id == "vault.fill" { fill = k } }
+
 	testing.expect(t, fill >= 0)
 	if fill < 0 { return }
 	made := pt.version
@@ -749,7 +803,7 @@ palette_table_follows_the_registry :: proc(t: ^testing.T) {
 	pt = palette_table(app)
 	testing.expect(t, pt.version != made)
 	testing.expect_value(t, ui.command_shortcut(pt.table[fill]), "Alt+K")
-	app.vault.v.settings.shortcut = "Ctrl+Shift+L"   // (as it was)
+	app.vault.v.settings.shortcut = "Ctrl+Shift+L" // (as it was)
 	vault_shortcut_apply(app)
 	app.vault.v.settings.shortcut = ""
 }
@@ -766,10 +820,12 @@ palette_prefixes_of_wren :: proc(t: ^testing.T) {
 	app_prefs_init(app)
 	wp := &window_own(app).palette
 	palette_start(app, wp)
-	want := []string{"> Commands", "@ Tabs", "/ Pages", ": Settings", "$ Vault"}
-	got := ui.palette_prefixes(&wp.pal)
+	want := []string {"> Commands", "@ Tabs", "/ Pages", ": Settings", "$ Vault"}
+	got  := ui.palette_prefixes(&wp.pal)
 	testing.expect_value(t, len(got), len(want))
+
 	for w, i in want { if i < len(got) { testing.expect_value(t, got[i], w) } }
+
 	// (the Vault's items are never in the plain search, nor in the usage memory)
 	testing.expect(t, !wp.vault.plain && !wp.vault.remember)
 }
@@ -789,20 +845,27 @@ palette_settings_titles :: proc(t: ^testing.T) {
 	settings_lines(app, job)
 	palette_job_work(job)
 	items := job.answer.items
-	at := -1
+	at    := -1
+
 	for it, i in items { if it.id == "vault.enabled" { at = i } }
+
 	testing.expect(t, at >= 0)
 	if at < 0 { return }
 	testing.expect_value(t, items[at].title, "Enabled")
 	testing.expect_value(t, items[at].group, "Settings · Vault")
-	entry :: proc(it: ^ui.Palette_Item, _: rawptr) -> ui.Rank_Entry { return {label = it.title, group = it.group, tags = it.tags, last = it.last} }
-	for query in ([]string{"vault.enabled", "vault enabled"}) {
+	entry :: proc(it: ^ui.Palette_Item, _: rawptr) -> ui.Rank_Entry { return { label = it.title, group = it.group, tags = it.tags, last = it.last } }
+
+	for query in ([]string { "vault.enabled", "vault enabled" }) {
 		found := false
+
 		for h in ui.rank(query, items, entry) { if h.index == at { found = true } }
+
 		testing.expectf(t, found, "{:q} does not find vault.enabled", query)
 	}
+
 	// (each group in one run: a group split would show its heading twice)
 	seen := collections.map_make(string, bool, 0, context.temp_allocator)
+
 	for it, i in items {
 		if i > 0 && items[i - 1].group == it.group { continue }
 		testing.expectf(t, !(collections.get(&seen, it.group) or_else {}), "the group {:q} is split", it.group)
@@ -832,7 +895,9 @@ palette_job_items :: proc(t: ^testing.T) {
 	memory.free(pages, base.process_allocator())
 
 	settings := palette_job_new({}, 3)
-	for name in ([]string{"view.zoom", "appearance.theme", "browser.tabs.max"}) { palette_line_add(settings, {id = name, title = name}) }
+
+	for name in ([]string { "view.zoom", "appearance.theme", "browser.tabs.max" }) { palette_line_add(settings, { id = name, title = name }) }
+
 	settings.sort = true
 	palette_job_work(settings)
 	testing.expect_value(t, len(settings.answer.items), 3)
@@ -875,7 +940,7 @@ font_cache_shares_system_cascades_and_evicts_lru_without_leaks :: proc(t: ^testi
 
 	tab_a := rawptr(uintptr(0x1001))
 	tab_b := rawptr(uintptr(0x2002))
-	fams := []string{"sans-serif"}
+	fams  := []string {"sans-serif"}
 
 	// Two tabs with no matching web fonts share a single nil-scoped cache entry
 	page_fonts_scope(&pf, tab_a)
@@ -884,14 +949,15 @@ font_cache_shares_system_cascades_and_evicts_lru_without_leaks :: proc(t: ^testi
 	id_b := resolve_font(&pf, fams, 400, false, nil)
 	testing.expect(t, id_a != 0 && id_a == id_b, "system font cascade shared across tabs")
 	testing.expect_value(t, pf.resolved.count, 1)
+
 	for _me0 in pf.resolved.entries { if _me0.state != .Occupied do continue; k := _me0.key; testing.expect(t, k.scope == nil, "shared system entry omits tab scope") }
 
 	// Registering a web font on tab_a scopes only tab_a's matching family request
 	data := #load("../../examples/site/fonts/roboto.ttf")
-	wf := page.Web_Font{family = "ScopedWeb", weight = {400, 400}, font_style = .Normal, data = data}
+	wf   := page.Web_Font {family = "ScopedWeb", weight = {400, 400}, font_style = .Normal, data = data}
 	testing.expect(t, register_web_face(&pf, tab_a, &wf), "web face loads")
 
-	web_fams := []string{"ScopedWeb"}
+	web_fams := []string {"ScopedWeb"}
 	page_fonts_scope(&pf, tab_a)
 	id_web := resolve_font(&pf, web_fams, 400, false, nil)
 	page_fonts_scope(&pf, tab_b)
@@ -904,20 +970,25 @@ font_cache_shares_system_cascades_and_evicts_lru_without_leaks :: proc(t: ^testi
 	page_fonts_scope(&pf, tab_b)
 	pf.resolved_max = 8
 	first_id: font.Font_Id
-	for i in 0 ..< 20 {
+
+	for i in 0..<20 {
 		lang := fmt.temp("x-t{}", i)
-		req := lay.Font_Request{families = fams, weight = 400, style = .Normal, stretch = 100, language = lang}
-		cid := resolve_request(&pf, &req, nil)
+		req  := lay.Font_Request {families = fams, weight = 400, style = .Normal, stretch = 100, language = lang}
+		cid  := resolve_request(&pf, &req, nil)
 		if i == 0 { first_id = cid }
 	}
+
 	testing.expect(t, pf.resolved.count <= 8, "resolved map stays within LRU cap")
 	testing.expect(t, first_id != 0 && font.valid(fs, first_id), "evicted cascade stays valid while live")
 
 	// All tracked non-web cascades (including evicted ones) are unloaded on page_fonts_destroy
 	kept := collections.array_make(font.Font_Id, pf.shared_cascades.count, context.temp_allocator)
+
 	for _me1 in pf.shared_cascades.entries { if _me1.state != .Occupied do continue; cid := _me1.key; collections.append(&kept, cid) }
+
 	page_fonts_destroy(&pf)
 	testing.expect(t, !font.valid(fs, first_id), "first_id unloaded on page_fonts_destroy")
+
 	for cid in collections.to_slice(&kept) {
 		testing.expect(t, !font.valid(fs, cid), "non-web cascade unloaded on page_fonts_destroy")
 	}
@@ -930,13 +1001,13 @@ bfcache_spares_release_leaves_layout_and_engine_reusable :: proc(t: ^testing.T) 
 
 	doc := dom.document_create(nil)
 	defer dom.document_destroy(doc)
-	html.parse_into(doc, doc.root, transmute([]byte)string(`<div id=c><p>hello</p></div>`), 64 * 1024)
+	html.parse_into(doc, doc.root, transmute([]byte) string(`<div id=c><p>hello</p></div>`), 64 * 1024)
 
 	ss := style.settings_default()
 	defer style.settings_destroy(&ss)
 	eng := style.engine_make(ss)
 	defer style.engine_destroy(eng)
-	_ = style.engine_add_sheet(eng, `#c { container-type: inline-size; } @container (min-width: 10px) { p { color: green; } }`, base.NIL_HANDLE)
+	_   = style.engine_add_sheet(eng, `#c { container-type: inline-size; } @container (min-width: 10px) { p { color: green; } }`, base.NIL_HANDLE)
 	st := style.compute_styles(eng, doc, {})
 	defer style.styled_destroy(st)
 	_ = style.engine_containers(eng, st)
@@ -944,15 +1015,15 @@ bfcache_spares_release_leaves_layout_and_engine_reusable :: proc(t: ^testing.T) 
 	l: Layout
 	defer layout_destroy(&l)
 	ls := lay.settings_default()
-	lay.run(&l, lay.Input{
-		doc = doc, styled = st, settings = &ls,
-		text = lay.Text_Api{
-			font = proc(_: rawptr, _: []string, _: u16, _: bool) -> lay.Font { return 1 },
-			width = proc(_: rawptr, _: lay.Font, sz: f32, s: string) -> f32 { return f32(len(s)) * sz * 0.5 },
-			metrics = proc(_: rawptr, _: lay.Font, sz: f32) -> lay.Font_Metrics { return {ascent = sz * 0.8, descent = sz * 0.2, x_height = sz * 0.5} },
-		},
-		viewport = {600, 400}, scale = 1, band_h = 256,
-	})
+	lay.run(&l, lay.Input {
+			doc = doc, styled = st, settings = &ls,
+			text = lay.Text_Api {
+				font    = proc(_: rawptr, _: []string, _: u16, _: bool) -> lay.Font { return 1 },
+				width   = proc(_: rawptr, _: lay.Font, sz: f32, s: string) -> f32 { return f32(len(s)) * sz * 0.5 },
+				metrics = proc(_: rawptr, _: lay.Font, sz: f32) -> lay.Font_Metrics { return { ascent = sz * 0.8, descent = sz * 0.2, x_height = sz * 0.5 } },
+			},
+			viewport = {600, 400}, scale = 1, band_h = 256,
+		})
 
 	composite_forget(&l)
 	text_clip_forget(&l)
@@ -980,8 +1051,8 @@ policy_file_is_beside_the_executable :: proc(t: ^testing.T) {
 		testing.expect_value(t, default_policy_file("/opt/wren/wren"), "/opt/wren/policies.txt")
 		testing.expect_value(t, default_policy_file("/usr/local/bin/wren"), "/usr/local/bin/policies.txt")
 	}
-	testing.expect_value(t, default_policy_file(""), "")           // no executable path: no policy file, and never ./policies.txt
-	testing.expect_value(t, default_policy_file("wren.exe"), "")   // a bare name has no folder: not the working directory
+	testing.expect_value(t, default_policy_file(""), "") // no executable path: no policy file, and never ./policies.txt
+	testing.expect_value(t, default_policy_file("wren.exe"), "") // a bare name has no folder: not the working directory
 }
 
 // prefs test
@@ -995,6 +1066,7 @@ every_definition_is_valid :: proc(t: ^testing.T) {
 	register_all_prefs(&p)
 	testing.expect(t, p.entries.count > 40, "the registry lists the whole browser")
 	seen := collections.map_make(string, bool, 0, context.temp_allocator)
+
 	for e in collections.to_slice(&p.entries) {
 		d := e.def
 		testing.expect(t, d.name != "" && base.ascii_lower(d.name) == d.name, d.name)
@@ -1004,12 +1076,14 @@ every_definition_is_valid :: proc(t: ^testing.T) {
 		collections.set(&seen, d.name, true)
 
 		// the default must be accepted by the preference's own validation
-		text := config.default_string(&p, config.ref_of(&p, d.name))
+		text   := config.default_string(&p, config.ref_of(&p, d.name))
 		_, err := config.parse_value(d, text)
-		testing.expect_value(t, err, config.Set_Error.None, loc = Source_Place{procedure = d.name})
+		testing.expect_value(t, err, config.Set_Error.None, loc = Source_Place {procedure = d.name})
 		if len(d.choices) > 0 {
 			found := false
+
 			for c in d.choices { if c == d.default.s { found = true } }
+
 			testing.expect(t, found, d.name)
 		}
 		if d.bounded { testing.expect(t, d.min <= d.max, d.name) }
@@ -1041,7 +1115,7 @@ emoji_font_reaches_the_font_settings :: proc(t: ^testing.T) {
 	s := font_settings_start(&p)
 	#if false /* #exists("../../build/emoji/NotoColorEmoji-COLRv1.ttf") */ {
 		testing.expect_value(t, s.color_engine, font.Color_Engine.Builtin)
-		testing.expect_value(t, emoji_font_path(&p), EMOJI_BUILTIN)   // compiled in (build.bat fetches it before tests)
+		testing.expect_value(t, emoji_font_path(&p), EMOJI_BUILTIN) // compiled in (build.bat fetches it before tests)
 	} else {
 		testing.expect_value(t, s.color_engine, font.Color_Engine.System)
 		testing.expect_value(t, emoji_font_path(&p), "")
@@ -1067,12 +1141,12 @@ settings_round_trip_through_the_registry :: proc(t: ^testing.T) {
 	ns := net.settings_from_prefs(&p)
 	defer net.settings_destroy(&ns)
 	testing.expect_value(t, ns.max_per_host, 2)
-	testing.expect_value(t, ns.low_water, 1 << 20)   // clamped: low water can never exceed high water
+	testing.expect_value(t, ns.low_water, 1 << 20) // clamped: low water can never exceed high water
 
 	fs := fetch.settings_from_prefs(&p)
 	defer fetch.settings_destroy(&fs)
 	testing.expect_value(t, fs.third_party_cookies, fetch.Third_Party_Cookies.Allow)
-	testing.expect_value(t, len(fs.bad_ports_allowed), 2)   // the invalid entry is ignored
+	testing.expect_value(t, len(fs.bad_ports_allowed), 2) // the invalid entry is ignored
 
 	bs := settings_from_prefs(&p)
 	defer settings_destroy(&bs)
@@ -1084,17 +1158,17 @@ settings_round_trip_through_the_registry :: proc(t: ^testing.T) {
 // nothing, a change is written once, and the text has what the user set.
 @(test)
 prefs_are_written_when_the_user_layer_changed :: proc(t: ^testing.T) {
-	app := test_app(t)
+	app      := test_app(t)
 	app.prefs = config.prefs_make()
 	defer config.prefs_destroy(&app.prefs)
 	register_all_prefs(&app.prefs)
-	_ = os.make_directory_all("build/tmp")
+	_     = os.make_directory_all("build/tmp")
 	path := fmt.temp("build/tmp/prefs_written_{}.txt", os.pid())
 	os.remove(path)
 	defer os.remove(path)
 	defer profile_writes_destroy(&app.recovery.writes)
 
-	profile_prefs_save(app, path)   // (no blocking pool: written on this thread)
+	profile_prefs_save(app, path) // (no blocking pool: written on this thread)
 	testing.expect(t, !os.exists(path), "nothing the user set: no file")
 
 	testing.expect_value(t, config.set_from_string(&app.prefs, "browser.profile.autosave_interval_ms", "5000", .User), config.Set_Error.None)
@@ -1122,9 +1196,9 @@ prefs_changes_persist_immediately_and_reload :: proc(t: ^testing.T) {
 	defer fetch.profile_destroy(&app.profile)
 	defer profile_writes_destroy(&app.recovery.writes)
 
-	_ = os.make_directory_all("build/tmp")
-	dir := (strings.concatenate([]string{"build/tmp/prefs_immediate_", base.unique_name(context.temp_allocator)}, context.temp_allocator) or_else "")
-	_ = os.make_directory_all(dir)
+	_    = os.make_directory_all("build/tmp")
+	dir := (strings.concatenate([]string {"build/tmp/prefs_immediate_", base.unique_name(context.temp_allocator)}, context.temp_allocator) or_else "")
+	_    = os.make_directory_all(dir)
 	defer base.remove_tree(dir)
 	app.profile_dir = dir
 	defer { app.profile_dir = "" }
@@ -1138,7 +1212,7 @@ prefs_changes_persist_immediately_and_reload :: proc(t: ^testing.T) {
 	testing.expect_value(t, config.set_from_string(&app.prefs, "network.proxy.mode", "none", .User), config.Set_Error.None)
 
 	// Drain the blocking pool so background Profile_File writes complete without waiting for the autosave timer.
-	for _ in 0 ..< host.FILE_FLUSH_ROUNDS {
+	for _ in 0..<host.FILE_FLUSH_ROUNDS {
 		host.blocking_settle(&app.blocking)
 		if !app.recovery.writes.prefs.busy && !app.recovery.writes.prefs.waiting { break }
 	}
@@ -1164,10 +1238,12 @@ prefs_changes_persist_immediately_and_reload :: proc(t: ^testing.T) {
 	// Resetting a preference and syncing writes the removal to prefs.txt so it stays reset after restart.
 	testing.expect_value(t, config.reset(&app.prefs, "network.user_agent"), config.Set_Error.None)
 	profile_prefs_sync(app)
-	for _ in 0 ..< host.FILE_FLUSH_ROUNDS {
+
+	for _ in 0..<host.FILE_FLUSH_ROUNDS {
 		host.blocking_settle(&app.blocking)
 		if !app.recovery.writes.prefs.busy && !app.recovery.writes.prefs.waiting { break }
 	}
+
 	reloaded2 := config.prefs_make()
 	defer config.prefs_destroy(&reloaded2)
 	config.load_file(&reloaded2, prefs_path, .User)

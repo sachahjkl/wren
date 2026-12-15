@@ -31,27 +31,27 @@ lay :: #import "wb:layout"
 #import "std:memory"
 #import "std:os"
 
-EXT_POPUP_MIN :: draw.Vec2{25, 25}     // CSS px (Chrome's)
-EXT_POPUP_MAX :: draw.Vec2{800, 600}   // CSS px (Chrome's)
+EXT_POPUP_MIN :: draw.Vec2 {25, 25} // CSS px (Chrome's)
+EXT_POPUP_MAX :: draw.Vec2 {800, 600} // CSS px (Chrome's)
 // How many frames the popup may change its size in after its document changed (each one lays it out again).
 EXT_POPUP_FIT_FRAMES :: 6
 
 Ext_Popup :: struct {
-	id:     u64,          // (a draw of the interface finds the popup it was built for)
-	ext:    string,       // owned: the extension's id
-	view:   Page_View,    // view.tab: its tab, in no window; view.host: the window's tab it was opened over
-	window: int,          // the id of the window it is shown in
-	anchor: draw.Rect,    // its toolbar button, last built (a press there is the button's: it toggles the popup)
+	id:     u64, // (a draw of the interface finds the popup it was built for)
+	ext:    string, // owned: the extension's id
+	view:   Page_View, // view.tab: its tab, in no window; view.host: the window's tab it was opened over
+	window: int, // the id of the window it is shown in
+	anchor: draw.Rect, // its toolbar button, last built (a press there is the button's: it toggles the popup)
 	fit:    Popup_Fit,
-	keys:   ^page.Page,   // the document of the popup that has its keyboard: its own, or one of its frames'
+	keys:   ^page.Page, // the document of the popup that has its keyboard: its own, or one of its frames'
 }
 
 // The popup's size as its content asks (ext_popup_frame).
 Popup_Fit :: struct {
-	css:       draw.Vec2,   // the size it is laid out at, CSS px
-	shown:     bool,        // a size held once: the panel shows
-	left:      int,         // frames it may still change its size in
-	mutations: u64,         // the document's mutations it was last fitted for
+	css:       draw.Vec2, // the size it is laid out at, CSS px
+	shown:     bool, // a size held once: the panel shows
+	left:      int, // frames it may still change its size in
+	mutations: u64, // the document's mutations it was last fitted for
 }
 
 popup_fit_make :: proc() -> Popup_Fit {
@@ -67,48 +67,48 @@ popup_clamp :: proc(content: draw.Vec2) -> draw.Vec2 {
 popup_fit_step :: proc(f: ^Popup_Fit, content: draw.Vec2, mutations: u64) -> bool {
 	if mutations != f.mutations {
 		f.mutations = mutations
-		f.left = EXT_POPUP_FIT_FRAMES
+		f.left      = EXT_POPUP_FIT_FRAMES
 	}
 	if f.left <= 0 { return false }
 	f.left -= 1
-	want := popup_clamp(content)
+	want   := popup_clamp(content)
 	if want == f.css {
 		f.shown, f.left = true, 0
 		return false
 	}
 	f.css = want
-	if f.left == 0 { f.shown = true }   // (the bound: it shows at the size it got to)
+	if f.left == 0 { f.shown = true } // (the bound: it shows at the size it got to)
 	return true
 }
 
 // What an input event is to the open popup. `rect`: where it is shown (empty: not shown yet); `anchor`: its button;
 // `captured`: a press in it holds the pointer.
 Popup_Route :: enum u8 {
-	Pass,         // not the popup's: the page and the interface have it
-	Take,         // the popup's document has it
-	Close,        // the popup closes, the event goes on (a press outside it acts where it lands)
-	Close_Take,   // the popup closes, and that is all the event does (Escape)
+	Pass, // not the popup's: the page and the interface have it
+	Take, // the popup's document has it
+	Close, // the popup closes, the event goes on (a press outside it acts where it lands)
+	Close_Take, // the popup closes, and that is all the event does (Escape)
 }
 
 popup_route :: proc(ev: platform.Event, rect, anchor: draw.Rect, captured: bool) -> Popup_Route {
-	shown := rect.max.x > rect.min.x && rect.max.y > rect.min.y
+	shown  := rect.max.x > rect.min.x && rect.max.y > rect.min.y
 	inside := shown && draw.rect_contains(rect, ev.pos)
 	#partial switch ev.kind {
 	case .Key_Press:
 		if ev.key == .Escape { return .Close_Take }
 		return .Take
 	case .Key_Release, .Text:
-		return .Take   // (the popup has the keyboard while it is open, as Chrome's has the focus)
+		return .Take // (the popup has the keyboard while it is open, as Chrome's has the focus)
 	case .Mouse_Press:
 		if inside { return .Take }
-		if draw.rect_contains(anchor, ev.pos) { return .Pass }   // (its button: the click toggles it)
+		if draw.rect_contains(anchor, ev.pos) { return .Pass } // (its button: the click toggles it)
 		return .Close
 	case .Mouse_Move:
-		return inside || captured ? .Take : .Pass
+		return inside || captured ? .Take: .Pass
 	case .Mouse_Release:
-		return captured ? .Take : .Pass   // (a release goes where its press went)
+		return captured ? .Take: .Pass // (a release goes where its press went)
 	case .Scroll:
-		return inside ? .Take : .Pass
+		return inside ? .Take: .Pass
 	}
 	return .Pass
 }
@@ -139,18 +139,18 @@ ext_open_popup :: proc(app: ^App, e: ^extensions.Extension, popup: string) {
 	if host == nil { return }
 	ep := (memory.new(Ext_Popup, context.allocator) or_else nil)
 	app.ext.popup_serial += 1
-	ep.id = app.ext.popup_serial
-	ep.ext = (strings.clone(e.id, context.allocator) or_else "")
+	ep.id     = app.ext.popup_serial
+	ep.ext    = (strings.clone(e.id, context.allocator) or_else "")
 	ep.window = active_window(app).id
-	ep.fit = popup_fit_make()
+	ep.fit    = popup_fit_make()
 	// a tab of no window: made in the window's list (tab_new appends there), then taken out of it at once
-	t := tab_new(app)
+	t    := tab_new(app)
 	list := window_tabs(app, active_window(app))
 	if list.count > 0 && list.data[list.count - 1] == t { (collections.pop(list) or_else {}) }
-	ep.view = Page_View{tab = t, host = host, scale = display_scale_of(app)}
-	t.view = &ep.view
-	t.top.script_opened = true   // (window.close() of an extension's popup closes it, as in Chrome: page_close_window)
-	app.ext.popup = ep
+	ep.view = Page_View {tab = t, host = host, scale = display_scale_of(app)}
+	t.view  = &ep.view
+	t.top.script_opened = true // (window.close() of an extension's popup closes it, as in Chrome: page_close_window)
+	app.ext.popup       = ep
 	if !navigate(app, t, extensions.image_url(e.image, popup), origin = .User) {
 		ext_popup_close(app)
 		return
@@ -165,7 +165,7 @@ ext_popup_close :: proc(app: ^App) {
 	app.ext.popup = nil
 	t := ep.view.tab
 	if t.page != nil { page_view_forget(app, t.page) }
-	tab_discard(app, t)   // (t.view is still set while it goes: ext_tab_closed reports no tabs.onRemoved for it)
+	tab_discard(app, t) // (t.view is still set while it goes: ext_tab_closed reports no tabs.onRemoved for it)
 	memory.free(ep.ext, context.allocator)
 	memory.free(ep, context.allocator)
 	request_frames(app, 2)
@@ -190,7 +190,7 @@ ext_popup_owns :: proc(ep: ^Ext_Popup, p: ^page.Page) -> bool {
 	top := ep.view.tab.page
 	if p == nil || top == nil { return false }
 	if p == top { return true }
-	return frame_view_of(p) != nil && page.page_top(p) == top   // (a frame's view first: `p` is alive)
+	return frame_view_of(p) != nil && page.page_top(p) == top // (a frame's view first: `p` is alive)
 }
 
 ////////////////////////////////
@@ -203,7 +203,7 @@ ext_popup_frame :: proc(app: ^App) {
 	// another tab shown in its window: it closes (Chrome's goes with the focus)
 	if current_tab(app) != ep.view.host { ext_popup_close(app); return }
 	pv := &ep.view
-	t := pv.tab
+	t  := pv.tab
 	if t.page == nil || t.page.closed { return }
 	frame_ms := pacer_of(app).frame_ms
 	nav_arrived(app, t)
@@ -215,7 +215,7 @@ ext_popup_frame :: proc(app: ^App) {
 	if page.wants_animation_frame(p) || page.animations_active(p) { request_frames(app, 2) }
 	if frames_tick(app, t, frame_ms) { request_frames(app, 2) }
 	scale := display_scale_of(app)
-	size := popup_physical(ep.fit.css, scale)
+	size  := popup_physical(ep.fit.css, scale)
 	page_view_prepare(app, pv, size, scale)
 	if !pv.ready { return }
 	nav_painted(app, t)
@@ -229,9 +229,10 @@ ext_popup_content :: proc(t: ^Tab, size: draw.Vec2, scale: f32) -> draw.Vec2 {
 	l := &t.layout
 	p := t.page
 	content: draw.Vec2
-	if l.doc_width > size.x { content.x = l.doc_width }   // what overflows across
+	if l.doc_width > size.x { content.x = l.doc_width } // what overflows across
 	if l.height > size.y { content.y = l.height }
-	for el in ([2]base.Handle{p.doc_el, p.body}) {
+
+	for el in ([2]base.Handle { p.doc_el, p.body }) {
 		if el == base.NIL_HANDLE { continue }
 		r, ok := lay.box_of(l, el, size, 0)
 		if !ok { continue }
@@ -239,6 +240,7 @@ ext_popup_content :: proc(t: ^Tab, size: draw.Vec2, scale: f32) -> draw.Vec2 {
 		content.x = max(content.x, r.bounds.max.x + max(r.bounds.min.x, 0))
 		content.y = max(content.y, r.bounds.max.y + max(r.bounds.min.y, 0))
 	}
+
 	return content / max(scale, 0.01)
 }
 
@@ -270,13 +272,13 @@ ext_popup_build :: proc(app: ^App, anchor: draw.Rect) {
 
 @(private = "file")
 ext_popup_draw :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
-	d := (^Ext_Popup_Draw)(user)
+	d   := (^Ext_Popup_Draw)(user)
 	app := d.app
-	ep := app.ext.popup
+	ep  := app.ext.popup
 	if ep == nil || ep.id != d.id { return }
-	pv := &ep.view
-	t := pv.tab
-	r := b.rect
+	pv     := &ep.view
+	t      := pv.tab
+	r      := b.rect
 	pv.rect = r
 	if t.page == nil { return }
 	// (a popup's canvas is opaque, as a window's)
@@ -299,20 +301,21 @@ ext_popup_events :: proc(app: ^App, events: []platform.Event) -> []platform.Even
 	ep := app.ext.popup
 	if ep == nil || len(events) == 0 || active_window(app).id != ep.window { return events }
 	// (the forms' marks of used events index the list the page gets: what the popup's document marks is not in it)
-	fv := forms_view(app)
+	fv    := forms_view(app)
 	marks := (slice.clone(collections.to_slice(&fv.consumed), context.temp_allocator) or_else nil)
 	defer {
 		collections.clear(&fv.consumed)
 		collections.append_slice(&fv.consumed, marks)
 	}
 	out := collections.array_make(platform.Event, len(events), context.temp_allocator)
+
 	for ev, index in events {
 		ep = app.ext.popup
 		if ep == nil { collections.append(&out, ev); continue }
-		g := gesture_of(app)
+		g        := gesture_of(app)
 		captured := g.owner == .Frame && ext_popup_owns(ep, g.frame)
-		rect := ep.fit.shown ? ep.view.rect : draw.Rect{}
-		route := popup_route(ev, rect, ep.anchor, captured)
+		rect     := ep.fit.shown ?ep.view.rect: draw.Rect {}
+		route    := popup_route(ev, rect, ep.anchor, captured)
 		// (a press the page holds keeps its moves over the popup: a selection dragged across it goes on)
 		if ev.kind == .Mouse_Move && !captured && !gesture_free(g) { route = .Pass }
 		switch route {
@@ -328,6 +331,7 @@ ext_popup_events :: proc(app: ^App, events: []platform.Event) -> []platform.Even
 			ext_popup_input(app, ep, ev, index)
 		}
 	}
+
 	return collections.to_slice(&out)
 }
 
@@ -336,7 +340,7 @@ ext_popup_events :: proc(app: ^App, events: []platform.Event) -> []platform.Even
 ext_popup_hover_leave :: proc(app: ^App, ep: ^Ext_Popup) {
 	fi := &window_own(app).frames
 	if fi.hover == nil || !ext_popup_owns(ep, fi.hover) { return }
-	st := fi.hover.style_state
+	st      := fi.hover.style_state
 	st.hover = base.NIL_HANDLE
 	page.set_style_state(fi.hover, st)
 	fi.hover = nil

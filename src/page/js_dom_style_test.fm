@@ -19,7 +19,7 @@ css_numbers_serialize_short :: proc(t: ^testing.T) {
 @(test)
 computed_image_rendering_serializes :: proc(t: ^testing.T) {
 	inh: style.Inherited_Group
-	cs := style.Computed{inherited_group = &inh}
+	cs := style.Computed {inherited_group = &inh}
 	testing.expect_value(t, computed_value(&cs, "image-rendering", {}), "auto")
 	inh.image_rendering = .Smooth
 	testing.expect_value(t, computed_value(&cs, "image-rendering", {}), "smooth")
@@ -30,8 +30,10 @@ computed_image_rendering_serializes :: proc(t: ^testing.T) {
 	inh.image_rendering = .Pixelated
 	testing.expect_value(t, computed_value(&cs, "image-rendering", {}), "pixelated")
 	found := false
+
 	for name in COMPUTED_PROPERTIES {
 		if name == "image-rendering" { found = true; break }
 	}
+
 	testing.expect(t, found, "image-rendering is listed in COMPUTED_PROPERTIES")
 }

@@ -19,14 +19,16 @@ rgb_is :: proc(c: [4]f32, rgb: u32) -> bool {
 @(test)
 hint_microsyntaxes :: proc(t: ^testing.T) {
 	Color_Case :: struct { in_: string, rgb: u32, ok: bool }
-	for c in ([12]Color_Case{
-		{"red", 0xff0000, true}, {"#0f0", 0x00ff00, true}, {"  #ABCDEF ", 0xabcdef, true}, {"ffffff", 0xffffff, true},
-		{"chucknorris", 0xc00000, true}, {"crap", 0xc0a000, true}, {"abc", 0x0a0b0c, true}, {"#12345", 0x123450, true},
-		{"transparent", 0, false}, {"", 0, false}, {"#1234567890abcdef", 0x1278cd, true}, {"#0000000a0000000b0000000c", 0x0a0b0c, true},
-	}) {
+
+	for c in ([12]Color_Case {
+			{"red", 0xff0000, true}, {"#0f0", 0x00ff00, true}, {"  #ABCDEF ", 0xabcdef, true}, {"ffffff", 0xffffff, true},
+			{"chucknorris", 0xc00000, true}, {"crap", 0xc0a000, true}, {"abc", 0x0a0b0c, true}, {"#12345", 0x123450, true},
+			{"transparent", 0, false}, {"", 0, false}, {"#1234567890abcdef", 0x1278cd, true}, {"#0000000a0000000b0000000c", 0x0a0b0c, true},
+		}) {
 		rgb, ok := parse_legacy_color(c.in_)
 		testing.expectf(t, ok == c.ok && (!ok || rgb == c.rgb), "legacy color {:q}: got {:06x} {}", c.in_, rgb, ok)
 	}
+
 	v, pct, ok := parse_dimension(" 25%")
 	testing.expect(t, ok && pct && v == 25, "25%")
 	v, pct, ok = parse_dimension("12.5px")
@@ -40,10 +42,12 @@ hint_microsyntaxes :: proc(t: ^testing.T) {
 	_, nok = parse_nonneg_int("-1")
 	testing.expect(t, !nok, "negative")
 	Size_Case :: struct { in_, kw: string }
-	for c in ([7]Size_Case{{"+1", "large"}, {"-2", "x-small"}, {"7", "xxx-large"}, {"9", "xxx-large"}, {"0", "x-small"}, {"3", "medium"}, {"-9", "x-small"}}) {
+
+	for c in ([7]Size_Case { { "+1", "large" }, { "-2", "x-small" }, { "7", "xxx-large" }, { "9", "xxx-large" }, { "0", "x-small" }, { "3", "medium" }, { "-9", "x-small" } }) {
 		kw, kok := legacy_font_size(c.in_)
 		testing.expectf(t, kok && kw == c.kw, "font size {:q}: {:q}", c.in_, kw)
 	}
+
 	_, sok := legacy_font_size("big")
 	testing.expect(t, !sok, "font size without digits")
 }
@@ -203,11 +207,13 @@ form_control_text_reset :: proc(t: ^testing.T) {
 	f := fixture_load(`<!doctype html><body style="font:bold 16px/24px serif;letter-spacing:2px;word-spacing:3px;text-transform:uppercase;text-indent:5px">
 <button id=b>b</button><input id=i><select id=s></select><textarea id=ta></textarea><span id=sp>s</span></body>`)
 	defer fixture_unload(f)
-	for id in ([]string{"b", "i", "s", "ta"}) {
+
+	for id in ([]string { "b", "i", "s", "ta" }) {
 		c := el(f, id)
 		testing.expectf(t, c.line_height.kind == .Normal && c.font_weight == 400 && c.font_size > 13.3 && c.font_size < 13.4, "{}: font {} {} {}", id, fmt.temp("{{kind={}, v={}}}", int(c.line_height.kind), c.line_height.v), c.font_weight, c.font_size)
 		testing.expectf(t, c.letter_spacing == 0 && c.word_spacing == 0 && c.text_transform == .None && c.text_indent.v == 0, "{}: text properties reset", id)
 	}
+
 	testing.expect(t, el(f, "sp").line_height.kind == .Length && el(f, "sp").letter_spacing == 2, "other elements inherit")
 }
 

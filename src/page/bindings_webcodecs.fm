@@ -24,18 +24,18 @@ Video_Frame_Obj :: struct {
 	page:      ^Page,
 	self:      u64,
 	px:        Video_Pixels,
-	timestamp: i64,          // microseconds (WebCodecs timestamps are microseconds)
-	duration:  i64,          // microseconds, -1 = none
+	timestamp: i64, // microseconds (WebCodecs timestamps are microseconds)
+	duration:  i64, // microseconds, -1 = none
 	has_duration: bool,
-	closed:    bool,
-	copy_layout: [4][2]i32,   // the plane layout (offset, stride) of the last copyTo
+	closed:       bool,
+	copy_layout:  [4][2]i32, // the plane layout (offset, stride) of the last copyTo
 	// a premultiplied copy of the visible rectangle, made on first draw (drawImage / createImageBitmap); freed with the
 	// frame. Rebuilt is never needed: a VideoFrame's pixels do not change after construction.
-	draw_bmp:  canvas2d.Bitmap,
-	has_draw:  bool,
+	draw_bmp: canvas2d.Bitmap,
+	has_draw: bool,
 }
 
-video_frame_vt := Object_VTable{
+video_frame_vt := Object_VTable {
 	name = "VideoFrame",
 	destroy = proc(p: ^Page, data: rawptr) {
 		f := (^Video_Frame_Obj)(data)
@@ -73,13 +73,13 @@ video_frame_of :: proc(p: ^Page, h: u64) -> ^Video_Frame_Obj { return (^Video_Fr
 // Makes a VideoFrame object around already-built pixels (takes ownership of fp).
 @(private)
 video_frame_new :: proc(p: ^Page, owner: u32, fp: Video_Pixels, timestamp, duration: i64, has_duration: bool) -> u64 {
-	f := (memory.new(Video_Frame_Obj, context.allocator) or_else nil)
+	f     := (memory.new(Video_Frame_Obj, context.allocator) or_else nil)
 	f.page = p
-	f.px = fp
-	f.timestamp = timestamp
-	f.duration = duration
+	f.px   = fp
+	f.timestamp    = timestamp
+	f.duration     = duration
 	f.has_duration = has_duration
-	f.self = object_create(p, &video_frame_vt, f, owner)
+	f.self         = object_create(p, &video_frame_vt, f, owner)
 	return f.self
 }
 
@@ -91,6 +91,7 @@ frame_format_from_abi :: proc(v: i32) -> Frame_Format {
 	if v < 0 || v > i32(Frame_Format.BGRX) { return .None }
 	return Frame_Format(v)
 }
+
 @(private)
 frame_format_to_abi :: proc(f: Frame_Format) -> i32 { return i32(f) }
 
@@ -110,9 +111,9 @@ VideoFrame_fromImage :: proc(c: ^Call, source: u64, timestamp: i64, has_ts: bool
 		if src.closed { return 0, fail(c, .Invalid_State, "InvalidStateError: the source VideoFrame is closed.") }
 		fp, ok := frame_pixels_clone(p, &src.px)
 		if !ok { return 0, fail(c, .Quota, "QuotaExceededError: VideoFrame too large.") }
-		ts := has_ts ? timestamp : src.timestamp
-		dur := has_duration ? duration : src.duration
-		hd := has_duration || src.has_duration
+		ts  := has_ts ?timestamp: src.timestamp
+		dur := has_duration ?duration: src.duration
+		hd  := has_duration || src.has_duration
 		return video_frame_new(p, c.owner, fp, ts, dur, hd), .None
 	}
 
@@ -124,7 +125,7 @@ VideoFrame_fromImage :: proc(c: ^Call, source: u64, timestamp: i64, has_ts: bool
 	defer memory.free_slice(rgba, context.temp_allocator)
 	fp, fok := frame_pixels_from_rgba(p, rgba, w, h)
 	if !fok { return 0, fail(c, .Quota, "QuotaExceededError: VideoFrame too large.") }
-	ts := has_ts ? timestamp : ts_us
+	ts := has_ts ?timestamp: ts_us
 	return video_frame_new(p, c.owner, fp, ts, duration, has_duration), .None
 }
 
@@ -177,16 +178,19 @@ frame_fill_from_buffer :: proc(fp: ^Video_Pixels, data: []u8, has_layout: bool, 
 		return true
 	}
 	if len(offsets) != n || len(strides) != n { return false }
-	for i in 0 ..< n {
-		rows := frame_plane_h(planes[i], fp.coded_h)
-		row_bytes := frame_plane_w(planes[i], fp.coded_w) * planes[i].bytes
+
+	for i in 0..<n {
+		rows       := frame_plane_h(planes[i], fp.coded_h)
+		row_bytes  := frame_plane_w(planes[i], fp.coded_w) * planes[i].bytes
 		src_stride := max(int(strides[i]), row_bytes)
-		src_off := int(offsets[i])
+		src_off    := int(offsets[i])
 		if src_off < 0 || src_off + src_stride * rows > len(data) { return false }
-		for r in 0 ..< rows {
+
+		for r in 0..<rows {
 			copy(fp.pix[fp.offsets[i] + r * fp.strides[i]:][:row_bytes], data[src_off + r * src_stride:][:row_bytes])
 		}
 	}
+
 	return true
 }
 
@@ -213,12 +217,14 @@ capture_source_rgba :: proc(p: ^Page, h: u64) -> (rgba: []u8, w, h_out: int, ts_
 	sbmp := canvas_source_bitmap(&src)
 	if sbmp == nil || sbmp.w <= 0 || sbmp.h <= 0 { return }
 	w, h_out = sbmp.w, sbmp.h
-	rgba = (memory.make_slice(u8, w * h_out * 4, context.temp_allocator) or_else nil)
+	rgba     = (memory.make_slice(u8, w * h_out * 4, context.temp_allocator) or_else nil)
+
 	// the canvas bitmap is premultiplied RGBA8; unpremultiply back to straight alpha (byte order stays R G B A)
 	for i := 0; i + 4 <= len(rgba); i += 4 {
 		r0, g0, b0, a0 := sbmp.pix[i], sbmp.pix[i + 1], sbmp.pix[i + 2], sbmp.pix[i + 3]
 		rgba[i], rgba[i + 1], rgba[i + 2], rgba[i + 3] = unpremul(r0, a0), unpremul(g0, a0), unpremul(b0, a0), a0
 	}
+
 	ok = true
 	return
 }
@@ -235,15 +241,21 @@ unpremul :: proc(c, a: u8) -> u8 {
 // Metadata getters
 
 VideoFrame_format :: proc(c: ^Call, f: Api_VideoFrame) -> i32 {
-	if f.data == nil || f.data.closed { return -1 }   // null for a closed frame
+	if f.data == nil || f.data.closed { return -1 } // null for a closed frame
 	return frame_format_to_abi(f.data.px.format)
 }
-VideoFrame_codedWidth :: proc(c: ^Call, f: Api_VideoFrame) -> u32 { return f.data == nil || f.data.closed ? 0 : u32(f.data.px.coded_w) }
-VideoFrame_codedHeight :: proc(c: ^Call, f: Api_VideoFrame) -> u32 { return f.data == nil || f.data.closed ? 0 : u32(f.data.px.coded_h) }
-VideoFrame_displayWidth :: proc(c: ^Call, f: Api_VideoFrame) -> u32 { return f.data == nil || f.data.closed ? 0 : u32(f.data.px.display_w) }
-VideoFrame_displayHeight :: proc(c: ^Call, f: Api_VideoFrame) -> u32 { return f.data == nil || f.data.closed ? 0 : u32(f.data.px.display_h) }
-VideoFrame_timestamp :: proc(c: ^Call, f: Api_VideoFrame) -> i64 { return f.data == nil ? 0 : f.data.timestamp }
-VideoFrame_duration :: proc(c: ^Call, f: Api_VideoFrame) -> i64 { return f.data == nil || !f.data.has_duration ? -1 : f.data.duration }
+
+VideoFrame_codedWidth :: proc(c: ^Call, f: Api_VideoFrame) -> u32 { return f.data == nil || f.data.closed ?0: u32(f.data.px.coded_w) }
+
+VideoFrame_codedHeight :: proc(c: ^Call, f: Api_VideoFrame) -> u32 { return f.data == nil || f.data.closed ?0: u32(f.data.px.coded_h) }
+
+VideoFrame_displayWidth :: proc(c: ^Call, f: Api_VideoFrame) -> u32 { return f.data == nil || f.data.closed ?0: u32(f.data.px.display_w) }
+
+VideoFrame_displayHeight :: proc(c: ^Call, f: Api_VideoFrame) -> u32 { return f.data == nil || f.data.closed ?0: u32(f.data.px.display_h) }
+
+VideoFrame_timestamp :: proc(c: ^Call, f: Api_VideoFrame) -> i64 { return f.data == nil ?0: f.data.timestamp }
+
+VideoFrame_duration :: proc(c: ^Call, f: Api_VideoFrame) -> i64 { return f.data == nil || !f.data.has_duration ? - 1: f.data.duration }
 
 // visibleRect: x, y, width, height into `rect` (four f64). Returns false (null) for a closed frame.
 VideoFrame_visibleRect :: proc(c: ^Call, f: Api_VideoFrame, which: i32) -> f64 {
@@ -269,10 +281,10 @@ VideoFrame_colorSpace :: proc(c: ^Call, f: Api_VideoFrame, which: i32) -> i32 {
 	if f.data == nil { return -1 }
 	cs := f.data.px.color
 	switch which {
-	case 0: return cs.has_primaries ? i32(cs.primaries) : -1
-	case 1: return cs.has_transfer ? i32(cs.transfer) : -1
-	case 2: return cs.has_coefficients ? i32(cs.coefficients) : -1
-	case 3: return cs.has_full_range ? (cs.full_range ? 1 : 0) : -1
+	case 0: return cs.has_primaries ?i32(cs.primaries): -1
+	case 1: return cs.has_transfer ?i32(cs.transfer): -1
+	case 2: return cs.has_coefficients ?i32(cs.coefficients): -1
+	case 3: return cs.has_full_range ? (cs.full_range ?1: 0): -1
 	}
 	return -1
 }
@@ -285,11 +297,11 @@ VideoFrame_colorSpace :: proc(c: ^Call, f: Api_VideoFrame, which: i32) -> i32 {
 VideoFrame_allocationSize :: proc(c: ^Call, f: Api_VideoFrame, format_abi: i32, rx, ry, rw, rh: i32, has_rect: bool,
 	layout_offsets, layout_strides: []i32, has_layout: bool) -> (i32, Api_Error) {
 	if f.data == nil || f.data.closed { return 0, fail(c, .Invalid_State, "InvalidStateError: the VideoFrame is closed.") }
-	fp := &f.data.px
-	format := format_abi < 0 ? fp.format : frame_format_from_abi(format_abi)
+	fp     := &f.data.px
+	format := format_abi < 0 ?fp.format: frame_format_from_abi(format_abi)
 	if format == .None { return 0, fail(c, .Not_Supported, "NotSupportedError: unknown pixel format.") }
-	rect_w := has_rect ? int(rw) : fp.vis_w
-	rect_h := has_rect ? int(rh) : fp.vis_h
+	rect_w := has_rect ?int(rw): fp.vis_w
+	rect_h := has_rect ?int(rh): fp.vis_h
 	if rect_w <= 0 || rect_h <= 0 { return 0, fail(c, .Range, "RangeError: empty rectangle.") }
 	custom := layout_to_slice(layout_offsets, layout_strides, has_layout)
 	return i32(frame_allocation_size(fp, format, rect_w, rect_h, custom)), .None
@@ -299,7 +311,9 @@ VideoFrame_allocationSize :: proc(c: ^Call, f: Api_VideoFrame, format_abi: i32, 
 layout_to_slice :: proc(offsets, strides: []i32, has: bool) -> []Frame_Plane_Layout {
 	if !has || len(offsets) != len(strides) || len(offsets) == 0 { return nil }
 	out := (memory.make_slice(Frame_Plane_Layout, len(offsets), context.temp_allocator) or_else nil)
-	for i in 0 ..< len(offsets) { out[i] = {int(offsets[i]), int(strides[i])} }
+
+	for i in 0..<len(offsets) { out[i] = { int(offsets[i]), int(strides[i]) } }
+
 	return out
 }
 
@@ -308,13 +322,13 @@ layout_to_slice :: proc(offsets, strides: []i32, has: bool) -> []Frame_Plane_Lay
 VideoFrame_copyTo :: proc(c: ^Call, f: Api_VideoFrame, dst: []u8, format_abi: i32, rx, ry, rw, rh: i32, has_rect: bool,
 	in_offsets, in_strides: []i32, has_layout: bool) -> (i32, Api_Error) {
 	if f.data == nil || f.data.closed { return 0, fail(c, .Invalid_State, "InvalidStateError: the VideoFrame is closed.") }
-	fp := &f.data.px
-	format := format_abi < 0 ? fp.format : frame_format_from_abi(format_abi)
+	fp     := &f.data.px
+	format := format_abi < 0 ?fp.format: frame_format_from_abi(format_abi)
 	if format == .None { return 0, fail(c, .Not_Supported, "NotSupportedError: unknown pixel format.") }
-	rect_x := has_rect ? int(rx) : fp.vis_x
-	rect_y := has_rect ? int(ry) : fp.vis_y
-	rect_w := has_rect ? int(rw) : fp.vis_w
-	rect_h := has_rect ? int(rh) : fp.vis_h
+	rect_x := has_rect ?int(rx): fp.vis_x
+	rect_y := has_rect ?int(ry): fp.vis_y
+	rect_w := has_rect ?int(rw): fp.vis_w
+	rect_h := has_rect ?int(rh): fp.vis_h
 	if rect_w <= 0 || rect_h <= 0 || rect_x < 0 || rect_y < 0 || rect_x + rect_w > fp.coded_w || rect_y + rect_h > fp.coded_h {
 		return 0, fail(c, .Range, "RangeError: the rectangle is outside the coded picture.")
 	}
@@ -323,9 +337,10 @@ VideoFrame_copyTo :: proc(c: ^Call, f: Api_VideoFrame, dst: []u8, format_abi: i3
 	custom := layout_to_slice(in_offsets, in_strides, has_layout)
 	if custom != nil {
 		if len(custom) != n { return 0, fail(c, .Type, "TypeError: the layout has the wrong number of planes.") }
-		for i in 0 ..< n {
+
+		for i in 0..<n {
 			min_stride := frame_plane_w(planes[i], rect_w) * planes[i].bytes
-			layout[i] = {custom[i].offset, max(custom[i].stride, min_stride)}
+			layout[i]   = {custom[i].offset, max(custom[i].stride, min_stride)}
 		}
 	} else {
 		_, layout, _ = frame_copy_layout(format, rect_w, rect_h)
@@ -333,9 +348,11 @@ VideoFrame_copyTo :: proc(c: ^Call, f: Api_VideoFrame, dst: []u8, format_abi: i3
 	if !frame_copy_to(fp, dst, format, rect_x, rect_y, rect_w, rect_h, layout, n) {
 		return 0, fail(c, .Not_Supported, "NotSupportedError: this copyTo conversion is not supported.")
 	}
-	for i in 0 ..< n {
+
+	for i in 0..<n {
 		f.data.copy_layout[i] = {i32(layout[i].offset), i32(layout[i].stride)}
 	}
+
 	return i32(n), .None
 }
 
@@ -361,8 +378,8 @@ VideoFrame_isClosed :: proc(c: ^Call, f: Api_VideoFrame) -> bool { return f.data
 // original. Kept for a same-realm structured clone with transfer.
 VideoFrame_transfer :: proc(c: ^Call, f: Api_VideoFrame, owner: u32) -> (u64, Api_Error) {
 	if f.data == nil || f.data.closed { return 0, fail(c, .Data_Clone, "DataCloneError: the VideoFrame is detached.") }
-	moved := f.data.px
-	f.data.px = {}
+	moved        := f.data.px
+	f.data.px     = {}
 	f.data.closed = true
 	return video_frame_new(c.page, owner, moved, f.data.timestamp, f.data.duration, f.data.has_duration), .None
 }
@@ -375,17 +392,17 @@ VideoFrame_transfer :: proc(c: ^Call, f: Api_VideoFrame, owner: u32) -> (u64, Ap
 
 @(private)
 Frame_Transfer :: struct {
-	token:    u64,
-	px:       Video_Pixels,
+	token: u64,
+	px:    Video_Pixels,
 	timestamp, duration: i64,
-	has_duration: bool,
+	has_duration:        bool,
 }
 
 @(private)
 Frame_Transfer_Store :: struct {
-	mu:     sync.Mutex,
-	items:  collections.Array(Frame_Transfer),
-	next:   u64,
+	mu:    sync.Mutex,
+	items: collections.Array(Frame_Transfer),
+	next:  u64,
 }
 
 @(private)
@@ -397,13 +414,13 @@ VideoFrame_takeForTransfer :: proc(c: ^Call, f: Api_VideoFrame) -> u64 {
 	sync.mutex_lock(&frame_transfers.mu)
 	defer sync.mutex_unlock(&frame_transfers.mu)
 	frame_transfers.next += 1
-	tok := frame_transfers.next
-	moved := f.data.px
+	tok      := frame_transfers.next
+	moved    := f.data.px
 	f.data.px = {}
 	f.data.closed = true
 	// the pixels are no longer charged to the source page: account them to no page while in flight
 	if !c.page.closed { c.page.held -= len(moved.pix) }
-	collections.array_append(&frame_transfers.items, Frame_Transfer{token = tok, px = moved, timestamp = f.data.timestamp, duration = f.data.duration, has_duration = f.data.has_duration})
+	collections.array_append(&frame_transfers.items, Frame_Transfer {token = tok, px = moved, timestamp = f.data.timestamp, duration = f.data.duration, has_duration = f.data.has_duration})
 	return tok
 }
 
@@ -412,7 +429,9 @@ VideoFrame_takeForTransfer :: proc(c: ^Call, f: Api_VideoFrame) -> u64 {
 VideoFrame_adoptTransfer :: proc(c: ^Call, token: u64) -> u64 {
 	sync.mutex_lock(&frame_transfers.mu)
 	idx := -1
+
 	for it, i in collections.array_to_slice(&frame_transfers.items) { if it.token == token { idx = i; break } }
+
 	if idx < 0 { sync.mutex_unlock(&frame_transfers.mu); return 0 }
 	item := frame_transfers.items.data[idx]
 	collections.ordered_remove(&frame_transfers.items, idx)
@@ -438,12 +457,12 @@ capture_video_rgba :: proc(p: ^Page, node: base.Handle) -> (rgba: []u8, w, h: in
 	v, vok := media_view(p, node, true)
 	if !vok || v.frame == nil { return }
 	frame := v.frame
-	w, h = frame.width, frame.height
+	w, h   = frame.width, frame.height
 	if w <= 0 || h <= 0 || frame.planes[0] == nil { return }
 	rgba = (memory.make_slice(u8, w * h * 4, context.temp_allocator) or_else nil)
 	if !media_video_frame_to_rgba(frame, rgba, w, h) { memory.free_slice(rgba, context.temp_allocator); return nil, 0, 0, 0, false }
 	ts_us = i64(media.time_seconds(frame.pts) * 1_000_000)
-	ok = true
+	ok    = true
 	return
 }
 
@@ -452,43 +471,49 @@ capture_video_rgba :: proc(p: ^Page, node: base.Handle) -> (rgba: []u8, w, h: in
 @(private)
 media_video_frame_to_rgba :: proc(frame: ^media.Video_Frame, dst: []u8, w, h: int) -> bool {
 	if frame.planes[0] == nil || len(dst) < w * h * 4 { return false }
-	full := frame.color.full_range
+	full     := frame.color.full_range
 	cx0, cy0 := frame.crop[0], frame.crop[1]
 	switch frame.format {
 	case .None: return false
 	case .NV12, .P010:
-		shift := frame.format == .P010 ? u8(8) : 0
-		for y in 0 ..< h {
+		shift := frame.format == .P010 ?u8(8): 0
+
+		for y in 0..<h {
 			yrow := frame.planes[0][(cy0 + y) * frame.strides[0]:]
 			crow := frame.planes[1][((cy0 + y) / 2) * frame.strides[1]:]
-			for x in 0 ..< w {
-				yy := int(media_sample8(yrow, cx0 + x, shift, frame.format == .P010))
-				cx := (cx0 + x) / 2
-				u := int(media_sample8(crow, cx * 2, shift, frame.format == .P010))
-				vv := int(media_sample8(crow, cx * 2 + 1, shift, frame.format == .P010))
+
+			for x in 0..<w {
+				yy      := int(media_sample8(yrow, cx0 + x, shift, frame.format == .P010))
+				cx      := (cx0 + x) / 2
+				u       := int(media_sample8(crow, cx * 2, shift, frame.format == .P010))
+				vv      := int(media_sample8(crow, cx * 2 + 1, shift, frame.format == .P010))
 				r, g, b := frame_yuv_to_rgb(yy, u, vv, full)
-				d := dst[(y * w + x) * 4:]
+				d       := dst[(y * w + x) * 4:]
 				d[0], d[1], d[2], d[3] = r, g, b, 255
 			}
 		}
+
 		return true
 	case .I420, .I420_10:
-		p10 := frame.format == .I420_10
-		shift := p10 ? u8(8) : 0
-		for y in 0 ..< h {
+		p10   := frame.format == .I420_10
+		shift := p10 ?u8(8): 0
+
+		for y in 0..<h {
 			yrow := frame.planes[0][(cy0 + y) * frame.strides[0]:]
 			urow := frame.planes[1][((cy0 + y) / 2) * frame.strides[1]:]
 			vrow := frame.planes[2][((cy0 + y) / 2) * frame.strides[2]:]
-			for x in 0 ..< w {
-				cx := (cx0 + x) / 2
-				yy := int(media_sample8(yrow, cx0 + x, shift, p10))
-				u := int(media_sample8(urow, cx, shift, p10))
-				vv := int(media_sample8(vrow, cx, shift, p10))
+
+			for x in 0..<w {
+				cx      := (cx0 + x) / 2
+				yy      := int(media_sample8(yrow, cx0 + x, shift, p10))
+				u       := int(media_sample8(urow, cx, shift, p10))
+				vv      := int(media_sample8(vrow, cx, shift, p10))
 				r, g, b := frame_yuv_to_rgb(yy, u, vv, full)
-				d := dst[(y * w + x) * 4:]
+				d       := dst[(y * w + x) * 4:]
 				d[0], d[1], d[2], d[3] = r, g, b, 255
 			}
 		}
+
 		return true
 	}
 	return false

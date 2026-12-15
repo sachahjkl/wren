@@ -21,9 +21,9 @@ Busy_Step_Kind :: enum u8 { Event, Capture, Wait, Clock, Resize }
 
 Busy_Step :: struct {
 	kind: Busy_Step_Kind,
-	ev:   platform.Event,   // Event (window pixels)
-	size: [2]int,           // Resize: the window's new client size
-	ms:   f64,              // Wait; Clock: after the page's last frame
+	ev:   platform.Event, // Event (window pixels)
+	size: [2]int, // Resize: the window's new client size
+	ms:   f64, // Wait; Clock: after the page's last frame
 }
 
 // What a Capture step saw: the window as that chrome frame drew it (rgba nil: it could not be read).
@@ -33,19 +33,19 @@ Busy_Shot :: struct {
 }
 
 Busy_Input :: struct {
-	steps: collections.Array(Busy_Step),
-	next:  int,
-	arm:   bool,   // the Capture step is asked of the renderer at the end of this chrome frame
-	asked: bool,   // ... it was: its pixels are read at the next one
-	since: time.Monotonic_Instant,   // the Wait step under way began then (0: none)
-	clock_on: bool,     // a Clock step of this series was taken: while steps are left, the chrome frames show the page's animations at clock_ms
-	clock_ms: f64,      // ... after the page's last frame (busy_clock_wall)
-	shots: collections.Array(Busy_Shot),
+	steps:    collections.Array(Busy_Step),
+	next:     int,
+	arm:      bool, // the Capture step is asked of the renderer at the end of this chrome frame
+	asked:    bool, // ... it was: its pixels are read at the next one
+	since:    time.Monotonic_Instant, // the Wait step under way began then (0: none)
+	clock_on: bool, // a Clock step of this series was taken: while steps are left, the chrome frames show the page's animations at clock_ms
+	clock_ms: f64, // ... after the page's last frame (busy_clock_wall)
+	shots:    collections.Array(Busy_Shot),
 }
 
 // Steps for the next chrome frames (after those still waiting).
 control_busy_input :: proc(app: ^App, steps: []Busy_Step) {
-	if control_busy_left(app) == 0 { app.remote.busy.clock_on = false }   // (a series of steps starts on the machine's clock)
+	if control_busy_left(app) == 0 { app.remote.busy.clock_on = false } // (a series of steps starts on the machine's clock)
 	collections.append_slice(&app.remote.busy.steps, steps)
 	request_frames(app, 2)
 }
@@ -55,8 +55,8 @@ control_busy_left :: proc(app: ^App) -> int { return app.remote.busy.steps.count
 
 // The pictures of the Capture steps taken, in order; the caller owns them and the list starts again.
 control_busy_shots :: proc(app: ^App) -> []Busy_Shot {
-	b := &app.remote.busy
-	shots := collections.to_slice(&b.shots)
+	b      := &app.remote.busy
+	shots  := collections.to_slice(&b.shots)
 	b.shots = {}
 	return shots
 }
@@ -69,7 +69,7 @@ busy_input_step :: proc(app: ^App) {
 	if b.asked {
 		pixels, size, st := render.capture_poll(&app.r)
 		if st == .Pending { return }
-		collections.append(&b.shots, Busy_Shot{rgba = pixels, size = size})
+		collections.append(&b.shots, Busy_Shot {rgba = pixels, size = size})
 		b.asked = false
 		b.next += 1
 	}
@@ -118,12 +118,13 @@ busy_input_arm :: proc(app: ^App) {
 		b.asked = true
 		return
 	}
-	collections.append(&b.shots, Busy_Shot{})   // (another copy is under way: this step saw nothing)
+	collections.append(&b.shots, Busy_Shot {}) // (another copy is under way: this step saw nothing)
 	b.next += 1
 }
 
 busy_input_destroy :: proc(b: ^Busy_Input) {
 	for s in collections.to_slice(&b.shots) { memory.free(s.rgba, context.allocator) }
+
 	collections.destroy(&b.shots)
 	collections.destroy(&b.steps)
 	b^ = {}

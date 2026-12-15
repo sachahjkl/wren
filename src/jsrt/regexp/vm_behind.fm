@@ -16,8 +16,8 @@ uni :: #import "../unicode"
 @(private)
 vm_run_behind :: proc(vm: ^VM, start_pc: int, start_pos: int) -> Exec_Status {
 	code := collections.to_slice(&vm.re.bytecode)
-	pc := start_pc
-	pos := start_pos
+	pc   := start_pc
+	pos  := start_pos
 
 	for {
 		vm.steps += 1
@@ -119,6 +119,7 @@ vm_run_behind :: proc(vm: ^VM, start_pc: int, start_pos: int) -> Exec_Status {
 		case .Save_Reset:
 			a := get_u16(code, pc); pc += 2
 			b := get_u16(code, pc); pc += 2
+
 			for i := int(a); i <= int(b); i += 1 { vm.caps[2 * i] = -1; vm.caps[2 * i + 1] = -1 }
 
 		case .Push_Char_Pos:
@@ -144,21 +145,21 @@ vm_run_behind :: proc(vm: ^VM, start_pc: int, start_pos: int) -> Exec_Status {
 			neg := code[pc]; pc += 1
 			sub_len := get_i32(code, pc); pc += 4
 			sub_start := pc
-			matched := run_sub(vm, sub_start, pos, false)
-			pc = pc + int(sub_len)
+			matched   := run_sub(vm, sub_start, pos, false)
+			pc         = pc + int(sub_len)
 			if (neg == 0) != matched { if !backtrack(vm, &pc, &pos) { return .No_Match }; continue }
 
 		case .Lookbehind:
 			neg := code[pc]; pc += 1
 			sub_len := get_i32(code, pc); pc += 4
 			sub_start := pc
-			matched := run_sub(vm, sub_start, pos, true)
-			pc = pc + int(sub_len)
+			matched   := run_sub(vm, sub_start, pos, true)
+			pc         = pc + int(sub_len)
 			if (neg == 0) != matched { if !backtrack(vm, &pc, &pos) { return .No_Match }; continue }
 
 		case .Prev:
 			_, w := read_back(vm, pos)
-			pos -= w
+			pos  -= w
 
 		case .Match:
 			return .Match
@@ -174,6 +175,7 @@ match_back_ref_behind :: proc(vm: ^VM, n: int, pos: ^int, fold: bool) -> bool {
 	if s < 0 || e < 0 { return true }
 	i := e
 	p := pos^
+
 	for i > s {
 		rc, rw := read_back_at(vm, i)
 		if rw == 0 { return false }
@@ -189,6 +191,7 @@ match_back_ref_behind :: proc(vm: ^VM, n: int, pos: ^int, fold: bool) -> bool {
 		i -= rw
 		p -= pw
 	}
+
 	pos^ = p
 	return true
 }

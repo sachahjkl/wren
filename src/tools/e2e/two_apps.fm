@@ -20,10 +20,10 @@ time :: #import "std:temporal"
 #import "std:os"
 
 @(private = "file") APPS :: 2
-@(private = "file") WINDOW :: [2]int{640, 400}
+@(private = "file") WINDOW :: [2]int {640, 400}
 // What each App's page is: its letter, the colour of its page.
-@(private = "file") LETTERS := [APPS]string{"A", "B"}
-@(private = "file") COLOURS := [APPS]e2e.Color{{200, 30, 30, 255}, {30, 30, 200, 255}}
+@(private = "file") LETTERS := [APPS]string {"A", "B"}
+@(private = "file") COLOURS := [APPS]e2e.Color {{200, 30, 30, 255}, {30, 30, 200, 255}}
 // How far a flat colour of a capture may be from the page's.
 @(private = "file") FLAT_TOLERANCE :: 8
 // Frames each App makes after its message, while the other's would have come.
@@ -41,9 +41,10 @@ Meeting :: struct { arrived: sync.Futex }
 
 @(private = "file")
 meet :: proc(m: ^Meeting, round: u32) -> bool {
-	_ = m.arrived.add(1, .Acq_Rel)
-	want := round * APPS
+	_      = m.arrived.add(1, .Acq_Rel)
+	want  := round * APPS
 	since := time.monotonic_now()
+
 	for {
 		now := m.arrived.load(.Acquire)
 		if now >= want { sync.futex_broadcast(&m.arrived); return true }
@@ -56,33 +57,33 @@ meet :: proc(m: ^Meeting, round: u32) -> bool {
 // What one App saw, read by the test once its thread is done (strings on the heap).
 @(private = "file")
 App_Run :: struct {
-	t:        ^testing.T,
-	logger:   Logger,    // the test's: what fails says it there
-	index:    int,
-	url:      string,
-	profile:  string,
-	meeting:  ^Meeting,
-	met:      bool,
-	tabs:     collections.Array(string),   // the titles of its tabs
-	value:    string,            // a script's value, in its second tab
-	stored:   string,            // localStorage, read in its first tab after both wrote
-	got:      string,            // what its first tab's channel received
-	centre:   e2e.Color,         // its page's middle pixel
-	users:    int,               // the Apps using what the process shares, seen while both run
+	t:       ^testing.T,
+	logger:  Logger, // the test's: what fails says it there
+	index:   int,
+	url:     string,
+	profile: string,
+	meeting: ^Meeting,
+	met:     bool,
+	tabs:    collections.Array(string), // the titles of its tabs
+	value:   string, // a script's value, in its second tab
+	stored:  string, // localStorage, read in its first tab after both wrote
+	got:     string, // what its first tab's channel received
+	centre:  e2e.Color, // its page's middle pixel
+	users:   int, // the Apps using what the process shares, seen while both run
 }
 
 @(private = "file")
 app_run :: proc(data: rawptr) {
-	r := (^App_Run)(data)
-	context = base.process_context()   // (the test's allocator is its thread's alone)
+	r      := (^App_Run)(data)
+	context = base.process_context() // (the test's allocator is its thread's alone)
 	_ctx_0 := context; _ctx_0.logger = r.logger; context = _ctx_0
 	letter := LETTERS[r.index]
-	m := r.meeting
-	s := e2e.start(r.t, {pixels = true, url = r.url, profile = r.profile, size = WINDOW, own_thread = true})
-	first := e2e.targets(s).tabs[0].id
+	m      := r.meeting
+	s      := e2e.start(r.t, {pixels = true, url = r.url, profile = r.profile, size = WINDOW, own_thread = true})
+	first  := e2e.targets(s).tabs[0].id
 	e2e.new_tab(s, r.url)
 	e2e.wait_load(s)
-	r.met = meet(m, 1)   // both have their two tabs
+	r.met   = meet(m, 1) // both have their two tabs
 	r.users = e2e.process_share_users()
 	r.value = (strings.clone(e2e.eval(s, fmt.temp(`document.title + " " + (6 * 7) + " {}"`, letter)), context.allocator) or_else "")
 	; {
@@ -91,48 +92,54 @@ app_run :: proc(data: rawptr) {
 		_ = e2e.eval(s, LISTEN)
 		_ = e2e.eval(s, fmt.temp(`localStorage.setItem("k", "{}"); "stored"`, letter))
 	}
-	r.met = r.met && meet(m, 2)   // both listen, both stored
-	_ = e2e.eval(s, fmt.temp(POST, letter))
-	r.met = r.met && meet(m, 3)   // both posted
+	r.met = r.met && meet(m, 2) // both listen, both stored
+	_     = e2e.eval(s, fmt.temp(POST, letter))
+	r.met = r.met && meet(m, 3) // both posted
 	; {
 		s.tab = first
 		defer s.tab = 0
 		e2e.wait_js(s, `window.got.length > 0`)
 		e2e.wait_frames(s, SETTLE_FRAMES)
-		r.got = (strings.clone(e2e.eval(s, "window.got"), context.allocator) or_else "")
+		r.got    = (strings.clone(e2e.eval(s, "window.got"), context.allocator) or_else "")
 		r.stored = (strings.clone(e2e.eval(s, `localStorage.getItem("k")`), context.allocator) or_else "")
 	}
-	page := e2e.capture(s, {target = .Page})   // (its current tab: the second)
+	page    := e2e.capture(s, {target = .Page}) // (its current tab: the second)
 	r.centre = e2e.pixel(page, page.width / 2, page.height / 2)
+
 	for tab in e2e.targets(s).tabs { collections.append(&r.tabs, (strings.clone(tab.title, context.allocator) or_else "")) }
-	r.met = r.met && meet(m, 4)   // both looked: each stops its own
+
+	r.met = r.met && meet(m, 4) // both looked: each stops its own
 	e2e.stop(s)
 }
 
 @(private = "file")
 near_colour :: proc(a, b: e2e.Color) -> bool {
-	for i in 0 ..< 4 { if abs(int(a[i]) - int(b[i])) > FLAT_TOLERANCE { return false } }
+	for i in 0..<4 { if abs(int(a[i]) - int(b[i])) > FLAT_TOLERANCE { return false } }
+
 	return true
 }
 
 @(test)
 two_apps_on_two_threads_keep_to_their_own :: proc(t: ^testing.T) {
-	server := e2e.test_server(t)   // (one origin for both: what one App stores the other must not see)
+	server := e2e.test_server(t) // (one origin for both: what one App stores the other must not see)
 	meeting: Meeting
 	runs: [APPS]App_Run
 	threads: [APPS]^host.Thread
-	for i in 0 ..< APPS {
-		c := COLOURS[i]
-		css := (strings.concatenate([]string{"html, body { margin: 0; height: 100%; background: ", fmt.temp("rgb({}, {}, {})", c.r, c.g, c.b), " }"}, context.temp_allocator) or_else "")
-		html := fmt.temp(PAGE, LETTERS[i], css, LETTERS[i])
-		runs[i] = {t = t, logger = context.logger, index = i, url = e2e.url(server, fmt.temp("/frames/doc?body={}", url.percent_encoded(html, url.UNRESERVED))), profile = e2e.temp_profile(t), meeting = &meeting}
+
+	for i in 0..<APPS {
+		c         := COLOURS[i]
+		css       := (strings.concatenate([]string {"html, body { margin: 0; height: 100%; background: ", fmt.temp("rgb({}, {}, {})", c.r, c.g, c.b), " }"}, context.temp_allocator) or_else "")
+		html      := fmt.temp(PAGE, LETTERS[i], css, LETTERS[i])
+		runs[i]    = {t = t, logger = context.logger, index = i, url = e2e.url(server, fmt.temp("/frames/doc?body={}", url.percent_encoded(html, url.UNRESERVED))), profile = e2e.temp_profile(t), meeting = &meeting}
 		threads[i] = host.thread_start(app_run, &runs[i], e2e.STACK_BYTES)
 		testing.expect(t, threads[i] != nil, "the browser thread started")
 	}
+
 	for th in threads { host.thread_join(th) }
+
 	for &r, i in runs {
 		letter := LETTERS[i]
-		own := fmt.temp("App {}", letter)
+		own    := fmt.temp("App {}", letter)
 		testing.expectf(t, r.met, "App {}: the other App was there at each meeting", letter)
 		testing.expectf(t, r.users == APPS, "App {}: {} Apps use what the process shares while both run, not {}", letter, r.users, APPS)
 		testing.expectf(t, r.tabs.count == 2 && r.tabs.data[0] == own && r.tabs.data[1] == own, "App {}: its own two tabs only: {}", letter, fmt.temp("[len={}]", r.tabs.count))
@@ -140,10 +147,13 @@ two_apps_on_two_threads_keep_to_their_own :: proc(t: ^testing.T) {
 		testing.expectf(t, r.stored == letter, "App {}: its profile's localStorage holds {:q}, not the other's ({:q})", letter, letter, r.stored)
 		testing.expectf(t, r.got == letter, "App {}: its channel received its own message only: {:q}", letter, r.got)
 		testing.expectf(t, near_colour(r.centre, COLOURS[i]), "App {}: its frame shows its page: ({},{},{},{}), not ({},{},{},{})", letter, r.centre[0], r.centre[1], r.centre[2], r.centre[3], COLOURS[i][0], COLOURS[i][1], COLOURS[i][2], COLOURS[i][3])
-		_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0   // (what its thread kept)
+		_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0 // (what its thread kept)
+
 		for tab in collections.to_slice(&r.tabs) { memory.free(tab, context.allocator) }
+
 		collections.destroy(&r.tabs); memory.free(r.value, context.allocator); memory.free(r.stored, context.allocator); memory.free(r.got, context.allocator)
 	}
+
 	testing.expect_value(t, e2e.process_share_users(), 0)
 	// (the test program is built with every allocation tracked: once both have stopped, nothing of either may be left)
 	#if base.TRACK_MEMORY { testing.expectf(t, base.mem_report("two_apps") == 0, "the two browsers leave nothing allocated: the report above") }

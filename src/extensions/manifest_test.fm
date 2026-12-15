@@ -19,10 +19,10 @@ Parsed :: struct {
 parse :: proc(p: ^Parsed, text: string, s: Settings = {}) {
 	settings := s
 	if settings.manifest_max_bytes == 0 { settings = settings_default() }
-	_ = base.arena_init_growing(&p.arena)
+	_  = base.arena_init_growing(&p.arena)
 	a := base.arena_allocator(&p.arena)
 	p.problems = collections.array_make(Problem, 8, a)
-	p.m, p.ok = manifest_parse(text, nil, &settings, &p.problems, a)
+	p.m, p.ok  = manifest_parse(text, nil, &settings, &p.problems, a)
 }
 
 @(private = "file")
@@ -31,12 +31,13 @@ parsed_destroy :: proc(p: ^Parsed) { base.arena_destroy(&p.arena) }
 @(private = "file")
 has_problem :: proc(p: ^Parsed, error: bool, part: string) -> bool {
 	for x in collections.to_slice(&p.problems) { if x.error == error && strings.contains(x.text, part) { return true } }
+
 	return false
 }
 
 @(private = "file")
 fixture :: proc(name: string) -> string {
-	data, err := os.read_entire_file((strings.concatenate([]string{"examples/extensions/manifests/", name}, context.temp_allocator) or_else ""), context.temp_allocator)
+	data, err := os.read_entire_file((strings.concatenate([]string {"examples/extensions/manifests/", name}, context.temp_allocator) or_else ""), context.temp_allocator)
 	if err != .None { return "" }
 	return string(data)
 }
@@ -67,7 +68,7 @@ test_manifest_bitwarden_chrome :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(m.commands), 6)
 	testing.expect(t, manifest_has_permission(m, "storage"))
 	testing.expect(t, has_problem(&p, false, "\"webRequest\" is not implemented"))
-	testing.expect(t, !has_problem(&p, false, "unknown key"))   // (side_panel and storage are known: ignored on purpose)
+	testing.expect(t, !has_problem(&p, false, "unknown key")) // (side_panel and storage are known: ignored on purpose)
 }
 
 // The Firefox build: its flavour is found (gecko id, no service worker); it is not run by Wren yet.
@@ -88,7 +89,7 @@ test_manifest_bitwarden_firefox :: proc(t: ^testing.T) {
 @(test)
 test_manifest_wrong_types :: proc(t: ^testing.T) {
 	Case :: struct { text, part: string }
-	cases := [17]Case{
+	cases := [17]Case {
 		{`{"manifest_version": 2, "name": "a", "version": "1"}`, "manifest_version must be 3"},
 		{`{"name": "a", "version": "1"}`, "manifest_version is missing"},
 		{`{"manifest_version": 3, "name": 5, "version": "1"}`, "name must be a string"},
@@ -107,6 +108,7 @@ test_manifest_wrong_types :: proc(t: ^testing.T) {
 		{`[1, 2]`, "must be a JSON object"},
 		{`{"manifest_version": 3,`, "not valid JSON"},
 	}
+
 	for c in cases {
 		p: Parsed
 		parse(&p, c.text)
@@ -155,16 +157,16 @@ test_manifest_limits :: proc(t: ^testing.T) {
 // Every file the manifest names must be in the package, inside it.
 @(test)
 test_manifest_files :: proc(t: ^testing.T) {
-	s := settings_default()
+	s     := settings_default()
 	files := collections.map_make(string, File_Entry, 4, context.temp_allocator)
 	collections.set(&files, "background.js", {size = 10})
 	collections.set(&files, "popup.html", {size = 10})
 	arena: base.Arena
 	_ = base.arena_init_growing(&arena)
 	defer base.arena_destroy(&arena)
-	a := base.arena_allocator(&arena)
+	a        := base.arena_allocator(&arena)
 	problems := collections.array_make(Problem, 4, a)
-	_, ok := manifest_parse(`{"manifest_version": 3, "name": "a", "version": "1", "background": {"service_worker": "/background.js"}, "action": {"default_popup": "./popup.html"}}`, &files, &s, &problems, a)
+	_, ok    := manifest_parse(`{"manifest_version": 3, "name": "a", "version": "1", "background": {"service_worker": "/background.js"}, "action": {"default_popup": "./popup.html"}}`, &files, &s, &problems, a)
 	testing.expect(t, ok)
 	collections.clear(&problems)
 	_, ok2 := manifest_parse(`{"manifest_version": 3, "name": "a", "version": "1", "background": {"service_worker": "../outside.js"}}`, &files, &s, &problems, a)

@@ -15,7 +15,7 @@ win :: #import "std:sys/windows"
 #import "std:memory"
 #import "std:os"
 
-CLSID_WICHeifDecoder := GUID{0xe9a4a80a, 0x44fe, 0x4de4, {0x89, 0x71, 0x71, 0x50, 0xb1, 0x0a, 0x51, 0x99}}
+CLSID_WICHeifDecoder := GUID {0xe9a4a80a, 0x44fe, 0x4de4, {0x89, 0x71, 0x71, 0x50, 0xb1, 0x0a, 0x51, 0x99}}
 
 // The optional codecs of this system (pool.odin's `codecs`): HEIF needs the Store's extension.
 @(private)
@@ -29,14 +29,14 @@ probe_codecs :: proc() {
 
 Codec_Context :: struct {
 	factory:  ^IWICImagingFactory,
-	com_init: bool,   // this context initialised COM on its thread and must uninitialise it
+	com_init: bool, // this context initialised COM on its thread and must uninitialise it
 	ok:       bool,
 }
 
 // On the thread that will decode. Joins the multithreaded apartment (a thread already in a single-threaded one, such
 // as a test's main thread, keeps it: WIC works in both).
 codec_init :: proc(c: ^Codec_Context) -> bool {
-	hr := win.CoInitializeEx(nil, .MULTITHREADED)
+	hr        := win.CoInitializeEx(nil, .MULTITHREADED)
 	c.com_init = succeeded(hr)
 	if !succeeded(hr) && hr != RPC_E_CHANGED_MODE { return false }
 	f: rawptr
@@ -46,7 +46,7 @@ codec_init :: proc(c: ^Codec_Context) -> bool {
 		return false
 	}
 	c.factory = (^IWICImagingFactory)(f)
-	c.ok = true
+	c.ok      = true
 	return true
 }
 
@@ -134,13 +134,13 @@ run :: proc(c: ^Codec_Context, b: ^Blob, data: []byte, opts: Decode_Options, hea
 		if info.format == .Heif && missing { return nil, info, .Codec_Missing }
 		switch hr {
 		case E_OUTOFMEMORY: return nil, info, .Too_Much_Memory
-		case HRESULT_ARITHMETIC_OVERFLOW: return nil, info, .Too_Many_Pixels   // sizes the decoder itself cannot represent
+		case HRESULT_ARITHMETIC_OVERFLOW: return nil, info, .Too_Many_Pixels // sizes the decoder itself cannot represent
 		}
 		return nil, info, .Corrupt
 	}
 	count: u32
 	if !succeeded(w.decoder.GetFrameCount(w.decoder, &count)) || count == 0 { return nil, info, .Corrupt }
-	info.frames = int(count)
+	info.frames      = int(count)
 	info.orientation = 1
 
 	if info.format == .Gif && count > 1 {
@@ -164,8 +164,8 @@ run :: proc(c: ^Codec_Context, b: ^Blob, data: []byte, opts: Decode_Options, hea
 
 	// the reduced size is computed upright, then turned back to the stored orientation for the scaler
 	ow, oh, reduced := reduced_size(info.width, info.height, opts.target_w, opts.target_h, opts.downscale_below)
-	sw, sh := oriented(ow, oh, info.orientation)   // orientation is its own inverse on the dimensions
-	src := rawptr(frame)
+	sw, sh := oriented(ow, oh, info.orientation) // orientation is its own inverse on the dimensions
+	src    := rawptr(frame)
 	scaler: ^IWICBitmapScaler
 	defer com_release(scaler)
 	if reduced {
@@ -182,17 +182,17 @@ run :: proc(c: ^Codec_Context, b: ^Blob, data: []byte, opts: Decode_Options, hea
 	if l.color_manage { info.color = manage_color(f, frame, pixels) }
 	img = (memory.new(Image, context.allocator) or_else nil)
 	img.allocator = context.allocator
-	img.info = info
-	img.reduced = reduced
+	img.info      = info
+	img.reduced   = reduced
 	if info.orientation > 1 {
 		up, uw, uh := apply_orientation(pixels, sw, sh, info.orientation)
 		memory.free(pixels, context.allocator)
 		pixels, sw, sh = up, uw, uh
 	}
 	img.width, img.height, img.stride = sw, sh, sw * 4
-	img.frames = (memory.make_slice(Frame, 1, context.allocator) or_else nil)
-	img.frames[0] = Frame{pixels = pixels}
-	img.bytes = len(pixels)
+	img.frames    = (memory.make_slice(Frame, 1, context.allocator) or_else nil)
+	img.frames[0] = Frame {pixels = pixels}
+	img.bytes     = len(pixels)
 	return img, info, .None
 }
 
@@ -211,13 +211,13 @@ copy_rgba :: proc(f: ^IWICImagingFactory, src: rawptr, w, h: int) -> ([]u8, Erro
 		if !succeeded(conv.Initialize(conv, src, &GUID_WICPixelFormat32bppBGRA, WICBitmapDitherTypeNone, nil, 0, WICBitmapPaletteTypeCustom)) { return nil, .Corrupt }
 		swap = true
 	}
-	size := w * h * 4
+	size         := w * h * 4
 	pixels, aerr := memory.make_slice(u8, int(size), context.allocator)
 	if aerr != .None { return nil, .Too_Much_Memory }
 	hr := conv.CopyPixels(conv, nil, u32(w * 4), u32(size), raw_data(pixels))
 	if !succeeded(hr) {
 		memory.free(pixels, context.allocator)
-		return nil, hr == E_OUTOFMEMORY ? .Too_Much_Memory : .Corrupt
+		return nil, hr == E_OUTOFMEMORY ? .Too_Much_Memory: .Corrupt
 	}
 	if swap {
 		for i := 0; i < size; i += 4 { pixels[i], pixels[i + 2] = pixels[i + 2], pixels[i] }
@@ -229,8 +229,9 @@ copy_rgba :: proc(f: ^IWICImagingFactory, src: rawptr, w, h: int) -> ([]u8, Erro
 @(private)
 best_icon :: proc(w: ^Wic, count, tw, th: int) -> u32 {
 	best, best_area := u32(0), -1
-	fit, fit_area := u32(0), max(int)
-	for i in 0 ..< count {
+	fit, fit_area   := u32(0), max(int)
+
+	for i in 0..<count {
 		fr: ^IWICBitmapFrameDecode
 		if !succeeded(w.decoder.GetFrame(w.decoder, u32(i), &fr)) || fr == nil { continue }
 		fw, fh: u32
@@ -241,7 +242,8 @@ best_icon :: proc(w: ^Wic, count, tw, th: int) -> u32 {
 		if a > best_area { best, best_area = u32(i), a }
 		if tw > 0 && th > 0 && int(fw) >= tw && int(fh) >= th && a < fit_area { fit, fit_area = u32(i), a }
 	}
-	return fit_area < max(int) ? fit : best
+
+	return fit_area < max(int) ?fit: best
 }
 
 @(private)
@@ -250,7 +252,7 @@ read_orientation :: proc(frame: ^IWICBitmapFrameDecode, path: win.LPCWSTR) -> u8
 	if !succeeded(frame.GetMetadataQueryReader(frame, &r)) || r == nil { return 1 }
 	defer com_release(r)
 	v, ok := query_uint(r, path)
-	return ok && v >= 1 && v <= 8 ? u8(v) : 1
+	return ok && v >= 1 && v <= 8 ?u8(v): 1
 }
 
 @(private)
@@ -286,11 +288,11 @@ query_bytes :: proc(r: ^IWICMetadataQueryReader, path: win.LPCWSTR, buf: []u8) -
 @(private)
 gif_run :: proc(f: ^IWICImagingFactory, w: ^Wic, data: []byte, opts: Decode_Options, header_only: bool, info_in: Info) -> (img: ^Image, info: Info, err: Error) {
 	info = info_in
-	l := opts.limits
-	n := info.frames
+	l   := opts.limits
+	n   := info.frames
 	r: ^IWICMetadataQueryReader
-	sw, sh := 0, 0
-	info.plays = 1   // no loop extension: the animation runs once
+	sw, sh    := 0, 0
+	info.plays = 1 // no loop extension: the animation runs once
 	if succeeded(w.decoder.GetMetadataQueryReader(w.decoder, &r)) && r != nil {
 		if v, ok := query_uint(r, tkbase.utf8_to_wstring("/logscrdesc/Width")); ok { sw = v }
 		if v, ok := query_uint(r, tkbase.utf8_to_wstring("/logscrdesc/Height")); ok { sh = v }
@@ -312,7 +314,7 @@ gif_run :: proc(f: ^IWICImagingFactory, w: ^Wic, data: []byte, opts: Decode_Opti
 	}
 	if e := check_size(sw, sh, l); e != .None { return nil, info, e }
 	info.width, info.height = sw, sh
-	shown := opts.first_frame_only ? 1 : n
+	shown        := opts.first_frame_only ?1: n
 	info.animated = true
 	if n > l.max_frames && !opts.first_frame_only { return nil, info, .Too_Many_Frames }
 	frame_bytes := i64(sw) * i64(sh) * 4
@@ -323,17 +325,19 @@ gif_run :: proc(f: ^IWICImagingFactory, w: ^Wic, data: []byte, opts: Decode_Opti
 	composer_init(&comp, sw, sh)
 	defer composer_destroy(&comp)
 	frames := collections.array_make(Frame, shown, context.allocator)
-	ok := false
+	ok     := false
 	defer if !ok {
 		for fr in collections.to_slice(&frames) { memory.free(fr.pixels, context.allocator) }
+
 		collections.destroy(&frames)
 	}
 	total := 0
-	for i in 0 ..< shown {
+
+	for i in 0..<shown {
 		fr: ^IWICBitmapFrameDecode
 		if !succeeded(w.decoder.GetFrame(w.decoder, u32(i), &fr)) || fr == nil {
 			if i == 0 { return nil, info, .Corrupt }
-			break   // a truncated animation shows the frames that arrived
+			break // a truncated animation shows the frames that arrived
 		}
 		raw: Raw_Frame
 		raw.x, raw.y, raw.w, raw.h = gif_frame_rect(fr)
@@ -356,17 +360,18 @@ gif_run :: proc(f: ^IWICImagingFactory, w: ^Wic, data: []byte, opts: Decode_Opti
 		memory.free(px, context.allocator)
 		out := (memory.make_slice(u8, len(comp.canvas), context.allocator) or_else nil)
 		copy(out, comp.canvas)
-		d := frame_delay_ms(raw.delay_cs, l)
+		d     := frame_delay_ms(raw.delay_cs, l)
 		total += d
-		collections.append(&frames, Frame{pixels = out, delay_ms = d})
+		collections.append(&frames, Frame {pixels = out, delay_ms = d})
 	}
+
 	img = (memory.new(Image, context.allocator) or_else nil)
 	img.allocator = context.allocator
-	img.info = info
+	img.info      = info
 	img.width, img.height, img.stride = sw, sh, sw * 4
-	img.frames = collections.to_slice(&frames)
-	img.duration_ms = frames.count > 1 ? total : 0
-	img.bytes = frames.count * sw * sh * 4
+	img.frames      = collections.to_slice(&frames)
+	img.duration_ms = frames.count > 1 ?total: 0
+	img.bytes       = frames.count * sw * sh * 4
 	if frames.count <= 1 { img.info.animated = false }
 	ok = true
 	return img, img.info, .None
@@ -399,17 +404,20 @@ manage_color :: proc(f: ^IWICImagingFactory, frame: ^IWICBitmapFrameDecode, pixe
 	count = min(count, MAX_CONTEXTS)
 	ctxs: [MAX_CONTEXTS]^IWICColorContext
 	made := u32(0)
-	defer for i in 0 ..< made { com_release(ctxs[i]) }
-	for i in 0 ..< count {
+	defer for i in 0..<made { com_release(ctxs[i]) }
+
+	for i in 0..<count {
 		if !succeeded(f.CreateColorContext(f, &ctxs[i])) || ctxs[i] == nil { break }
 		made += 1
 	}
+
 	if made == 0 { return .Untagged }
 	actual: u32
 	if !succeeded(frame.GetColorContexts(frame, made, &ctxs[0], &actual)) { return .Untagged }
 	// a profile wins over the EXIF colour space (files often carry both: the profile is the precise one)
 	exif := u32(0)
-	for i in 0 ..< min(actual, made) {
+
+	for i in 0..<min(actual, made) {
 		c := ctxs[i]
 		kind: u32
 		if !succeeded(c.GetType(c, &kind)) { continue }
@@ -424,6 +432,7 @@ manage_color :: proc(f: ^IWICImagingFactory, frame: ^IWICBitmapFrameDecode, pixe
 			_ = c.GetExifColorSpace(c, &exif)
 		}
 	}
+
 	if exif == 2 && color_adobe_to_srgb(pixels) { return .Adobe_Rgb }
 	return .Untagged
 }

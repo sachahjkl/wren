@@ -11,7 +11,7 @@
 config :: #import "trame:config"
 #import "std:memory"
 
-APP_COMMAND_PREFS := [1]config.Def{
+APP_COMMAND_PREFS := [1]config.Def {
 	{name = "browser.mouse.back_forward_buttons", kind = .Bool, default = {b = true},
 		description = "The back and forward buttons of the mouse (and the browser keys of keyboards) go back and forward in the current tab."},
 }
@@ -23,11 +23,11 @@ Browser_Command :: enum u8 { None, Back, Forward, Refresh, Stop, Home }
 // APPCOMMAND_* -> what the browser does (pure).
 browser_command_of_appcommand :: proc(cmd: int) -> Browser_Command {
 	switch cmd {
-	case 1: return .Back      // APPCOMMAND_BROWSER_BACKWARD
-	case 2: return .Forward   // APPCOMMAND_BROWSER_FORWARD
-	case 3: return .Refresh   // APPCOMMAND_BROWSER_REFRESH
-	case 4: return .Stop      // APPCOMMAND_BROWSER_STOP
-	case 7: return .Home      // APPCOMMAND_BROWSER_HOME
+	case 1: return .Back // APPCOMMAND_BROWSER_BACKWARD
+	case 2: return .Forward // APPCOMMAND_BROWSER_FORWARD
+	case 3: return .Refresh // APPCOMMAND_BROWSER_REFRESH
+	case 4: return .Stop // APPCOMMAND_BROWSER_STOP
+	case 7: return .Home // APPCOMMAND_BROWSER_HOME
 	}
 	return .None
 }
@@ -46,7 +46,7 @@ App_Command_Post :: struct { app: ^App, cmd: Browser_Command }
 
 // Runs a browser command on the current tab (posted to the loop by a backend's window hook). Shared.
 app_command_run :: proc(data: rawptr) {
-	post := (^App_Command_Post)(data)
+	post     := (^App_Command_Post)(data)
 	app, cmd := post.app, post.cmd
 	memory.free(post, context.allocator)
 	if !app.cfg.back_forward_buttons { return }

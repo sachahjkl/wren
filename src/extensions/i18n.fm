@@ -12,19 +12,19 @@
 
 Message :: struct {
 	text:         string,
-	placeholders: collections.Map(string, string),   // lower-case name -> content
+	placeholders: collections.Map(string, string), // lower-case name -> content
 }
 
 Catalogue :: struct {
-	locale:   string,                   // the locale whose messages come first ("" when none)
-	messages: collections.Map(string, Message),       // lower-case name -> message, of that locale
-	fallback: collections.Map(string, Message),       // of default_locale
+	locale:   string, // the locale whose messages come first ("" when none)
+	messages: collections.Map(string, Message), // lower-case name -> message, of that locale
+	fallback: collections.Map(string, Message), // of default_locale
 }
 
 // The locales to try for UI language `lang` ("en-US": en_US, en), then `default_locale`.
 @(private)
 locale_candidates :: proc(lang, default_locale: string) -> []string {
-	out := collections.array_make(string, 3, context.temp_allocator)
+	out  := collections.array_make(string, 3, context.temp_allocator)
 	l, _ := strings.replace_all(lang, "-", "_", context.temp_allocator)
 	if l != "" { collections.append(&out, l) }
 	if i := strings.index_byte(l, '_'); i > 0 { collections.append(&out, l[:i]) }
@@ -34,11 +34,12 @@ locale_candidates :: proc(lang, default_locale: string) -> []string {
 
 // Parses one messages.json into `into` (allocator: the image's). False when it is not a JSON object of messages.
 catalogue_parse :: proc(text: string, into: ^collections.Map(string, Message), allocator: Allocator = context.allocator) -> bool {
-	stripped := json_strip_comments(text, context.temp_allocator)
+	stripped  := json_strip_comments(text, context.temp_allocator)
 	root, err := json.parse(transmute([]u8)(stripped), {}, context.temp_allocator)
 	if err.kind != .None { return false }
 	obj, ok := root.(json.Object)
 	if !ok { return false }
+
 	for _me0 in json.object_entries(&obj) { if _me0.state != .Occupied do continue; name := _me0.key; v := _me0.value;
 		m, mok := v.(json.Object)
 		if !mok { continue }
@@ -46,6 +47,7 @@ catalogue_parse :: proc(text: string, into: ^collections.Map(string, Message), a
 		if t, tok := (json.object_get(&m, "message") or_else nil).(json.String); tok { msg.text = (strings.clone(t, allocator) or_else "") } else { continue }
 		if ph, pok := (json.object_get(&m, "placeholders") or_else nil).(json.Object); pok {
 			msg.placeholders = collections.map_make(string, string, json.object_len(&ph), allocator)
+
 			for _me1 in json.object_entries(&ph) { if _me1.state != .Occupied do continue; pname := _me1.key; pv := _me1.value;
 				po, ook := pv.(json.Object)
 				if !ook { continue }
@@ -56,6 +58,7 @@ catalogue_parse :: proc(text: string, into: ^collections.Map(string, Message), a
 		}
 		collections.set(into, base.ascii_lower_clone(name, allocator), msg)
 	}
+
 	return true
 }
 
@@ -63,12 +66,12 @@ catalogue_parse :: proc(text: string, into: ^collections.Map(string, Message), a
 catalogue_get :: proc(c: ^Catalogue, name: string, subs: []string, ext_id: string = "", allocator: Allocator = context.temp_allocator) -> (string, bool) {
 	key := base.ascii_lower(name, context.temp_allocator)
 	switch key {
-	case "@@extension_id":       return (strings.clone(ext_id, allocator) or_else ""), true
-	case "@@ui_locale":          return (strings.clone(c.locale != "" ? c.locale : "en", allocator) or_else ""), true
-	case "@@bidi_dir":           return (strings.clone("ltr", allocator) or_else ""), true
-	case "@@bidi_reversed_dir":  return (strings.clone("rtl", allocator) or_else ""), true
-	case "@@bidi_start_edge":    return (strings.clone("left", allocator) or_else ""), true
-	case "@@bidi_end_edge":      return (strings.clone("right", allocator) or_else ""), true
+	case "@@extension_id": return (strings.clone(ext_id, allocator) or_else ""), true
+	case "@@ui_locale": return (strings.clone(c.locale != "" ?c.locale: "en", allocator) or_else ""), true
+	case "@@bidi_dir": return (strings.clone("ltr", allocator) or_else ""), true
+	case "@@bidi_reversed_dir": return (strings.clone("rtl", allocator) or_else ""), true
+	case "@@bidi_start_edge": return (strings.clone("left", allocator) or_else ""), true
+	case "@@bidi_end_edge": return (strings.clone("right", allocator) or_else ""), true
 	}
 	m, ok := collections.get(&c.messages, key)
 	if !ok { m, ok = collections.get(&c.fallback, key) }
@@ -81,6 +84,7 @@ message_expand :: proc(m: Message, subs: []string, allocator: Allocator = contex
 	b := strings.builder_make(0, allocator)
 	expand_subs :: proc(b: ^strings.Builder, s: string, subs: []string) {
 		i := 0
+
 		for i < len(s) {
 			c := s[i]
 			if c == '$' && i + 1 < len(s) && s[i + 1] >= '1' && s[i + 1] <= '9' {
@@ -96,6 +100,7 @@ message_expand :: proc(m: Message, subs: []string, allocator: Allocator = contex
 	}
 	s := m.text
 	i := 0
+
 	for i < len(s) {
 		if s[i] == '$' {
 			if i + 1 < len(s) && s[i + 1] == '$' { strings.builder_write_byte(&b, '$'); i += 2; continue }
@@ -118,6 +123,7 @@ message_expand :: proc(m: Message, subs: []string, allocator: Allocator = contex
 		strings.builder_write_byte(&b, s[i])
 		i += 1
 	}
+
 	return strings.to_string(&b)
 }
 
@@ -125,19 +131,21 @@ message_expand :: proc(m: Message, subs: []string, allocator: Allocator = contex
 // where these appear). An unknown name becomes "" as in Chrome.
 manifest_localize :: proc(text: string, c: ^Catalogue, ext_id: string, allocator: Allocator = context.temp_allocator) -> string {
 	if !strings.contains(text, "__MSG_") { return text }
-	b := strings.builder_make(0, allocator)
+	b    := strings.builder_make(0, allocator)
 	rest := text
+
 	for {
 		i := strings.index_string(rest, "__MSG_")
 		if i < 0 { break }
 		end := strings.index_string(rest[i + 6:], "__")
 		if end < 0 { break }
 		strings.builder_write_string(&b, rest[:i])
-		name := rest[i + 6:i + 6 + end]
+		name   := rest[i + 6:i + 6 + end]
 		msg, _ := catalogue_get(c, name, nil, ext_id)
 		json_escape_into(&b, msg)
 		rest = rest[i + 6 + end + 2:]
 	}
+
 	strings.builder_write_string(&b, rest)
 	return strings.to_string(&b)
 }
@@ -145,10 +153,11 @@ manifest_localize :: proc(text: string, c: ^Catalogue, ext_id: string, allocator
 // Writes `s` escaped for the inside of a JSON string.
 json_escape_into :: proc(b: ^strings.Builder, s: string) {
 	HEX := "0123456789abcdef"
-	for i in 0 ..< len(s) {
+
+	for i in 0..<len(s) {
 		c := s[i]
 		switch c {
-		case '"':  strings.builder_write_string(b, "\\\"")
+		case '"': strings.builder_write_string(b, "\\\"")
 		case '\\': strings.builder_write_string(b, "\\\\")
 		case '\n': strings.builder_write_string(b, "\\n")
 		case '\r': strings.builder_write_string(b, "\\r")
@@ -177,9 +186,10 @@ json_quote :: proc(s: string, allocator: Allocator = context.temp_allocator) -> 
 // Removes `//` and `/* */` comments outside strings (Chrome reads manifests and catalogues with them).
 json_strip_comments :: proc(text: string, allocator: Allocator = context.temp_allocator) -> string {
 	if !strings.contains(text, "/") { return text }
-	b := strings.builder_make(len(text), allocator)
-	i := 0
+	b         := strings.builder_make(len(text), allocator)
+	i         := 0
 	in_string := false
+
 	for i < len(text) {
 		c := text[i]
 		if in_string {
@@ -192,6 +202,7 @@ json_strip_comments :: proc(text: string, allocator: Allocator = context.temp_al
 		if c == '"' { in_string = true; strings.builder_write_byte(&b, c); i += 1; continue }
 		if c == '/' && i + 1 < len(text) && text[i + 1] == '/' {
 			for i < len(text) && text[i] != '\n' { i += 1 }
+
 			continue
 		}
 		if c == '/' && i + 1 < len(text) && text[i + 1] == '*' {
@@ -204,5 +215,6 @@ json_strip_comments :: proc(text: string, allocator: Allocator = context.temp_al
 		strings.builder_write_byte(&b, c)
 		i += 1
 	}
+
 	return strings.to_string(&b)
 }

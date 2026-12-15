@@ -15,9 +15,9 @@ fmt :: #import "std:format"
 
 @(private = "file") ADDRESS :: "http://127.0.0.1:8765/history/a.html"
 @(private = "file") TIMER_MS :: 20
-@(private = "file") FROZEN_FOR :: 200 * time.Millisecond     // more than the timer's and the interval's delays, on the test's clock
+@(private = "file") FROZEN_FOR :: 200 * time.Millisecond // more than the timer's and the interval's delays, on the test's clock
 @(private = "file") THAWED_FOR :: 50 * time.Millisecond
-@(private = "file") CONTROLS_CAPTURED :: 7                   // text, checkbox, the 3 options of the select, textarea, nested
+@(private = "file") CONTROLS_CAPTURED :: 7 // text, checkbox, the 3 options of the select, textarea, nested
 @(private = "file") TREE_ENTRIES :: 4
 
 @(private = "file")
@@ -36,8 +36,8 @@ open :: proc(t: ^testing.T, tab: ^Tab, source: string) {
 	tab.pr = page_make(t, "history", ADDRESS)
 	page.session_push(&tab.session, ADDRESS, 0)
 	page.set_embedder(tab.pr.p, {session = &tab.session, user = &tab.hooks,
-		leaving = proc(user: rawptr, p: ^page.Page, e: ^page.History_Entry) { (^Hooks)(user).left += 1 },
-	})
+			leaving = proc(user: rawptr, p: ^page.Page, e: ^page.History_Entry) { (^Hooks)(user).left += 1 },
+		})
 	page_load(tab.pr, source)
 	wait_note(tab.pr, "loaded")
 }
@@ -146,6 +146,7 @@ history_frozen_timers_wait_then_run :: proc(t: ^testing.T) {
 @(private = "file")
 said_prefix :: proc(pr: ^Probe, prefix: string) -> bool {
 	for n in collections.to_slice(&pr.section.notes) { if strings.has_prefix(n, prefix) { return true } }
+
 	return false
 }
 
@@ -160,7 +161,9 @@ history_persisted_state_of_form_controls :: proc(t: ^testing.T) {
 	ps: page.Persisted_State
 	defer page.persisted_destroy(&ps)
 	testing.expect_value(t, page.persisted_capture_controls(tab.pr.p, &ps), CONTROLS_CAPTURED)
+
 	for c in collections.to_slice(&ps.controls) { testing.expectf(t, !strings.contains(c.path, "pw") && !strings.contains(c.path, "off"), "not captured: password, autocomplete=off ({})", c.path) }
+
 	shut(&tab, min_checks = 0)
 
 	again: Tab

@@ -30,28 +30,28 @@ fmt :: #import "std:format"
 
 BOOKMARKS_FILE :: "bookmarks.html"
 BOOKMARKS_SAVE_DELAY_MS :: 1000
-@(private = "file") BOOKMARKS_MAX_NODES :: 4_000_000   // (a file of 100 000 bookmarks is about 400 000 nodes)
+@(private = "file") BOOKMARKS_MAX_NODES :: 4_000_000 // (a file of 100 000 bookmarks is about 400 000 nodes)
 
 Bookmark :: struct {
 	id:       u64,
-	parent:   u64,      // the folder's id (0: the top level)
+	parent:   u64, // the folder's id (0: the top level)
 	folder:   bool,
-	title:    string,   // owned
-	url:      string,   // owned; "" for a folder
-	added_ms: i64,      // Unix time
+	title:    string, // owned
+	url:      string, // owned; "" for a folder
+	added_ms: i64, // Unix time
 }
 
 Bookmarks :: struct {
 	items:      collections.Array(Bookmark),
 	next_id:    u64,
-	toolbar:    u64,          // the bookmarks bar's folder (0: none yet)
-	serial:     u64,          // bumped at every change (views rebuild)
-	path:       string,       // owned; "" = memory only
-	dirty:      bool,         // changed since the text was last handed to `file`
-	unreadable: bool,         // the file is not a bookmarks file: never overwritten
-	timer:      base.Handle,  // the write BOOKMARKS_SAVE_DELAY_MS after the first change
+	toolbar:    u64, // the bookmarks bar's folder (0: none yet)
+	serial:     u64, // bumped at every change (views rebuild)
+	path:       string, // owned; "" = memory only
+	dirty:      bool, // changed since the text was last handed to `file`
+	unreadable: bool, // the file is not a bookmarks file: never overwritten
+	timer:      base.Handle, // the write BOOKMARKS_SAVE_DELAY_MS after the first change
 	file:       host.Profile_File, // bookmarks.html: one write at a time on the blocking pool, retried later and later
-	host:       Store_Host,   // copied by value at init so timer callbacks stay valid
+	host:       Store_Host, // copied by value at init so timer callbacks stay valid
 }
 
 bookmark_free :: proc(b: ^Bookmark) {
@@ -61,6 +61,7 @@ bookmark_free :: proc(b: ^Bookmark) {
 
 bookmarks_list_destroy :: proc(items: ^collections.Array(Bookmark)) {
 	for &b in collections.array_to_slice(items) { bookmark_free(&b) }
+
 	collections.array_destroy(items)
 	items^ = nil
 }
@@ -68,14 +69,18 @@ bookmarks_list_destroy :: proc(items: ^collections.Array(Bookmark)) {
 // The index of the bookmark `id` (-1: none).
 bookmark_index :: proc(items: []Bookmark, id: u64) -> int {
 	if id == 0 { return -1 }
+
 	for b, i in items { if b.id == id { return i } }
+
 	return -1
 }
 
 // The index of the first bookmark of `url` (-1: none).
 bookmark_of_url :: proc(items: []Bookmark, url: string) -> int {
 	if url == "" { return -1 }
+
 	for b, i in items { if !b.folder && b.url == url { return i } }
+
 	return -1
 }
 
@@ -87,38 +92,43 @@ bookmark_within :: proc(items: []Bookmark, id, ancestor: u64) -> bool {
 		if i < 0 { return false }
 		cur = items[i].parent
 	}
+
 	return false
 }
 
 // Adds a bookmark or a folder at the end of `parent`. Returns its id.
 bookmark_add :: proc(items: ^collections.Array(Bookmark), next_id: ^u64, parent: u64, title, url: string, folder: bool, added_ms: i64) -> u64 {
 	next_id^ += 1
-	collections.array_append(items, Bookmark{id = next_id^, parent = parent, folder = folder, title = (strings.clone(title, context.allocator) or_else ""), url = (strings.clone(url, context.allocator) or_else ""), added_ms = added_ms})
+	collections.array_append(items, Bookmark {id = next_id^, parent = parent, folder = folder, title = (strings.clone(title, context.allocator) or_else ""), url = (strings.clone(url, context.allocator) or_else ""), added_ms = added_ms})
 	return next_id^
 }
 
 // Removes the bookmark `id`, and everything in it when it is a folder. Returns how many went.
 bookmark_remove :: proc(items: ^collections.Array(Bookmark), id: u64) -> int {
 	gone := 0
+
 	for i := items.count - 1; i >= 0; i -= 1 {
 		if !bookmark_within(collections.array_to_slice(items), items.data[i].id, id) { continue }
 		bookmark_free(&items.data[i])
 		collections.ordered_remove(items, i)
 		gone += 1
 	}
+
 	// (a folder's children before it in the list: removed in a second pass, their parent being gone)
 	for removed := true; removed; {
 		removed = false
+
 		for i := items.count - 1; i >= 0; i -= 1 {
 			p := items.data[i].parent
 			if p != 0 && bookmark_index(collections.array_to_slice(items), p) < 0 {
 				bookmark_free(&items.data[i])
 				collections.ordered_remove(items, i)
-				gone += 1
+				gone   += 1
 				removed = true
 			}
 		}
 	}
+
 	return gone
 }
 
@@ -144,13 +154,15 @@ bookmark_move_to :: proc(items: ^collections.Array(Bookmark), id, parent: u64, i
 	b.parent = parent
 	// before the index-th of the folder's other children, else after the last of them, else at the end
 	at, k, last := -1, 0, -1
+
 	for x, j in collections.array_to_slice(items) {
 		if x.parent != parent { continue }
 		if k == index { at = j; break }
-		k += 1
+		k   += 1
 		last = j
 	}
-	if at < 0 { at = last >= 0 ? last + 1 : items.count }
+
+	if at < 0 { at = last >= 0 ?last + 1: items.count }
 	collections.insert(items, at, b)
 	return true
 }
@@ -160,7 +172,9 @@ bookmark_shift :: proc(items: ^collections.Array(Bookmark), id: u64, delta: int)
 	i := bookmark_index(collections.array_to_slice(items), id)
 	if i < 0 { return false }
 	j := i + delta
+
 	for j >= 0 && j < items.count && items.data[j].parent != items.data[i].parent { j += delta }
+
 	if j < 0 || j >= items.count { return false }
 	items.data[i], items.data[j] = items.data[j], items.data[i]
 	return true
@@ -175,14 +189,15 @@ bookmarks_serialize :: proc(items: []Bookmark, toolbar: u64 = 0, allocator: Allo
 	strings.builder_write_string(&sb, "<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<!-- This is an automatically generated file.\n     It will be read and overwritten.\n     DO NOT EDIT! -->\n")
 	strings.builder_write_string(&sb, "<META HTTP-EQUIV=\"Content-Type\" CONTENT=\"text/html; charset=UTF-8\">\n<TITLE>Bookmarks</TITLE>\n<H1>Bookmarks</H1>\n")
 	write_folder :: proc(sb: ^strings.Builder, items: []Bookmark, parent: u64, depth: int, toolbar: u64) {
-		indent :: proc(sb: ^strings.Builder, n: int) { for _ in 0 ..< n { strings.builder_write_string(sb, "    ") } }
+		indent :: proc(sb: ^strings.Builder, n: int) { for _ in 0..<n { strings.builder_write_string(sb, "    ") } }
 		indent(sb, depth)
 		strings.builder_write_string(sb, "<DL><p>\n")
+
 		for b in items {
 			if b.parent != parent { continue }
 			indent(sb, depth + 1)
 			if b.folder {
-				fmt.write(sb, "<DT><H3 ADD_DATE=\"{}\"{}>", b.added_ms / 1000, b.id == toolbar ? " PERSONAL_TOOLBAR_FOLDER=\"true\"" : "")
+				fmt.write(sb, "<DT><H3 ADD_DATE=\"{}\"{}>", b.added_ms / 1000, b.id == toolbar ?" PERSONAL_TOOLBAR_FOLDER=\"true\"": "")
 				base.write_escaped(sb, b.title)
 				strings.builder_write_string(sb, "</H3>\n")
 				write_folder(sb, items, b.id, depth + 1, toolbar)
@@ -194,6 +209,7 @@ bookmarks_serialize :: proc(items: []Bookmark, toolbar: u64 = 0, allocator: Allo
 				strings.builder_write_string(sb, "</A>\n")
 			}
 		}
+
 		indent(sb, depth)
 		strings.builder_write_string(sb, "</DL><p>\n")
 	}
@@ -213,49 +229,56 @@ bookmarks_import :: proc(items: ^collections.Array(Bookmark), next_id: ^u64, tex
 			if dom.get(d, c).name == "dl" { return c }
 			if found := find_dl(d, c); found != base.NIL_HANDLE { return found }
 		}
+
 		return base.NIL_HANDLE
 	}
+
 	date_of :: proc(d: ^dom.Document, h: base.Handle, now_ms: i64) -> i64 {
-		v, _ := dom.get_attribute(d, h, "add_date")
+		v, _     := dom.get_attribute(d, h, "add_date")
 		secs, ok := strconv.parse_i64(strings.trim_space(v))
-		return ok && secs > 0 ? secs * 1000 : now_ms
+		return ok && secs > 0 ?secs * 1000: now_ms
 	}
 	d := dom.document_create()
 	defer dom.document_destroy(d)
-	html.parse_into(d, d.root, transmute([]byte)text, BOOKMARKS_MAX_NODES)
+	html.parse_into(d, d.root, transmute([]byte) text, BOOKMARKS_MAX_NODES)
 	top := find_dl(d, d.root)
 	if top == base.NIL_HANDLE { return 0, false }
 	Walk :: struct { d: ^dom.Document, items: ^collections.Array(Bookmark), next_id: ^u64, now_ms: i64, added: int, toolbar: ^u64 }
-	w := Walk{d, items, next_id, now_ms, 0, toolbar}
+	w := Walk {d, items, next_id, now_ms, 0, toolbar}
 	// `pending`: the folder an <H3> just named, which the next <DL> fills (they are siblings in a <DT>)
 	walk :: proc(w: ^Walk, n: base.Handle, folder: u64) {
 		pending: u64 = 0
+
 		for c := dom.get(w.d, n).first_child; c != base.NIL_HANDLE; c = dom.get(w.d, c).next {
 			node := dom.get(w.d, c)
 			switch node.name {
 			case "a":
 				href, _ := dom.get_attribute(w.d, c, "href")
-				href = strings.trim_space(href)
+				href     = strings.trim_space(href)
 				if !bookmark_address_ok(href) { continue }
 				dup := false
+
 				for b in collections.array_to_slice(w.items) { if b.parent == folder && !b.folder && b.url == href { dup = true; break } }
+
 				if dup { continue }
 				title := strings.trim_space(dom.text_content(w.d, c))
-				bookmark_add(w.items, w.next_id, folder, title != "" ? title : href, href, false, date_of(w.d, c, w.now_ms))
+				bookmark_add(w.items, w.next_id, folder, title != "" ?title: href, href, false, date_of(w.d, c, w.now_ms))
 				w.added += 1
 			case "h3":
-				title := strings.trim_space(dom.text_content(w.d, c))
+				title  := strings.trim_space(dom.text_content(w.d, c))
 				pending = 0
 				bar, _ := dom.get_attribute(w.d, c, "personal_toolbar_folder")
 				if w.toolbar != nil && base.ascii_equal_fold(strings.trim_space(bar), "true") && w.toolbar^ != 0 && bookmark_index(collections.array_to_slice(w.items), w.toolbar^) >= 0 {
-					pending = w.toolbar^   // (the file's bar into ours)
+					pending = w.toolbar^ // (the file's bar into ours)
 					continue
 				}
+
 				for b in collections.array_to_slice(w.items) { if b.parent == folder && b.folder && b.title == title { pending = b.id; break } }
+
 				if pending == 0 { pending = bookmark_add(w.items, w.next_id, folder, title, "", true, date_of(w.d, c, w.now_ms)) }
 				if w.toolbar != nil && w.toolbar^ == 0 && base.ascii_equal_fold(strings.trim_space(bar), "true") { w.toolbar^ = pending }
 			case "dl":
-				walk(w, c, pending != 0 ? pending : folder)
+				walk(w, c, pending != 0 ?pending: folder)
 				pending = 0
 			case:
 				if node.kind == .Element { walk(w, c, folder) }
@@ -280,12 +303,12 @@ bookmark_address_ok :: proc(a: string) -> bool {
 bookmarks_init :: proc(b: ^Bookmarks, h: Store_Host) {
 	b.host = h
 	if !h.persist || h.dir == "" { return }
-	b.path = (strings.concatenate([]string{h.dir, "/", BOOKMARKS_FILE}, context.allocator) or_else "")
+	b.path     = (strings.concatenate([]string {h.dir, "/", BOOKMARKS_FILE}, context.allocator) or_else "")
 	data, err := os.read_entire_file(b.path, context.temp_allocator)
 	if err != .None { return }
 	if _, ok := bookmarks_import(&b.items, &b.next_id, string(data), 0, now_ms(), &b.toolbar); !ok {
 		bookmarks_list_destroy(&b.items)
-		bad := (strings.concatenate([]string{b.path, ".bad"}, context.temp_allocator) or_else "")
+		bad := (strings.concatenate([]string {b.path, ".bad"}, context.temp_allocator) or_else "")
 		if os.exists(bad) || os.rename(b.path, bad) != .None { b.unreadable = true }
 		return
 	}
@@ -293,18 +316,18 @@ bookmarks_init :: proc(b: ^Bookmarks, h: Store_Host) {
 }
 
 bookmarks_changed :: proc(b: ^Bookmarks) {
-	if b.toolbar != 0 && bookmark_index(collections.array_to_slice(&b.items), b.toolbar) < 0 { b.toolbar = 0 }   // (the bar's folder removed)
+	if b.toolbar != 0 && bookmark_index(collections.array_to_slice(&b.items), b.toolbar) < 0 { b.toolbar = 0 } // (the bar's folder removed)
 	b.serial += 1
-	b.dirty = true
+	b.dirty   = true
 	store_notify(b.host)
 	if b.path == "" || b.unreadable || b.timer != base.NIL_HANDLE { return }
 	if b.host.loop == nil { bookmarks_save(b); return }
 	b.timer = host.set_timer(b.host.loop, BOOKMARKS_SAVE_DELAY_MS, 0, proc(data: rawptr) {
-		b := (^Bookmarks)(data)
-		b.timer = base.NIL_HANDLE
-		host.quiet_note(b.host.loop)   // (the disk, not the screen)
-		bookmarks_save(b)
-	}, b)
+			b      := (^Bookmarks)(data)
+			b.timer = base.NIL_HANDLE
+			host.quiet_note(b.host.loop) // (the disk, not the screen)
+			bookmarks_save(b)
+		}, b)
 }
 
 // The text goes to the file's writer (it writes on the blocking pool, one write at a time, the newest text last).
@@ -332,8 +355,8 @@ bookmarks_shutdown :: proc(b: ^Bookmarks) {
 bookmarks_add_page :: proc(b: ^Bookmarks, url, title: string) -> (id: u64, added: bool) {
 	if !bookmark_address_ok(url) { return 0, false }
 	if i := bookmark_of_url(collections.array_to_slice(&b.items), url); i >= 0 { return b.items.data[i].id, false }
-	shown := title != "" ? title : url
-	id = bookmark_add(&b.items, &b.next_id, bookmarks_toolbar(b), shown, url, false, now_ms())
+	shown := title != "" ?title: url
+	id     = bookmark_add(&b.items, &b.next_id, bookmarks_toolbar(b), shown, url, false, now_ms())
 	bookmarks_changed(b)
 	return id, true
 }
@@ -342,7 +365,7 @@ bookmarks_add_page :: proc(b: ^Bookmarks, url, title: string) -> (id: u64, added
 bookmarks_toolbar :: proc(b: ^Bookmarks) -> u64 {
 	if b.toolbar != 0 && bookmark_index(collections.array_to_slice(&b.items), b.toolbar) >= 0 { return b.toolbar }
 	b.toolbar = bookmark_add(&b.items, &b.next_id, 0, "Bookmarks bar", "", true, now_ms())
-	_ = bookmark_move_to(&b.items, b.toolbar, 0, 0)
+	_         = bookmark_move_to(&b.items, b.toolbar, 0, 0)
 	bookmarks_changed(b)
 	return b.toolbar
 }

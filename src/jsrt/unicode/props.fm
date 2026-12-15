@@ -43,6 +43,7 @@ union_categories :: proc(cr: ^Char_Range, names: []string) -> bool {
 		if runs == nil { return false }
 		add_runs(cr, runs)
 	}
+
 	cr_normalize(cr)
 	return true
 }
@@ -57,8 +58,8 @@ binary_property :: proc(cr: ^Char_Range, name: string) -> bool {
 
 // Fill `cr` with the named script (is_ext=false) or Script_Extensions (is_ext=true).
 script :: proc(cr: ^Char_Range, name: string, is_ext: bool = false) -> bool {
-	table := is_ext ? script_ext_tables : script_tables
-	runs := find_named(table, name)
+	table := is_ext ?script_ext_tables: script_tables
+	runs  := find_named(table, name)
 	if runs == nil {
 		// Script_Extensions is a superset: a character with no explicit extension carries its own script, so
 		// fall back to the base script table for names present only there.
@@ -101,6 +102,7 @@ find_named :: proc(tables: []Named_Table, name: string) -> []Range_Run {
 	for t in tables {
 		if t.name == name { return t.runs }
 	}
+
 	return nil
 }
 
@@ -111,6 +113,7 @@ add_runs :: proc(cr: ^Char_Range, runs: []Range_Run) {
 
 run_contains :: proc(runs: []Range_Run, c: u32) -> bool {
 	lo, hi := 0, len(runs)
+
 	for lo < hi {
 		mid := (lo + hi) / 2
 		if c < runs[mid].lo {
@@ -121,6 +124,7 @@ run_contains :: proc(runs: []Range_Run, c: u32) -> bool {
 			return true
 		}
 	}
+
 	return false
 }
 

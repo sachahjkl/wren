@@ -16,7 +16,7 @@ fmt :: #import "std:format"
 
 // One made-up item. Its strings are constants of the caller: they outlive the Vault.
 Demo_Item :: struct {
-	name, username, uri: string,   // a card's username: its brand and last digits; an identity's: its name (as the helper sends them)
+	name, username, uri: string, // a card's username: its brand and last digits; an identity's: its name (as the helper sends them)
 	kind:     Item_Kind,
 	has_totp: bool,
 }
@@ -27,16 +27,16 @@ Demo_Item :: struct {
 vault_demo :: proc(v: ^Vault, email: string, items: []Demo_Item, unlocked: bool, pin: bool = false) {
 	close_helper(v)
 	rows_reset(v)
-	v.setup_gen += 1
+	v.setup_gen         += 1
 	v.demo, v.demo_items = true, items
 	string_wipe(&v.email)
 	v.email = (strings.clone(email, base.process_allocator()) or_else "")
-	v.pin, v.passkey = pin, false
-	v.remember_refused = true   // (no keyring is asked: an unlock shows its dialog at once)
+	v.pin, v.passkey   = pin, false
+	v.remember_refused = true // (no keyring is asked: an unlock shows its dialog at once)
 	string_wipe(&v.message)
 	string_wipe(&v.login_email)
 	string_wipe(&v.error)
-	set_state(v, unlocked ? .Unlocked : .Locked)
+	set_state(v, unlocked ? .Unlocked: .Locked)
 	changed(v)
 }
 
@@ -44,9 +44,11 @@ vault_demo :: proc(v: ^Vault, email: string, items: []Demo_Item, unlocked: bool,
 @(private)
 demo_logins :: proc(v: ^Vault, set: ^Row_Set, site: Site) {
 	set.rows = collections.array_make(Row, 0, base.process_allocator())
+
 	for it, i in v.demo_items {
 		if it.kind == .Login && row_matches(site, it.uri, .Domain) { collections.append(&set.rows, demo_row(it, i)) }
 	}
+
 	set.total = set.rows.count
 	set.state = .Ready
 }
@@ -57,14 +59,18 @@ demo_logins :: proc(v: ^Vault, set: ^Row_Set, site: Site) {
 demo_search :: proc(v: ^Vault, set: ^Row_Set) {
 	rows_free(&set.rows)
 	set.rows = collections.array_make(Row, 0, base.process_allocator())
-	words := (strings.fields(base.ascii_lower(set.key, context.temp_allocator), context.temp_allocator) or_else nil)
+	words   := (strings.fields(base.ascii_lower(set.key, context.temp_allocator), context.temp_allocator) or_else nil)
+
 	items: for it, i in v.demo_items {
 		if set.kinds != {} && it.kind not_in set.kinds { continue }
+
 		for w in words {
 			if !demo_holds(it.name, w) && !demo_holds(it.username, w) && !demo_holds(it.uri, w) { continue items }
 		}
+
 		collections.append(&set.rows, demo_row(it, i))
 	}
+
 	set.total = set.rows.count
 	set.state = .Ready
 }
@@ -78,6 +84,6 @@ demo_holds :: proc(text, lower_word: string) -> bool {
 @(private = "file")
 demo_row :: proc(it: Demo_Item, i: int) -> Row {
 	a := base.process_allocator()
-	own :: proc(s: string) -> string { return s == "" ? "" : (strings.clone(s, base.process_allocator()) or_else "") }
+	own :: proc(s: string) -> string { return s == "" ?"": (strings.clone(s, base.process_allocator()) or_else "") }
 	return {id = fmt.to_string("demo-{}", i, allocator = a), name = own(it.name), username = own(it.username), uri = own(it.uri), kind = it.kind, match = .Domain, has_totp = it.has_totp}
 }

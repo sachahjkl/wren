@@ -14,10 +14,10 @@ remove_cross :: proc(id: string, shown: bool, em: f32, tooltip: string = "Remove
 	ui.next({width = ui.px(cs), height = ui.px(cs), radius = cs * 0.5, cursor = .Hand})
 	sig: ui.Signal
 	if ui.tags("remove_button", "icon_button", "weak") {
-		b := ui.build_box({.Clickable, .Draw_Background, .Draw_Hot_Effects}, id)
-		sig = ui.signal(b)
+		b   := ui.build_box({.Clickable, .Draw_Background, .Draw_Hot_Effects}, id)
+		sig  = ui.signal(b)
 		col := ui.frame_new(draw.Color)
-		col^ = b.text_color   // weak, or red under the pointer
+		col^ = b.text_color // weak, or red under the pointer
 		if !shown && !sig.hovering { col.a = 0 }
 		b.custom, b.custom_user = remove_cross_draw, col
 	}
@@ -29,10 +29,11 @@ remove_cross :: proc(id: string, shown: bool, em: f32, tooltip: string = "Remove
 remove_cross_draw :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 	col := (^draw.Color)(user)^
 	if col.a <= 0 { return }
-	c := draw.rect_center(b.rect)
+	c   := draw.rect_center(b.rect)
 	arm := (b.rect.max.x - b.rect.min.x) * 0.2
-	th := max(math.round(1.25 * ui.scale()), 1)
-	for angle in ([2]f32{0.125, -0.125}) {
+	th  := max(math.round(1.25 * ui.scale()), 1)
+
+	for angle in ([2]f32 { 0.125, -0.125 }) {
 		draw.push_transform(dc, draw.affine_around(draw.affine_rotate(angle), c))
 		draw.rect(dc, {{c.x - arm, c.y - th * 0.5}, {c.x + arm, c.y + th * 0.5}}, col, th * 0.5)
 		draw.pop_transform(dc)

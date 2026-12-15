@@ -7,7 +7,7 @@
 @(test)
 vtt_open_tags_and_repeated_settings_leave_nothing :: proc(t: ^testing.T) {
 	text := "WEBVTT\n\nREGION\nid:a id:b width:40%\n\n00:00:01.000 --> 00:00:02.000 region:a region:b align:start\n<c.big.red>never closed <v Ada>still open <lang fr>ouvert\n"
-	f := vtt_parse(text)
+	f    := vtt_parse(text)
 	defer vtt_destroy(&f)
 	testing.expect_value(t, f.cues.count, 1)
 	cue := vtt_cue_from_text("<c.x>a <v B>b <lang en>c")

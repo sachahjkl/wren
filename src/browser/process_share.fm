@@ -18,7 +18,7 @@ crash :: #import "trame:crash"
 PROCESS_BUSY :: u32(1) << 31
 
 Process_Share :: struct {
-	word: sync.Futex,   // the Apps that use it, or PROCESS_BUSY
+	word: sync.Futex, // the Apps that use it, or PROCESS_BUSY
 }
 
 // (the process's: one whatever the number of Apps)
@@ -28,15 +28,16 @@ process_share: Process_Share
 // The App uses what the process shares, set up first when it is the first: false when that failed (the App does not use it then).
 process_share_join :: proc(app: ^App) -> bool {
 	w := &process_share.word
+
 	for {
 		v := w.load(.Acquire)
 		switch {
 		case v & PROCESS_BUSY != 0:
-			sync.futex_wait(w, v)   // (until the App that sets it up or lets it go is done)
+			sync.futex_wait(w, v) // (until the App that sets it up or lets it go is done)
 		case v == 0:
 			if _, won := w.compare_exchange(0, PROCESS_BUSY, .Acq_Rel, .Acquire); !won { continue }
 			ok := process_setup(app)
-			w.store(ok ? u32(1) : u32(0), .Release)
+			w.store(ok ?u32(1): u32(0), .Release)
 			sync.futex_broadcast(w)
 			return ok
 		case:
@@ -48,6 +49,7 @@ process_share_join :: proc(app: ^App) -> bool {
 // The App no longer uses what the process shares (every page of it is closed): let go of it when it was the last.
 process_share_leave :: proc() {
 	w := &process_share.word
+
 	for {
 		v := w.load(.Acquire)
 		assert(v != 0 && v & PROCESS_BUSY == 0, "process_share_leave by an App that did not join")
@@ -65,19 +67,19 @@ process_share_leave :: proc() {
 // How many Apps use what the process shares (tests).
 process_share_users :: proc() -> int {
 	v := process_share.word.load(.Acquire)
-	return v & PROCESS_BUSY != 0 ? 0 : int(v)
+	return v & PROCESS_BUSY != 0 ?0: int(v)
 }
 
 @(private = "file")
 process_setup :: proc(app: ^App) -> bool {
-	crash_report_begin(app)   // crash_report.odin (a session that ended without a report: crashes/unclean-<date>.txt at this start)
-	host.shutdown_on_force = shutdown_forced   // (shutdown.log says what a watchdog ended, and the profile was saved first: no crash)
-	rs := wasm.runtime_settings_from_prefs(&app.prefs, app.cfg.persist_profile ? app.profile_dir : "")   // nothing on disk without a kept profile
+	crash_report_begin(app) // crash_report.odin (a session that ended without a report: crashes/unclean-<date>.txt at this start)
+	host.shutdown_on_force = shutdown_forced // (shutdown.log says what a watchdog ended, and the profile was saved first: no crash)
+	rs := wasm.runtime_settings_from_prefs(&app.prefs, app.cfg.persist_profile ?app.profile_dir: "") // nothing on disk without a kept profile
 	wasm.configure(rs)
 	wasm.runtime_settings_destroy(&rs)
 	if !page.register_imports() { wasm.runtime_destroy(); crash_report_end(); return false }
 	wasm.shipped_set(js_code.CODE)
-	page.js_startup(&app.prefs, app.cfg.persist_profile ? app.profile_dir : "")
+	page.js_startup(&app.prefs, app.cfg.persist_profile ?app.profile_dir: "")
 	return true
 }
 
@@ -85,11 +87,11 @@ process_setup :: proc(app: ^App) -> bool {
 @(private = "file")
 shutdown_forced :: proc() {
 	crash.end_session()
-	program_log_flush()   // program_log.odin
+	program_log_flush() // program_log.odin
 }
 
 @(private = "file")
 process_teardown :: proc() {
-	page.process_shutdown()   // the layout threads, the image decoders, the decoded web fonts, the bytecode cache, the Wasm engine
-	crash_report_end()   // a clean end (a kill leaves the file: the next start reports it)
+	page.process_shutdown() // the layout threads, the image decoders, the decoded web fonts, the bytecode cache, the Wasm engine
+	crash_report_end() // a clean end (a kill leaves the file: the next start reports it)
 }

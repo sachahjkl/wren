@@ -38,7 +38,6 @@
 // -dump-all those of what passes too. -update with -only of one whole folder rewrites only that folder.
 #module wpt
 
-
 #import "std:encoding/json"
 fmt :: #import "std:format"
 #import "std:os"
@@ -74,7 +73,9 @@ SKIPPED_FILE :: "build/wpt/skipped_timeouts.txt"
 // An expectation of TIMEOUT alone (CRASH|TIMEOUT too): the test is known to wait out its limit.
 known_timeout :: proc(status: string) -> bool {
 	if !strings.contains(status, "TIMEOUT") { return false }
+
 	for alt in (strings.split(status, "|", context.temp_allocator) or_else nil) { if alt != "TIMEOUT" && alt != "CRASH" { return false } }
+
 	return true
 }
 // What a hung child gets on top of the longest time a test may take, ms.
@@ -83,13 +84,13 @@ CHILD_HANG_MARGIN_MS :: 30_000
 IDLE_MS_DEFAULT :: 1000
 
 Test :: struct {
-	folder: string,   // the suite folder it belongs to ("dom/nodes")
-	path:   string,   // URL path with its variant ("/dom/nodes/x.any.html?a")
-	long:   bool,     // <meta name=timeout content=long> / META: timeout=long
+	folder:     string, // the suite folder it belongs to ("dom/nodes")
+	path:       string, // URL path with its variant ("/dom/nodes/x.any.html?a")
+	long:       bool, // <meta name=timeout content=long> / META: timeout=long
 	is_reftest: bool, // compared with its references (else testharness.js reports)
-	cap_ms: int,      // -timeout-cap: this test is expected to time out, it gets this much (0: its normal limit)
-	driver: bool,     // loads testdriver.js: its page has a layout, its input actions are performed (testdriver.odin)
-	short_ms: int,    // its limit from its time in the last run (history_limit; 0: its normal limit)
+	cap_ms:     int, // -timeout-cap: this test is expected to time out, it gets this much (0: its normal limit)
+	driver:     bool, // loads testdriver.js: its page has a layout, its input actions are performed (testdriver.odin)
+	short_ms:   int, // its limit from its time in the last run (history_limit; 0: its normal limit)
 }
 
 Sub :: struct { name, status, message: string }
@@ -104,19 +105,19 @@ Result :: struct {
 
 Suite :: struct {
 	folder: string,
-	only:   collections.Array(string),   // sub-folders (relative to the folder; "." = its own files) when sampled
-	reftests_only: bool,       // from -reftest-folder: not in the suites file, no testharness results of it
+	only:   collections.Array(string), // sub-folders (relative to the folder; "." = its own files) when sampled
+	reftests_only: bool, // from -reftest-folder: not in the suites file, no testharness results of it
 }
 
 Options :: struct {
 	root, suites, expect, server, md, results, only, only_file, self, reference, dump: string,
 	timeout_ms, idle_ms, jobs, chunk, timeout_cap_ms: int,
 	quick, update, list, reftests_only, no_reftests, dump_all, quiet, timeouts: bool,
-	history_limits: bool,    // each test with a time in the last run gets a limit from it (off for -update and the second chance)
-	skipped_timeouts: int,   // tests of this pass not run as known timeouts
-	only_paths: collections.Map(string, bool),   // exactly these tests (the second chance, all at once: looking for the tests takes seconds, for each)
-	reftest_folders: collections.Array(string),
-	prefs_args: collections.Array(string),
+	history_limits:   bool, // each test with a time in the last run gets a limit from it (off for -update and the second chance)
+	skipped_timeouts: int, // tests of this pass not run as known timeouts
+	only_paths:       collections.Map(string, bool), // exactly these tests (the second chance, all at once: looking for the tests takes seconds, for each)
+	reftest_folders:  collections.Array(string),
+	prefs_args:       collections.Array(string),
 }
 
 opts: Options
@@ -133,7 +134,7 @@ main :: proc() {
 		timeout_ms = 10_000, idle_ms = IDLE_MS_DEFAULT, jobs = max(1, host.processor_count() / 2), chunk = 25, self = os.args[0], history_limits = true,
 	}
 	opts.dump = dump_dir_from_env()
-	args := process.command_line_args(context.allocator)   // (os.args is the C runtime's ANSI: a folder may have accents)
+	args     := process.command_line_args(context.allocator) // (os.args is the C runtime's ANSI: a folder may have accents)
 	if len(args) >= 2 && args[0] == "-child" {
 		parse_options(args[2:])
 		os.exit(child_on_its_stack(args[1]))
@@ -145,7 +146,7 @@ main :: proc() {
 	os.exit(run_main())
 }
 
-usage :: proc() -> ! {
+usage :: proc() -> !{
 	_ = os.write_standard_error("usage: wpt [-quick] [-update] [-timeouts] [-only prefix] [-jobs n] [-timeout ms] [-fast-timeouts | -no-fast-timeouts] [--pref name=value]... [-suites file] [-reftests | -no-reftests] [-reftest-folder folder]... [-dump dir] [-dump-all] [-fetch] [-update-manifest] [-no-server -server url] [-root checkout] [-edge] [-expect dir] [-timeout-cap ms] [-no-history-limits] [-idle ms] [-md file] [-results file] [-reference file] [-list]\n")
 	os.exit(2)
 }
@@ -155,7 +156,7 @@ parse_options :: proc(args: []string) {
 		need :: proc(args: []string, i: ^int) -> string { i^ += 1; if i^ >= len(args) { usage() }; return args[i^] }
 		switch args[i] {
 		case "-root":
-			opts.root = need(args, &i)
+			opts.root        = need(args, &i)
 			flags.other_root = opts.root
 		case "-fetch": flags.fetch_only = true
 		case "-update-manifest": flags.update_manifest = true
@@ -181,7 +182,7 @@ parse_options :: proc(args: []string) {
 		case "-only-file": opts.only_file = need(args, &i)
 		case "-list": opts.list = true
 		case "-reference": opts.reference = need(args, &i)
-		case "--pref": collections.append_slice(&opts.prefs_args, []string{"--pref", need(args, &i)})
+		case "--pref": collections.append_slice(&opts.prefs_args, []string {"--pref", need(args, &i)})
 		case "-reftests": opts.reftests_only = true
 		case "-no-reftests": opts.no_reftests = true
 		case "-reftest-folder": collections.append(&opts.reftest_folders, strings.trim(need(args, &i), "/"))
@@ -194,7 +195,9 @@ parse_options :: proc(args: []string) {
 
 atoi :: proc(s: string) -> int {
 	v := 0
+
 	for c in s { if c >= '0' && c <= '9' { v = v * 10 + int(c - '0') } }
+
 	return v
 }
 
@@ -204,18 +207,22 @@ atoi :: proc(s: string) -> int {
 read_suites :: proc(path: string) -> (out: collections.Array(Suite), ok: bool) {
 	data, err := os.read_entire_file(path, context.allocator)
 	if err != .None { _ = os.write_standard_error(fmt.to_string("wpt: cannot read {}\n", path)); return }
+
 	for raw in (strings.split_lines(string(data), context.allocator) or_else nil) {
 		line := strings.trim_space(raw)
 		if line == "" || line[0] == '#' { continue }
 		fields := (strings.fields(line, context.allocator) or_else nil)
-		s := Suite{folder = strings.trim(fields[0], "/")}
+		s      := Suite {folder = strings.trim(fields[0], "/")}
+
 		for f in fields[1:] {
 			if strings.has_prefix(f, "only=") {
 				for part in (strings.split(f[5:], ",", context.allocator) or_else nil) { collections.append(&s.only, strings.trim(part, "/")) }
 			}
 		}
+
 		collections.append(&out, s)
 	}
+
 	return out, true
 }
 
@@ -233,19 +240,20 @@ has_testdriver :: proc(text: string) -> bool { return strings.contains(text, "/r
 
 is_reftest :: proc(text: string) -> bool {
 	return strings.contains(text, "rel=\"match\"") || strings.contains(text, "rel=match") || strings.contains(text, "rel='match'") ||
-	       strings.contains(text, "rel=\"mismatch\"") || strings.contains(text, "rel=mismatch")
+	strings.contains(text, "rel=\"mismatch\"") || strings.contains(text, "rel=mismatch")
 }
 
 // <meta name="variant" content="?x"> of an HTML test, "// META: variant=?x" of a script test.
 variants_html :: proc(text: string, out: ^collections.Array(string)) {
 	rest := text
+
 	for {
 		k := strings.index_string(rest, "name=\"variant\"")
 		if k < 0 { k = strings.index_string(rest, "name=variant") }
 		if k < 0 { return }
 		// the content attribute of the same tag
 		tag_start := strings.last_index_byte(rest[:k], '<')
-		tag_end := strings.index_byte(rest[k:], '>')
+		tag_end   := strings.index_byte(rest[k:], '>')
 		if tag_start < 0 || tag_end < 0 { return }
 		tag := rest[tag_start:k + tag_end]
 		if c := strings.index_string(tag, "content=\""); c >= 0 {
@@ -259,8 +267,9 @@ variants_html :: proc(text: string, out: ^collections.Array(string)) {
 Script_Meta :: struct { globals: collections.Array(string), variants: collections.Array(string), long: bool }
 
 script_meta :: proc(text: string) -> (m: Script_Meta) {
-	m.globals = collections.array_make(string, 0, context.temp_allocator)
+	m.globals  = collections.array_make(string, 0, context.temp_allocator)
 	m.variants = collections.array_make(string, 0, context.temp_allocator)
+
 	for raw in (strings.split_lines(text, context.temp_allocator) or_else nil) {
 		l := strings.trim_space(raw)
 		if !strings.has_prefix(l, "//") { if l == "" { continue }; break }
@@ -276,12 +285,14 @@ script_meta :: proc(text: string) -> (m: Script_Meta) {
 		case "timeout": m.long = value == "long"
 		}
 	}
+
 	return
 }
 
 add_test :: proc(out: ^collections.Array(Test), folder, path: string, variants: []string, long: bool, is_reftest: bool = false, driver: bool = false) {
-	if len(variants) == 0 { collections.append(out, Test{folder = folder, path = (strings.clone(path, context.allocator) or_else ""), long = long, is_reftest = is_reftest, driver = driver}); return }
-	for v in variants { collections.append(out, Test{folder = folder, path = (strings.concatenate([]string{path, v}, context.allocator) or_else ""), long = long, is_reftest = is_reftest, driver = driver}) }
+	if len(variants) == 0 { collections.append(out, Test { folder = folder, path = (strings.clone(path, context.allocator) or_else ""), long = long, is_reftest = is_reftest, driver = driver }); return }
+
+	for v in variants { collections.append(out, Test { folder = folder, path = (strings.concatenate([]string { path, v }, context.allocator) or_else ""), long = long, is_reftest = is_reftest, driver = driver }) }
 }
 
 // A page with links to references is a reference test, unless WPT's names make it a reference, a print or a visual test.
@@ -296,27 +307,29 @@ add_reftest :: proc(out: ^collections.Array(Test), folder, url_path, text: strin
 }
 
 discover_dir :: proc(out: ^collections.Array(Test), folder, dir_rel: string, recurse: bool) {
-	full := strings.join([]string{opts.root, dir_rel}, "/", context.temp_allocator) or_else ""
+	full         := strings.join([]string {opts.root, dir_rel}, "/", context.temp_allocator) or_else ""
 	entries, err := os.read_directory(full, context.temp_allocator)
 	if err != .None { return }
 	slice.sort_by(entries, proc(a, b: os.File_Info) -> bool { return a.name < b.name })
+
 	for e in entries {
-		rel := (strings.concatenate([]string{dir_rel, "/", e.name}, context.temp_allocator) or_else "")
+		rel := (strings.concatenate([]string {dir_rel, "/", e.name}, context.temp_allocator) or_else "")
 		if e.type == .Directory {
 			if recurse && !is_support_dir(e.name) { discover_dir(out, folder, rel, true) }
 			continue
 		}
 		name := e.name
 		if strings.contains(name, "-manual.") || strings.contains(name, "-ref.") || strings.has_prefix(name, "ref-") { continue }
-		url_path := (strings.concatenate([]string{"/", rel}, context.temp_allocator) or_else "")
+		url_path := (strings.concatenate([]string {"/", rel}, context.temp_allocator) or_else "")
 		switch {
 		case strings.has_suffix(name, ".any.js"), strings.has_suffix(name, ".window.js"), strings.has_suffix(name, ".worker.js"):
 			data, rerr := os.read_entire_file(e.fullpath, context.temp_allocator)
 			if rerr != .None { continue }
-			m := script_meta(string(data))
-			base := url_path[:len(url_path) - 3]   // without ".js"
+			m    := script_meta(string(data))
+			base := url_path[:len(url_path) - 3] // without ".js"
 			if strings.has_suffix(name, ".any.js") {
 				window, worker := m.globals.count == 0, m.globals.count == 0
+
 				for g in collections.to_slice(&m.globals) {
 					switch g {
 					case "window": window = true
@@ -324,10 +337,11 @@ discover_dir :: proc(out: ^collections.Array(Test), folder, dir_rel: string, rec
 					case "dedicatedworker-module": // (module workers: not generated by the server)
 					}
 				}
-				if window { add_test(out, folder, (strings.concatenate([]string{base, ".html"}, context.temp_allocator) or_else ""), collections.to_slice(&m.variants), m.long, driver = has_testdriver(string(data))) }
-				if worker { add_test(out, folder, (strings.concatenate([]string{base, ".worker.html"}, context.temp_allocator) or_else ""), collections.to_slice(&m.variants), m.long) }
+
+				if window { add_test(out, folder, (strings.concatenate([]string { base, ".html" }, context.temp_allocator) or_else ""), collections.to_slice(&m.variants), m.long, driver = has_testdriver(string(data))) }
+				if worker { add_test(out, folder, (strings.concatenate([]string { base, ".worker.html" }, context.temp_allocator) or_else ""), collections.to_slice(&m.variants), m.long) }
 			} else {
-				add_test(out, folder, (strings.concatenate([]string{base, ".html"}, context.temp_allocator) or_else ""), collections.to_slice(&m.variants), m.long, driver = has_testdriver(string(data)))
+				add_test(out, folder, (strings.concatenate([]string {base, ".html"}, context.temp_allocator) or_else ""), collections.to_slice(&m.variants), m.long, driver = has_testdriver(string(data)))
 			}
 		case strings.has_suffix(name, ".html"), strings.has_suffix(name, ".htm"), strings.has_suffix(name, ".xhtml"), strings.has_suffix(name, ".xht"):
 			data, rerr := os.read_entire_file(e.fullpath, context.temp_allocator)
@@ -336,7 +350,7 @@ discover_dir :: proc(out: ^collections.Array(Test), folder, dir_rel: string, rec
 			// a page with both a harness and references is a testharness test (WPT's manifest): where reference tests do not
 			// run such pages stay out, as they always have
 			runs_reftests := wants_reftests(folder)
-			harness := has_testharness(text)
+			harness       := has_testharness(text)
 			if !harness && runs_reftests { add_reftest(out, folder, url_path, text); continue }
 			if !harness || (is_reftest(text) && !runs_reftests) { continue }
 			vars := collections.array_make(string, 0, context.temp_allocator)
@@ -353,16 +367,18 @@ discover_dir :: proc(out: ^collections.Array(Test), folder, dir_rel: string, rec
 
 discover :: proc(suites: []Suite) -> collections.Array(Test) {
 	out: collections.Array(Test)
+
 	for s in suites {
 		if s.only.count == 0 {
 			discover_dir(&out, s.folder, s.folder, true)
 		} else {
 			for o in collections.to_slice(&s.only) {
 				if o == "." || o == "" { discover_dir(&out, s.folder, s.folder, false) }
-				else { discover_dir(&out, s.folder, (strings.concatenate([]string{s.folder, "/", o}, context.temp_allocator) or_else ""), true) }
+				else { discover_dir(&out, s.folder, (strings.concatenate([]string { s.folder, "/", o }, context.temp_allocator) or_else ""), true) }
 			}
 		}
 	}
+
 	return out
 }
 
@@ -371,7 +387,8 @@ discover :: proc(suites: []Suite) -> collections.Array(Test) {
 
 escape :: proc(s: string) -> string {
 	b := strings.builder_make(0, context.temp_allocator)
-	for c in transmute([]byte)s {
+
+	for c in transmute([]byte) s {
 		switch c {
 		case '\\': strings.builder_write_string(&b, "\\\\")
 		case '\n': strings.builder_write_string(&b, "\\n")
@@ -380,12 +397,14 @@ escape :: proc(s: string) -> string {
 		case: strings.builder_write_byte(&b, c)
 		}
 	}
+
 	return strings.to_string(&b)
 }
 
 unescape :: proc(s: string) -> string {
 	if strings.index_byte(s, '\\') < 0 { return s }
 	b := strings.builder_make(0, context.allocator)
+
 	for i := 0; i < len(s); i += 1 {
 		if s[i] == '\\' && i + 1 < len(s) {
 			i += 1
@@ -399,11 +418,12 @@ unescape :: proc(s: string) -> string {
 		}
 		strings.builder_write_byte(&b, s[i])
 	}
+
 	return strings.to_string(&b)
 }
 
 Expect :: struct {
-	status: string,               // "OK" or "OK|TIMEOUT"...
+	status: string, // "OK" or "OK|TIMEOUT"...
 	subs:   collections.Map(string, string),
 }
 
@@ -411,12 +431,13 @@ read_expectations :: proc(path: string, into: ^collections.Map(string, Expect)) 
 	data, err := os.read_entire_file(path, context.allocator)
 	if err != .None { return false }
 	cur := ""
+
 	for raw in (strings.split_lines(string(data), context.allocator) or_else nil) {
 		if raw == "" || raw[0] == '#' { continue }
 		line := strings.trim_right(raw, "\r")
-		sub := line[0] == '\t'
-		body := sub ? line[1:] : line
-		k := strings.last_index_string(body, ": ")
+		sub  := line[0] == '\t'
+		body := sub ?line[1:]: line
+		k    := strings.last_index_string(body, ": ")
 		if k < 0 { continue }
 		name, status := unescape(body[:k]), body[k + 2:]
 		if sub {
@@ -425,14 +446,16 @@ read_expectations :: proc(path: string, into: ^collections.Map(string, Expect)) 
 			collections.set(&e.subs, name, status)
 		} else {
 			cur = name
-			collections.set(into, name, Expect{status = status})
+			collections.set(into, name, Expect {status = status})
 		}
 	}
+
 	return true
 }
 
 status_ok :: proc(expected, got: string) -> bool {
 	for alt in (strings.split(expected, "|", context.temp_allocator) or_else nil) { if alt == got { return true } }
+
 	return false
 }
 
@@ -442,25 +465,26 @@ write_results :: proc(b: ^strings.Builder, results: []^Result, messages: bool = 
 		if messages && r.status != "OK" && r.message != "" { fmt.write(b, "{}: {}  # {}\n", escape(r.path), r.status, escape(r.message)) } else { fmt.write(b, "{}: {}\n", escape(r.path), r.status) }
 		subs := (slice.clone(collections.to_slice(&r.subs), context.temp_allocator) or_else nil)
 		slice.sort_by(subs, proc(a, b: Sub) -> bool { return a.name < b.name })
+
 		for s, i in subs {
-			if i > 0 && subs[i - 1].name == s.name { continue }   // duplicate names: the first
+			if i > 0 && subs[i - 1].name == s.name { continue } // duplicate names: the first
 			if messages && s.status != "PASS" && s.message != "" { fmt.write(b, "\t{}: {}  # {}\n", escape(s.name), s.status, escape(s.message)) } else { fmt.write(b, "\t{}: {}\n", escape(s.name), s.status) }
 		}
 	}
 }
 
 expect_file :: proc(folder: string) -> string {
-	return strings.join([]string{opts.expect, (strings.concatenate([]string{folder, ".txt"}, context.temp_allocator) or_else "")}, "/", context.temp_allocator) or_else ""
+	return strings.join([]string {opts.expect, (strings.concatenate([]string {folder, ".txt"}, context.temp_allocator) or_else "")}, "/", context.temp_allocator) or_else ""
 }
 
 reftest_expect_file :: proc(folder: string) -> string {
-	return strings.join([]string{opts.expect, (strings.concatenate([]string{folder, ".reftest"}, context.temp_allocator) or_else "")}, "/", context.temp_allocator) or_else ""
+	return strings.join([]string {opts.expect, (strings.concatenate([]string {folder, ".reftest"}, context.temp_allocator) or_else "")}, "/", context.temp_allocator) or_else ""
 }
 
 // The results of reference tests beside those of testharness tests: "results.txt" -> "results.reftest.txt".
 reftest_results_file :: proc(path: string) -> string {
 	stem := strings.trim_suffix(path, filepath.extension(path))
-	return (strings.concatenate([]string{stem, ".reftest.txt"}, context.allocator) or_else "")
+	return (strings.concatenate([]string {stem, ".reftest.txt"}, context.allocator) or_else "")
 }
 
 ////////////////////////////////
@@ -477,9 +501,10 @@ canonical_ports :: proc(name: string) -> string {
 	server_port := 0
 	if i := strings.last_index_byte(opts.server, ':'); i >= 0 { server_port = atoi(opts.server[i + 1:]) }
 	if server_port <= 0 || server_port == WPT_RECORDED_PORT || !strings.contains_rune(name, ':') { return (strings.clone(name, context.allocator) or_else "") }
-	from := [3]string{fmt.temp(":{}", server_port), fmt.temp(":{}", server_port + 1), fmt.temp(":{}", server_port - 1)}
-	to := [3]string{fmt.temp(":{}", WPT_RECORDED_PORT), fmt.temp(":{}", WPT_RECORDED_PORT + 1), fmt.temp(":{}", WPT_RECORDED_PORT - 1)}
-	b := strings.builder_make(0, context.allocator)
+	from := [3]string {fmt.temp(":{}", server_port), fmt.temp(":{}", server_port + 1), fmt.temp(":{}", server_port - 1)}
+	to   := [3]string {fmt.temp(":{}", WPT_RECORDED_PORT), fmt.temp(":{}", WPT_RECORDED_PORT + 1), fmt.temp(":{}", WPT_RECORDED_PORT - 1)}
+	b    := strings.builder_make(0, context.allocator)
+
 	outer: for i := 0; i < len(name); {
 		for f, k in from {
 			end := i + len(f)
@@ -489,29 +514,32 @@ canonical_ports :: proc(name: string) -> string {
 				continue outer
 			}
 		}
+
 		strings.builder_write_byte(&b, name[i])
 		i += 1
 	}
+
 	return strings.to_string(&b)
 }
 
 // The results of a child's output (whole records: "T" line, "S" lines, "E"), in order.
 parse_child_text :: proc(text: string, into: ^collections.Array(^Result)) {
 	cur: ^Result
+
 	for raw in (strings.split_lines(text, context.temp_allocator) or_else nil) {
 		if raw == "" { continue }
 		parts := (strings.split(raw, "\t", context.temp_allocator) or_else nil)
 		switch parts[0] {
 		case "T":
 			if len(parts) < 5 { continue }
-			cur = (memory.new(Result, context.allocator) or_else nil)
-			cur.path = (strings.clone(unescape(parts[1]), context.allocator) or_else "")
-			cur.status = (strings.clone(parts[2], context.allocator) or_else "")
-			cur.ms = atoi(parts[3])
+			cur         = (memory.new(Result, context.allocator) or_else nil)
+			cur.path    = (strings.clone(unescape(parts[1]), context.allocator) or_else "")
+			cur.status  = (strings.clone(parts[2], context.allocator) or_else "")
+			cur.ms      = atoi(parts[3])
 			cur.message = (strings.clone(unescape(parts[4]), context.allocator) or_else "")
 		case "S":
 			if cur == nil || len(parts) < 4 { continue }
-			collections.append(&cur.subs, Sub{canonical_ports(unescape(parts[1])), (strings.clone(parts[2], context.allocator) or_else ""), (strings.clone(unescape(parts[3]), context.allocator) or_else "")})
+			collections.append(&cur.subs, Sub {canonical_ports(unescape(parts[1])), (strings.clone(parts[2], context.allocator) or_else ""), (strings.clone(unescape(parts[3]), context.allocator) or_else "")})
 		case "E":
 			if cur != nil { collections.append(into, cur) }
 			cur = nil
@@ -525,49 +553,64 @@ parent_main :: proc() -> int {
 	if !os.exists(opts.root) { _ = os.write_standard_error(fmt.to_string("wpt: no checkout at {} (build/wpt -fetch)\n", opts.root)); return 2 }
 	if opts.reftests_only && opts.no_reftests { usage() }
 	if opts.dump != "" && !dump_dir_allowed(opts.dump) { _ = os.write_standard_output(fmt.to_string("wpt: {} is inside a repository: pictures go elsewhere\n", opts.dump)); return 2 }
+
 	for f in collections.to_slice(&opts.reftest_folders) {
 		known := false
+
 		for s in collections.to_slice(&suites) { if s.folder == f { known = true } }
-		if !known { collections.append(&suites, Suite{folder = f, reftests_only = true}) }
+
+		if !known { collections.append(&suites, Suite { folder = f, reftests_only = true }) }
 	}
+
 	all_tests := discover(collections.to_slice(&suites))
-	tests := collections.array_make(Test, all_tests.count, context.allocator)
-	extra := collections.map_make(string, bool, 0, context.allocator)
+	tests     := collections.array_make(Test, all_tests.count, context.allocator)
+	extra     := collections.map_make(string, bool, 0, context.allocator)
+
 	for s in collections.to_slice(&suites) { if s.reftests_only { collections.set(&extra, s.folder, true) } }
+
 	for t in collections.to_slice(&all_tests) {
-		if t.is_reftest ? opts.no_reftests : (opts.reftests_only || collections.has(&extra, t.folder)) { continue }
+		if t.is_reftest ?opts.no_reftests: (opts.reftests_only || collections.has(&extra, t.folder)) { continue }
 		collections.append(&tests, t)
 	}
+
 	if opts.only != "" {
 		kept := collections.array_make(Test, 0, context.allocator)
+
 		for t in collections.to_slice(&tests) { if strings.has_prefix(t.path, opts.only) || strings.has_prefix(t.path[1:], opts.only) { collections.append(&kept, t) } }
+
 		tests = kept
 	}
 	expected := collections.map_make(string, Expect, 0, context.allocator)
+
 	for s in collections.to_slice(&suites) {
 		read_expectations(expect_file(s.folder), &expected)
 		read_expectations(reftest_expect_file(s.folder), &expected)
 	}
+
 	if opts.only_file != "" {
 		data, ferr := os.read_entire_file(opts.only_file, context.allocator)
 		if ferr != .None { _ = os.write_standard_error(fmt.to_string("wpt: cannot read {}\n", opts.only_file)); return 2 }
+
 		for line in (strings.split_lines(string(data), context.allocator) or_else nil) { if l := strings.trim_space(line); l != "" { collections.set(&opts.only_paths, l, true) } }
 	}
 	if opts.only_paths.count > 0 {
 		kept := collections.array_make(Test, 0, context.allocator)
+
 		for t in collections.to_slice(&tests) { if collections.has(&opts.only_paths, t.path) { collections.append(&kept, t) } }
+
 		tests = kept
 	}
 	if opts.quick {
 		// a fixed sample: per folder, the first QUICK_PER_FOLDER tests (in path order), those not expected to time out
 		// first (they say the most for the time they take)
 		QUICK_PER_FOLDER :: 2
-		kept := collections.array_make(Test, 0, context.allocator)
-		per := collections.map_make(string, int, 0, context.allocator)   // (by folder, and apart for its reference tests)
+		kept  := collections.array_make(Test, 0, context.allocator)
+		per   := collections.map_make(string, int, 0, context.allocator) // (by folder, and apart for its reference tests)
 		taken := collections.map_make(string, bool, 0, context.allocator)
-		for pass in 0 ..< 2 {
+
+		for pass in 0..<2 {
 			for t in collections.to_slice(&tests) {
-				key := t.is_reftest ? (strings.concatenate([]string{t.folder, " reftest"}, context.allocator) or_else "") : t.folder
+				key := t.is_reftest ? (strings.concatenate([]string {t.folder, " reftest"}, context.allocator) or_else ""): t.folder
 				if (collections.get(&per, key) or_else {}) >= QUICK_PER_FOLDER || (collections.get(&taken, t.path) or_else {}) { continue }
 				if e, found := collections.get(&expected, t.path); pass == 0 && found && (strings.contains(e.status, "TIMEOUT") || strings.contains(e.status, "CRASH")) { continue }
 				collections.append(&kept, t)
@@ -575,15 +618,18 @@ parent_main :: proc() -> int {
 				_mk_0 := (key); _ = collections.set(&per, _mk_0, (collections.get(&per, _mk_0) or_else {}) + (1))
 			}
 		}
+
 		slice.sort_by(collections.to_slice(&kept), proc(a, b: Test) -> bool { return a.path < b.path })
 		tests = kept
 	}
 	// (-only of one whole folder: that folder's expectations are rewritten)
 	whole_folder := false
+
 	for s in collections.to_slice(&suites) { if strings.trim(opts.only, "/") == s.folder { whole_folder = true } }
+
 	if opts.update && (opts.quick || (opts.only != "" && !whole_folder)) { _ = os.write_standard_error("wpt: -update needs a full run (no -quick, -only of one whole folder at most)\n"); return 2 }
 	if opts.update && opts.timeout_cap_ms > 0 { _ = os.write_standard_error("wpt: -update needs every test's whole time limit (no -timeout-cap)\n"); return 2 }
-	if opts.update { opts.history_limits = false }   // (what it records is what a test does with its whole limit)
+	if opts.update { opts.history_limits = false } // (what it records is what a test does with its whole limit)
 	if tests.count == 0 { _ = os.write_standard_error("wpt: no test\n"); return 2 }
 	// A test expected to time out spends its whole limit waiting for what will not come (58 % of the time of a full run: 1300 tests, 50 of them
 	// 60 s each), and what its expectations check came early if it came: it gets -timeout-cap ms. A subtest expected to pass that it has not
@@ -594,10 +640,12 @@ parent_main :: proc() -> int {
 	skipped := collections.array_make(string, 0, context.allocator)
 	if !opts.timeouts && !opts.update {
 		kept := collections.array_make(Test, tests.count, context.allocator)
+
 		for t in collections.to_slice(&tests) {
 			if e, found := collections.get(&expected, t.path); found && known_timeout(e.status) { collections.append(&skipped, t.path); continue }
 			collections.append(&kept, t)
 		}
+
 		tests = kept
 		opts.skipped_timeouts = skipped.count
 		if skipped.count > 0 && !opts.quiet {
@@ -615,7 +663,8 @@ parent_main :: proc() -> int {
 	if opts.list {
 		// what a reference run in another browser needs: path, long timeout, folder
 		// (testharness tests: that browser's reference run has no use for the others)
-		for t in collections.to_slice(&tests) { if !t.is_reftest { _ = os.write_standard_output(fmt.to_string("{}\t{}\t{}\n", t.path, t.long ? 1 : 0, t.folder)) } }
+		for t in collections.to_slice(&tests) { if !t.is_reftest { _ = os.write_standard_output(fmt.to_string("{}\t{}\t{}\n", t.path, t.long ?1: 0, t.folder)) } }
+
 		return 0
 	}
 	if !opts.quiet { _ = os.write_standard_output(fmt.to_string("{} tests in {} folders, {} at a time\n", tests.count, suites.count, opts.jobs)) }
@@ -634,15 +683,17 @@ parent_main :: proc() -> int {
 	collections.clear(&cut_short)
 	keep_time := collections.map_make(string, bool, 0, context.temp_allocator)
 	shortened := 0
+
 	for t in collections.to_slice(&tests) {
 		if t.short_ms == 0 { continue }
 		shortened += 1
-		r, found := collections.get(&q.results, t.path)
+		r, found  := collections.get(&q.results, t.path)
 		if !found || r.ms < t.short_ms { continue }
 		collections.set(&cut_short, t.path, true)
 		e, has := collections.get(&expected, t.path)
 		if !has || regressions_of(t, r, e) == 0 { collections.set(&keep_time, t.path, true) }
 	}
+
 	if !opts.quiet {
 		write_times(q.results, skip = keep_time)
 		if shortened > 0 { _ = os.write_standard_output(fmt.to_string("{} tests had a limit from their last time ({} times it, at least {} ms): {} ran out of it\n", shortened, HISTORY_LIMIT_FACTOR, HISTORY_LIMIT_FLOOR_MS, cut_short.count)) }
@@ -656,13 +707,13 @@ Folder_Stats :: struct {
 	files, files_ok, files_timeout, files_error, files_crash: int,
 	subs, pass: int,
 	regressions, improvements, new_tests: int,
-	ref_subs, ref_pass, both_pass: int,   // the reference run (Edge): its subtests, its passes, those Wren passes too
+	ref_subs, ref_pass, both_pass:        int, // the reference run (Edge): its subtests, its passes, those Wren passes too
 }
 
 // Reference tests of a folder: one result each, counted apart.
 Reftest_Stats :: struct {
 	tests, pass, fail, timeout, error, crash: int,
-	regressions, improvements, new_tests: int,
+	regressions, improvements, new_tests:     int,
 }
 
 // How many regressions a result has against its expectations (its status, its subtests expected to pass), and their lines in `lines` when given: the report's count and the progress of a run.
@@ -678,7 +729,9 @@ regressions_of :: proc(t: Test, r: ^Result, e: Expect, lines: ^strings.Builder =
 		if lines != nil { fmt.write(lines, "REGRESSION {}: {} (expected {}) {}\n", t.path, r.status, e.status, r.message) }
 	}
 	seen := collections.map_make(string, string, r.subs.count, context.temp_allocator)
-	for s in collections.to_slice(&r.subs) { if !collections.has(&seen, s.name) { collections.set(&seen, s.name, s.status) } }   // (duplicate names: the first)
+
+	for s in collections.to_slice(&r.subs) { if !collections.has(&seen, s.name) { collections.set(&seen, s.name, s.status) } } // (duplicate names: the first)
+
 	for _me0 in e.subs.entries { if _me0.state != .Occupied do continue; name := _me0.key; want := _me0.value;
 		got, present := collections.get(&seen, name)
 		if !present { got = "MISSING" }
@@ -687,6 +740,7 @@ regressions_of :: proc(t: Test, r: ^Result, e: Expect, lines: ^strings.Builder =
 			if lines != nil { fmt.write(lines, "REGRESSION {} | {}: {} (expected {})\n", t.path, name, got, want) }
 		}
 	}
+
 	return n
 }
 
@@ -695,19 +749,20 @@ note_regressed :: proc(path: string) {
 }
 
 report :: proc(suites: []Suite, tests: []Test, results: collections.Map(string, ^Result), expected: collections.Map(string, Expect), elapsed: f64) -> int {
-	stats := collections.map_make(string, Folder_Stats, 0, context.allocator)
-	reference := collections.map_make(string, Expect, 0, context.allocator)
-	have_ref := opts.reference != "" && read_expectations(opts.reference, &reference)
-	regress := strings.builder_make(0, context.allocator)
-	better := strings.builder_make(0, context.allocator)
-	by_folder := collections.map_make(string, collections.Array(^Result), 0, context.allocator)
-	ref_stats := collections.map_make(string, Reftest_Stats, 0, context.allocator)
+	stats         := collections.map_make(string, Folder_Stats, 0, context.allocator)
+	reference     := collections.map_make(string, Expect, 0, context.allocator)
+	have_ref      := opts.reference != "" && read_expectations(opts.reference, &reference)
+	regress       := strings.builder_make(0, context.allocator)
+	better        := strings.builder_make(0, context.allocator)
+	by_folder     := collections.map_make(string, collections.Array(^Result), 0, context.allocator)
+	ref_stats     := collections.map_make(string, Reftest_Stats, 0, context.allocator)
 	ref_by_folder := collections.map_make(string, collections.Array(^Result), 0, context.allocator)
+
 	for t in tests {
 		r, found := collections.get(&results, t.path)
 		if !found { continue }
 		if t.is_reftest {
-			rs := (collections.get(&ref_stats, t.folder) or_else {})
+			rs       := (collections.get(&ref_stats, t.folder) or_else {})
 			rs.tests += 1
 			switch r.status {
 			case STATUS_PASS: rs.pass += 1
@@ -733,7 +788,7 @@ report :: proc(suites: []Suite, tests: []Test, results: collections.Map(string, 
 			collections.set(&ref_by_folder, t.folder, list)
 			continue
 		}
-		st := (collections.get(&stats, t.folder) or_else {})
+		st       := (collections.get(&stats, t.folder) or_else {})
 		st.files += 1
 		switch r.status {
 		case "OK": st.files_ok += 1
@@ -742,12 +797,14 @@ report :: proc(suites: []Suite, tests: []Test, results: collections.Map(string, 
 		case: st.files_error += 1
 		}
 		seen := collections.map_make(string, string, 0, context.temp_allocator)
+
 		for s in collections.to_slice(&r.subs) {
 			if collections.has(&seen, s.name) { continue }
 			collections.set(&seen, s.name, s.status)
 			st.subs += 1
 			if s.status == "PASS" { st.pass += 1 }
 		}
+
 		if ref, has_ref := collections.get(&reference, t.path); has_ref {
 			for _me0 in ref.subs.entries { if _me0.state != .Occupied do continue; name := _me0.key; s := _me0.value;
 				st.ref_subs += 1
@@ -766,11 +823,12 @@ report :: proc(suites: []Suite, tests: []Test, results: collections.Map(string, 
 				st.improvements += 1
 				fmt.write(&better, "better {}: {} (expected {})\n", t.path, r.status, e.status)
 			}
+
 			for _me1 in seen.entries { if _me1.state != .Occupied do continue; name := _me1.key; got := _me1.value;
 				want, known := collections.get(&e.subs, name)
 				if got == "PASS" && (!known || !status_ok(want, "PASS")) {
 					st.improvements += 1
-					fmt.write(&better, "better {} | {}: PASS (expected {})\n", t.path, name, known ? want : "nothing")
+					fmt.write(&better, "better {} | {}: PASS (expected {})\n", t.path, name, known ?want: "nothing")
 				}
 			}
 		} else {
@@ -792,12 +850,13 @@ report :: proc(suites: []Suite, tests: []Test, results: collections.Map(string, 
 		fmt.write(&md, "{}\n", "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
 	}
 	total: Folder_Stats
+
 	for s in suites {
 		st := (collections.get(&stats, s.folder) or_else {})
 		if st.files == 0 && (opts.only != "" || opts.reftests_only || s.reftests_only) { continue }
-		rate := st.subs > 0 ? 100 * f64(st.pass) / f64(st.subs) : 0
+		rate := st.subs > 0 ?100 * f64(st.pass) / f64(st.subs): 0
 		if have_ref {
-			rr := st.ref_pass > 0 ? 100 * f64(st.both_pass) / f64(st.ref_pass) : 0
+			rr := st.ref_pass > 0 ?100 * f64(st.both_pass) / f64(st.ref_pass): 0
 			fmt.write(&md, "| {} | {} | {} | {} | {} | {} | {} | {} | {:.1f} % | {} | {} | {:.1f} % | {} |\n", s.folder, st.files, st.files_ok, st.files_timeout, st.files_error, st.files_crash, st.subs, st.pass, rate, st.ref_subs, st.ref_pass, rr, st.regressions)
 		} else {
 			fmt.write(&md, "| {} | {} | {} | {} | {} | {} | {} | {} | {:.1f} % | {} |\n", s.folder, st.files, st.files_ok, st.files_timeout, st.files_error, st.files_crash, st.subs, st.pass, rate, st.regressions)
@@ -807,9 +866,10 @@ report :: proc(suites: []Suite, tests: []Test, results: collections.Map(string, 
 		total.improvements += st.improvements; total.new_tests += st.new_tests
 		total.ref_subs += st.ref_subs; total.ref_pass += st.ref_pass; total.both_pass += st.both_pass
 	}
-	trate := total.subs > 0 ? 100 * f64(total.pass) / f64(total.subs) : 0
+
+	trate := total.subs > 0 ?100 * f64(total.pass) / f64(total.subs): 0
 	if have_ref {
-		trr := total.ref_pass > 0 ? 100 * f64(total.both_pass) / f64(total.ref_pass) : 0
+		trr := total.ref_pass > 0 ?100 * f64(total.both_pass) / f64(total.ref_pass): 0
 		fmt.write(&md, "| **total** | **{}** | **{}** | **{}** | **{}** | **{}** | **{}** | **{}** | **{:.1f} %** | **{}** | **{}** | **{:.1f} %** | **{}** |\n", total.files, total.files_ok, total.files_timeout, total.files_error, total.files_crash, total.subs, total.pass, trate, total.ref_subs, total.ref_pass, trr, total.regressions)
 	} else {
 		fmt.write(&md, "| **total** | **{}** | **{}** | **{}** | **{}** | **{}** | **{}** | **{}** | **{:.1f} %** | **{}** |\n", total.files, total.files_ok, total.files_timeout, total.files_error, total.files_crash, total.subs, total.pass, trate, total.regressions)
@@ -818,6 +878,7 @@ report :: proc(suites: []Suite, tests: []Test, results: collections.Map(string, 
 	if total.files == 0 { strings.clear(&md) }
 	fmt.write(&md, "\n{} testharness tests in {:.0f} s ({} at a time, -timeout {} ms); {} improvement(s) over the expectations, {} test(s) without expectations; {} skipped as known timeouts (-timeouts runs them).\n", total.files, elapsed, opts.jobs, opts.timeout_ms, total.improvements, total.new_tests, opts.skipped_timeouts)
 	ref_total: Reftest_Stats
+
 	for s in suites {
 		rs := (collections.get(&ref_stats, s.folder) or_else {})
 		if rs.tests == 0 { continue }
@@ -829,6 +890,7 @@ report :: proc(suites: []Suite, tests: []Test, results: collections.Map(string, 
 		ref_total.tests += rs.tests; ref_total.pass += rs.pass; ref_total.fail += rs.fail; ref_total.timeout += rs.timeout; ref_total.error += rs.error; ref_total.crash += rs.crash
 		ref_total.regressions += rs.regressions; ref_total.improvements += rs.improvements; ref_total.new_tests += rs.new_tests
 	}
+
 	if ref_total.tests > 0 {
 		fmt.write(&md, "| **total** | **{}** | **{}** | **{}** | **{}** | **{}** | **{}** | **{:.1f} %** | **{}** |\n", ref_total.tests, ref_total.pass, ref_total.fail, ref_total.timeout, ref_total.error, ref_total.crash, 100 * f64(ref_total.pass) / f64(ref_total.tests), ref_total.regressions)
 	}
@@ -839,24 +901,30 @@ report :: proc(suites: []Suite, tests: []Test, results: collections.Map(string, 
 	if strings.builder_len(&regress) > 0 && !opts.quiet { _ = os.write_standard_output(strings.to_string(&regress)) }
 	if strings.builder_len(&better) > 0 && !opts.quiet {
 		lines := (strings.split_lines(strings.to_string(&better), context.temp_allocator) or_else nil)
+
 		for l, i in lines { if i < 40 && l != "" { _ = os.write_standard_output(fmt.to_string("{}\n", l)) } }
+
 		if len(lines) > 41 { _ = os.write_standard_output(fmt.to_string("... and {} more improvements\n", len(lines) - 41)) }
 	}
 
 	if opts.results != "" {
 		b := strings.builder_make(0, context.allocator)
+
 		for s in suites {
 			list := (collections.get(&by_folder, s.folder) or_else {})
 			slice.sort_by(collections.to_slice(&list), proc(a, b: ^Result) -> bool { return a.path < b.path })
 			write_results(&b, collections.to_slice(&list), messages = true)
 		}
-		_ = os.write_entire_file(opts.results, transmute([]u8)(strings.to_string(&b)))
+
+		_   = os.write_entire_file(opts.results, transmute([]u8)(strings.to_string(&b)))
 		rb := strings.builder_make(0, context.allocator)
+
 		for s in suites {
 			list := (collections.get(&ref_by_folder, s.folder) or_else {})
 			slice.sort_by(collections.to_slice(&list), proc(a, b: ^Result) -> bool { return a.path < b.path })
 			write_results(&rb, collections.to_slice(&list), messages = true)
 		}
+
 		if ref_total.tests > 0 { _ = os.write_entire_file(reftest_results_file(opts.results), transmute([]u8)(strings.to_string(&rb))) }
 	}
 	if opts.update {
@@ -870,8 +938,8 @@ report :: proc(suites: []Suite, tests: []Test, results: collections.Map(string, 
 				fmt.write(&b, "{}\n", "# <test>: PASS|FAIL|TIMEOUT|ERROR|CRASH; \"A|B\" accepts either")
 				write_results(&b, collections.to_slice(&list))
 				path := reftest_expect_file(s.folder)
-				_ = os.make_directory_all(filepath.parent(path))
-				_ = os.write_entire_file(path, transmute([]u8)(strings.to_string(&b)))
+				_     = os.make_directory_all(filepath.parent(path))
+				_     = os.write_entire_file(path, transmute([]u8)(strings.to_string(&b)))
 			}
 			if opts.reftests_only || s.reftests_only { continue }
 			list := (collections.get(&by_folder, s.folder) or_else {})
@@ -881,38 +949,39 @@ report :: proc(suites: []Suite, tests: []Test, results: collections.Map(string, 
 			fmt.write(&b, "{}\n", "# <test>: OK|ERROR|TIMEOUT|CRASH|PRECONDITION_FAILED, then its subtests (tab): PASS|FAIL|TIMEOUT|NOTRUN|PRECONDITION_FAILED; \"A|B\" accepts either")
 			write_results(&b, collections.to_slice(&list))
 			path := expect_file(s.folder)
-			_ = os.make_directory_all(filepath.parent(path))
-			_ = os.write_entire_file(path, transmute([]u8)(strings.to_string(&b)))
+			_     = os.make_directory_all(filepath.parent(path))
+			_     = os.write_entire_file(path, transmute([]u8)(strings.to_string(&b)))
 		}
+
 		_ = os.write_standard_output(fmt.to_string("expectations written in {}\n", opts.expect))
 		return 0
 	}
 	if !opts.quiet { _ = os.write_standard_output(fmt.to_string("{} regression(s)\n", total.regressions + ref_total.regressions)) }
-	return total.regressions + ref_total.regressions > 0 ? 1 : 0
+	return total.regressions + ref_total.regressions > 0 ?1: 0
 }
 
 ////////////////////////////////
 // Child: the tests of a list, one page each
 
 Child_State :: struct {
-	result_json: string,   // the WPTRESULT payload, owned
+	result_json: string, // the WPTRESULT payload, owned
 	got:         bool,
-	forced:      bool,     // the runner's timeout() call returned (WPTFORCED)
-	first_error: string,   // owned: the first error the console showed (the reason when there is no result)
-	layout:      ^Layout_Host,   // tests that read geometry (layout_host.odin) or use test_driver, nil: no layout
-	driver:      Driver,         // test_driver's input (testdriver.odin)
-	autofocused: bool,           // the document's autofocus ran
+	forced:      bool, // the runner's timeout() call returned (WPTFORCED)
+	first_error: string, // owned: the first error the console showed (the reason when there is no result)
+	layout:      ^Layout_Host, // tests that read geometry (layout_host.odin) or use test_driver, nil: no layout
+	driver:      Driver, // test_driver's input (testdriver.odin)
+	autofocused: bool, // the document's autofocus ran
 }
 
 child_on_console :: proc(d: ^headless.Doc, level: page.Log_Level, text: string) {
 	cs := (^Child_State)(d.user)
-	if d.root != nil {   // a window the test opened: its messages are no report (WPT_CONSOLE=1 shows them)
+	if d.root != nil { // a window the test opened: its messages are no report (WPT_CONSOLE=1 shows them)
 		if os.get_env("WPT_CONSOLE", context.temp_allocator) != "" { _ = os.write_standard_error(fmt.to_string("console (window {}) {}: {}\n", d.url, int(level), text)) }
 		return
 	}
 	if strings.has_prefix(text, "WPTRESULT ") && !cs.got {
 		cs.result_json = (strings.clone(text[len("WPTRESULT "):], context.allocator) or_else "")
-		cs.got = true
+		cs.got         = true
 		return
 	}
 	if text == "WPTFORCED" { cs.forced = true; return }
@@ -932,10 +1001,10 @@ got_result_or_request :: proc(d: ^headless.Doc) -> bool { cs := (^Child_State)(d
 test_url :: proc(path: string) -> string {
 	name := path
 	if q := strings.index_byte(name, '?'); q >= 0 { name = name[:q] }
-	if !strings.contains(name, ".https.") && !strings.contains(name, ".h2.") { return (strings.concatenate([]string{opts.server, path}, context.temp_allocator) or_else "") }
-	colon := strings.last_index_byte(opts.server, ':')
+	if !strings.contains(name, ".https.") && !strings.contains(name, ".h2.") { return (strings.concatenate([]string { opts.server, path }, context.temp_allocator) or_else "") }
+	colon      := strings.last_index_byte(opts.server, ':')
 	scheme_end := strings.index_string(opts.server, "://")
-	if colon < 0 || scheme_end < 0 { return (strings.concatenate([]string{opts.server, path}, context.temp_allocator) or_else "") }
+	if colon < 0 || scheme_end < 0 { return (strings.concatenate([]string { opts.server, path }, context.temp_allocator) or_else "") }
 	return fmt.temp("https://{}:{}{}", opts.server[scheme_end + 3:colon], atoi(opts.server[colon + 1:]) + 1, path)
 }
 
@@ -956,12 +1025,14 @@ page_busy :: proc(p: ^page.Page) -> bool {
 // The test's document and every window it opened are loaded and can no longer do anything by themselves.
 windows_idle :: proc(d: ^headless.Doc) -> bool {
 	if !headless.loaded(d) || page_busy(d.page) { return false }
+
 	for w in collections.to_slice(&d.popups) { if !headless.loaded(w) || page_busy(w.page) { return false } }
+
 	return true
 }
 
-HARNESS_STATUS := [4]string{"OK", "ERROR", "TIMEOUT", "PRECONDITION_FAILED"}
-TEST_STATUS := [5]string{"PASS", "FAIL", "TIMEOUT", "NOTRUN", "PRECONDITION_FAILED"}
+HARNESS_STATUS := [4]string {"OK", "ERROR", "TIMEOUT", "PRECONDITION_FAILED"}
+TEST_STATUS    := [5]string {"PASS", "FAIL", "TIMEOUT", "NOTRUN", "PRECONDITION_FAILED"}
 
 json_int :: proc(v: json.Value) -> int {
 	#partial switch x in v {
@@ -984,9 +1055,9 @@ json_str :: proc(v: json.Value) -> string {
 // It also says whether JavaScript starts at all ("": it does): if not, every test of the run would wait out its limit for nothing.
 warm_up :: proc(env: ^headless.Env) -> (why: string) {
 	p := page.page_create(&env.loop, &env.loader, &env.settings, env.process, "about:blank", proc(user: rawptr, level: page.Log_Level, message: string) {
-		why := (^string)(user)
-		if level == .Error && why^ == "" { why^ = (strings.clone(message, context.allocator) or_else "") }
-	}, &why)
+			why := (^string)(user)
+			if level == .Error && why^ == "" { why^ = (strings.clone(message, context.allocator) or_else "") }
+		}, &why)
 	page.js_run(p, nil, "wpt-warm-up.js")
 	if page.js_realm(p) == nil && why == "" { why = "JavaScript could not start" }
 	page.page_close(p)
@@ -1006,7 +1077,7 @@ LINE_READ_BYTES :: 4096
 read_line :: proc(r: ^Line_Reader) -> (line: string, ok: bool) {
 	for {
 		if i := strings.index_byte(string(collections.to_slice(&r.buf)[r.start:]), '\n'); i >= 0 {
-			line = strings.trim_right(string(collections.to_slice(&r.buf)[r.start:r.start + i]), "\r")
+			line     = strings.trim_right(string(collections.to_slice(&r.buf)[r.start:r.start + i]), "\r")
 			r.start += i + 1
 			return line, true
 		}
@@ -1022,8 +1093,8 @@ read_line :: proc(r: ^Line_Reader) -> (line: string, ok: bool) {
 // The child's work on a thread of its own with the stack JavaScript needs (wasm.wasmtime.max_stack_bytes): whatever linked this program, as the browser's workers do.
 child_on_its_stack :: proc(out_path: string) -> int {
 	Run :: struct { out: string, code: int }
-	run := Run{out = out_path}
-	th := host.thread_start(proc(data: rawptr) { r := (^Run)(data); r.code = child_main(r.out) }, &run, tooling.JS_THREAD_STACK_BYTES, name = "wpt-child")
+	run := Run {out = out_path}
+	th  := host.thread_start(proc(data: rawptr) { r := (^Run)(data); r.code = child_main(r.out) }, &run, tooling.JS_THREAD_STACK_BYTES, name = "wpt-child")
 	if th == nil { _ = os.write_standard_error("wpt: cannot start the child's thread\n"); return 2 }
 	host.thread_join(th)
 	return run.code
@@ -1033,7 +1104,9 @@ child_main :: proc(out_path: string) -> int {
 	prefs := config.prefs_make()
 	headless.register_prefs(&prefs)
 	rest, errs := config.apply_args(&prefs, collections.to_slice(&opts.prefs_args))
+
 	for e in collections.to_slice(&errs) { _ = os.write_standard_error(fmt.to_string("{} {}\n", "wpt:", e)) }
+
 	_ = rest
 	// The engine's compiled code on disk, shared by the children of a run (and the next run): compiling it takes a child 6 s, 13 s
 	// under load, a good part of a full run with 350 children.
@@ -1051,32 +1124,34 @@ child_main :: proc(out_path: string) -> int {
 	out, oerr := os.open(out_path, {.Write, .Append, .Create})
 	if oerr != .None { return 2 }
 	reftests_child_begin(&env)
-	input := Line_Reader{f = os.stdin}
+	input := Line_Reader {f = os.stdin}
+
 	for {
 		line, more := read_line(&input)
 		if !more { break }
 		if line == "" { continue }
 		parts := (strings.split(line, "\t", context.temp_allocator) or_else nil)
-		path := parts[0]
-		long := len(parts) > 1 && parts[1] == "1"
-		limit := f64(opts.timeout_ms) * (long ? LONG_TIMEOUT_FACTOR : 1)
+		path  := parts[0]
+		long  := len(parts) > 1 && parts[1] == "1"
+		limit := f64(opts.timeout_ms) * (long ?LONG_TIMEOUT_FACTOR: 1)
 		if len(parts) > 3 && atoi(parts[3]) > 0 { limit = min(limit, f64(atoi(parts[3]))) }
 		if len(parts) > 2 && parts[2] == "1" { reftest_one(out, path, limit); continue }
 		cs: Child_State
-		t0 := time.monotonic_now()
+		t0     := time.monotonic_now()
 		driver := len(parts) > 4 && parts[4] == "1"
 		if wants_layout(path) || driver { cs.layout = host_make() }
 		defer host_destroy(cs.layout)
 		// its frames' documents are laid out too
-		page.the_pages.frame_hooks = cs.layout != nil ? page.Frame_Hooks{attached = host_frame_attached} : {}
+		page.the_pages.frame_hooks = cs.layout != nil ?page.Frame_Hooks {attached = host_frame_attached}: {}
 		defer page.the_pages.frame_hooks = {}
 		defer driver_destroy(&cs.driver)
-		d := headless.open(&env, test_url(path), child_on_console, &cs)
-		d.by_type = true   // an .xhtml test is an XML document, as the browser loads it (UTF-8 by default, not windows-1252)
+		d        := headless.open(&env, test_url(path), child_on_console, &cs)
+		d.by_type = true // an .xhtml test is an XML document, as the browser loads it (UTF-8 by default, not windows-1252)
 		d.on_parsed = host_attach
 		// until the report, the time limit, or a page that can no longer do anything
 		idle_since: time.Monotonic_Instant
 		idle := false
+
 		for !cs.got {
 			slice_start := time.monotonic_now()
 			headless.pump(d, PUMP_SLICE_MS, got_result_or_request)
@@ -1100,32 +1175,33 @@ child_main :: proc(out_path: string) -> int {
 				idle = false
 			}
 		}
+
 		forced := false
 		if !cs.got && d.failed == "" && d.page != nil && !d.page.closed {
 			// testharness.js's timeout(): the harness reports what it has, as wptrunner's timeout does
 			forced = true
-			page.js_run(d.page, transmute([]byte)string(FORCE_TIMEOUT), "wpt-runner.js")
+			page.js_run(d.page, transmute([]byte) string(FORCE_TIMEOUT), "wpt-runner.js")
 			// the report comes from timeout() itself, or from a task or microtask it queued; nothing comes when the
 			// harness never started (an API it needs is missing)
-			headless.pump(d, cs.forced ? 500 : 2000, got_result)
+			headless.pump(d, cs.forced ?500: 2000, got_result)
 		}
 		ms := int(time.duration_milliseconds(time.monotonic_since(t0)))
-		b := strings.builder_make(0, context.temp_allocator)
+		b  := strings.builder_make(0, context.temp_allocator)
 		if cs.got {
 			v, jerr := json.parse(cs.result_json, allocator = context.temp_allocator)
 			if jerr.kind != .None {
 				fmt.write(&b, "T\t{}\tERROR\t{}\t{}\n", escape(path), ms, escape("the report is not JSON"))
 			} else {
 				obj, _ := v.(json.Object)
-				hs := json_int((json.object_get(&obj, "status") or_else nil))
-				status := hs >= 0 && hs < len(HARNESS_STATUS) ? HARNESS_STATUS[hs] : "ERROR"
+				hs     := json_int((json.object_get(&obj, "status") or_else nil))
+				status := hs >= 0 && hs < len(HARNESS_STATUS) ?HARNESS_STATUS[hs]: "ERROR"
 				if forced && status == "OK" { status = "TIMEOUT" }
 				fmt.write(&b, "T\t{}\t{}\t{}\t{}\n", escape(path), status, ms, escape(json_str((json.object_get(&obj, "message") or_else nil))))
 				if arr, isarr := (json.object_get(&obj, "tests") or_else nil).(json.Array); isarr {
 					for tv in json.array_slice(&arr) {
-						to, _ := tv.(json.Object)
-						ts := json_int((json.object_get(&to, "status") or_else nil))
-						tstatus := ts >= 0 && ts < len(TEST_STATUS) ? TEST_STATUS[ts] : "FAIL"
+						to, _   := tv.(json.Object)
+						ts      := json_int((json.object_get(&to, "status") or_else nil))
+						tstatus := ts >= 0 && ts < len(TEST_STATUS) ?TEST_STATUS[ts]: "FAIL"
 						fmt.write(&b, "S\t{}\t{}\t{}\n", escape(json_str((json.object_get(&to, "name") or_else nil))), tstatus, escape(json_str((json.object_get(&to, "message") or_else nil))))
 					}
 				}
@@ -1133,7 +1209,7 @@ child_main :: proc(out_path: string) -> int {
 		} else if d.failed != "" {
 			fmt.write(&b, "T\t{}\tERROR\t{}\t{}\n", escape(path), ms, escape(fmt.temp("the page did not load: {}", d.failed)))
 		} else {
-			why := cs.first_error != "" ? cs.first_error : "no result from testharness.js"
+			why := cs.first_error != "" ?cs.first_error: "no result from testharness.js"
 			fmt.write(&b, "T\t{}\tTIMEOUT\t{}\t{}\n", escape(path), ms, escape(why))
 		}
 		fmt.write(&b, "{}\n", "E")
@@ -1144,9 +1220,10 @@ child_main :: proc(out_path: string) -> int {
 		memory.free(cs.first_error, context.allocator)
 		memory.free_all(context.temp_allocator)
 	}
+
 	os.close(out)
 	headless.destroy(&env)
 	js.cache_stop()
-	wasm.runtime_destroy()   // (waits for the disk cache's writer)
+	wasm.runtime_destroy() // (waits for the disk cache's writer)
 	return 0
 }

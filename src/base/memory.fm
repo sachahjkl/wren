@@ -44,7 +44,7 @@ TRACK_MEMORY :: #config(WREN_TRACK_MEMORY, false)
 @(private, thread_local) default_temp_arena: memory.Growing_Arena
 
 default_temp_allocator :: #force_inline proc "contextless" () -> Allocator {
-	context = Context{}
+	context = Context {}
 	if default_temp_arena.backing.procedure == nil {
 		default_temp_arena = memory.growing_arena_make(os.page_allocator(), default_temp_arena.min_chunk_size)
 	}
@@ -67,9 +67,9 @@ ensure_temp_allocator :: #force_inline proc() -> Context {
 
 // The context of code that has none of its own: the process heap, or the tracker of a check build, and the process's log.
 process_context :: #force_inline proc "contextless" () -> Context {
-	c := Context{allocator = os.heap_allocator(), temp_allocator = default_temp_allocator()}
+	c := Context {allocator = os.heap_allocator(), temp_allocator = default_temp_allocator()}
 	#if POISON_MEMORY && (target.OS == .Linux || target.OS == .Windows) { c.allocator = poison_heap_allocator() }
-	#if TRACK_MEMORY { c.allocator = Allocator{transmute(rawptr)(proc(_d: rawptr, _m: memory.Allocator_Mode, _sz, _al: int, _old: rawptr, _osz: int) -> ([]u8, memory.Allocator_Error) { return tracker_proc(_d, _m, _sz, _al, _old, _osz) }), &tracker} }
+	#if TRACK_MEMORY { c.allocator = Allocator { transmute(rawptr)(proc(_d: rawptr, _m: memory.Allocator_Mode, _sz, _al: int, _old: rawptr, _osz: int) -> ([]u8, memory.Allocator_Error) { return tracker_proc(_d, _m, _sz, _al, _old, _osz) }), &tracker } }
 	#if POISON_MEMORY { c.temp_allocator = poison_temp_allocator() }
 	if process_logger_on.load(.Acquire) { c.logger = process_logger_value }
 	return c
@@ -101,26 +101,26 @@ process_logger :: proc "contextless" () -> (Logger, bool) {
 }
 
 process_allocator :: #force_inline proc "contextless" () -> Allocator {
-	#if TRACK_MEMORY { return Allocator{transmute(rawptr)(proc(_d: rawptr, _m: memory.Allocator_Mode, _sz, _al: int, _old: rawptr, _osz: int) -> ([]u8, memory.Allocator_Error) { return tracker_proc(_d, _m, _sz, _al, _old, _osz) }), &tracker} } else #if POISON_MEMORY && (target.OS == .Linux || target.OS == .Windows) { return poison_heap_allocator() } else { return os.heap_allocator() }
+	#if TRACK_MEMORY { return Allocator { transmute(rawptr)(proc(_d: rawptr, _m: memory.Allocator_Mode, _sz, _al: int, _old: rawptr, _osz: int) -> ([]u8, memory.Allocator_Error) { return tracker_proc(_d, _m, _sz, _al, _old, _osz) }), &tracker } } else #if POISON_MEMORY && (target.OS == .Linux || target.OS == .Windows) { return poison_heap_allocator() } else { return os.heap_allocator() }
 }
 
 // For data kept until the process ends on purpose (built once, never replaced): never reported as a leak. Frees are
 // allowed (a table rebuilt by a test), the block is then forgotten like any other.
 permanent_allocator :: proc "contextless" () -> Allocator {
-	#if TRACK_MEMORY { return Allocator{transmute(rawptr)(proc(_d: rawptr, _m: memory.Allocator_Mode, _sz, _al: int, _old: rawptr, _osz: int) -> ([]u8, memory.Allocator_Error) { return tracker_proc(_d, _m, _sz, _al, _old, _osz) }), &permanent_marker} } else #if POISON_MEMORY && (target.OS == .Linux || target.OS == .Windows) { return poison_heap_allocator() } else { return os.heap_allocator() }
+	#if TRACK_MEMORY { return Allocator { transmute(rawptr)(proc(_d: rawptr, _m: memory.Allocator_Mode, _sz, _al: int, _old: rawptr, _osz: int) -> ([]u8, memory.Allocator_Error) { return tracker_proc(_d, _m, _sz, _al, _old, _osz) }), &permanent_marker } } else #if POISON_MEMORY && (target.OS == .Linux || target.OS == .Windows) { return poison_heap_allocator() } else { return os.heap_allocator() }
 }
 
 Mem_Stats :: struct {
-	tracked:          bool,   // false in a normal build: everything below is zero
-	live_bytes:       i64,    // allocated and not freed, permanent blocks excluded
-	live_blocks:      i64,
-	peak_bytes:       i64,
-	permanent_bytes:  i64,
+	tracked:         bool, // false in a normal build: everything below is zero
+	live_bytes:      i64, // allocated and not freed, permanent blocks excluded
+	live_blocks:     i64,
+	peak_bytes:      i64,
+	permanent_bytes: i64,
 	permanent_blocks: i64,
 	total_allocs:     i64,
 	total_frees:      i64,
-	foreign_frees:    i64,    // frees of blocks the tracker never saw (allocated outside it): passed to the heap
-	bad_frees:        i64,    // frees of a block already freed: refused
+	foreign_frees:    i64, // frees of blocks the tracker never saw (allocated outside it): passed to the heap
+	bad_frees:        i64, // frees of a block already freed: refused
 }
 
 mem_stats :: proc "contextless" () -> (s: Mem_Stats) {
@@ -146,40 +146,47 @@ mem_report :: proc(title: string, file: string = "") -> (problems: int) {
 		defer collections.destroy(&groups)
 		sync.mutex_lock(&tracker.lock)
 		st := tracker.stats
+
 		for _me0 in tracker.live.entries { if _me0.state != .Occupied do continue; e := _me0.value;
 			if e.permanent { continue }
-			k := Group_Key{e.loc.file, e.loc.line, e.stack}
-			g := collections.get(&groups, k) or_else Group{loc = e.loc, stack = e.stack}
+			k        := Group_Key {e.loc.file, e.loc.line, e.stack}
+			g        := collections.get(&groups, k) or_else Group {loc = e.loc, stack = e.stack}
 			g.blocks += 1
-			g.bytes += e.size
+			g.bytes  += e.size
 			collections.set(&groups, k, g)
 		}
+
 		bad, _ := slice.clone(collections.to_slice(&tracker.bad), context.allocator)
 		sync.mutex_unlock(&tracker.lock)
 		defer memory.free(bad, context.allocator)
 		list := collections.array_make(Group, groups.count, context.allocator)
 		defer collections.destroy(&list)
+
 		for _me1 in groups.entries { if _me1.state != .Occupied do continue; g := _me1.value; collections.append(&list, g) }
+
 		slice.sort_by(collections.to_slice(&list), proc(a, b: Group) -> bool { return a.bytes > b.bytes })
 
 		b := strings.builder_make(0, context.allocator)
 		defer strings.destroy(&b)
 		fmt.write(&b, "memtrack: {}: {} leaked block(s), {} byte(s); {} bad free(s); peak {} byte(s), {} allocation(s), {} permanent block(s) ({} byte(s)), {} foreign free(s)\n", title, st.live_blocks, st.live_bytes, st.bad_frees, st.peak_bytes, st.total_allocs, st.permanent_blocks, st.permanent_bytes, st.foreign_frees)
+
 		for g, i in collections.to_slice(&list) {
 			if i == REPORT_GROUPS { fmt.write(&b, "  ... {} more place(s)\n", list.count - i); break }
 			fmt.write(&b, "  leak: {} block(s), {} byte(s) at {}:{} ({})\n", g.blocks, g.bytes, g.loc.file, g.loc.line, g.loc.procedure)
 			write_stack(&b, g.stack)
 		}
+
 		for f in bad {
 			fmt.write(&b, "  bad free: {} at {}:{} ({}), the block was already freed\n", f.ptr, f.loc.file, f.loc.line, f.loc.procedure)
 			write_stack(&b, f.stack)
 		}
+
 		text := strings.to_string(&b)
-		_ = os.write_standard_output(text)   // stdout: test_all's steps read it (a child's stderr would break their job)
+		_     = os.write_standard_output(text) // stdout: test_all's steps read it (a child's stderr would break their job)
 		if file != "" {
-			_ = os.write_entire_file(file, transmute([]byte)text)
+			_ = os.write_entire_file(file, transmute([]byte) text)
 		} else if path := os.get_env("WREN_MEMTRACK_REPORT", context.temp_allocator); path != "" {
-			if fd, err := os.open(path, os.File_Flags{.Write} | os.File_Flags{.Create} | os.File_Flags{.Append}); err == .None {
+			if fd, err := os.open(path, os.File_Flags { .Write } | os.File_Flags { .Create } | os.File_Flags { .Append }); err == .None {
 				_, _ = os.write_string(fd, text)
 				os.close(fd)
 			}
@@ -200,17 +207,21 @@ mem_snapshot :: proc(file: string) {
 		groups: collections.Map(string, Count)
 		defer { for _me0 in groups.entries { if _me0.state != .Occupied do continue; k := _me0.key; memory.free(k, context.allocator) }; collections.destroy(&groups) }
 		sync.mutex_lock(&tracker.lock)
+
 		for _me1 in tracker.live.entries { if _me1.state != .Occupied do continue; e := _me1.value;
 			if e.permanent { continue }
 			key := fmt.to_string("{}:{} ({})", e.loc.file, e.loc.line, e.loc.procedure, allocator = context.allocator)
 			if g := collections.get_ptr(&groups, key); g != nil { g.blocks += 1; g.bytes += e.size; memory.free(key, context.allocator); continue }
-			collections.set(&groups, key, Count{1, e.size})
+			collections.set(&groups, key, Count {1, e.size})
 		}
+
 		sync.mutex_unlock(&tracker.lock)
 		b := strings.builder_make(0, context.allocator)
 		defer strings.destroy(&b)
+
 		for _me2 in groups.entries { if _me2.state != .Occupied do continue; k := _me2.key; g := _me2.value; fmt.write(&b, "{}\t{}\t{}\n", g.blocks, g.bytes, k) }
-		_ = os.write_entire_file(file, transmute([]u8)strings.to_string(&b))
+
+		_ = os.write_entire_file(file, transmute([]u8) strings.to_string(&b))
 	}
 }
 
@@ -219,12 +230,14 @@ mem_snapshot :: proc(file: string) {
 mem_forget_live :: proc() {
 	#if TRACK_MEMORY {
 		sync.mutex_lock(&tracker.lock)
+
 		for &_me0 in tracker.live.entries { if _me0.state != .Occupied do continue; e := &_me0.value;
 			if e.permanent { continue }
 			e.permanent = true
 			tracker.stats.live_bytes -= i64(e.size); tracker.stats.live_blocks -= 1
 			tracker.stats.permanent_bytes += i64(e.size); tracker.stats.permanent_blocks += 1
 		}
+
 		sync.mutex_unlock(&tracker.lock)
 	}
 }
@@ -254,16 +267,16 @@ mem_forget_live :: proc() {
 @(private) Group_Key :: struct { file: string, line: i32, stack: Stack }
 
 @(private) Tracker :: struct {
-	lock:      sync.Mutex,
-	live:      collections.Map(rawptr, Entry),
-	freed:     collections.Map(rawptr, struct{}),   // freed blocks whose address was not given out again: a second free is refused
-	bad:       collections.Array(Bad_Free),
-	stats:     Mem_Stats,
-	stacks:    Atomic(int),           // 0 unknown, 1 off, 2 on
+	lock:   sync.Mutex,
+	live:   collections.Map(rawptr, Entry),
+	freed:  collections.Map(rawptr, struct {}), // freed blocks whose address was not given out again: a second free is refused
+	bad:    collections.Array(Bad_Free),
+	stats:  Mem_Stats,
+	stacks: Atomic(int), // 0 unknown, 1 off, 2 on
 }
 
 @(private) tracker: Tracker
-@(private) permanent_marker: u8   // the data pointer of permanent_allocator(): same tracker, blocks marked permanent
+@(private) permanent_marker: u8 // the data pointer of permanent_allocator(): same tracker, blocks marked permanent
 
 @(private)
 tracker_proc :: proc(data: rawptr, mode: memory.Allocator_Mode, size, alignment: int, old_memory: rawptr, old_size: int, loc := #caller_location) -> ([]byte, memory.Allocator_Error) {
@@ -274,7 +287,7 @@ tracker_proc :: proc(data: rawptr, mode: memory.Allocator_Mode, size, alignment:
 		heap := meta_heap
 	}
 	permanent := data == &permanent_marker
-	t := &tracker
+	t         := &tracker
 	#partial switch mode {
 	case .Query_Features:
 		return nil, .None
@@ -286,16 +299,17 @@ tracker_proc :: proc(data: rawptr, mode: memory.Allocator_Mode, size, alignment:
 		#if target.OS == .Windows {
 			raw_frames: [STACK_DEPTH]rawptr
 			n := int(RtlCaptureStackBackTrace(2, STACK_DEPTH, &raw_frames[0], nil))
-			for i in 0 ..< min(n, STACK_DEPTH) { stack[i] = uintptr(raw_frames[i]) }
+
+			for i in 0..<min(n, STACK_DEPTH) { stack[i] = uintptr(raw_frames[i]) }
 		}
 	}
 
 	sync.mutex_lock(&t.lock)
 	defer sync.mutex_unlock(&t.lock)
-	_ctx_0 := context; _ctx_0.allocator = meta_heap; context = _ctx_0   // the tracker's own maps
+	_ctx_0 := context; _ctx_0.allocator = meta_heap; context = _ctx_0 // the tracker's own maps
 	switch mode {
 	case .Allocate, .Allocate_Non_Zeroed:
-		cb := transmute(memory.Allocator_Proc)heap.procedure
+		cb     := transmute(memory.Allocator_Proc) heap.procedure
 		r, err := cb(heap.data, mode, size, alignment, old_memory, old_size, loc)
 		if err == .None && r != nil { add(t, raw_data(r), size, loc, permanent, stack) }
 		return r, err
@@ -306,22 +320,22 @@ tracker_proc :: proc(data: rawptr, mode: memory.Allocator_Mode, size, alignment:
 			collections.set(&t.freed, old_memory, {})
 		} else if collections.has(&t.freed, old_memory) {
 			#if POISON_MEMORY { sync.mutex_unlock(&t.lock); poison_fail("double free", old_memory, 0) }
-			collections.append(&t.bad, Bad_Free{old_memory, loc, stack})
+			collections.append(&t.bad, Bad_Free {old_memory, loc, stack})
 			t.stats.bad_frees += 1
-			return nil, .None   // a double free: refused, the heap stays sound
+			return nil, .None // a double free: refused, the heap stays sound
 		} else {
 			t.stats.foreign_frees += 1
 		}
-		cb := transmute(memory.Allocator_Proc)heap.procedure
+		cb := transmute(memory.Allocator_Proc) heap.procedure
 		return cb(heap.data, mode, size, alignment, old_memory, old_size, loc)
 	case .Resize, .Resize_Non_Zeroed:
 		e, known := collections.get(&t.live, old_memory)
 		if old_memory != nil && !known && collections.has(&t.freed, old_memory) {
-			collections.append(&t.bad, Bad_Free{old_memory, loc, stack})
+			collections.append(&t.bad, Bad_Free {old_memory, loc, stack})
 			t.stats.bad_frees += 1
 			return nil, .Invalid_Pointer
 		}
-		cb := transmute(memory.Allocator_Proc)heap.procedure
+		cb     := transmute(memory.Allocator_Proc) heap.procedure
 		r, err := cb(heap.data, mode, size, alignment, old_memory, old_size, loc)
 		if err != .None { return r, err }
 		if known {
@@ -339,7 +353,7 @@ tracker_proc :: proc(data: rawptr, mode: memory.Allocator_Mode, size, alignment:
 @(private)
 add :: proc(t: ^Tracker, p: rawptr, size: int, loc: Source_Place, permanent: bool, stack: Stack) {
 	collections.remove(&t.freed, p)
-	collections.set(&t.live, p, Entry{size = size, loc = loc, permanent = permanent, stack = stack})
+	collections.set(&t.live, p, Entry {size = size, loc = loc, permanent = permanent, stack = stack})
 	t.stats.total_allocs += 1
 	if permanent {
 		t.stats.permanent_bytes += i64(size); t.stats.permanent_blocks += 1
@@ -364,9 +378,9 @@ remove :: proc(t: ^Tracker, p: rawptr, e: Entry) {
 want_stacks :: proc "contextless" () -> bool {
 	s := tracker.stacks.load()
 	if s == 0 {
-		context = Context{allocator = os.heap_allocator(), temp_allocator = os.heap_allocator()}
-		on := os.get_env("WREN_MEMTRACK_STACK", context.temp_allocator) == "1"
-		s = on ? 2 : 1
+		context = Context {allocator = os.heap_allocator(), temp_allocator = os.heap_allocator()}
+		on     := os.get_env("WREN_MEMTRACK_STACK", context.temp_allocator) == "1"
+		s       = on ?2: 1
 		tracker.stacks.store(s)
 	}
 	return s == 2

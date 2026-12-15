@@ -16,13 +16,13 @@ desktop :: #import "trame:desktop"
 #import "std:os"
 
 System_Icon :: struct {
-	tex:   render.Texture,   // 0: not there (asked, or none)
+	tex:   render.Texture, // 0: not there (asked, or none)
 	asked: bool,
 }
 
 System_Icons :: struct {
-	by_key: collections.Map(string, System_Icon),   // "<desktop.file_icon_key>@<px>" (keys owned)
-	jobs:   int,                      // out on the blocking pool
+	by_key: collections.Map(string, System_Icon), // "<desktop.file_icon_key>@<px>" (keys owned)
+	jobs:   int, // out on the blocking pool
 }
 
 // The texture of the icon of `path` at `px` pixels (0: not yet, or none: the caller draws its own).
@@ -36,33 +36,35 @@ system_file_icon :: proc(app: ^App, path: string, folder: bool, px: int) -> rend
 	j^ = {app = app, key = (strings.clone(key, base.process_allocator()) or_else ""), path = (strings.clone(path, base.process_allocator()) or_else ""), folder = folder, px = px}
 	app.sysicons.jobs += 1
 	host.run_blocking(&app.blocking, proc(data: rawptr) {
-		j := (^Job)(data)
-		j.icon, j.ok = desktop.file_icon(j.path, j.folder, j.px, allocator = base.process_allocator())
-		memory.free_all(context.temp_allocator)
-	}, proc(data: rawptr) {
-		j := (^Job)(data)
-		app := j.app
-		app.sysicons.jobs -= 1
-		if j.ok && j.icon.size.x > 0 && j.icon.size.y > 0 && len(j.icon.rgba) >= j.icon.size.x * j.icon.size.y * 4 {
-			tex := render.create_texture_rgba(&app.r, j.icon.size.x, j.icon.size.y)
-			render.update_texture_rgba(&app.r, tex, 0, 0, j.icon.size.x, j.icon.size.y, j.icon.rgba)
-			if e := collections.get_ptr(&app.sysicons.by_key, j.key); e != nil { e.tex = tex } else { render.destroy_texture(&app.r, tex) }
-			request_frames(app, 2)
-		}
-		desktop.file_icon_destroy(&j.icon, base.process_allocator())
-		memory.free(j.key, base.process_allocator()); memory.free(j.path, base.process_allocator())
-		memory.free(j, base.process_allocator())
-	}, j)
+			j := (^Job)(data)
+			j.icon, j.ok = desktop.file_icon(j.path, j.folder, j.px, allocator = base.process_allocator())
+			memory.free_all(context.temp_allocator)
+		}, proc(data: rawptr) {
+			j   := (^Job)(data)
+			app := j.app
+			app.sysicons.jobs -= 1
+			if j.ok && j.icon.size.x > 0 && j.icon.size.y > 0 && len(j.icon.rgba) >= j.icon.size.x * j.icon.size.y * 4 {
+				tex := render.create_texture_rgba(&app.r, j.icon.size.x, j.icon.size.y)
+				render.update_texture_rgba(&app.r, tex, 0, 0, j.icon.size.x, j.icon.size.y, j.icon.rgba)
+				if e := collections.get_ptr(&app.sysicons.by_key, j.key); e != nil { e.tex = tex } else { render.destroy_texture(&app.r, tex) }
+				request_frames(app, 2)
+			}
+			desktop.file_icon_destroy(&j.icon, base.process_allocator())
+			memory.free(j.key, base.process_allocator()); memory.free(j.path, base.process_allocator())
+			memory.free(j, base.process_allocator())
+		}, j)
 	return 0
 }
 
 // At the end: the jobs out are waited for, the textures go (before the renderer).
 system_icons_destroy :: proc(app: ^App) {
 	for app.sysicons.jobs > 0 { host.blocking_settle(&app.blocking) }
+
 	for _me0 in app.sysicons.by_key.entries { if _me0.state != .Occupied do continue; k := _me0.key; e := _me0.value;
 		if e.tex != 0 { render.destroy_texture(&app.r, e.tex) }
 		memory.free(k, base.process_allocator())
 	}
+
 	collections.destroy(&app.sysicons.by_key)
 	app.sysicons = {}
 }

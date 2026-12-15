@@ -8,7 +8,7 @@
 fmt :: #import "std:format"
 
 @(private = "file")
-OPT :: Parse_Options{max_nesting_depth = 512, max_rules = 100_000, max_errors_kept = 100}
+OPT :: Parse_Options {max_nesting_depth = 512, max_rules = 100_000, max_errors_kept = 100}
 
 @(private = "file")
 parsed :: proc(src: string) -> ^Stylesheet { return parse_stylesheet(src, OPT) }
@@ -25,7 +25,8 @@ names_with_an_escape_or_beyond_ascii_keep_their_start :: proc(t: ^testing.T) {
 	arena: base.Arena
 	_ = base.arena_init_growing(&arena)
 	defer base.arena_destroy(&arena)
-	names := [4][2]string{{`ab\63 d`, "abcd"}, {"café-x", "café-x"}, {`--x\:y`, "--x:y"}, {"plain-name_1", "plain-name_1"}}
+	names := [4][2]string {{`ab\63 d`, "abcd"}, {"café-x", "café-x"}, {`--x\:y`, "--x:y"}, {"plain-name_1", "plain-name_1"}}
+
 	for n in names {
 		toks := tokenize(n[0], base.arena_allocator(&arena))
 		testing.expect_value(t, len(toks), 1)
@@ -38,7 +39,9 @@ names_with_an_escape_or_beyond_ascii_keep_their_start :: proc(t: ^testing.T) {
 what_a_rule_keeps_outlives_the_memory_it_was_read_in :: proc(t: ^testing.T) {
 	sb := strings.builder_make(0, context.temp_allocator)
 	strings.builder_write_string(&sb, ".first > a.b { margin: calc(1px + 2px) 3px; background: url(x.png) } @media screen { .in { color: red } }\n")
-	for _ in 0 ..< 500 { strings.builder_write_string(&sb, ".pad .pad2 { padding: 1px 2px 3px 4px; color: rgb(1 2 3) }\n") }
+
+	for _ in 0..<500 { strings.builder_write_string(&sb, ".pad .pad2 { padding: 1px 2px 3px 4px; color: rgb(1 2 3) }\n") }
+
 	s := parsed(strings.to_string(&sb))
 	defer dropped(s)
 	testing.expect_value(t, len(s.rules), 502)
@@ -71,7 +74,9 @@ selector_lists_grow_past_their_reserve_and_a_plain_rule_stays_small :: proc(t: ^
 	RULES :: 1000
 	PLAIN_RULE_BYTES_MAX :: 2048
 	sb := strings.builder_make(0, context.temp_allocator)
-	for _ in 0 ..< RULES { strings.builder_write_string(&sb, ".sec .x p { padding: 1px }\n") }
+
+	for _ in 0..<RULES { strings.builder_write_string(&sb, ".sec .x p { padding: 1px }\n") }
+
 	many := parsed(strings.to_string(&sb))
 	defer dropped(many)
 	used := base.arena_committed(&many.arena)
@@ -80,10 +85,11 @@ selector_lists_grow_past_their_reserve_and_a_plain_rule_stays_small :: proc(t: ^
 
 @(test)
 nth_serializes_without_the_formatter :: proc(t: ^testing.T) {
-	cases := [6][2]string{{":nth-child(2n+1)", ":nth-child(2n+1)"}, {":nth-child(-n+3)", ":nth-child(-n+3)"}, {":nth-child(3)", ":nth-child(3)"},
+	cases := [6][2]string {{":nth-child(2n+1)", ":nth-child(2n+1)"}, {":nth-child(-n+3)", ":nth-child(-n+3)"}, {":nth-child(3)", ":nth-child(3)"},
 		{":nth-child(n-2)", ":nth-child(n-2)"}, {":nth-child(4n)", ":nth-child(4n)"}, {":nth-child(-2n-1)", ":nth-child(-2n-1)"}}
+
 	for c in cases {
-		s := parsed((strings.concatenate([]string{c[0], " { color: red }"}, context.temp_allocator) or_else ""))
+		s := parsed((strings.concatenate([]string {c[0], " { color: red }"}, context.temp_allocator) or_else ""))
 		defer dropped(s)
 		testing.expect_value(t, s.rules[0].selector_text, c[1])
 	}

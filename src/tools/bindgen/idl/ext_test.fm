@@ -42,7 +42,9 @@ namespace storage.session {
 @(private = "file")
 ext_load :: proc(texts: ..string) -> ^Api {
 	files := collections.array_make(File_Source, 0, context.temp_allocator)
-	for t, i in texts { collections.append(&files, File_Source{name = i == 0 ? "a.widl" : "b.widl", text = t}) }
+
+	for t, i in texts { collections.append(&files, File_Source { name = i == 0 ?"a.widl": "b.widl", text = t }) }
+
 	return load(collections.to_slice(&files))
 }
 
@@ -51,10 +53,14 @@ ext_expect_error :: proc(t: ^testing.T, want: string, text: string, loc := #call
 	api := ext_load(text)
 	defer destroy(api)
 	found := false
+
 	for d in collections.to_slice(&api.diags) { if strings.contains(d.msg, want) { found = true } }
+
 	if !found {
 		got := strings.builder_make(0, context.temp_allocator)
+
 		for d in collections.to_slice(&api.diags) { strings.builder_write_string(&got, d.msg); strings.builder_write_string(&got, "; ") }
+
 		testing.expectf(t, false, "expected an error containing {:q}, got: {}", want, strings.to_string(&got), loc = loc)
 	}
 }
@@ -63,8 +69,10 @@ ext_expect_error :: proc(t: ^testing.T, want: string, text: string, loc := #call
 ext_item :: proc(api: ^Api, ns, name: string) -> ^Ext_Item {
 	for n in collections.to_slice(&api.namespaces) {
 		if n.name != ns { continue }
+
 		for it in collections.to_slice(&n.items) { if it.name == name { return it } }
 	}
+
 	return nil
 }
 
@@ -89,11 +97,11 @@ ext_accepts_and_resolves_a_namespace :: proc(t: ^testing.T) {
 	sget := ext_item(api, "storage.session", "get")
 	testing.expect(t, lget.odin_name == "Ext_Storage_Get_Args" && sget.odin_name == lget.odin_name, "one implementation: one struct of arguments")
 	testing.expect(t, sget.contexts == {.Background, .Popup, .Tab}, "Page is Popup and Tab")
-	props := (collections.get(&api.ext_types, "CreateProperties") or_else {})
+	props        := (collections.get(&api.ext_types, "CreateProperties") or_else {})
 	index_min, _ := props.fields[1].min.?
 	index_max, _ := props.fields[1].max.?
 	testing.expect(t, index_min == 0 && index_max == 9, "bounds of a field")
-	testing.expect(t, ext_json_kinds(Ext_Type{kind = .Union, item = (collections.get(&api.ext_types, "TabIds") or_else {})}) == {.Number, .Array}, "a union takes its members' kinds")
+	testing.expect(t, ext_json_kinds(Ext_Type {kind = .Union, item = (collections.get(&api.ext_types, "TabIds") or_else {})}) == {.Number, .Array}, "a union takes its members' kinds")
 	testing.expect_value(t, ext_snake("getBytesInUse", context.temp_allocator), "get_bytes_in_use")
 	testing.expect_value(t, ext_snake("setUninstallURL", context.temp_allocator), "set_uninstall_url")
 	testing.expect_value(t, ext_ada("storage.local", context.temp_allocator), "Storage_Local")
@@ -177,7 +185,7 @@ ext_generates_decoders_tables_cases_and_docs :: proc(t: ^testing.T) {
 
 	// the reference
 	docs := emit_ext_docs(a)
-	testing.expect_value(t, len(docs), 4)   // the index and one page per namespace
+	testing.expect_value(t, len(docs), 4) // the index and one page per namespace
 	testing.expect(t, strings.contains(docs[0].text, "| [tabs](tabs.md) | no permission; contexts: Background, Popup, Tab | 5 | 1 |"), "the index")
 	testing.expect(t, strings.contains(docs[1].text, "| `here()` | string | realm |"), "a local member's status")
 }

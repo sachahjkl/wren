@@ -4,7 +4,7 @@
 // element, SVG and MathML element interfaces), and the interfaces that must exist even with nothing of them
 // implemented (wrappers need their prototypes).
 
-HTML_ELEMENTS := [140][2]string{
+HTML_ELEMENTS := [140][2]string {
 	{"a", "HTMLAnchorElement"}, {"abbr", "HTMLElement"}, {"address", "HTMLElement"}, {"area", "HTMLAreaElement"},
 	{"article", "HTMLElement"}, {"aside", "HTMLElement"}, {"audio", "HTMLAudioElement"}, {"b", "HTMLElement"},
 	{"base", "HTMLBaseElement"}, {"bdi", "HTMLElement"}, {"bdo", "HTMLElement"}, {"blockquote", "HTMLQuoteElement"},
@@ -45,7 +45,7 @@ HTML_ELEMENTS := [140][2]string{
 }
 
 // Lower-cased local names (the browser's DOM keeps element names in lower case).
-SVG_ELEMENTS := [63][2]string{
+SVG_ELEMENTS := [63][2]string {
 	{"svg", "SVGSVGElement"}, {"g", "SVGGElement"}, {"defs", "SVGDefsElement"}, {"desc", "SVGDescElement"},
 	{"title", "SVGTitleElement"}, {"metadata", "SVGMetadataElement"}, {"symbol", "SVGSymbolElement"}, {"use", "SVGUseElement"},
 	{"switch", "SVGSwitchElement"}, {"path", "SVGPathElement"}, {"rect", "SVGRectElement"}, {"circle", "SVGCircleElement"},
@@ -70,16 +70,16 @@ SVG_ELEMENTS := [63][2]string{
 }
 
 // Node types (DOM "node type") and the interface of their wrapper.
-NODE_INTERFACES := [18]string{
+NODE_INTERFACES := [18]string {
 	"Node", "Element", "HTMLElement", "HTMLUnknownElement", "SVGElement", "MathMLElement", "Text", "Comment", "CDATASection",
 	"ProcessingInstruction", "Document", "HTMLDocument", "XMLDocument", "DocumentType", "DocumentFragment", "ShadowRoot", "Attr",
 	"CharacterData",
 }
 
 // Interfaces present whatever is implemented of them: the global objects and what the engine needs to exist.
-ALWAYS := [10]string{
+ALWAYS := [10]string {
 	"Window", "WorkerGlobalScope", "DedicatedWorkerGlobalScope", "EventTarget", "Event", "DOMException", "console",
-	"NodeFilter",   // a callback interface of constants only: nothing to implement, scripts use NodeFilter.SHOW_*
-	"MediaSourceHandle",   // an opaque transferable object without members (MSE in a worker: src/page/mse_worker.odin)
-	"XMLHttpRequestUpload",   // no member of its own: what it does is its parent's, the object xhr.upload (web_xhr.odin)
+	"NodeFilter", // a callback interface of constants only: nothing to implement, scripts use NodeFilter.SHOW_*
+	"MediaSourceHandle", // an opaque transferable object without members (MSE in a worker: src/page/mse_worker.odin)
+	"XMLHttpRequestUpload", // no member of its own: what it does is its parent's, the object xhr.upload (web_xhr.odin)
 }

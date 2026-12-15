@@ -12,48 +12,52 @@ fmt :: #import "std:format"
 #import "std:collections"
 
 CHANGELOG_PAGE :: "site/changelog/index.html"
-MARK_BEGIN     :: "<!-- releases:begin -->"
-MARK_END       :: "<!-- releases:end -->"
-RELEASE_BULLETS_MAX :: 6   // the highlights a release shows in the timeline
+MARK_BEGIN :: "<!-- releases:begin -->"
+MARK_END :: "<!-- releases:end -->"
+RELEASE_BULLETS_MAX :: 6 // the highlights a release shows in the timeline
 
 Release :: struct {
-	version: string,   // "0.6.1"
-	date:    string,   // "2026-10-29"
+	version: string, // "0.6.1"
+	date:    string, // "2026-10-29"
 	bullets: collections.Array(string),
-	lead:    string,   // the note's first paragraph, its bold marks dropped (the classic home's news)
+	lead:    string, // the note's first paragraph, its bold marks dropped (the classic home's news)
 }
 
 // Every release note, newest first.
 read_releases :: proc() -> []Release {
-	dates := changelog_dates()
+	dates       := changelog_dates()
 	infos, derr := os.read_directory("docs/releases", context.allocator)
 	if derr != .None { return nil }
 	releases := collections.array_make(Release, 0, context.allocator)
+
 	for fi in infos {
 		if fi.type == .Directory || !strings.has_prefix(fi.name, "v") || !strings.has_suffix(fi.name, ".md") { continue }
-		version := fi.name[1:len(fi.name) - 3]
+		version    := fi.name[1:len(fi.name) - 3]
 		data, rerr := os.read_entire_file(fi.fullpath, context.allocator)
 		if rerr != .None { continue }
-		r := Release{version = version, date = collections.get(&dates, version) or_else ""}
+		r := Release {version = version, date = collections.get(&dates, version) or_else ""}
 		release_bullets(string(data), &r)
 		collections.append(&releases, r)
 	}
+
 	slice.sort_by(collections.to_slice(&releases), proc(a, b: Release) -> bool { return version_less(b.version, a.version) })
 	return collections.to_slice(&releases)
 }
 
 build_changelog_page :: proc(releases: []Release) {
 	page_bytes, perr := os.read_entire_file(CHANGELOG_PAGE, context.allocator)
-	if perr != .None { return }   // a checkout without the site
+	if perr != .None { return } // a checkout without the site
 	page := string(page_bytes)
-	b0 := strings.index_string(page, MARK_BEGIN)
-	b1 := strings.index_string(page, MARK_END)
+	b0   := strings.index_string(page, MARK_BEGIN)
+	b1   := strings.index_string(page, MARK_END)
 	if b0 < 0 || b1 < b0 { return }
 
 	out := strings.builder_make(0, context.allocator)
 	strings.builder_write_string(&out, page[:b0 + len(MARK_BEGIN)])
 	strings.builder_write_string(&out, "\n")
+
 	for r, i in releases { write_release(&out, r, i == 0) }
+
 	if len(releases) > 0 { stamp_latest_version("site/index.html", releases[0].version) }
 	strings.builder_write_string(&out, "    ")
 	strings.builder_write_string(&out, page[b1:])
@@ -62,30 +66,34 @@ build_changelog_page :: proc(releases: []Release) {
 
 // "## [0.6.1] - 2026-10-29" (Keep a Changelog; "## [Unreleased]" has no date)
 changelog_dates :: proc() -> collections.Map(string, string) {
-	m := collections.map_make(string, string, 0, context.allocator)
+	m         := collections.map_make(string, string, 0, context.allocator)
 	data, err := os.read_entire_file("CHANGELOG.md", context.allocator)
 	if err != .None { return m }
 	text := string(data)
+
 	for line in strings.lines_iterator(&text) {
 		if !strings.has_prefix(line, "## [") { continue }
-		rest := strings.trim_space(line[4:])
+		rest    := strings.trim_space(line[4:])
 		bracket := strings.index_string(rest, "] - ")
 		if bracket < 0 || len(rest) < bracket + 14 { continue }
 		date := rest[bracket + 4:bracket + 14]
 		if date[4] == '-' && date[7] == '-' { collections.set(&m, rest[:bracket], date) }
 	}
+
 	return m
 }
 
 version_less :: proc(a, b: string) -> bool {
 	pa := (strings.split(a, ".", context.temp_allocator) or_else nil)
 	pb := (strings.split(b, ".", context.temp_allocator) or_else nil)
-	for i in 0 ..< max(len(pa), len(pb)) {
+
+	for i in 0..<max(len(pa), len(pb)) {
 		x, y := 0, 0
 		if i < len(pa) { x, _ = strconv.parse_int(pa[i]) }
 		if i < len(pb) { y, _ = strconv.parse_int(pb[i]) }
 		if x != y { return x < y }
 	}
+
 	return false
 }
 
@@ -94,9 +102,10 @@ version_less :: proc(a, b: string) -> bool {
 release_bullets :: proc(md: string, r: ^Release) {
 	text := md
 	in_highlights := false
-	first_para := ""
-	lead := strings.builder_make(0, context.temp_allocator)
+	first_para    := ""
+	lead      := strings.builder_make(0, context.temp_allocator)
 	lead_done := false
+
 	for line in strings.lines_iterator(&text) {
 		t := strings.trim_space(line)
 		if strings.has_prefix(t, "#") {
@@ -115,12 +124,13 @@ release_bullets :: proc(md: string, r: ^Release) {
 				if r.bullets.count < RELEASE_BULLETS_MAX { collections.append(&r.bullets, (strings.clone(t[2:], context.allocator) or_else "")) } else { in_highlights = false }
 			} else if t != "" && line[0] == ' ' && r.bullets.count > 0 {
 				last := &r.bullets.data[r.bullets.count - 1]
-				last^ = (strings.concatenate([]string{last^, " ", t}, context.allocator) or_else "")
+				last^ = (strings.concatenate([]string {last^, " ", t}, context.allocator) or_else "")
 			}
 		} else if first_para == "" && t != "" {
 			first_para = t
 		}
 	}
+
 	if r.bullets.count == 0 && first_para != "" { collections.append(&r.bullets, short_sentence(first_para)) }
 	whole := strings.to_string(&lead)
 	if strings.has_prefix(whole, "**") && strings.has_suffix(whole, "**") && strings.count(whole, "**") == 2 { whole = whole[2:len(whole) - 2] }
@@ -134,21 +144,24 @@ short_sentence :: proc(s: string) -> string {
 		if c := strings.index_string(s[2:], "**"); c >= 0 { start = c + 4 }
 	}
 	in_code := false
-	cut := len(s)
+	cut     := len(s)
+
 	for i := start; i < len(s); i += 1 {
 		if s[i] == '`' { in_code = !in_code }
 		if !in_code && s[i] == '.' && (i + 1 == len(s) || s[i + 1] == ' ') { cut = i + 1; break }
 	}
+
 	out := s[:cut]
 	if len(out) > 200 {
 		sp := strings.last_index_byte(out[:200], ' ')
-		if sp > 40 { return (strings.concatenate([]string{out[:sp], "…"}, context.allocator) or_else "") }
+		if sp > 40 { return (strings.concatenate([]string { out[:sp], "…" }, context.allocator) or_else "") }
 	}
 	return out
 }
+
 write_release :: proc(b: ^strings.Builder, r: Release, latest: bool) {
 	id, _ := strings.replace_all(r.version, ".", "-", context.temp_allocator)
-	strings.builder_write_string(b, latest ? "      <article class=\"release latest\" id=\"v" : "      <article class=\"release\" id=\"v")
+	strings.builder_write_string(b, latest ?"      <article class=\"release latest\" id=\"v": "      <article class=\"release\" id=\"v")
 	strings.builder_write_string(b, id)
 	strings.builder_write_string(b, "\">\n        <div class=\"rail\"><span class=\"dot\"></span></div>\n        <div class=\"release-body\">\n")
 	if r.date != "" {
@@ -163,11 +176,13 @@ write_release :: proc(b: ^strings.Builder, r: Release, latest: bool) {
 	strings.builder_write_string(b, "</h3>")
 	if latest { strings.builder_write_string(b, "<span class=\"badge\">Latest</span>") }
 	strings.builder_write_string(b, "</div>\n          <ul class=\"release-list\">\n")
+
 	for bl in collections.to_slice(&r.bullets) {
 		strings.builder_write_string(b, "            <li>")
 		write_inline(b, bl)
 		strings.builder_write_string(b, "</li>\n")
 	}
+
 	strings.builder_write_string(b, "          </ul>\n          <p class=\"release-links\"><a href=\"")
 	strings.builder_write_string(b, REPO_URL)
 	strings.builder_write_string(b, "/blob/")
@@ -182,9 +197,9 @@ write_release :: proc(b: ^strings.Builder, r: Release, latest: bool) {
 }
 
 long_date :: proc(d: string) -> string {
-	months := [12]string{"January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"}
-	y, _ := strconv.parse_int(d[0:4])
-	m, _ := strconv.parse_int(d[5:7])
+	months := [12]string {"January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"}
+	y, _   := strconv.parse_int(d[0:4])
+	m, _   := strconv.parse_int(d[5:7])
 	day, _ := strconv.parse_int(d[8:10])
 	if m < 1 || m > 12 { return d }
 	return fmt.to_string("{} {}, {}", months[m - 1], day, y)
@@ -194,16 +209,17 @@ long_date :: proc(d: string) -> string {
 write_inline :: proc(b: ^strings.Builder, s: string) {
 	bold, code := false, false
 	i := 0
+
 	for i < len(s) {
 		c := s[i]
 		switch {
 		case !code && c == '*' && i + 1 < len(s) && s[i + 1] == '*':
-			strings.builder_write_string(b, bold ? "</strong>" : "<strong>")
+			strings.builder_write_string(b, bold ?"</strong>": "<strong>")
 			bold = !bold
-			i += 2
+			i   += 2
 			continue
 		case c == '`':
-			strings.builder_write_string(b, code ? "</code>" : "<code>")
+			strings.builder_write_string(b, code ?"</code>": "<code>")
 			code = !code
 		case !code && c == '[':
 			if close := strings.index_byte(s[i:], ']'); close > 0 && i + close + 1 < len(s) && s[i + close + 1] == '(' {
@@ -221,6 +237,7 @@ write_inline :: proc(b: ^strings.Builder, s: string) {
 		}
 		i += 1
 	}
+
 	if code { strings.builder_write_string(b, "</code>") }
 	if bold { strings.builder_write_string(b, "</strong>") }
 }
@@ -239,25 +256,27 @@ DOWNLOAD_FILE_PREFIX :: "/wren-"
 // `page` with each link to a release's file (DOWNLOAD_PREFIX) made a link to that file of `version`: the download starts at once,
 // no releases page in between, and a release changes no hand-written page.
 stamp_download_links :: proc(page, version: string) -> string {
-	b := strings.builder_make(0, context.allocator)
+	b    := strings.builder_make(0, context.allocator)
 	rest := page
+
 	for {
 		at := strings.index_string(rest, DOWNLOAD_PREFIX)
 		if at < 0 { break }
 		at += len(DOWNLOAD_PREFIX)
 		strings.builder_write_string(&b, rest[:at])
-		rest = rest[at:]
+		rest   = rest[at:]
 		slash := strings.index_byte(rest, '/')
 		if slash < 0 { break }
-		old := rest[:slash]
-		file := (strings.concatenate([]string{DOWNLOAD_FILE_PREFIX, old, "-"}, context.temp_allocator) or_else "")
-		if !strings.has_prefix(rest[slash:], file) { continue }   // not a file of ours: left as it is
+		old  := rest[:slash]
+		file := (strings.concatenate([]string {DOWNLOAD_FILE_PREFIX, old, "-"}, context.temp_allocator) or_else "")
+		if !strings.has_prefix(rest[slash:], file) { continue } // not a file of ours: left as it is
 		strings.builder_write_string(&b, version)
 		strings.builder_write_string(&b, DOWNLOAD_FILE_PREFIX)
 		strings.builder_write_string(&b, version)
 		strings.builder_write_byte(&b, '-')
 		rest = rest[slash + len(file):]
 	}
+
 	strings.builder_write_string(&b, rest)
 	return strings.to_string(&b)
 }
@@ -269,5 +288,5 @@ stamp :: proc(page, begin, end, content: string) -> string {
 	a += len(begin)
 	b := strings.index_string(page[a:], end)
 	if b < 0 { return page }
-	return (strings.concatenate([]string{page[:a], content, page[a + b:]}, context.allocator) or_else "")
+	return (strings.concatenate([]string {page[:a], content, page[a + b:]}, context.allocator) or_else "")
 }

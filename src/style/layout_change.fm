@@ -19,7 +19,7 @@ Change_Level :: enum u8 { None, Paint, Layout, Box }
 // Properties layout reads straight from the computed style while laying out, and nowhere else (not when building
 // boxes, not in the flags of a box, not in the items of its text). A change of only these keeps the boxes. Every other
 // property of the layout tier is structural.
-LAYOUT_ONLY_PROPS :: [68]Prop{
+LAYOUT_ONLY_PROPS :: [68]Prop {
 	.Clear, .Top, .Right, .Bottom, .Left, .Box_Sizing,
 	.Width, .Height, .Min_Width, .Min_Height, .Max_Width, .Max_Height,
 	.Margin_Top, .Margin_Right, .Margin_Bottom, .Margin_Left,
@@ -41,36 +41,43 @@ LAYOUT_ONLY_PROPS :: [68]Prop{
 // one memcmp first.
 @(private) Field_Run :: struct { group: Group, offset: uintptr, size: int, first, count: int }
 @(private) layout_runs: collections.Array(Field_Run)
-@(private) extra_fields: collections.Array(Field_Info)   // layout fields no property owns (resolved values)
+@(private) extra_fields: collections.Array(Field_Info) // layout fields no property owns (resolved values)
 
 @(private)
 change_init :: proc() {
 	tiers_init()
 	sync.once_do(&change_once, proc() {
-		for p in LAYOUT_ONLY_PROPS { ps_add(&layout_only_set, p) }
-		layout_runs = collections.array_make(Field_Run, 32, base.permanent_allocator())
-		for f, i in collections.array_to_slice(&layout_fields) {
-			if n := layout_runs.count; n > 0 {
-				r := &layout_runs.data[n - 1]
-				first := layout_fields.data[r.first]
-				if r.group == f.group && r.offset + uintptr(r.size) == f.offset && !is_pseudo_field(f) && !is_pseudo_field(first) {
-					r.size += f.size
-					r.count += 1
-					continue
+			for p in LAYOUT_ONLY_PROPS { ps_add(&layout_only_set, p) }
+
+			layout_runs = collections.array_make(Field_Run, 32, base.permanent_allocator())
+
+			for f, i in collections.array_to_slice(&layout_fields) {
+				if n := layout_runs.count; n > 0 {
+					r     := &layout_runs.data[n - 1]
+					first := layout_fields.data[r.first]
+					if r.group == f.group && r.offset + uintptr(r.size) == f.offset && !is_pseudo_field(f) && !is_pseudo_field(first) {
+						r.size  += f.size
+						r.count += 1
+						continue
+					}
 				}
+				collections.array_append(&layout_runs, Field_Run {group = f.group, offset = f.offset, size = f.size, first = i, count = 1})
 			}
-			collections.array_append(&layout_runs, Field_Run{group = f.group, offset = f.offset, size = f.size, first = i, count = 1})
-		}
-		covered := collections.map_make(Field_Key, bool, 256, context.temp_allocator)
-		for p in Prop {
-			sl := &prop_slots[p]
-			for k in 0 ..< 2 { if sl.size[k] > 0 { collections.map_set(&covered, {sl.group, sl.off[k]}, true) } }
-		}
-		extra_fields = collections.array_make(Field_Info, 8, base.permanent_allocator())
-		for f in collections.array_to_slice(&layout_fields) {
-			if !(collections.map_get(&covered, {f.group, f.offset}) or_else {}) && !is_pseudo_field(f) { collections.array_append(&extra_fields, f) }
-		}
-	})
+
+			covered := collections.map_make(Field_Key, bool, 256, context.temp_allocator)
+
+			for p in Prop {
+				sl := &prop_slots[p]
+
+				for k in 0..<2 { if sl.size[k] > 0 { collections.map_set(&covered, { sl.group, sl.off[k] }, true) } }
+			}
+
+			extra_fields = collections.array_make(Field_Info, 8, base.permanent_allocator())
+
+			for f in collections.array_to_slice(&layout_fields) {
+				if !(collections.map_get(&covered, { f.group, f.offset }) or_else {}) && !is_pseudo_field(f) { collections.array_append(&extra_fields, f) }
+			}
+		})
 }
 
 @(private)
@@ -91,13 +98,15 @@ layout_equal_fast :: proc(a, b: ^Computed) -> bool {
 	if a == nil || b == nil { return false }
 	change_init()
 	if structure_sig(a) != structure_sig(b) { return false }
+
 	for &r in collections.array_to_slice(&layout_runs) {
 		ba, bb := group_base(a, r.group), group_base(b, r.group)
-		if ba == bb && r.group != .Main { continue }   // a group the two share
+		if ba == bb && r.group != .Main { continue } // a group the two share
 		pa, pb := rawptr(ba + r.offset), rawptr(bb + r.offset)
 		if mem.bytes_compare(([^]u8)(pa)[:int(r.size)], ([^]u8)(pb)[:int(r.size)]) == 0 { continue }
-		for i in r.first ..< r.first + r.count {
-			f := layout_fields.data[i]
+
+		for i in r.first..<r.first + r.count {
+			f      := layout_fields.data[i]
 			fa, fb := rawptr(ba + f.offset), rawptr(bb + f.offset)
 			if is_pseudo_field(f) {
 				if !layout_equal_fast((^^Computed)(fa)^, (^^Computed)(fb)^) { return false }
@@ -112,6 +121,7 @@ layout_equal_fast :: proc(a, b: ^Computed) -> bool {
 			if !deep_equal(fa, fb, f.ti) { return false }
 		}
 	}
+
 	return true
 }
 
@@ -131,18 +141,22 @@ layout_level :: proc(old, new: ^Computed) -> Change_Level {
 	if layout_equal_fast(old, new) { return .None }
 	if structure_sig(old) != structure_sig(new) { return .Box }
 	if !pseudo_equal(old.before, new.before) || !pseudo_equal(old.after, new.after) || !pseudo_equal(old.backdrop, new.backdrop) { return .Box }
+
 	// fields that are not properties (resolved values such as the marker text) are read when building boxes
 	for &f in collections.array_to_slice(&extra_fields) {
 		fa, fb := rawptr(group_base(old, f.group) + f.offset), rawptr(group_base(new, f.group) + f.offset)
 		if mem.bytes_compare(([^]u8)(fa)[:int(f.size)], ([^]u8)(fb)[:int(f.size)]) != 0 && (f.plain || !deep_equal(fa, fb, f.ti)) { return .Box }
 	}
+
 	level := Change_Level.Paint
+
 	for p in Prop {
 		if tier_table[p] == .Paint || prop_equal(old, new, p) { continue }
 		if !ps_has(layout_only_set, p) { return .Box }
 		level = .Layout
 	}
-	return level == .Paint ? .Box : level
+
+	return level == .Paint ? .Box: level
 }
 
 @(private)
@@ -157,10 +171,12 @@ props_level :: proc(props: Prop_Set) -> Change_Level {
 	change_init()
 	if ps_empty(props) { return .None }
 	level := Change_Level.Paint
+
 	for w, i in props.bits {
 		if w & ~paint_set.bits[i] == 0 { continue }
 		if w & ~(paint_set.bits[i] | layout_only_set.bits[i]) != 0 { return .Box }
 		level = .Layout
 	}
+
 	return level
 }

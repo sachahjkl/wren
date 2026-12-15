@@ -38,7 +38,7 @@ WEBAUTHN_SHUTDOWN_POLL :: 10 * time.Millisecond
 // focused, and the platform's dialog goes to the foreground window.
 Webauthn_Embedder :: struct {
 	// the window the page is shown in (an HWND) and whether its tab is the current one of a focused window
-	window:  proc(p: ^Page) -> (hwnd: rawptr, focused: bool),
+	window: proc(p: ^Page) -> (hwnd: rawptr, focused: bool),
 	// a ceremony of the page started or ended (the address bar shows it)
 	changed: proc(p: ^Page),
 	// a get may be answered by a passkey provider (the Vault's passkeys): asked before the platform starts. true: the
@@ -50,11 +50,11 @@ Webauthn_Embedder :: struct {
 
 // A page's get, as a passkey provider sees it. The strings are valid for the call only.
 Webauthn_Provider_Request :: struct {
-	page_id:          u64,
-	ticket:           u64,        // the request's number (each get its own)
-	rp_id:            string,     // the effective relying party
-	allow:            []string,   // the page's allowCredentials ids, base64url (empty: any discoverable passkey)
-	client_data_hash: string,     // base64url SHA-256 of the clientDataJSON that Wren made: what the passkey signs
+	page_id: u64,
+	ticket:  u64, // the request's number (each get its own)
+	rp_id:   string, // the effective relying party
+	allow:   []string, // the page's allowCredentials ids, base64url (empty: any discoverable passkey)
+	client_data_hash: string, // base64url SHA-256 of the clientDataJSON that Wren made: what the passkey signs
 }
 
 // A provider's assertion, each value base64url (what the Vault's helper answers).
@@ -62,18 +62,17 @@ Webauthn_Provider_Assertion :: struct {
 	credential_id, authenticator_data, signature, user_handle: string,
 }
 
-
 // How often a cancellation is repeated until the platform call returns.
-@(private="file") CANCEL_RETRY_MS :: 500
+@(private = "file") CANCEL_RETRY_MS :: 500
 
-@(private="file")
+@(private = "file")
 Webauthn_Doc :: struct {
-	page_id:      u64,
-	activation_ns: i64,     // loop clock of the last activation-triggering input event
-	has_activation: bool,
-	has_been_active: bool,  // sticky: the page had an activation-triggering input at least once (UserActivation.hasBeenActive)
-	active:       ^Webauthn_Op,
-	cleanup:      base.Cleanup_Id,
+	page_id:         u64,
+	activation_ns:   i64, // loop clock of the last activation-triggering input event
+	has_activation:  bool,
+	has_been_active: bool, // sticky: the page had an activation-triggering input at least once (UserActivation.hasBeenActive)
+	active:  ^Webauthn_Op,
+	cleanup: base.Cleanup_Id,
 }
 
 Webauthn_Op :: struct {
@@ -86,27 +85,27 @@ Webauthn_Op :: struct {
 	thread:    ^host.Thread,
 	signal:    u64,
 	algo:      int,
-	timer:     base.Handle,   // lifetime timer
-	retry:     base.Handle,   // repeated cancellation
-	rp_id:     string,        // in the ceremony's arena (address bar)
-	cancel_ns: i64,           // loop clock of the first cancellation (0: none)
+	timer:     base.Handle, // lifetime timer
+	retry:     base.Handle, // repeated cancellation
+	rp_id:     string, // in the ceremony's arena (address bar)
+	cancel_ns: i64, // loop clock of the first cancellation (0: none)
 	// A get goes Asking (the shell's provider has it; no platform call, no thread) -> Platform (the thread runs) or an
 	// end; a create starts at Platform.
-	asking:    bool,
-	ticket:    u64,           // Asking: the request's number for the shell
+	asking: bool,
+	ticket: u64, // Asking: the request's number for the shell
 }
 
 // UI thread only (each App's: its pages run on the thread of its loop).
-@(private="file", thread_local) webauthn_docs: collections.Map(u64, ^Webauthn_Doc)
+@(private = "file", thread_local) webauthn_docs: collections.Map(u64, ^Webauthn_Doc)
 
-@(private="file")
+@(private = "file")
 webauthn_doc :: proc(p: ^Page, create: bool = false) -> ^Webauthn_Doc {
 	id := page_id(p)
 	if id == 0 { return nil }
 	if d, ok := collections.map_get(&webauthn_docs, id); ok { return d }
 	if !create { return nil }
 	if (webauthn_docs.entries == nil) { webauthn_docs = collections.map_make(u64, ^Webauthn_Doc, 0, base.process_allocator()) }
-	d := (memory.new(Webauthn_Doc, base.process_allocator()) or_else nil)
+	d        := (memory.new(Webauthn_Doc, base.process_allocator()) or_else nil)
 	d.page_id = id
 	collections.map_set(&webauthn_docs, id, d)
 	d.cleanup = base.on_close(p.scope, webauthn_doc_closed, d)
@@ -115,11 +114,11 @@ webauthn_doc :: proc(p: ^Page, create: bool = false) -> ^Webauthn_Doc {
 
 // The document goes away: its ceremony is cancelled (the user cannot answer a dialog for a page that is gone) and its
 // answer, when it comes, is dropped.
-@(private="file")
+@(private = "file")
 webauthn_doc_closed :: proc(data: rawptr) {
 	d := (^Webauthn_Doc)(data)
 	collections.map_remove(&webauthn_docs, d.page_id)
-	if webauthn_docs.count == 0 { collections.map_destroy(&webauthn_docs); webauthn_docs = nil }   // made again by the next document
+	if webauthn_docs.count == 0 { collections.map_destroy(&webauthn_docs); webauthn_docs = nil } // made again by the next document
 	if op := d.active; op != nil {
 		if op.asking {
 			// (no platform call and no thread: the request ends with its page; the shell finds it gone)
@@ -129,7 +128,7 @@ webauthn_doc_closed :: proc(data: rawptr) {
 			webauthn.cancel(op.platform, &op.c.cancel, .Not_Allowed)
 			// the page's timers go with its scope; the op lives on until its thread returns (webauthn_finished)
 			op.timer, op.retry = base.NIL_HANDLE, base.NIL_HANDLE
-			op.page_id = 0
+			op.page_id         = 0
 		}
 	}
 	memory.free_ptr(d, base.process_allocator())
@@ -208,16 +207,20 @@ webauthn_in_flight :: proc() -> int { return the_pages.webauthn_ops.count }
 // thread and its ceremony are not freed (the thread still uses them), and the exit is not held up.
 webauthn_shutdown :: proc(grace_ms := WEBAUTHN_SHUTDOWN_GRACE_MS) {
 	for op in collections.array_to_slice(&the_pages.webauthn_ops) { webauthn.cancel(op.platform, &op.c.cancel, .Not_Allowed) }
+
 	deadline := time.monotonic_now()
+
 	for op in collections.array_to_slice(&the_pages.webauthn_ops) {
 		for !host.thread_finished(op.thread) && time.duration_milliseconds(time.monotonic_since(deadline)) < f64(grace_ms) {
 			threads.sleep(WEBAUTHN_SHUTDOWN_POLL)
 		}
+
 		if !host.thread_finished(op.thread) { continue }
 		host.thread_join(op.thread)
 		webauthn.ceremony_destroy(op.c)
 		memory.free_ptr(op, base.process_allocator())
 	}
+
 	collections.array_destroy(&the_pages.webauthn_ops)
 	the_pages.webauthn_ops = nil
 	webauthn.virtual_reset()
@@ -227,15 +230,15 @@ webauthn_shutdown :: proc(grace_ms := WEBAUTHN_SHUTDOWN_GRACE_MS) {
 // Credentials (host objects)
 
 Webauthn_Credential :: struct {
-	c:      ^webauthn.Ceremony,   // everything lives in its arena
-	id:     string,
-	facts:  webauthn.Attestation_Facts,
+	c:         ^webauthn.Ceremony, // everything lives in its arena
+	id:        string,
+	facts:     webauthn.Attestation_Facts,
 	has_facts: bool,
-	ext_json: string,
-	json:   string,
+	ext_json:  string,
+	json:      string,
 }
 
-webauthn_credential_vt := Object_VTable{
+webauthn_credential_vt := Object_VTable {
 	name = "PublicKeyCredential",
 	destroy = proc(p: ^Page, data: rawptr) {
 		w := (^Webauthn_Credential)(data)
@@ -246,16 +249,16 @@ webauthn_credential_vt := Object_VTable{
 
 lookup_PublicKeyCredential :: proc(c: ^Call, h: u64) -> ^Webauthn_Credential { return (^Webauthn_Credential)(object_data(c.page, h, &webauthn_credential_vt)) }
 
-@(private="file")
+@(private = "file")
 credential_create :: proc(p: ^Page, cer: ^webauthn.Ceremony, owner: u32) -> u64 {
-	w := (memory.new(Webauthn_Credential, base.process_allocator()) or_else nil)
-	w.c = cer
-	a := webauthn.ceremony_allocator(cer)
-	r := &cer.result
+	w   := (memory.new(Webauthn_Credential, base.process_allocator()) or_else nil)
+	w.c  = cer
+	a   := webauthn.ceremony_allocator(cer)
+	r   := &cer.result
 	w.id = webauthn.base64url_encode(r.raw_id, a)
 	if r.kind == .Create { w.facts, w.has_facts = webauthn.attestation_facts(r.attestation_object, a) }
 	w.ext_json = webauthn.extension_outputs_json(r.ext, a)
-	w.json = webauthn.credential_json(r, a)
+	w.json     = webauthn.credential_json(r, a)
 	return object_create(p, &webauthn_credential_vt, w, owner)
 }
 
@@ -268,10 +271,10 @@ reject_later :: proc(p: ^Page, pr: u64, code: i64, message: string) {
 	r := (memory.new(R, base.process_allocator()) or_else nil)
 	r^ = {pr, code, (strings.clone(message, base.process_allocator()) or_else "")}
 	post_page_task(p, proc(pg: ^Page, data: rawptr) {
-		r := (^R)(data)
-		defer { memory.free_string(r.msg, base.process_allocator()); memory.free_ptr(r, base.process_allocator()) }
-		if pg != nil { promise_reject(pg, r.pr, r.code, r.msg) }
-	}, r)
+			r := (^R)(data)
+			defer { memory.free_string(r.msg, base.process_allocator()); memory.free_ptr(r, base.process_allocator()) }
+			if pg != nil { promise_reject(pg, r.pr, r.code, r.msg) }
+		}, r)
 }
 
 @(private)
@@ -280,13 +283,13 @@ resolve_later :: proc(p: ^Page, pr: u64, value: i64, text: string = "") {
 	r := (memory.new(R, base.process_allocator()) or_else nil)
 	r^ = {pr, value, (strings.clone(text, base.process_allocator()) or_else "")}
 	post_page_task(p, proc(pg: ^Page, data: rawptr) {
-		r := (^R)(data)
-		defer { memory.free_string(r.text, base.process_allocator()); memory.free_ptr(r, base.process_allocator()) }
-		if pg != nil { promise_resolve(pg, r.pr, r.value, r.text) }
-	}, r)
+			r := (^R)(data)
+			defer { memory.free_string(r.text, base.process_allocator()); memory.free_ptr(r, base.process_allocator()) }
+			if pg != nil { promise_resolve(pg, r.pr, r.value, r.text) }
+		}, r)
 }
 
-@(private="file")
+@(private = "file")
 error_code :: proc(e: webauthn.Error) -> i64 {
 	switch e {
 	case .None: return 0
@@ -304,7 +307,7 @@ error_code :: proc(e: webauthn.Error) -> i64 {
 
 // The document-side checks shared by create() and get() (Credential Management §2.5.1 / §2.5.4 and the user agent's
 // own rules). Returns 0 when the ceremony may start, else rejects `pr` and returns the code.
-@(private="file")
+@(private = "file")
 webauthn_gate :: proc(p: ^Page, pr: u64, signal: Api_AbortSignal) -> bool {
 	s := &p.settings.authn
 	if !s.enabled { reject_later(p, pr, WEB_ERR_NOT_SUPPORTED, "NotSupportedError: Web Authentication is turned off (security.webauthn.enabled)"); return false }
@@ -312,7 +315,7 @@ webauthn_gate :: proc(p: ^Page, pr: u64, signal: Api_AbortSignal) -> bool {
 	if p.web == nil || p.web.frozen || p.worker != nil { reject_later(p, pr, WEB_ERR_INVALID_STATE, "InvalidStateError: the document is not fully active"); return false }
 	if signal.handle != 0 {
 		if aborted, code, reason := signal_aborted(p, signal.handle); aborted {
-			reject_later(p, pr, code != 0 ? code : WEB_ERR_ABORT, reason != "" ? reason : ABORT_REASON)
+			reject_later(p, pr, code != 0 ?code: WEB_ERR_ABORT, reason != "" ?reason: ABORT_REASON)
 			return false
 		}
 	}
@@ -324,9 +327,9 @@ webauthn_gate :: proc(p: ^Page, pr: u64, signal: Api_AbortSignal) -> bool {
 }
 
 // Activation and focus: checked last, so that malformed options are a TypeError whatever the user did.
-@(private="file")
+@(private = "file")
 webauthn_user_gate :: proc(p: ^Page, pr: u64) -> (window: rawptr, ok: bool) {
-	s := &p.settings.authn
+	s       := &p.settings.authn
 	focused := true
 	if the_pages.webauthn_embedder.window != nil { window, focused = the_pages.webauthn_embedder.window(p) }
 	if s.require_focus && !focused {
@@ -340,15 +343,15 @@ webauthn_user_gate :: proc(p: ^Page, pr: u64) -> (window: rawptr, ok: bool) {
 	return window, true
 }
 
-@(private="file")
+@(private = "file")
 webauthn_start :: proc(c: ^Call, kind: webauthn.Ceremony_Kind, options: string, mediation: Api_CredentialMediation, signal: Api_AbortSignal) -> u64 {
-	p := c.page
+	p  := c.page
 	pr := promise_create(p, c.owner)
 	if !webauthn_gate(p, pr, signal) { return pr }
 	// Permissions Policy (frames.odin): a cross-origin frame uses passkeys only when its embedder delegates them
-	feature := kind == .Create ? Feature.Publickey_Credentials_Create : Feature.Publickey_Credentials_Get
+	feature := kind == .Create ?Feature.Publickey_Credentials_Create: Feature.Publickey_Credentials_Get
 	if !feature_enabled(p, feature) {
-		reject_later(p, pr, i64(Api_Error.Not_Allowed), kind == .Create ? "NotAllowedError: 'publickey-credentials-create' is not allowed in this document (Permissions Policy: the frame's allow attribute)" : "NotAllowedError: 'publickey-credentials-get' is not allowed in this document (Permissions Policy: the frame's allow attribute)")
+		reject_later(p, pr, i64(Api_Error.Not_Allowed), kind == .Create ?"NotAllowedError: 'publickey-credentials-create' is not allowed in this document (Permissions Policy: the frame's allow attribute)": "NotAllowedError: 'publickey-credentials-get' is not allowed in this document (Permissions Policy: the frame's allow attribute)")
 		return pr
 	}
 	switch mediation {
@@ -386,29 +389,31 @@ webauthn_start :: proc(c: ^Call, kind: webauthn.Ceremony_Kind, options: string, 
 		return pr
 	}
 
-	op := (memory.new(Webauthn_Op, base.process_allocator()) or_else nil)
-	op^ = Webauthn_Op{page_id = page_id(p), loop = p.loop, promise = pr, owner = c.owner, c = cer, platform = pl, signal = signal.handle}
-	op.rp_id = kind == .Create ? cer.make.rp_id : cer.get.rp_id
-	timeout := kind == .Create ? cer.make.timeout_ms : cer.get.timeout_ms
-	d := webauthn_doc(p, true)
+	op      := (memory.new(Webauthn_Op, base.process_allocator()) or_else nil)
+	op^      = Webauthn_Op {page_id = page_id(p), loop = p.loop, promise = pr, owner = c.owner, c = cer, platform = pl, signal = signal.handle}
+	op.rp_id = kind == .Create ?cer.make.rp_id: cer.get.rp_id
+	timeout := kind == .Create ?cer.make.timeout_ms: cer.get.timeout_ms
+	d       := webauthn_doc(p, true)
 	d.active = op
 	if op.signal != 0 {
 		op.algo = signal_add_algorithm(p, op.signal, proc(pg: ^Page, data: u64, signal: u64) {
-			webauthn_cancel_op(pg, (^Webauthn_Op)(uintptr(data)), .Abort)
-		}, u64(uintptr(op)))
+				webauthn_cancel_op(pg, (^Webauthn_Op)(uintptr(data)), .Abort)
+			}, u64(uintptr(op)))
 	}
 	op.timer = host.set_timer(p.loop, f64(timeout), 0, proc(data: rawptr) {
-		op := (^Webauthn_Op)(data)
-		op.timer = base.NIL_HANDLE
-		webauthn_cancel_op(page_by_id(op.page_id), op, .Not_Allowed)
-	}, op, p.scope)
+			op      := (^Webauthn_Op)(data)
+			op.timer = base.NIL_HANDLE
+			webauthn_cancel_op(page_by_id(op.page_id), op, .Not_Allowed)
+		}, op, p.scope)
 	if offer {
 		the_pages.webauthn_next_ticket += 1
 		op.ticket, op.asking = the_pages.webauthn_next_ticket, true
-		hash := webauthn.sha256(cer.get.client_data_json)
+		hash  := webauthn.sha256(cer.get.client_data_json)
 		allow := (memory.make_slice(string, cer.request.allow.count, context.temp_allocator) or_else nil)
+
 		for x, i in collections.array_to_slice(&cer.request.allow) { allow[i] = webauthn.base64url_encode(x.id, context.temp_allocator) }
-		rq := Webauthn_Provider_Request{page_id = op.page_id, ticket = op.ticket, rp_id = op.rp_id, allow = allow,
+
+		rq := Webauthn_Provider_Request {page_id = op.page_id, ticket = op.ticket, rp_id = op.rp_id, allow = allow,
 			client_data_hash = webauthn.base64url_encode(hash[:], context.temp_allocator)}
 		if the_pages.webauthn_embedder.provider(p, &rq) {
 			if the_pages.webauthn_embedder.changed != nil { the_pages.webauthn_embedder.changed(p) }
@@ -422,7 +427,7 @@ webauthn_start :: proc(c: ^Call, kind: webauthn.Ceremony_Kind, options: string, 
 
 // The platform's ceremony of `op`, on a thread of its own (its answer: webauthn_finished). Without a platform (a get that
 // a provider could have answered), NotSupportedError.
-@(private="file")
+@(private = "file")
 webauthn_platform_run :: proc(p: ^Page, op: ^Webauthn_Op) {
 	if op.platform == nil {
 		webauthn_settle(p, op, webauthn.fail(.Not_Supported, "NotSupportedError: " + webauthn.NO_PLATFORM_REASON))
@@ -430,10 +435,10 @@ webauthn_platform_run :: proc(p: ^Page, op: ^Webauthn_Op) {
 	}
 	collections.array_append(&the_pages.webauthn_ops, op)
 	op.thread = host.thread_start(proc(data: rawptr) {
-		op := (^Webauthn_Op)(data)
-		webauthn.run(op.c, op.platform)
-		host.post(op.loop, webauthn_finished, op)
-	}, op, name = "wren-webauthn")
+			op := (^Webauthn_Op)(data)
+			webauthn.run(op.c, op.platform)
+			host.post(op.loop, webauthn_finished, op)
+		}, op, name = "wren-webauthn")
 	if op.thread == nil {
 		// no thread: finish at once as a failure (the op is in the registry: webauthn_finished removes it)
 		op.c.status = webauthn.fail(.Not_Allowed, "NotAllowedError: the browser could not start the request")
@@ -442,7 +447,7 @@ webauthn_platform_run :: proc(p: ^Page, op: ^Webauthn_Op) {
 	if the_pages.webauthn_embedder.changed != nil { the_pages.webauthn_embedder.changed(p) }
 }
 
-@(private="file")
+@(private = "file")
 webauthn_cancel_op :: proc(p: ^Page, op: ^Webauthn_Op, reason: webauthn.Error) {
 	if op.asking {
 		// (no platform call to stop: the request ends in a task of its own, outside the signal's or the timer's dispatch;
@@ -454,27 +459,27 @@ webauthn_cancel_op :: proc(p: ^Page, op: ^Webauthn_Op, reason: webauthn.Error) {
 	if p == nil || op.retry != base.NIL_HANDLE { return }
 	op.cancel_ns = host.now_ns(p.loop)
 	op.retry = host.set_timer(p.loop, CANCEL_RETRY_MS, CANCEL_RETRY_MS, proc(data: rawptr) {
-		op := (^Webauthn_Op)(data)
-		if op.platform.cancel != nil { op.platform.cancel(op.platform, &op.c.cancel) }
-		p := page_by_id(op.page_id)
-		if p != nil && host.now_ns(p.loop) - op.cancel_ns > i64(p.settings.authn.cancel_grace_ms) * 1_000_000 { webauthn_give_up(p, op) }
-	}, op, p.scope)
+			op := (^Webauthn_Op)(data)
+			if op.platform.cancel != nil { op.platform.cancel(op.platform, &op.c.cancel) }
+			p := page_by_id(op.page_id)
+			if p != nil && host.now_ns(p.loop) - op.cancel_ns > i64(p.settings.authn.cancel_grace_ms) * 1_000_000 { webauthn_give_up(p, op) }
+		}, op, p.scope)
 }
 
 // The platform did not give the cancelled operation back in time (security.webauthn.cancel_grace_ms): the page is
 // answered as if it had (the signal's reason, or NotAllowedError) and may start another ceremony; the thread is left to
 // finish on its own, and its answer is dropped.
-@(private="file")
+@(private = "file")
 webauthn_give_up :: proc(p: ^Page, op: ^Webauthn_Op) {
 	_, reason := webauthn.cancelled(&op.c.cancel)
 	if op.timer != base.NIL_HANDLE { host.clear_timer(p.loop, op.timer); op.timer = base.NIL_HANDLE }
 	if op.retry != base.NIL_HANDLE { host.clear_timer(p.loop, op.retry); op.retry = base.NIL_HANDLE }
 	if d := webauthn_doc(p); d != nil && d.active == op { d.active = nil }
-	op.page_id = 0   // webauthn_finished only frees it
+	op.page_id = 0 // webauthn_finished only frees it
 	if reason == .Abort && op.signal != 0 {
 		_, code, text := signal_aborted(p, op.signal)
 		if op.algo != 0 { signal_remove_algorithm(p, op.signal, op.algo) }
-		promise_reject(p, op.promise, code != 0 ? code : WEB_ERR_ABORT, text != "" ? text : ABORT_REASON)
+		promise_reject(p, op.promise, code != 0 ?code: WEB_ERR_ABORT, text != "" ?text: ABORT_REASON)
 	} else {
 		if op.signal != 0 && op.algo != 0 { signal_remove_algorithm(p, op.signal, op.algo) }
 		promise_reject(p, op.promise, i64(Api_Error.Not_Allowed), "NotAllowedError: the operation either timed out or was not allowed")
@@ -484,12 +489,14 @@ webauthn_give_up :: proc(p: ^Page, op: ^Webauthn_Op) {
 }
 
 // The platform call returned (UI thread).
-@(private="file")
+@(private = "file")
 webauthn_finished :: proc(data: rawptr) {
 	op := (^Webauthn_Op)(data)
 	host.thread_join(op.thread)
+
 	for x, i in collections.array_to_slice(&the_pages.webauthn_ops) { if x == op { collections.unordered_remove(&the_pages.webauthn_ops, i); break } }
-	p := op.page_id != 0 ? page_by_id(op.page_id) : nil
+
+	p := op.page_id != 0 ?page_by_id(op.page_id): nil
 	if p == nil {
 		webauthn.ceremony_destroy(op.c)
 		memory.free_ptr(op, base.process_allocator())
@@ -501,7 +508,7 @@ webauthn_finished :: proc(data: rawptr) {
 // The one end of a ceremony that is not the platform's thread any more (its answer, a provider's, a refusal, a
 // cancel): its timers and its signal go, the document may start another, and the page's promise settles with the
 // credential of op.c.result, or with the error of `st`. Frees the op.
-@(private="file")
+@(private = "file")
 webauthn_settle :: proc(p: ^Page, op: ^Webauthn_Op, st: webauthn.Status) {
 	defer memory.free_ptr(op, base.process_allocator())
 	if op.timer != base.NIL_HANDLE { host.clear_timer(p.loop, op.timer) }
@@ -513,7 +520,7 @@ webauthn_settle :: proc(p: ^Page, op: ^Webauthn_Op, st: webauthn.Status) {
 	if st.error == .Abort && op.signal != 0 {
 		_, code, reason := signal_aborted(p, op.signal)
 		webauthn.ceremony_destroy(op.c)
-		promise_reject(p, op.promise, code != 0 ? code : WEB_ERR_ABORT, reason != "" ? reason : ABORT_REASON)
+		promise_reject(p, op.promise, code != 0 ?code: WEB_ERR_ABORT, reason != "" ?reason: ABORT_REASON)
 		return
 	}
 	if st.error != .None {
@@ -525,7 +532,7 @@ webauthn_settle :: proc(p: ^Page, op: ^Webauthn_Op, st: webauthn.Status) {
 		promise_reject(p, op.promise, code, msg)
 		return
 	}
-	h := credential_create(p, op.c, op.owner)   // the credential owns the ceremony from here
+	h := credential_create(p, op.c, op.owner) // the credential owns the ceremony from here
 	promise_resolve_object(p, op.promise, h)
 }
 
@@ -534,7 +541,7 @@ webauthn_settle :: proc(p: ^Page, op: ^Webauthn_Op, st: webauthn.Status) {
 
 // The get `ticket` of the page `page_id` while the provider has it; nil once it ended (answered, cancelled by the page,
 // its timer or the address bar, or its page gone).
-@(private="file")
+@(private = "file")
 provider_op :: proc(page_id, ticket: u64) -> (^Page, ^Webauthn_Op) {
 	p := page_by_id(page_id)
 	if p == nil { return nil, nil }
@@ -574,26 +581,28 @@ webauthn_provider_resolve :: proc(page_id, ticket: u64, a: Webauthn_Provider_Ass
 	p, op := provider_op(page_id, ticket)
 	if op == nil { return }
 	al := webauthn.ceremony_allocator(op.c)
-	raw, raw_ok := webauthn.base64url_decode(a.credential_id, al)
-	data, data_ok := webauthn.base64url_decode(a.authenticator_data, al)
-	sig, sig_ok := webauthn.base64url_decode(a.signature, al)
+	raw, raw_ok       := webauthn.base64url_decode(a.credential_id, al)
+	data, data_ok     := webauthn.base64url_decode(a.authenticator_data, al)
+	sig, sig_ok       := webauthn.base64url_decode(a.signature, al)
 	handle, handle_ok := webauthn.base64url_decode(a.user_handle, al)
 	// authenticator data: the rp id hash (32 bytes), the flags (1), the sign count (4)
 	valid := raw_ok && data_ok && sig_ok && handle_ok && len(raw) > 0 && len(data) >= 37 && len(sig) > 0
 	if valid {
-		rp_hash := webauthn.sha256(transmute([]byte)op.rp_id)
-		valid = string(data[:32]) == string(rp_hash[:])
+		rp_hash := webauthn.sha256(transmute([]byte) op.rp_id)
+		valid    = string(data[:32]) == string(rp_hash[:])
 	}
 	if valid && op.c.request.allow.count > 0 {
 		listed := false
+
 		for x in collections.array_to_slice(&op.c.request.allow) { if string(x.id) == string(raw) { listed = true; break } }
+
 		valid = listed
 	}
 	if !valid {
 		webauthn_settle(p, op, webauthn.fail(.Not_Allowed, "NotAllowedError: the passkey provider's answer is not an assertion for this request"))
 		return
 	}
-	op.c.result = webauthn.Credential{
+	op.c.result = webauthn.Credential {
 		kind = .Get, raw_id = raw, client_data_json = op.c.get.client_data_json, authenticator_data = data, signature = sig,
 		user_handle = handle, has_user_handle = len(handle) > 0, attachment = .Platform,
 	}
@@ -602,20 +611,20 @@ webauthn_provider_resolve :: proc(page_id, ticket: u64, a: Webauthn_Provider_Ass
 
 // A cancel while the provider has the request (the page's signal, its lifetime timer, the address bar): the promise
 // settles in a task of its own, if the request is still the provider's then.
-@(private="file")
+@(private = "file")
 webauthn_provider_end_later :: proc(p: ^Page, ticket: u64, reason: webauthn.Error) {
 	R :: struct { page_id, ticket: u64, reason: webauthn.Error }
 	r := (memory.new(R, base.process_allocator()) or_else nil)
 	r^ = {page_id(p), ticket, reason}
 	post_page_task(p, proc(pg: ^Page, data: rawptr) {
-		r := (^R)(data)
-		defer memory.free_ptr(r, base.process_allocator())
-		if pg == nil { return }
-		asked, op := provider_op(r.page_id, r.ticket)
-		if op == nil { return }
-		st := r.reason == .Abort ? webauthn.fail(.Abort, "AbortError: the operation was aborted") : webauthn.fail(.Not_Allowed, "NotAllowedError: the operation either timed out or was not allowed")
-		webauthn_settle(asked, op, st)
-	}, r)
+			r := (^R)(data)
+			defer memory.free_ptr(r, base.process_allocator())
+			if pg == nil { return }
+			asked, op := provider_op(r.page_id, r.ticket)
+			if op == nil { return }
+			st := r.reason == .Abort ?webauthn.fail(.Abort, "AbortError: the operation was aborted"): webauthn.fail(.Not_Allowed, "NotAllowedError: the operation either timed out or was not allowed")
+			webauthn_settle(asked, op, st)
+		}, r)
 }
 
 ////////////////////////////////
@@ -637,27 +646,27 @@ CredentialsContainer_preventSilentAccess :: proc(c: ^Call) -> u64 {
 
 PublicKeyCredential_enabled :: proc(c: ^Call) -> bool { return c.page.settings.authn.enabled && c.page.env.secure_context }
 
-@(private="file")
+@(private = "file")
 Caps_Kind :: enum u8 { UVPAA, Capabilities }
 
-@(private="file")
+@(private = "file")
 Caps_Job :: struct {
-	page:     u64,
-	promise:  u64,
-	kind:     Caps_Kind,
-	settings: webauthn.Settings,   // a copy without the owned lists
-	caps:     webauthn.Capabilities,
+	page:         u64,
+	promise:      u64,
+	kind:         Caps_Kind,
+	settings:     webauthn.Settings, // a copy without the owned lists
+	caps:         webauthn.Capabilities,
 	has_platform: bool,
 }
 
 // The capabilities ask the platform (WebAuthNIsUserVerifyingPlatformAuthenticatorAvailable may take a while): on the
 // blocking pool, never on the UI thread.
-@(private="file")
+@(private = "file")
 caps_start :: proc(c: ^Call, kind: Caps_Kind) -> u64 {
-	p := c.page
+	p  := c.page
 	pr := promise_create(p, c.owner)
-	j := (memory.new(Caps_Job, base.process_allocator()) or_else nil)
-	j^ = Caps_Job{page = page_id(p), promise = pr, kind = kind, settings = p.settings.authn}
+	j  := (memory.new(Caps_Job, base.process_allocator()) or_else nil)
+	j^  = Caps_Job {page = page_id(p), promise = pr, kind = kind, settings = p.settings.authn}
 	j.settings.enterprise_rp_ids = nil
 	work :: proc(data: rawptr) {
 		j := (^Caps_Job)(data)
@@ -666,6 +675,7 @@ caps_start :: proc(c: ^Call, kind: Caps_Kind) -> u64 {
 		if pl == nil { return }
 		j.caps, j.has_platform = pl.capabilities(pl), true
 	}
+
 	done :: proc(data: rawptr) {
 		j := (^Caps_Job)(data)
 		defer memory.free_ptr(j, base.process_allocator())
@@ -674,7 +684,7 @@ caps_start :: proc(c: ^Call, kind: Caps_Kind) -> u64 {
 		s := &j.settings
 		switch j.kind {
 		case .UVPAA:
-			promise_resolve(pg, j.promise, j.has_platform && s.allow_platform && j.caps.user_verifying_platform ? 1 : 0)
+			promise_resolve(pg, j.promise, j.has_platform && s.allow_platform && j.caps.user_verifying_platform ?1: 0)
 		case .Capabilities:
 			promise_resolve(pg, j.promise, 0, capabilities_json(j, context.temp_allocator))
 		}
@@ -689,29 +699,33 @@ caps_start :: proc(c: ^Call, kind: Caps_Kind) -> u64 {
 }
 
 // getClientCapabilities() (§5.1.7): the record, keys in ascending order.
-@(private="file")
+@(private = "file")
 capabilities_json :: proc(j: ^Caps_Job, allocator: Allocator = context.allocator) -> string {
-	s := &j.settings
+	s  := &j.settings
 	on := j.has_platform
 	Entry :: struct { key: string, value: bool }
 	entries := collections.array_make(Entry, 0, context.temp_allocator)
-	collections.append_slice(&entries, []Entry{Entry{"conditionalCreate", false}, Entry{"conditionalGet", on && j.caps.conditional_get}, Entry{"hybridTransport", on && s.allow_hybrid && j.caps.hybrid}, Entry{"passkeyPlatformAuthenticator", on && s.allow_platform && j.caps.passkey_platform}, Entry{"relatedOrigins", false}, Entry{"signalAllAcceptedCredentials", false}, Entry{"signalCurrentUserDetails", false}, Entry{"signalUnknownCredential", false}, Entry{"userVerifyingPlatformAuthenticator", on && s.allow_platform && j.caps.user_verifying_platform}})
+	collections.append_slice(&entries, []Entry {Entry {"conditionalCreate", false}, Entry {"conditionalGet", on && j.caps.conditional_get}, Entry {"hybridTransport", on && s.allow_hybrid && j.caps.hybrid}, Entry {"passkeyPlatformAuthenticator", on && s.allow_platform && j.caps.passkey_platform}, Entry {"relatedOrigins", false}, Entry {"signalAllAcceptedCredentials", false}, Entry {"signalCurrentUserDetails", false}, Entry {"signalUnknownCredential", false}, Entry {"userVerifyingPlatformAuthenticator", on && s.allow_platform && j.caps.user_verifying_platform}})
 	if on {
 		for x in webauthn.Platform_Extension {
-			if x in j.caps.extensions { collections.array_append(&entries, Entry{(strings.concatenate([]string{"extension:", webauthn.EXTENSION_NAMES[x]}, context.temp_allocator) or_else ""), true}) }
+			if x in j.caps.extensions { collections.array_append(&entries, Entry { (strings.concatenate([]string { "extension:", webauthn.EXTENSION_NAMES[x] }, context.temp_allocator) or_else ""), true }) }
 		}
 	}
+
 	// insertion sort: a dozen keys
-	for i in 1 ..< entries.count {
+	for i in 1..<entries.count {
 		for k := i; k > 0 && entries.data[k].key < entries.data[k - 1].key; k -= 1 { entries.data[k], entries.data[k - 1] = entries.data[k - 1], entries.data[k] }
 	}
+
 	b := strings.builder_make(0, allocator)
 	strings.builder_write_byte(&b, '{')
+
 	for e, i in collections.array_to_slice(&entries) {
 		if i > 0 { strings.builder_write_byte(&b, ',') }
 		strings.builder_write_byte(&b, '"'); strings.builder_write_string(&b, e.key); strings.builder_write_string(&b, `":`)
-		strings.builder_write_string(&b, e.value ? "true" : "false")
+		strings.builder_write_string(&b, e.value ?"true": "false")
 	}
+
 	strings.builder_write_byte(&b, '}')
 	return strings.to_string(&b)
 }
@@ -729,7 +743,7 @@ PublicKeyCredential_getClientCapabilities :: proc(c: ^Call) -> u64 { return caps
 PublicKeyCredential_checkRpId :: proc(c: ^Call, rp_id: string) -> Api_Error {
 	caller := webauthn.caller_of(c.page.env.origin, c.page.env.secure_context, context.temp_allocator)
 	if _, st := webauthn.resolve_rp_id(caller, rp_id, true, context.temp_allocator); st.error != .None {
-		return fail(c, st.error == .Security ? .Security : .Not_Allowed, st.message)
+		return fail(c, st.error == .Security ? .Security: .Not_Allowed, st.message)
 	}
 	return .None
 }
@@ -772,10 +786,9 @@ PublicKeyCredential_transports :: proc(c: ^Call, credential: Api_PublicKeyCreden
 
 PublicKeyCredential_publicKeyAlgorithm :: proc(c: ^Call, credential: Api_PublicKeyCredential) -> i32 {
 	w := credential.data
-	return w.has_facts ? i32(w.facts.algorithm) : 0
+	return w.has_facts ?i32(w.facts.algorithm): 0
 }
 
 PublicKeyCredential_clientExtensionResults :: proc(c: ^Call, credential: Api_PublicKeyCredential) -> string { return credential.data.ext_json }
 
 PublicKeyCredential_toJSON :: proc(c: ^Call, credential: Api_PublicKeyCredential) -> string { return credential.data.json }
-

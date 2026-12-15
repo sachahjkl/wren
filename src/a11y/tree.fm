@@ -16,18 +16,18 @@ lay :: #import "wb:layout"
 #import "std:memory"
 #import "std:os"
 
-LIVE_REGION_NAME_MAX_BYTES :: 1000   // the text of a live region given as its name
+LIVE_REGION_NAME_MAX_BYTES :: 1000 // the text of a live region given as its name
 
 View :: struct {
-	using src:  Source,
-	layout:     ^lay.Layout,   // nil: no bounds
-	viewport:   [2]f32,        // the page area's size (layout pixels)
-	doc_scroll: f32,           // the document's scroll
-	doc_scroll_x: f32,         // across, as views apply it
-	origin:     [2]f32,        // window pixels of the document's top-left corner at scroll 0
-	focus:      base.Handle,   // the focused element (NIL: none)
-	title, url: string,
-	max_nodes:  int,           // 0: no limit (a huge document stops there: what follows is left out)
+	using src:    Source,
+	layout:       ^lay.Layout, // nil: no bounds
+	viewport:     [2]f32, // the page area's size (layout pixels)
+	doc_scroll:   f32, // the document's scroll
+	doc_scroll_x: f32, // across, as views apply it
+	origin:       [2]f32, // window pixels of the document's top-left corner at scroll 0
+	focus:        base.Handle, // the focused element (NIL: none)
+	title, url:   string,
+	max_nodes:    int, // 0: no limit (a huge document stops there: what follows is left out)
 	// the tree of the document of a frame element (an iframe), grafted under its node; nil or false: the frame's node
 	// has no subtree
 	frame_tree: proc(user: rawptr, element: base.Handle) -> (platform.A11y_Tree_Id, bool),
@@ -36,17 +36,17 @@ View :: struct {
 
 @(private)
 Walk :: struct {
-	v:          ^View,
-	u:          ^platform.A11y_Update,
-	kids:       collections.Array(u64),
-	focus_node: u64,
-	lview:      lay.View,
-	has_lview:  bool,
-	nodes:      int,
-	truncated:  bool,    // max_nodes was reached
-	live:       ^Live,   // incremental.odin: every node written is recorded (nil: a plain build)
-	reuse:      bool,    // ... a patch: nodes recorded and not changed are taken as they are
-	text_items: collections.Map(base.Handle, collections.Array(int)),   // text node -> the display items showing it (made on first need)
+	v:    ^View,
+	u:    ^platform.A11y_Update,
+	kids: collections.Array(u64),
+	focus_node:   u64,
+	lview:        lay.View,
+	has_lview:    bool,
+	nodes:        int,
+	truncated:    bool, // max_nodes was reached
+	live:         ^Live, // incremental.odin: every node written is recorded (nil: a plain build)
+	reuse:        bool, // ... a patch: nodes recorded and not changed are taken as they are
+	text_items:   collections.Map(base.Handle, collections.Array(int)), // text node -> the display items showing it (made on first need)
 	text_indexed: bool,
 }
 
@@ -57,8 +57,9 @@ text_bounds :: proc(w: ^Walk, h: base.Handle) -> (r: [4]f32, ok: bool) {
 	l := w.v.layout
 	if !w.text_indexed {
 		w.text_indexed = true
-		w.text_items = collections.map_make(base.Handle, collections.Array(int), 256, context.temp_allocator)
-		for i in 0 ..< l.items.count {
+		w.text_items   = collections.map_make(base.Handle, collections.Array(int), 256, context.temp_allocator)
+
+		for i in 0..<l.items.count {
 			n, _, _, iok := lay.item_source(l, w.v.doc, i)
 			if !iok { continue }
 			if lst := collections.get_ptr(&w.text_items, n); lst != nil {
@@ -72,58 +73,68 @@ text_bounds :: proc(w: ^Walk, h: base.Handle) -> (r: [4]f32, ok: bool) {
 	}
 	items, found := collections.get(&w.text_items, h)
 	if !found { return }
+
 	for i in collections.to_slice(&items) {
-		b := lay.rect_shift(lay.item_rect(l, &w.lview, &l.items.data[i]), {w.lview.doc_scroll_x, 0})   // (lview: at no vertical scroll; document coordinates)
+		b := lay.rect_shift(lay.item_rect(l, &w.lview, &l.items.data[i]), {w.lview.doc_scroll_x, 0}) // (lview: at no vertical scroll; document coordinates)
 		if b.max.x <= b.min.x && b.max.y <= b.min.y { continue }
-		if !ok { r = {b.min.x, b.min.y, b.max.x, b.max.y}; ok = true; continue }
+		if !ok { r = { b.min.x, b.min.y, b.max.x, b.max.y }; ok = true; continue }
 		r = {min(r[0], b.min.x), min(r[1], b.min.y), max(r[2], b.max.x), max(r[3], b.max.y)}
 	}
+
 	return
 }
 
 // The id of a document node's text run (an input's text), and back.
 run_id :: proc(h: base.Handle) -> u64 { return u64(h) ~ 0xa11e_0000_0000_0001 }
+
 run_owner :: proc(id: u64) -> u64 { return id ~ 0xa11e_0000_0000_0001 }
 
 // The byte offset of character `index` of `s` (clamped to its length), and back.
 char_to_byte :: proc(s: string, index: int) -> int {
 	i := 0
+
 	for _, off in s {
 		if i == index { return off }
 		i += 1
 	}
+
 	return len(s)
 }
+
 // The index of the character each word of `s` starts at (a word: what follows white space).
 @(private)
 word_starts :: proc(s: string) -> []u8 {
-	out := collections.array_make(u8, 16, context.temp_allocator)
-	i := 0
+	out   := collections.array_make(u8, 16, context.temp_allocator)
+	i     := 0
 	space := true
+
 	for r in s {
 		is_space := r == ' ' || r == '\t' || r == '\n' || r == '\r' || r == 0xA0
 		if !is_space && space && i < 256 { collections.append(&out, u8(i)) }
 		space = is_space
-		i += 1
+		i    += 1
 	}
+
 	return collections.to_slice(&out)
 }
 
 byte_to_char :: proc(s: string, off: int) -> int {
 	i := 0
+
 	for _, o in s {
 		if o >= off { return i }
 		i += 1
 	}
+
 	return i
 }
 
 @(private)
 walk_make :: proc(v: ^View, u: ^platform.A11y_Update, live: ^Live = nil) -> Walk {
-	w := Walk{v = v, u = u, live = live}
+	w     := Walk {v = v, u = u, live = live}
 	w.kids = collections.array_make(u64, 256, context.temp_allocator)
 	if v.layout != nil && v.layout.valid {
-		w.lview = lay.view_make(v.layout, v.viewport, 0, cull = false)
+		w.lview     = lay.view_make(v.layout, v.viewport, 0, cull = false)
 		w.has_lview = true
 	}
 	return w
@@ -140,24 +151,26 @@ build :: proc(v: ^View, u: ^platform.A11y_Update) -> int {
 build_walk :: proc(w: ^Walk) -> int {
 	v, u := w.v, w.u
 	root := v.doc.root
-	rn := dom.get(v.doc, root)
+	rn   := dom.get(v.doc, root)
 	if rn == nil { return 0 }
+
 	for c := rn.first_child; c != base.NIL_HANDLE; {
 		cn := dom.get(v.doc, c)
 		if cn == nil { break }
 		walk(w, c, cn, {}, base.NIL_HANDLE)
 		c = cn.next
 	}
+
 	emit_root(w, collections.to_slice(&w.kids))
-	u.root = u64(root)
-	u.focus = w.focus_node != 0 ? w.focus_node : u.root
+	u.root  = u64(root)
+	u.focus = w.focus_node != 0 ?w.focus_node: u.root
 	return w.nodes + 1
 }
 
 // The document's node.
 @(private)
 emit_root :: proc(w: ^Walk, kids: []u64) {
-	v, u := w.v, w.u
+	v, u  := w.v, w.u
 	index := platform.a11y_node(u, u64(v.doc.root), .Document, {}, {.Scroll_Into_View})
 	platform.a11y_bounds(u, f64(v.doc_scroll_x), f64(v.doc_scroll), f64(v.doc_scroll_x + v.viewport.x), f64(v.doc_scroll + v.viewport.y))
 	platform.a11y_children(u, kids)
@@ -165,7 +178,7 @@ emit_root :: proc(w: ^Walk, kids: []u64) {
 	platform.a11y_str(u, .Url, v.url)
 	// document coordinates -> the window: the scroll and the page area's place (one node changes when the page scrolls)
 	platform.a11y_floats(u, .Transform, {1, 0, 0, 1, v.origin.x - v.doc_scroll_x, v.origin.y - v.doc_scroll})
-	if w.live != nil { live_record(w, u64(v.doc.root), Rec{el = v.doc.root, kind = .Root}, kids, index) }
+	if w.live != nil { live_record(w, u64(v.doc.root), Rec { el = v.doc.root, kind = .Root }, kids, index) }
 }
 
 @(private)
@@ -248,10 +261,10 @@ walk :: proc(w: ^Walk, h: base.Handle, n: ^dom.Node, parent_bounds: [4]f32, pb_s
 		// (below a node inserted or whose attributes changed, nothing is taken as it was)
 		saved := w.reuse
 		if deep { w.reuse = false }
-		walk_children(w, h, n, bounds, has_bounds ? h : pb_src)
+		walk_children(w, h, n, bounds, has_bounds ?h: pb_src)
 		w.reuse = saved
 	}
-	if role == .Unknown { return }   // (not a node: its nodes hang under the nearest node above)
+	if role == .Unknown { return } // (not a node: its nodes hang under the nearest node above)
 
 	kids := (memory.make_slice(u64, int(w.kids.count - mark), context.temp_allocator) or_else nil)
 	copy(kids, collections.to_slice(&w.kids)[mark:])
@@ -278,7 +291,7 @@ emit_text :: proc(w: ^Walk, h: base.Handle, n: ^dom.Node, parent_bounds: [4]f32,
 	if bounds != {} { platform.a11y_bounds(w.u, f64(bounds[0]), f64(bounds[1]), f64(bounds[2]), f64(bounds[3])) }
 	platform.a11y_children(w.u, nil)
 	platform.a11y_str(w.u, .Value, t)
-	if w.live != nil { live_record(w, u64(h), Rec{el = h, kind = .Text, role = .Label, own_box = own, pb_src = pb_src, bounds = bounds}, nil, index) }
+	if w.live != nil { live_record(w, u64(h), Rec { el = h, kind = .Text, role = .Label, own_box = own, pb_src = pb_src, bounds = bounds }, nil, index) }
 	return true
 }
 
@@ -286,32 +299,34 @@ emit_text :: proc(w: ^Walk, h: base.Handle, n: ^dom.Node, parent_bounds: [4]f32,
 // or one node is written again (incremental.odin).
 @(private)
 emit_element :: proc(w: ^Walk, h: base.Handle, n: ^dom.Node, role: Role, kids: []u64, bounds: [4]f32, has_bounds: bool, pb_src: base.Handle) {
-	v := w.v
-	id := u64(h)
+	v         := w.v
+	id        := u64(h)
 	focusable := is_focusable(&v.src, h, n)
 
 	// text fields: their text as a run (reading by character and word)
 	text_field := is_text_field(role)
-	value := ""
+	value      := ""
 	if text_field || role == .Combo_Box || role == .Slider || role == .Spin_Button || role == .Color_Well || is_date(role) {
 		value = control_value(&v.src, h, n)
 	}
-	password := role == .Password_Input
-	run_kids := kids
+	password  := role == .Password_Input
+	run_kids  := kids
 	run_index := -1
 	if text_field {
-		run := run_id(h)
+		run   := run_id(h)
 		shown := value
 		if password { shown = (strings.repeat("\u2022", strings.rune_count(value), context.temp_allocator) or_else "") }
 		lens := collections.array_make(u8, len(shown), context.temp_allocator)
+
 		for r in shown { collections.append(&lens, u8(utf8.rune_size(r))) }
+
 		run_index = platform.a11y_node(w.u, run, .Text_Run)
 		if has_bounds { platform.a11y_bounds(w.u, f64(bounds[0]), f64(bounds[1]), f64(bounds[2]), f64(bounds[3])) }
 		platform.a11y_children(w.u, nil)
 		platform.a11y_str(w.u, .Value, shown, keep_empty = true)
 		platform.a11y_bytes(w.u, .Character_Lengths, collections.to_slice(&lens))
 		platform.a11y_bytes(w.u, .Word_Starts, word_starts(shown))
-		run_kids = (memory.make_slice(u64, 1, context.temp_allocator) or_else nil)
+		run_kids    = (memory.make_slice(u64, 1, context.temp_allocator) or_else nil)
 		run_kids[0] = run
 	}
 
@@ -326,37 +341,37 @@ emit_element :: proc(w: ^Walk, h: base.Handle, n: ^dom.Node, role: Role, kids: [
 	flags: platform.A11y_Flags
 	actions: platform.A11y_Actions = {.Scroll_Into_View}
 	disabled := is_disabled(&v.src, h, n)
-	if disabled { flags += {.Disabled} }
-	if focusable && !disabled { actions += {.Focus} }
-	if clickable(&v.src, h, n, role) && !disabled { actions += {.Click} }
-	if text_field && !disabled && !has_attr(&v.src, h, "readonly") { actions += {.Set_Value, .Replace_Selected_Text} }
+	if disabled { flags += { .Disabled } }
+	if focusable && !disabled { actions += { .Focus } }
+	if clickable(&v.src, h, n, role) && !disabled { actions += { .Click } }
+	if text_field && !disabled && !has_attr(&v.src, h, "readonly") { actions += { .Set_Value, .Replace_Selected_Text } }
 	// the caret and the selection of a text field, in characters of its run
 	sel_ok := false
 	sel: [2]int
 	if text_field && v.forms != nil && forms.selection_applies(v.forms, h) && forms.control_peek(v.forms, h) != nil {
 		a, b, dir := forms.selection(v.forms, h)
 		if dir == .Backward { a, b = b, a }
-		sel = {byte_to_char(value, a), byte_to_char(value, b)}
+		sel    = {byte_to_char(value, a), byte_to_char(value, b)}
 		sel_ok = true
-		if !disabled { actions += {.Set_Text_Selection} }
+		if !disabled { actions += { .Set_Text_Selection } }
 	}
-	if (role == .Slider || role == .Spin_Button) && !disabled { actions += {.Increment, .Decrement, .Set_Value} }
-	if has_attr(&v.src, h, "required") || aria_true(&v.src, h, "aria-required") { flags += {.Required} }
-	if has_attr(&v.src, h, "readonly") || aria_true(&v.src, h, "aria-readonly") { flags += {.Read_Only} }
-	if n.name == "select" && has_attr(&v.src, h, "multiple") || aria_true(&v.src, h, "aria-multiselectable") { flags += {.Multiselectable} }
-	if aria_true(&v.src, h, "aria-busy") { flags += {.Busy} }
-	if aria_true(&v.src, h, "aria-atomic") { flags += {.Live_Atomic} }
+	if (role == .Slider || role == .Spin_Button) && !disabled { actions += { .Increment, .Decrement, .Set_Value } }
+	if has_attr(&v.src, h, "required") || aria_true(&v.src, h, "aria-required") { flags += { .Required } }
+	if has_attr(&v.src, h, "readonly") || aria_true(&v.src, h, "aria-readonly") { flags += { .Read_Only } }
+	if n.name == "select" && has_attr(&v.src, h, "multiple") || aria_true(&v.src, h, "aria-multiselectable") { flags += { .Multiselectable } }
+	if aria_true(&v.src, h, "aria-busy") { flags += { .Busy } }
+	if aria_true(&v.src, h, "aria-atomic") { flags += { .Live_Atomic } }
 	if role == .Dialog || role == .Alert_Dialog {
-		if aria_true(&v.src, h, "aria-modal") { flags += {.Modal} }
+		if aria_true(&v.src, h, "aria-modal") { flags += { .Modal } }
 	}
-	if s, ok := selected_of(&v.src, h, n, role); ok { flags += {.Has_Selected}; if s { flags += {.Selected} } }
+	if s, ok := selected_of(&v.src, h, n, role); ok { flags += { .Has_Selected }; if s { flags += { .Selected } } }
 	if e, ok := expanded_of(&v.src, h, n, role); ok {
 		flags += {.Has_Expanded}
-		if e { flags += {.Expanded} }
-		if !disabled { actions += {.Expand, .Collapse} }
+		if e { flags += { .Expanded } }
+		if !disabled { actions += { .Expand, .Collapse } }
 	}
 	if n.name == "a" && role == .Link {
-		if _, visited := attr(&v.src, h, "data-visited"); visited { flags += {.Visited} }
+		if _, visited := attr(&v.src, h, "data-visited"); visited { flags += { .Visited } }
 	}
 
 	index := platform.a11y_node(w.u, id, role, flags, actions)
@@ -369,8 +384,8 @@ emit_element :: proc(w: ^Walk, h: base.Handle, n: ^dom.Node, role: Role, kids: [
 	live := live_of(&v.src, h, role)
 	if name == "" && live != .Off {
 		// (a live region is announced when its name changes: its text is its name)
-		t := collapse(dom.text_content(v.doc, h))
-		name = len(t) > LIVE_REGION_NAME_MAX_BYTES ? t[:LIVE_REGION_NAME_MAX_BYTES] : t
+		t   := collapse(dom.text_content(v.doc, h))
+		name = len(t) > LIVE_REGION_NAME_MAX_BYTES ?t[:LIVE_REGION_NAME_MAX_BYTES]: t
 	}
 	if role == .Label && n.name != "label" {
 		platform.a11y_str(w.u, .Value, name)
@@ -379,7 +394,7 @@ emit_element :: proc(w: ^Walk, h: base.Handle, n: ^dom.Node, role: Role, kids: [
 	}
 	platform.a11y_str(w.u, .Description, description_of(&v.src, h, from_title))
 	if text_field || role == .Combo_Box || role == .Color_Well || is_date(role) {
-		platform.a11y_str(w.u, .Value, password ? "" : value)
+		platform.a11y_str(w.u, .Value, password ?"": value)
 	} else if vt, ok := attr(&v.src, h, "aria-valuetext"); ok {
 		platform.a11y_str(w.u, .Value, vt)
 	}
@@ -416,10 +431,10 @@ emit_element :: proc(w: ^Walk, h: base.Handle, n: ^dom.Node, role: Role, kids: [
 		if c != .False { platform.a11y_int(w.u, .Aria_Current, u64(c)) }
 	}
 	if inv, ok := attr(&v.src, h, "aria-invalid"); ok && !base.ascii_equal_fold(inv, "false") {
-		platform.a11y_int(w.u, .Invalid, base.ascii_equal_fold(inv, "grammar") ? 1 : base.ascii_equal_fold(inv, "spelling") ? 2 : 0)
+		platform.a11y_int(w.u, .Invalid, base.ascii_equal_fold(inv, "grammar") ?1: base.ascii_equal_fold(inv, "spelling") ?2: 0)
 	}
 	if o, ok := attr(&v.src, h, "aria-orientation"); ok {
-		platform.a11y_int(w.u, .Orientation, base.ascii_equal_fold(o, "vertical") ? 1 : 0)
+		platform.a11y_int(w.u, .Orientation, base.ascii_equal_fold(o, "vertical") ?1: 0)
 	}
 	refs(w, h, "aria-controls", .Controls)
 	refs(w, h, "aria-details", .Details)
@@ -436,14 +451,14 @@ emit_element :: proc(w: ^Walk, h: base.Handle, n: ^dom.Node, role: Role, kids: [
 	if w.live != nil {
 		fixed := false
 		if has_bounds { _, _, fixed = bounds_of(w, h) }
-		if text_field { live_record(w, run_id(h), Rec{el = h, kind = .Run, role = .Text_Run, own_box = has_bounds, fixed = fixed, pb_src = pb_src, bounds = bounds}, nil, run_index) }
-		live_record(w, id, Rec{el = h, kind = .Element, role = role, own_box = has_bounds, fixed = fixed, pb_src = pb_src, bounds = bounds, click = .Click in actions, graft = grafted}, run_kids, index)
+		if text_field { live_record(w, run_id(h), Rec { el = h, kind = .Run, role = .Text_Run, own_box = has_bounds, fixed = fixed, pb_src = pb_src, bounds = bounds }, nil, run_index) }
+		live_record(w, id, Rec {el = h, kind = .Element, role = role, own_box = has_bounds, fixed = fixed, pb_src = pb_src, bounds = bounds, click = .Click in actions, graft = grafted}, run_kids, index)
 	}
 }
 
 @(private)
 walk_children :: proc(w: ^Walk, h: base.Handle, n: ^dom.Node, bounds: [4]f32, pb_src: base.Handle) {
-	d := w.v.doc
+	d     := w.v.doc
 	first := n.first_child
 	if n.shadow != base.NIL_HANDLE {
 		if sn := dom.get(d, n.shadow); sn != nil && (.Is_Shadow in sn.flags) { first = sn.first_child }
@@ -453,9 +468,11 @@ walk_children :: proc(w: ^Walk, h: base.Handle, n: ^dom.Node, bounds: [4]f32, pb
 			for c in collections.to_slice(&assigned) {
 				if cn := dom.get(d, c); cn != nil { walk(w, c, cn, bounds, pb_src) }
 			}
+
 			return
 		}
 	}
+
 	for c := first; c != base.NIL_HANDLE; {
 		cn := dom.get(d, c)
 		if cn == nil { break }
@@ -495,6 +512,7 @@ is_disabled :: proc(src: ^Source, h: base.Handle, n: ^dom.Node) -> bool {
 	switch n.name {
 	case "button", "input", "select", "textarea", "optgroup", "option", "fieldset":
 		if has_attr(src, h, "disabled") { return true }
+
 		for p := n.parent; p != base.NIL_HANDLE; {
 			pn := dom.get(src.doc, p)
 			if pn == nil || pn.kind != .Element { break }
@@ -512,10 +530,12 @@ is_disabled :: proc(src: ^Source, h: base.Handle, n: ^dom.Node) -> bool {
 clickable :: proc(src: ^Source, h: base.Handle, n: ^dom.Node, role: Role) -> bool {
 	#partial switch role {
 	case .Link, .Button, .Check_Box, .Radio_Button, .Switch, .Tab, .Menu_Item, .Menu_Item_Check_Box, .Menu_Item_Radio,
-	     .List_Box_Option, .Disclosure_Triangle, .Tree_Item, .Combo_Box, .Color_Well:
+		.List_Box_Option, .Disclosure_Triangle, .Tree_Item, .Combo_Box, .Color_Well:
 		return true
 	}
+
 	for l in dom.node_listeners(src.doc, h) { if !l.removed && (l.type == "click" || l.type == "mousedown" || l.type == "pointerdown") { return true } }
+
 	return false
 }
 
@@ -539,9 +559,9 @@ toggled_of :: proc(src: ^Source, h: base.Handle, n: ^dom.Node, role: Role) -> (p
 	if n.name == "input" {
 		if src.forms != nil {
 			if forms.indeterminate(src.forms, h) { return .Mixed, true }
-			return forms.checked(src.forms, h) ? .True : .False, true
+			return forms.checked(src.forms, h) ? .True: .False, true
 		}
-		return has_attr(src, h, "checked") ? .True : .False, true
+		return has_attr(src, h, "checked") ? .True: .False, true
 	}
 	if v, ok := attr(src, h, "aria-checked"); ok {
 		switch base.ascii_lower(strings.trim_space(v)) {
@@ -589,7 +609,7 @@ level_of :: proc(src: ^Source, h: base.Handle, n: ^dom.Node, role: Role) -> int 
 		if l := parse_int(v, 0); l > 0 { return l }
 	}
 	if role == .Heading && len(n.name) == 2 && n.name[0] == 'h' && n.name[1] >= '1' && n.name[1] <= '6' { return int(n.name[1] - '0') }
-	if role == .Heading { return 2 }   // (role=heading without a level: ARIA's default)
+	if role == .Heading { return 2 } // (role=heading without a level: ARIA's default)
 	return 0
 }
 
@@ -610,6 +630,7 @@ position_of :: proc(src: ^Source, h: base.Handle, n: ^dom.Node, role: Role) -> (
 	}
 	pn := dom.get(src.doc, n.parent)
 	if pn == nil { return 0, 0, false }
+
 	for c := pn.first_child; c != base.NIL_HANDLE; {
 		cn := dom.get(src.doc, c)
 		if cn == nil { break }
@@ -621,6 +642,7 @@ position_of :: proc(src: ^Source, h: base.Handle, n: ^dom.Node, role: Role) -> (
 		}
 		c = cn.next
 	}
+
 	return pos, size, pos > 0
 }
 
@@ -638,34 +660,37 @@ numbers :: proc(w: ^Walk, h: base.Handle, n: ^dom.Node, role: Role) {
 		if t == "" { return 0, false }
 		v: f64
 		neg := false
-		i := 0
+		i   := 0
 		if t[0] == '-' { neg = true; i = 1 }
 		int_part, frac, div := 0.0, 0.0, 1.0
-		dot := false
+		dot    := false
 		digits := 0
-		for ; i < len(t); i += 1 {
+
+		for; i < len(t); i += 1 {
 			ch := t[i]
 			if ch == '.' && !dot { dot = true; continue }
 			if ch < '0' || ch > '9' { break }
 			digits += 1
 			if dot { div *= 10; frac += f64(ch - '0') / div } else { int_part = int_part * 10 + f64(ch - '0') }
 		}
+
 		if digits == 0 { return 0, false }
 		v = int_part + frac
-		return neg ? -v : v, true
+		return neg ? - v: v, true
 	}
+
 	get :: proc(src: ^Source, h: base.Handle, aria, html: string) -> (f64, bool) {
 		if s, ok := attr(src, h, aria); ok { if v, vok := num(s); vok { return v, true } }
 		if html != "" { if s, ok := attr(src, h, html); ok { if v, vok := num(s); vok { return v, true } } }
 		return 0, false
 	}
-	html_value := n.name == "input" || n.name == "progress" || n.name == "meter"
+	html_value   := n.name == "input" || n.name == "progress" || n.name == "meter"
 	now, has_now := get(src, h, "aria-valuenow", "")
 	if !has_now && html_value {
 		if n.name == "input" { now, has_now = num(control_value(src, h, n)) } else { now, has_now = get(src, h, "", "value") }
 	}
-	lo, has_lo := get(src, h, "aria-valuemin", html_value ? "min" : "")
-	hi, has_hi := get(src, h, "aria-valuemax", html_value ? "max" : "")
+	lo, has_lo := get(src, h, "aria-valuemin", html_value ?"min": "")
+	hi, has_hi := get(src, h, "aria-valuemax", html_value ?"max": "")
 	if !has_lo && (role == .Slider || role == .Progress_Indicator || role == .Meter || role == .Scroll_Bar) { lo, has_lo = 0, true }
 	if !has_hi {
 		if role == .Slider || role == .Scroll_Bar || n.name == "meter" { hi, has_hi = 100, true }
@@ -676,7 +701,7 @@ numbers :: proc(w: ^Walk, h: base.Handle, n: ^dom.Node, role: Role) {
 	if has_now { platform.a11y_num(w.u, .Numeric_Value, now) }
 	if has_lo { platform.a11y_num(w.u, .Min_Numeric_Value, lo) }
 	if has_hi { platform.a11y_num(w.u, .Max_Numeric_Value, hi) }
-	if s, ok := get(src, h, "", n.name == "input" ? "step" : ""); ok && s > 0 { platform.a11y_num(w.u, .Numeric_Value_Step, s) }
+	if s, ok := get(src, h, "", n.name == "input" ?"step": ""); ok && s > 0 { platform.a11y_num(w.u, .Numeric_Value_Step, s) }
 }
 
 @(private)
@@ -715,9 +740,11 @@ refs :: proc(w: ^Walk, h: base.Handle, name: string, kind: platform.A11y_Prop_Ki
 	v, ok := attr(&w.v.src, h, name)
 	if !ok { return }
 	ids := collections.array_make(u64, 4, context.temp_allocator)
+
 	for id in (strings.fields(v, context.temp_allocator) or_else nil) {
 		if t := dom.find_by_id(w.v.doc, id); t != base.NIL_HANDLE { collections.append(&ids, u64(t)) }
 	}
+
 	platform.a11y_ids(w.u, kind, collections.to_slice(&ids))
 }
 
@@ -730,6 +757,7 @@ table_props :: proc(w: ^Walk, h: base.Handle, n: ^dom.Node, role: Role) {
 		rows, cols := 0, 0
 		count_rows :: proc(d: ^dom.Document, h: base.Handle, rows, cols: ^int) {
 			n := dom.get(d, h)
+
 			for c := n.first_child; c != base.NIL_HANDLE; {
 				cn := dom.get(d, c)
 				if cn == nil { break }
@@ -738,13 +766,15 @@ table_props :: proc(w: ^Walk, h: base.Handle, n: ^dom.Node, role: Role) {
 					case "thead", "tbody", "tfoot": count_rows(d, c, rows, cols)
 					case "tr":
 						rows^ += 1
-						k := 0
+						k     := 0
+
 						for x := cn.first_child; x != base.NIL_HANDLE; {
 							xn := dom.get(d, x)
 							if xn == nil { break }
 							if xn.kind == .Element && (xn.name == "td" || xn.name == "th") { k += max(parse_int(attr_of(d, x, "colspan"), 1), 1) }
 							x = xn.next
 						}
+
 						cols^ = max(cols^, k)
 					}
 				}
@@ -757,30 +787,34 @@ table_props :: proc(w: ^Walk, h: base.Handle, n: ^dom.Node, role: Role) {
 	case .Cell, .Grid_Cell, .Column_Header, .Row_Header:
 		if n.name != "td" && n.name != "th" { return }
 		col := 0
-		pn := dom.get(d, n.parent)
+		pn  := dom.get(d, n.parent)
 		if pn == nil { return }
+
 		for x := pn.first_child; x != base.NIL_HANDLE && x != h; {
 			xn := dom.get(d, x)
 			if xn == nil { break }
 			if xn.kind == .Element && (xn.name == "td" || xn.name == "th") { col += max(parse_int(attr_of(d, x, "colspan"), 1), 1) }
 			x = xn.next
 		}
+
 		platform.a11y_int(w.u, .Column_Index, u64(col))
 		if cs := parse_int(attr_of(d, h, "colspan"), 1); cs > 1 { platform.a11y_int(w.u, .Column_Span, u64(cs)) }
 		if rs := parse_int(attr_of(d, h, "rowspan"), 1); rs > 1 { platform.a11y_int(w.u, .Row_Span, u64(rs)) }
 	case .Row:
 		if n.name != "tr" { return }
 		// the index among the rows of the table (row groups in order)
-		idx := 0
+		idx   := 0
 		table := n.parent
 		if pn := dom.get(d, table); pn != nil && pn.kind == .Element && pn.name != "table" { table = pn.parent }
 		found := false
+
 		for cur := dom.next_in_tree(d, table, table); cur != base.NIL_HANDLE; cur = dom.next_in_tree(d, cur, table) {
 			cn := dom.get(d, cur)
 			if cn == nil || cn.kind != .Element || cn.name != "tr" { continue }
 			if cur == h { found = true; break }
 			idx += 1
 		}
+
 		if found { platform.a11y_int(w.u, .Row_Index, u64(idx)) }
 	}
 }

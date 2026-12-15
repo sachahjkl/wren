@@ -46,21 +46,21 @@ set_gpu_device :: proc(device: rawptr) {
 MF_Video :: struct {
 	mft:       ^IMFTransform,
 	track:     Track,
-	header:    []u8,        // parameter sets, Annex B
+	header:    []u8, // parameter sets, Annex B
 	nal_len:   int,
 	annexb:    bool,
 	scratch:   collections.Array(u8),
 	gpu:       bool,
-	provides:  bool,        // the transform allocates its output samples
+	provides:  bool, // the transform allocates its output samples
 	out_bytes: u32,
 	out_align: u32,
-	surface:   [2]int,      // size of the output surface
+	surface:   [2]int, // size of the output surface
 	visible:   [2]int,
 	crop:      [2]int,
 	format:    Pixel_Format,
 	stride:    int,
 	color:     Color_Info,
-	discont:   bool,        // the next input starts after a flush
+	discont:   bool, // the next input starts after a flush
 	last_pts:  Time,
 	frame:     Video_Decoder,
 }
@@ -74,13 +74,15 @@ MF_Frame :: struct {
 mf_video_supported :: proc(codec: Codec) -> Decoder_Support {
 	sub, ok := video_subtype(codec)
 	if !ok || !mf_startup() { return {} }
-	com_thread_init()   // (canPlayType, isTypeSupported: any thread, a worker's too; see enum_transforms)
+	com_thread_init() // (canPlayType, isTypeSupported: any thread, a worker's too; see enum_transforms)
 	acts, n := enum_transforms(MFT_CATEGORY_VIDEO_DECODER, MFMediaType_Video, sub)
 	defer free_activates(acts, n)
-	for i in 0 ..< int(n) {
+
+	for i in 0..<int(n) {
 		if is_async(acts[i]) { continue }
 		return {supported = true, hardware = gpu_manager != nil}
 	}
+
 	return {}
 }
 
@@ -99,7 +101,7 @@ video_subtype :: proc(codec: Codec) -> (GUID, bool) {
 // apartment: on a worker's thread, a codec was supported or not depending on what the other threads were doing.
 @(private)
 enum_transforms :: proc(category, major, sub: GUID) -> ([^]^IMFActivate, u32) {
-	input := MFT_REGISTER_TYPE_INFO{major, sub}
+	input := MFT_REGISTER_TYPE_INFO {major, sub}
 	acts: [^]^IMFActivate
 	n: u32
 	flags := MFT_ENUM_FLAG_SYNCMFT | MFT_ENUM_FLAG_ASYNCMFT | MFT_ENUM_FLAG_HARDWARE | MFT_ENUM_FLAG_SORTANDFILTER
@@ -110,7 +112,9 @@ enum_transforms :: proc(category, major, sub: GUID) -> ([^]^IMFActivate, u32) {
 @(private)
 free_activates :: proc(acts: [^]^IMFActivate, n: u32) {
 	if acts == nil { return }
-	for i in 0 ..< int(n) { com_release(acts[i]) }
+
+	for i in 0..<int(n) { com_release(acts[i]) }
+
 	CoTaskMemFree(acts)
 }
 
@@ -129,14 +133,16 @@ mf_video_create :: proc(track: Track, use_gpu: bool = true) -> ^Video_Decoder {
 	acts, n := enum_transforms(MFT_CATEGORY_VIDEO_DECODER, MFMediaType_Video, sub)
 	defer free_activates(acts, n)
 	mft: ^IMFTransform
-	for i in 0 ..< int(n) {
+
+	for i in 0..<int(n) {
 		if is_async(acts[i]) { continue }
 		if hr_ok(acts[i].ActivateObject(acts[i], &IID_IMFTransform, (^rawptr)(&mft))) && mft != nil { break }
 	}
+
 	if mft == nil { return nil }
-	v := (mem.new(MF_Video, wbbase.process_allocator()) or_else nil)
-	v.mft = mft
-	v.track = track_clone(track)
+	v        := (mem.new(MF_Video, wbbase.process_allocator()) or_else nil)
+	v.mft     = mft
+	v.track   = track_clone(track)
 	v.nal_len = track.nal_length_size
 	#partial switch track.codec {
 	case .H264:
@@ -168,15 +174,15 @@ mf_video_create :: proc(track: Track, use_gpu: bool = true) -> ^Video_Decoder {
 	}
 	mft.ProcessMessage(mft, MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0)
 	mft.ProcessMessage(mft, MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0)
-	d := (mem.new(Video_Decoder, wbbase.process_allocator()) or_else nil)
-	d.impl = v
+	d         := (mem.new(Video_Decoder, wbbase.process_allocator()) or_else nil)
+	d.impl     = v
 	d.hardware = v.gpu
-	d.name = "Media Foundation"
-	d.push = mf_video_push
-	d.pull = mf_video_pull
-	d.flush = mf_video_flush
-	d.drain = mf_video_drain
-	d.destroy = mf_video_destroy
+	d.name     = "Media Foundation"
+	d.push     = mf_video_push
+	d.pull     = mf_video_pull
+	d.flush    = mf_video_flush
+	d.drain    = mf_video_drain
+	d.destroy  = mf_video_destroy
 	return d
 }
 
@@ -191,7 +197,7 @@ mf_video_input_type :: proc(v: ^MF_Video, sub: GUID) -> bool {
 	t.SetUINT64(t, &MF_MT_FRAME_SIZE, pack2(u32(max(v.track.width, MF_VIDEO_MIN_SIZE)), u32(max(v.track.height, MF_VIDEO_MIN_SIZE))))
 	t.SetUINT64(t, &MF_MT_FRAME_RATE, pack2(30, 1))
 	t.SetUINT64(t, &MF_MT_PIXEL_ASPECT_RATIO, pack2(1, 1))
-	t.SetUINT32(t, &MF_MT_INTERLACE_MODE, 2)   // progressive
+	t.SetUINT32(t, &MF_MT_INTERLACE_MODE, 2) // progressive
 	if len(v.header) > 0 { t.SetBlob(t, &MF_MT_MPEG_SEQUENCE_HEADER, raw_data(v.header), u32(len(v.header))) }
 	return hr_ok(v.mft.SetInputType(v.mft, 0, t, 0))
 }
@@ -203,12 +209,13 @@ mf_video_output_type :: proc(v: ^MF_Video) -> bool {
 	if v.gpu {
 		attrs: ^IMFAttributes
 		if hr_ok(v.mft.GetOutputStreamAttributes(v.mft, 0, &attrs)) && attrs != nil {
-			attrs.SetUINT32(attrs, &MF_SA_D3D11_BINDFLAGS, 8)   // D3D11_BIND_SHADER_RESOURCE: the renderer samples the picture
+			attrs.SetUINT32(attrs, &MF_SA_D3D11_BINDFLAGS, 8) // D3D11_BIND_SHADER_RESOURCE: the renderer samples the picture
 			com_release(attrs)
 		}
 	}
 	chosen: ^IMFMediaType
-	for i: u32 = 0; ; i += 1 {
+
+	for i: u32 = 0;; i += 1 {
 		t: ^IMFMediaType
 		if !hr_ok(v.mft.GetOutputAvailableType(v.mft, 0, i, &t)) { break }
 		sub: GUID
@@ -220,6 +227,7 @@ mf_video_output_type :: proc(v: ^MF_Video) -> bool {
 		if chosen == nil && (sub == MFVideoFormat_NV12 || sub == MFVideoFormat_P010) { chosen = t; continue }
 		com_release(t)
 	}
+
 	if chosen == nil { return false }
 	defer com_release(chosen)
 	if !hr_ok(v.mft.SetOutputType(v.mft, 0, chosen, 0)) { return false }
@@ -242,7 +250,7 @@ mf_video_read_output :: proc(v: ^MF_Video) -> bool {
 	t.GetUINT64(t, &MF_MT_FRAME_SIZE, &size)
 	v.surface = {int(size >> 32), int(size & 0xffffffff)}
 	v.visible = v.surface
-	v.crop = {}
+	v.crop    = {}
 	// the visible area: the aperture the transform reports, else what the container said
 	area: [16]u8
 	got: u32
@@ -264,13 +272,13 @@ mf_video_read_output :: proc(v: ^MF_Video) -> bool {
 		if hr_ok(t.GetUINT32(t, &MF_MT_YUV_MATRIX, &m)) {
 			v.color.known = true
 			switch m {
-			case 1: v.color.coeffs = .BT709   // MFVideoTransferMatrix_BT709
+			case 1: v.color.coeffs = .BT709 // MFVideoTransferMatrix_BT709
 			case 2: v.color.coeffs = .BT601
 			case 3: v.color.coeffs = .SMPTE240
 			case 4: v.color.coeffs = .BT2020
 			}
 		}
-		if hr_ok(t.GetUINT32(t, &MF_MT_VIDEO_NOMINAL_RANGE, &r)) { v.color.full_range = r == 1 }   // MFNominalRange_0_255 = 1, 16_235 = 2
+		if hr_ok(t.GetUINT32(t, &MF_MT_VIDEO_NOMINAL_RANGE, &r)) { v.color.full_range = r == 1 } // MFNominalRange_0_255 = 1, 16_235 = 2
 	}
 	info: MFT_OUTPUT_STREAM_INFO
 	v.mft.GetOutputStreamInfo(v.mft, 0, &info)
@@ -281,13 +289,13 @@ mf_video_read_output :: proc(v: ^MF_Video) -> bool {
 
 @(private)
 mf_video_push :: proc(d: ^Video_Decoder, s: ^Sample) -> bool {
-	v := (^MF_Video)(d.impl)
+	v    := (^MF_Video)(d.impl)
 	data := s.data
 	if v.annexb {
 		collections.clear(&v.scratch)
 		prefix: []u8
 		if .Keyframe in s.flags || v.discont { prefix = v.header }
-		if !length_to_annexb(s.data, v.nal_len, prefix, &v.scratch) { return true }   // a broken sample is skipped
+		if !length_to_annexb(s.data, v.nal_len, prefix, &v.scratch) { return true } // a broken sample is skipped
 		data = collections.to_slice(&v.scratch)
 	}
 	if len(data) == 0 { return true }
@@ -315,8 +323,8 @@ mf_video_push :: proc(d: ^Video_Decoder, s: ^Sample) -> bool {
 
 @(private)
 mf_video_pull :: proc(d: ^Video_Decoder, out: ^Video_Frame) -> Pull_Result {
-	v := (^MF_Video)(d.impl)
-	buffers := MFT_OUTPUT_DATA_BUFFER{}
+	v       := (^MF_Video)(d.impl)
+	buffers := MFT_OUTPUT_DATA_BUFFER {}
 	own: ^IMFSample
 	if !v.provides {
 		// we allocate the picture: a sample with a memory buffer of the size the transform wants
@@ -346,13 +354,14 @@ mf_video_pull :: proc(d: ^Video_Decoder, out: ^Video_Frame) -> Pull_Result {
 	sample := buffers.pSample
 	if sample == nil { return .Need_Input }
 	if own != nil && own != sample { com_release(own) }
-	return mf_video_frame(v, sample, out) ? .Frame : .Error
+	return mf_video_frame(v, sample, out) ? .Frame: .Error
 }
 
 @(private)
 mf_video_output_type_again :: proc(v: ^MF_Video) -> bool {
 	want10 := v.format == .P010
-	for i: u32 = 0; ; i += 1 {
+
+	for i: u32 = 0;; i += 1 {
 		t: ^IMFMediaType
 		if !hr_ok(v.mft.GetOutputAvailableType(v.mft, 0, i, &t)) { break }
 		sub: GUID
@@ -364,6 +373,7 @@ mf_video_output_type_again :: proc(v: ^MF_Video) -> bool {
 		}
 		com_release(t)
 	}
+
 	return false
 }
 
@@ -373,7 +383,7 @@ mf_video_frame :: proc(v: ^MF_Video, sample: ^IMFSample, out: ^Video_Frame) -> b
 	t, dur: i64
 	sample.GetSampleTime(sample, &t)
 	sample.GetSampleDuration(sample, &dur)
-	out^ = Video_Frame{
+	out^ = Video_Frame {
 		pts = Time(t * 100), duration = Time(dur * 100), format = v.format,
 		width = v.visible[0], height = v.visible[1], crop = v.crop, surface = v.surface,
 		color = v.color, rotation = v.track.rotation,
@@ -408,37 +418,41 @@ mf_video_frame :: proc(v: ^MF_Video, sample: ^IMFSample, out: ^Video_Frame) -> b
 	if !locked2d {
 		cur: u32
 		if !hr_ok(buf.Lock(buf, &base, nil, &cur)) { com_release(b2d); com_release(sample); return false }
-		pitch = v.stride != 0 ? abs(v.stride) : v.surface[0] * (v.format == .P010 ? 2 : 1)
+		pitch = v.stride != 0 ?abs(v.stride): v.surface[0] * (v.format == .P010 ?2: 1)
 	}
-	bpp := v.format == .P010 ? 2 : 1
-	w, h := v.visible[0], v.visible[1]
+	bpp       := v.format == .P010 ?2: 1
+	w, h      := v.visible[0], v.visible[1]
 	row_bytes := w * bpp
-	heap := wbbase.process_allocator()
-	luma := (mem.make_slice(u8, int(row_bytes * h), heap) or_else nil)
-	chroma_h := (h + 1) / 2
-	chroma := (mem.make_slice(u8, int(((w + 1) / 2 * 2) * bpp * chroma_h), heap) or_else nil)
-	uv_base := base[pitch * v.surface[1]:]
-	for y in 0 ..< h {
+	heap      := wbbase.process_allocator()
+	luma      := (mem.make_slice(u8, int(row_bytes * h), heap) or_else nil)
+	chroma_h  := (h + 1) / 2
+	chroma    := (mem.make_slice(u8, int(((w + 1) / 2 * 2) * bpp * chroma_h), heap) or_else nil)
+	uv_base   := base[pitch * v.surface[1]:]
+
+	for y in 0..<h {
 		src := base[pitch * (y + v.crop[1]) + v.crop[0] * bpp:]
 		mem.bytes_copy(([^]u8)(raw_data(luma[y * row_bytes:]))[:row_bytes], ([^]u8)(src)[:row_bytes])
 	}
+
 	crow := ((w + 1) / 2 * 2) * bpp
-	for y in 0 ..< chroma_h {
+
+	for y in 0..<chroma_h {
 		src := uv_base[pitch * (y + v.crop[1] / 2) + (v.crop[0] / 2 * 2) * bpp:]
 		mem.bytes_copy(([^]u8)(raw_data(chroma[y * crow:]))[:crow], ([^]u8)(src)[:crow])
 	}
+
 	if locked2d { b2d.Unlock2D(b2d) } else { buf.Unlock(buf) }
 	com_release(b2d)
 	com_release(sample)
-	out.planes[0], out.planes[1] = luma, chroma
+	out.planes[0], out.planes[1]   = luma, chroma
 	out.strides[0], out.strides[1] = row_bytes, crow
-	out.crop = {}
+	out.crop    = {}
 	out.surface = {w, h}
 	out.release = mf_frame_release_cpu
 	return true
 }
 
-IID_IMF2DBuffer := GUID{0x7dc9d5f9, 0x9ed9, 0x44ec, {0x9b, 0xbf, 0x06, 0x00, 0xbb, 0x58, 0x9f, 0xbf}}
+IID_IMF2DBuffer := GUID {0x7dc9d5f9, 0x9ed9, 0x44ec, {0x9b, 0xbf, 0x06, 0x00, 0xbb, 0x58, 0x9f, 0xbf}}
 
 @(private)
 mf_frame_release :: proc(f: ^Video_Frame) {

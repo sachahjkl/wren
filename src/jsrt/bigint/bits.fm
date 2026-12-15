@@ -13,12 +13,12 @@
 tc_limb :: proc(a: Int, i: int, inv_carry: ^Limb) -> Limb {
 	// For non-negative: just the magnitude limb (0 past the end).
 	if !a.neg {
-		return i < len(a.mag) ? a.mag[i] : 0
+		return i < len(a.mag) ?a.mag[i]: 0
 	}
 	// Negative: two's complement = ~mag + 1, computed limb by limb with a running add carry.
-	m := i < len(a.mag) ? a.mag[i] : 0
-	v := ~m
-	s := Dlimb(v) + Dlimb(inv_carry^)
+	m         := i < len(a.mag) ?a.mag[i]: 0
+	v         := ~m
+	s         := Dlimb(v) + Dlimb(inv_carry^)
 	inv_carry^ = Limb(s >> LIMB_BITS)
 	return Limb(s)
 }
@@ -30,11 +30,12 @@ Bit_Op :: enum {
 }
 
 bit_op :: proc(a, b: Int, op: Bit_Op) -> Int {
-	width := max(len(a.mag), len(b.mag)) + 1
-	out := (memory.make_slice(Limb, int(width), context.allocator) or_else nil)
+	width   := max(len(a.mag), len(b.mag)) + 1
+	out     := (memory.make_slice(Limb, int(width), context.allocator) or_else nil)
 	ca: Limb = 1
 	cb: Limb = 1
-	for i in 0 ..< width {
+
+	for i in 0..<width {
 		la := tc_limb(a, i, &ca)
 		lb := tc_limb(b, i, &cb)
 		switch op {
@@ -46,6 +47,7 @@ bit_op :: proc(a, b: Int, op: Bit_Op) -> Int {
 			out[i] = la ~ lb
 		}
 	}
+
 	// Determine the sign of the result from the operation on the sign bits.
 	rneg: bool
 	switch op {
@@ -60,7 +62,9 @@ bit_op :: proc(a, b: Int, op: Bit_Op) -> Int {
 }
 
 bit_and :: proc(a, b: Int) -> Int { return bit_op(a, b, .And) }
+
 bit_or :: proc(a, b: Int) -> Int { return bit_op(a, b, .Or) }
+
 bit_xor :: proc(a, b: Int) -> Int { return bit_op(a, b, .Xor) }
 
 // ~a == -(a+1).
@@ -82,13 +86,15 @@ from_tc :: proc(rneg: bool, tc: []Limb) -> Int {
 		return norm(false, tc)
 	}
 	// magnitude = ~tc + 1
-	mag := (memory.make_slice(Limb, len(tc), context.allocator) or_else nil)
+	mag        := (memory.make_slice(Limb, len(tc), context.allocator) or_else nil)
 	carry: Limb = 1
-	for i in 0 ..< len(tc) {
-		s := Dlimb(~tc[i]) + Dlimb(carry)
+
+	for i in 0..<len(tc) {
+		s     := Dlimb(~tc[i]) + Dlimb(carry)
 		mag[i] = Limb(s)
-		carry = Limb(s >> LIMB_BITS)
+		carry  = Limb(s >> LIMB_BITS)
 	}
+
 	memory.free(tc, context.allocator)
 	return norm(true, mag)
 }
@@ -96,14 +102,16 @@ from_tc :: proc(rneg: bool, tc: []Limb) -> Int {
 // BigInt.asUintN(bits, a): a mod 2^bits, as a non-negative value.
 as_uintn :: proc(bits: u64, a: Int) -> Int {
 	if bits == 0 {
-		return Int{}
+		return Int {}
 	}
-	nlimbs := int((bits + LIMB_BITS - 1) / LIMB_BITS)
-	out := (memory.make_slice(Limb, int(nlimbs), context.allocator) or_else nil)
+	nlimbs  := int((bits + LIMB_BITS - 1) / LIMB_BITS)
+	out     := (memory.make_slice(Limb, int(nlimbs), context.allocator) or_else nil)
 	ca: Limb = 1
-	for i in 0 ..< nlimbs {
+
+	for i in 0..<nlimbs {
 		out[i] = tc_limb(a, i, &ca)
 	}
+
 	// mask the top limb to the exact bit count
 	top_bits := uint(bits % LIMB_BITS)
 	if top_bits != 0 {
@@ -115,7 +123,7 @@ as_uintn :: proc(bits: u64, a: Int) -> Int {
 // BigInt.asIntN(bits, a): a mod 2^bits interpreted as a signed two's-complement value of `bits` bits.
 as_intn :: proc(bits: u64, a: Int) -> Int {
 	if bits == 0 {
-		return Int{}
+		return Int {}
 	}
 	u := as_uintn(bits, a) // non-negative, < 2^bits
 	// If the sign bit (bit bits-1) is set, the signed value is u - 2^bits.
@@ -135,7 +143,7 @@ as_intn :: proc(bits: u64, a: Int) -> Int {
 @(private)
 test_bit :: proc(a: Int, k: u64) -> bool {
 	limb := int(k / LIMB_BITS)
-	bit := uint(k % LIMB_BITS)
+	bit  := uint(k % LIMB_BITS)
 	if limb >= len(a.mag) {
 		return false
 	}
@@ -146,7 +154,7 @@ test_bit :: proc(a: Int, k: u64) -> bool {
 @(private)
 one_shifted :: proc(n: uint) -> Int {
 	one := from_i64(1)
-	r := shl(one, n)
+	r   := shl(one, n)
 	destroy(&one)
 	return r
 }

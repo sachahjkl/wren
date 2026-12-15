@@ -38,18 +38,18 @@ join :: proc(parts: ..string) -> string { return (strings.join(parts, FILE_SEP_S
 // folder is outside the folder: a subresource read is refused.
 @(test)
 link_out_of_the_document_tree :: proc(t: ^testing.T) {
-	cwd, _ := os.working_directory(context.temp_allocator)
-	base_dir, _ := strings.replace_all((strings.concatenate([]string{cwd, "/build/file_access_test"}, context.temp_allocator) or_else ""), "/", FILE_SEP_STR, context.temp_allocator)
-	root := join(base_dir, "root")
-	outside := join(base_dir, "outside")
-	link := join(root, "link")
+	cwd, _      := os.working_directory(context.temp_allocator)
+	base_dir, _ := strings.replace_all((strings.concatenate([]string {cwd, "/build/file_access_test"}, context.temp_allocator) or_else ""), "/", FILE_SEP_STR, context.temp_allocator)
+	root        := join(base_dir, "root")
+	outside     := join(base_dir, "outside")
+	link        := join(root, "link")
 	_ = os.make_directory_all(root)
 	_ = os.make_directory_all(outside)
-	_ = os.write_entire_file(join(root, "inside.txt"), transmute([]byte)string("in"))
-	_ = os.write_entire_file(join(outside, "secret.txt"), transmute([]byte)string("secret"))
+	_ = os.write_entire_file(join(root, "inside.txt"), transmute([]byte) string("in"))
+	_ = os.write_entire_file(join(outside, "secret.txt"), transmute([]byte) string("secret"))
 	if !os.exists(link) { make_folder_link(link, outside) }
 	defer {
-		_ = os.remove(link)   // the link itself, not what it points to
+		_ = os.remove(link) // the link itself, not what it points to
 		_ = os.remove(join(root, "inside.txt"))
 		_ = os.remove(join(outside, "secret.txt"))
 		_ = os.remove(root)
@@ -70,23 +70,25 @@ link_out_of_the_document_tree :: proc(t: ^testing.T) {
 	loader_init(&l, &loop, nil, &pool, &profile)
 	defer loader_destroy(&l)
 	page_url := file_url_from_path(join(root, "page.html"), false, context.temp_allocator)
-	env := environment_make(U3(page_url))
+	env      := environment_make(U3(page_url))
 	defer environment_destroy(&env)
 
 	read :: proc(l: ^Loader, loop: ^host.Loop, env: ^Environment, path: string) -> Got {
 		g: Got
 		start(l, {
-			request = {url = file_url_from_path(path, false, context.temp_allocator), mode = .No_Cors, initiator = env, max_body = 1 << 20},
-			on_event = proc(user: rawptr, task: base.Handle, ev: ^Event) {
-				g := (^Got)(user)
-				#partial switch ev.kind {
-				case .Done:   g.done = true; collections.append_slice(&g.body, ev.data)
-				case .Failed: g.done, g.failed, g.kind = true, true, ev.error
-				}
-			},
-			user = rawptr(&g), collect = true,   // (until the request ends, waited for below)
-		})
-		for !g.done { host.loop_wait(loop) }   // a file read ends with a post: the wait always ends
+				request = {url = file_url_from_path(path, false, context.temp_allocator), mode = .No_Cors, initiator = env, max_body = 1 << 20},
+				on_event = proc(user: rawptr, task: base.Handle, ev: ^Event) {
+					g := (^Got)(user)
+					#partial switch ev.kind {
+					case .Done: g.done = true; collections.append_slice(&g.body, ev.data)
+					case .Failed: g.done, g.failed, g.kind = true, true, ev.error
+					}
+				},
+				user = rawptr(&g), collect = true, // (until the request ends, waited for below)
+			})
+
+		for !g.done { host.loop_wait(loop) } // a file read ends with a post: the wait always ends
+
 		return g
 	}
 	in_tree := read(&l, &loop, &env, join(root, "inside.txt"))

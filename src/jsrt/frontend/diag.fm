@@ -17,15 +17,15 @@ Source_Pos :: struct {
 
 // A parse/compile error. `ok` false means a real error; the message is QuickJS-worded where possible.
 Error :: struct {
-	message: string,
-	pos:     Source_Pos,
+	message:  string,
+	pos:      Source_Pos,
 	is_error: bool,
 }
 
-no_error :: Error{is_error = false}
+no_error :: Error {is_error = false}
 
 make_error :: proc(msg: string, pos: Source_Pos) -> Error {
-	return Error{message = msg, pos = pos, is_error = true}
+	return Error {message = msg, pos = pos, is_error = true}
 }
 
 is_err :: #force_inline proc(e: Error) -> bool {

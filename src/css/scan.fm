@@ -34,9 +34,9 @@ is_name_byte :: #force_inline proc "contextless" (c: u8) -> bool {
 // The lanes of `v` that are name bytes.
 @(private = "file")
 name_lanes :: #force_inline proc "contextless" (v: V16) -> #simd[16]bool {
-	l := v | splat(0x20)
+	l      := v | splat(0x20)
 	letter := (l >= splat('a')) & (l <= splat('z'))
-	digit := (v >= splat('0')) & (v <= splat('9'))
+	digit  := (v >= splat('0')) & (v <= splat('9'))
 	return letter | digit | (v == splat('_')) | (v == splat('-')) | (v >= splat(0x80))
 }
 
@@ -46,15 +46,20 @@ name_end :: proc "contextless" (s: string, from: int) -> int {
 	p := raw_data(s)
 	n := len(s)
 	i := from
+
 	for i + 16 <= n && simd.mask_u8_bool(name_lanes(load16(p, i))) == 0xFFFF { i += 16 }
+
 	for i < n && is_name_byte(p[i]) { i += 1 }
+
 	return i
 }
 
 @(private)
 name_end_scalar :: proc "contextless" (s: string, from: int) -> int {
 	i := from
+
 	for i < len(s) && is_name_byte(s[i]) { i += 1 }
+
 	return i
 }
 
@@ -64,20 +69,25 @@ ws_end :: proc "contextless" (s: string, from: int) -> int {
 	p := raw_data(s)
 	n := len(s)
 	i := from
+
 	for i + 16 <= n {
-		v := load16(p, i)
+		v  := load16(p, i)
 		ws := (v == splat(' ')) | (v == splat('\t')) | (v == splat('\n'))
 		if simd.mask_u8_bool(ws) != 0xFFFF { break }
 		i += 16
 	}
+
 	for i < n && (p[i] == ' ' || p[i] == '\t' || p[i] == '\n') { i += 1 }
+
 	return i
 }
 
 @(private)
 ws_end_scalar :: proc "contextless" (s: string, from: int) -> int {
 	i := from
+
 	for i < len(s) && (s[i] == ' ' || s[i] == '\t' || s[i] == '\n') { i += 1 }
+
 	return i
 }
 
@@ -87,6 +97,7 @@ comment_end :: proc "contextless" (s: string, from: int) -> int {
 	p := raw_data(s)
 	n := len(s)
 	i := from
+
 	for i < n {
 		if i + 16 <= n && intrinsics.simd_reduce_or(intrinsics.simd_lanes_eq(load16(p, i), splat('*'))) == 0 {
 			i += 16
@@ -94,17 +105,20 @@ comment_end :: proc "contextless" (s: string, from: int) -> int {
 		}
 		// this block byte by byte (a `*` at its last byte looks at the next block's first)
 		stop := min(i + 16, n)
+
 		for i < stop {
 			if p[i] == '*' && i + 1 < n && p[i + 1] == '/' { return i }
 			i += 1
 		}
 	}
+
 	return n
 }
 
 @(private)
 comment_end_scalar :: proc "contextless" (s: string, from: int) -> int {
 	for i := from; i < len(s); i += 1 { if s[i] == '*' && i + 1 < len(s) && s[i + 1] == '/' { return i } }
+
 	return len(s)
 }
 
@@ -116,20 +130,25 @@ string_end :: proc "contextless" (s: string, from: int, quote: u8) -> int {
 	n := len(s)
 	i := from
 	q := splat(quote)
+
 	for i + 16 <= n {
-		v := load16(p, i)
+		v   := load16(p, i)
 		hit := (v == q) | (v == splat('\\')) | (v == splat('\n'))
 		if simd.mask_u8_bool(hit) != 0 { break }
 		i += 16
 	}
+
 	for i < n && p[i] != quote && p[i] != '\\' && p[i] != '\n' { i += 1 }
+
 	return i
 }
 
 @(private)
 string_end_scalar :: proc "contextless" (s: string, from: int, quote: u8) -> int {
 	i := from
+
 	for i < len(s) && s[i] != quote && s[i] != '\\' && s[i] != '\n' { i += 1 }
+
 	return i
 }
 
@@ -140,19 +159,23 @@ control_index :: proc "contextless" (s: string) -> int {
 	p := raw_data(s)
 	n := len(s)
 	i := 0
+
 	for i + 16 <= n {
-		v := load16(p, i)
+		v   := load16(p, i)
 		hit := (v == splat(0)) | (v == splat('\f')) | (v == splat('\r'))
 		if simd.mask_u8_bool(hit) != 0 { break }
 		i += 16
 	}
+
 	for i < n && p[i] != 0 && p[i] != '\f' && p[i] != '\r' { i += 1 }
+
 	return i
 }
 
 @(private)
 control_index_scalar :: proc "contextless" (s: string) -> int {
-	for i in 0 ..< len(s) { if s[i] == 0 || s[i] == '\f' || s[i] == '\r' { return i } }
+	for i in 0..<len(s) { if s[i] == 0 || s[i] == '\f' || s[i] == '\r' { return i } }
+
 	return len(s)
 }
 
@@ -160,23 +183,28 @@ control_index_scalar :: proc "contextless" (s: string) -> int {
 @(private)
 newline_offsets :: proc(s: string, a: Allocator) -> []u32 {
 	out := collections.array_make(u32, 64, a)
-	p := raw_data(s)
-	n := len(s)
-	i := 0
+	p   := raw_data(s)
+	n   := len(s)
+	i   := 0
+
 	for i < n {
 		if i + 16 <= n && intrinsics.simd_reduce_or(intrinsics.simd_lanes_eq(load16(p, i), splat('\n'))) == 0 {
 			i += 16
 			continue
 		}
 		stop := min(i + 16, n)
-		for ; i < stop; i += 1 { if p[i] == '\n' { collections.append(&out, u32(i)) } }
+
+		for; i < stop; i += 1 { if p[i] == '\n' { collections.append(&out, u32(i)) } }
 	}
+
 	return collections.to_slice(&out)
 }
 
 @(private)
 newline_offsets_scalar :: proc(s: string, a: Allocator) -> []u32 {
 	out := collections.array_make(u32, 64, a)
-	for i in 0 ..< len(s) { if s[i] == '\n' { collections.append(&out, u32(i)) } }
+
+	for i in 0..<len(s) { if s[i] == '\n' { collections.append(&out, u32(i)) } }
+
 	return collections.to_slice(&out)
 }

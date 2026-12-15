@@ -46,21 +46,22 @@ gpu_process_role :: proc "contextless" () { wg_process_role() }
 
 // The GPU process now (0: none), and how many this browser has started.
 gpu_process_id :: proc() -> int { return int(wg_process_id()) }
+
 gpu_process_starts :: proc() -> int { return int(wg_process_starts()) }
 
 // What a machine says when a page got no context: asked on its own, away from the page, with all the time it takes.
 Adapter_Verdict :: enum {
-	Absent,    // "no graphics adapter" from the GPU process: the machine has none
-	Present,   // a context was made: what the page saw was something else
-	Unknown,   // anything else says nothing about the machine
+	Absent, // "no graphics adapter" from the GPU process: the machine has none
+	Present, // a context was made: what the page saw was something else
+	Unknown, // anything else says nothing about the machine
 }
 @(private = "file") ADAPTER_PROBE_WAIT_MS :: 60_000
 @(private = "file") ADAPTER_PROBE_SIZE :: 8
 @(private = "file") ADAPTER_PROBE_MESSAGE_BYTES :: 512
-@(private = "file") NO_ADAPTER_MESSAGE :: "no graphics adapter"   // what the GPU process says, and only then (native/webgl/src/host.rs)
+@(private = "file") NO_ADAPTER_MESSAGE :: "no graphics adapter" // what the GPU process says, and only then (native/webgl/src/host.rs)
 
 adapter_probe :: proc(s: Settings) -> (Adapter_Verdict, string) {
-	attrs := Attrs{
+	attrs := Attrs {
 		alpha = 1, depth = 1,
 		width = ADAPTER_PROBE_SIZE, height = ADAPTER_PROBE_SIZE, max_dimension = ADAPTER_PROBE_SIZE,
 		allow_software = 1, backend = s.backend, max_bytes = s.max_bytes, wait_ms = ADAPTER_PROBE_WAIT_MS,
@@ -87,10 +88,10 @@ adapter_probe :: proc(s: Settings) -> (Adapter_Verdict, string) {
 // off, when the process runs, or when it ended badly lately; never a wait.
 start_ahead :: proc(s: Settings) {
 	if !s.enabled || !s.gpu_start_ahead { return }
-	attrs := Attrs{
+	attrs := Attrs {
 		width = AHEAD_SIZE, height = AHEAD_SIZE, max_dimension = AHEAD_SIZE,
-		allow_software = s.allow_software ? 1 : 0, force_software = s.force_software ? 1 : 0, backend = s.backend, max_bytes = s.max_bytes, wait_ms = s.wait_ms,
-		hang_ms = s.gpu_hang_ms, max_restarts = s.gpu_max_restarts, restart_window_ms = s.gpu_restart_window_ms, idle_exit_ms = s.gpu_idle_exit_ms, keep_rights = s.gpu_keep_rights ? 1 : 0,
+		allow_software = s.allow_software ?1: 0, force_software = s.force_software ?1: 0, backend = s.backend, max_bytes = s.max_bytes, wait_ms = s.wait_ms,
+		hang_ms = s.gpu_hang_ms, max_restarts = s.gpu_max_restarts, restart_window_ms = s.gpu_restart_window_ms, idle_exit_ms = s.gpu_idle_exit_ms, keep_rights = s.gpu_keep_rights ?1: 0,
 	}
 	wg_start_ahead(&attrs)
 }
@@ -100,7 +101,7 @@ Handle :: distinct rawptr
 // What wg_take_frame says.
 FRAME_NONE :: 0
 FRAME_NEW :: 1
-FRAME_OPAQUE :: 2   // new, and every alpha is 1
+FRAME_OPAQUE :: 2 // new, and every alpha is 1
 
 BACKEND_AUTO :: 0
 BACKEND_DX12 :: 1
@@ -109,17 +110,16 @@ BACKEND_VULKAN :: 2
 // wg_create's input: the same layout as WgAttrs in native/webgl/src/lib.rs.
 Attrs :: struct #packed {
 	webgl2, alpha, depth, stencil, antialias, premultiplied, preserve, fail_if_major_performance_caveat: i32,
-	width, height, max_dimension: u32,
+	width, height, max_dimension:   u32,
 	allow_software, force_software: i32,
-	backend: i32,
+	backend:   i32,
 	max_bytes: u64,
 	wait_ms, hang_ms, max_restarts, restart_window_ms, idle_exit_ms: u32,
 	keep_rights: i32,
-	notify: proc "c" (user: rawptr),
+	notify:      proc "c" (user: rawptr),
 	notify_user: rawptr,
 }
 #assert(size_of(Attrs) == 104)
-
 
 // What wg_create learned: the same layout as WgInfo.
 Info :: struct {
@@ -155,7 +155,7 @@ Settings :: struct {
 	webgl2:         bool,
 	allow_software: bool,
 	force_software: bool,
-	backend:        i32,       // BACKEND_*
+	backend:        i32, // BACKEND_*
 	max_contexts:   int,
 	max_bytes:      u64,
 	wait_ms:        u32,
@@ -164,7 +164,7 @@ Settings :: struct {
 	gpu_start_ahead: bool,
 }
 
-WEBGL_PREFS := [14]config.Def{
+WEBGL_PREFS := [14]config.Def {
 	{name = "webgl.enabled", kind = .Bool, default = {b = true},
 		description = "WebGL: canvas.getContext(\"webgl\") and (\"webgl2\"). Off: getContext gives null and the interfaces read as undefined, what a script tests for."},
 	{name = "webgl.webgl2", kind = .Bool, default = {b = true},
@@ -203,7 +203,7 @@ settings_from_prefs :: proc(p: ^config.Prefs) -> Settings {
 	case "dx12": backend = BACKEND_DX12
 	case "vulkan": backend = BACKEND_VULKAN
 	}
-	return Settings{
+	return Settings {
 		backend        = backend,
 		enabled        = config.bool_of(p, "webgl.enabled"),
 		webgl2         = config.bool_of(p, "webgl.webgl2"),
@@ -213,10 +213,10 @@ settings_from_prefs :: proc(p: ^config.Prefs) -> Settings {
 		max_bytes      = u64(config.int_of(p, "webgl.max_mb")) << 20,
 		wait_ms        = u32(config.int_of(p, "webgl.wait_ms")),
 		gpu_hang_ms    = u32(config.int_of(p, "webgl.gpu_hang_ms")),
-		gpu_max_restarts = u32(config.int_of(p, "webgl.gpu_max_restarts")),
+		gpu_max_restarts      = u32(config.int_of(p, "webgl.gpu_max_restarts")),
 		gpu_restart_window_ms = u32(config.int_of(p, "webgl.gpu_restart_window_s")) * MS_PER_S,
-		gpu_idle_exit_ms = u32(config.int_of(p, "webgl.gpu_idle_exit_s")) * MS_PER_S,
-		gpu_keep_rights = config.bool_of(p, "webgl.gpu_keep_rights"),
-		gpu_start_ahead = config.bool_of(p, "webgl.gpu_start_ahead"),
+		gpu_idle_exit_ms      = u32(config.int_of(p, "webgl.gpu_idle_exit_s")) * MS_PER_S,
+		gpu_keep_rights       = config.bool_of(p, "webgl.gpu_keep_rights"),
+		gpu_start_ahead       = config.bool_of(p, "webgl.gpu_start_ahead"),
 	}
 }

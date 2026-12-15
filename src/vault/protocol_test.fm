@@ -59,27 +59,27 @@ frame_lengths_are_bounded :: proc(t: ^testing.T) {
 
 @(test)
 answers_decode_into_owned_values :: proc(t: ^testing.T) {
-	src := `{"id":3,"ok":true,"rows":[{"id":"a","name":"Site","username":"me","uri":"https://x.example","match":"host","has_totp":true},{"name":"no id"}]}`
-	a, ok := answer_decode(transmute([]u8)src)
+	src   := `{"id":3,"ok":true,"rows":[{"id":"a","name":"Site","username":"me","uri":"https://x.example","match":"host","has_totp":true},{"name":"no id"}]}`
+	a, ok := answer_decode(transmute([]u8) src)
 	defer answer_free(a)
 	testing.expect(t, ok)
 	testing.expect_value(t, a.id, 3)
 	testing.expect(t, a.ok)
-	testing.expect_value(t, a.rows.count, 1)   // (a row without an id is dropped)
+	testing.expect_value(t, a.rows.count, 1) // (a row without an id is dropped)
 	testing.expect_value(t, a.rows.data[0].match, Match_Kind.Host)
-	testing.expect_value(t, a.rows.data[0].kind, Item_Kind.Login)   // (no kind: a login)
+	testing.expect_value(t, a.rows.data[0].kind, Item_Kind.Login) // (no kind: a login)
 	testing.expect(t, a.rows.data[0].has_totp)
 	testing.expect_value(t, a.rows.data[0].username, "me")
 }
 
 @(test)
 fill_and_error_answers_decode :: proc(t: ^testing.T) {
-	a, ok := answer_decode(transmute([]u8)string(`{"id":9,"ok":true,"username":"u","password":"s3cret"}`))
+	a, ok := answer_decode(transmute([]u8) string(`{"id":9,"ok":true,"username":"u","password":"s3cret"}`))
 	defer answer_free(a)
 	testing.expect(t, ok)
-	testing.expect(t, Fill_Fields{.Username, .Password} <= a.has)
+	testing.expect(t, Fill_Fields {.Username, .Password} <= a.has)
 	testing.expect_value(t, a.values[.Password], "s3cret")
-	e, ok2 := answer_decode(transmute([]u8)string(`{"id":2,"ok":false,"error":"bad_password","message":"The master password is wrong."}`))
+	e, ok2 := answer_decode(transmute([]u8) string(`{"id":2,"ok":false,"error":"bad_password","message":"The master password is wrong."}`))
 	defer answer_free(e)
 	testing.expect(t, ok2)
 	testing.expect(t, !e.ok)
@@ -88,25 +88,25 @@ fill_and_error_answers_decode :: proc(t: ^testing.T) {
 
 @(test)
 login_steps_pins_and_events_decode :: proc(t: ^testing.T) {
-	a, ok := answer_decode(transmute([]u8)string(`{"id":4,"ok":true,"result":"need_two_factor","providers":["email","duo","authenticator"],"email_sent":true}`))
+	a, ok := answer_decode(transmute([]u8) string(`{"id":4,"ok":true,"result":"need_two_factor","providers":["email","duo","authenticator"],"email_sent":true}`))
 	defer answer_free(a)
 	testing.expect(t, ok)
 	testing.expect_value(t, a.result, Login_Result.Need_Two_Factor)
-	testing.expect_value(t, a.factors, Factors{.Authenticator, .Email})   // (an unknown provider is left out)
+	testing.expect_value(t, a.factors, Factors {.Authenticator, .Email}) // (an unknown provider is left out)
 	testing.expect(t, a.email_sent)
-	d, ok2 := answer_decode(transmute([]u8)string(`{"id":5,"ok":true,"result":"need_device_code"}`))
+	d, ok2 := answer_decode(transmute([]u8) string(`{"id":5,"ok":true,"result":"need_device_code"}`))
 	defer answer_free(d)
 	testing.expect(t, ok2)
 	testing.expect_value(t, d.result, Login_Result.Need_Device_Code)
-	p, ok3 := answer_decode(transmute([]u8)string(`{"id":6,"ok":false,"error":"bad_pin","message":"The PIN is wrong. 3 tries left.","tries_left":3}`))
+	p, ok3 := answer_decode(transmute([]u8) string(`{"id":6,"ok":false,"error":"bad_pin","message":"The PIN is wrong. 3 tries left.","tries_left":3}`))
 	defer answer_free(p)
 	testing.expect(t, ok3)
 	testing.expect_value(t, p.tries_left, 3)
-	h, ok4 := answer_decode(transmute([]u8)string(`{"id":1,"ok":true,"account":"locked","email":"a@b.c","pin":true,"login":"api_key"}`))
+	h, ok4 := answer_decode(transmute([]u8) string(`{"id":1,"ok":true,"account":"locked","email":"a@b.c","pin":true,"login":"api_key"}`))
 	defer answer_free(h)
 	testing.expect(t, ok4)
 	testing.expect(t, h.pin)
-	e, ok5 := answer_decode(transmute([]u8)string(`{"id":0,"ok":true,"event":"locked"}`))
+	e, ok5 := answer_decode(transmute([]u8) string(`{"id":0,"ok":true,"event":"locked"}`))
 	defer answer_free(e)
 	testing.expect(t, ok5)
 	testing.expect_value(t, e.id, 0)
@@ -134,8 +134,8 @@ the_new_requests_are_written :: proc(t: ^testing.T) {
 
 @(test)
 what_is_not_an_answer_is_refused :: proc(t: ^testing.T) {
-	for src in ([]string{`not json`, `[1,2]`, `{"ok":true}`, `{"id":-1,"ok":true}`, `{"id":1}`}) {
-		a, ok := answer_decode(transmute([]u8)src)
+	for src in ([]string { `not json`, `[1,2]`, `{"ok":true}`, `{"id":-1,"ok":true}`, `{"id":1}` }) {
+		a, ok := answer_decode(transmute([]u8) src)
 		testing.expect(t, !ok, src)
 		testing.expect(t, a == nil, src)
 	}
@@ -143,42 +143,42 @@ what_is_not_an_answer_is_refused :: proc(t: ^testing.T) {
 
 @(test)
 codes_searches_and_equivalent_domains_decode :: proc(t: ^testing.T) {
-	a, ok := answer_decode(transmute([]u8)string(`{"id":3,"ok":true,"totp":"123456","period":30,"remaining":7}`))
+	a, ok := answer_decode(transmute([]u8) string(`{"id":3,"ok":true,"totp":"123456","period":30,"remaining":7}`))
 	defer answer_free(a)
 	testing.expect(t, ok)
 	testing.expect(t, .Totp in a.has)
 	testing.expect_value(t, a.values[.Totp], "123456")
 	testing.expect_value(t, a.remaining, 7)
 	src := `{"id":4,"ok":true,"equivalent":["google.com",""],"rows":[` +
-		`{"id":"a","name":"A","username":"u","uri":"https://a.example","match":"starts_with"},` +
-		`{"id":"b","name":"B","username":"u","uri":"https://b.example","match":"something_new"},` +
-		`{"id":"c","name":"C","username":"u","uri":"https://c.example"}]}`
-	r, ok2 := answer_decode(transmute([]u8)src)
+	`{"id":"a","name":"A","username":"u","uri":"https://a.example","match":"starts_with"},` +
+	`{"id":"b","name":"B","username":"u","uri":"https://b.example","match":"something_new"},` +
+	`{"id":"c","name":"C","username":"u","uri":"https://c.example"}]}`
+	r, ok2 := answer_decode(transmute([]u8) src)
 	defer answer_free(r)
 	testing.expect(t, ok2)
-	testing.expect_value(t, r.equivalent.count, 1)   // (an empty domain is left out)
-	testing.expect_value(t, r.rows.count, 2)   // (an unknown rule is no rule Wren can check)
+	testing.expect_value(t, r.equivalent.count, 1) // (an empty domain is left out)
+	testing.expect_value(t, r.rows.count, 2) // (an unknown rule is no rule Wren can check)
 	testing.expect_value(t, r.rows.data[0].match, Match_Kind.Starts_With)
-	testing.expect_value(t, r.rows.data[1].id, "c")   // (a search row has no match type)
+	testing.expect_value(t, r.rows.data[1].id, "c") // (a search row has no match type)
 }
 
 // Protocol 4: a device's approval that is still pending, the fingerprint phrase, the passkey's options, and the hello's
 // passkey mark.
 @(test)
 device_and_passkey_answers_decode :: proc(t: ^testing.T) {
-	p, ok := answer_decode(transmute([]u8)string(`{"id":2,"ok":true,"result":"pending"}`))
+	p, ok := answer_decode(transmute([]u8) string(`{"id":2,"ok":true,"result":"pending"}`))
 	defer answer_free(p)
 	testing.expect(t, ok)
 	testing.expect_value(t, p.result, Login_Result.Pending)
-	f, ok2 := answer_decode(transmute([]u8)string(`{"id":3,"ok":true,"fingerprint":"alpha-bravo-charlie-delta-echo"}`))
+	f, ok2 := answer_decode(transmute([]u8) string(`{"id":3,"ok":true,"fingerprint":"alpha-bravo-charlie-delta-echo"}`))
 	defer answer_free(f)
 	testing.expect(t, ok2)
 	testing.expect_value(t, f.fingerprint, "alpha-bravo-charlie-delta-echo")
-	o, ok3 := answer_decode(transmute([]u8)string(`{"id":4,"ok":true,"options":"{\"challenge\":\"Y2g\"}"}`))
+	o, ok3 := answer_decode(transmute([]u8) string(`{"id":4,"ok":true,"options":"{\"challenge\":\"Y2g\"}"}`))
 	defer answer_free(o)
 	testing.expect(t, ok3)
 	testing.expect_value(t, o.options, `{"challenge":"Y2g"}`)
-	h, ok4 := answer_decode(transmute([]u8)string(`{"id":1,"ok":true,"account":"locked","email":"a@b.c","pin":false,"passkey":true}`))
+	h, ok4 := answer_decode(transmute([]u8) string(`{"id":1,"ok":true,"account":"locked","email":"a@b.c","pin":false,"passkey":true}`))
 	defer answer_free(h)
 	testing.expect(t, ok4)
 	testing.expect(t, h.passkey)
@@ -194,14 +194,14 @@ search_and_totp_requests_are_written :: proc(t: ^testing.T) {
 	testing.expect(t, ok)
 	// (the limit is the helper's bound at most)
 	testing.expect_value(t, body_of(frame), `{"id":5,"op":"search","query":"git hub","offset":100,"limit":500,"kinds":["card","identity"]}`)
-	c, c_ok := answer_decode(transmute([]u8)string(`{"id":5,"ok":true,"rows":[],"total":1234}`))
+	c, c_ok := answer_decode(transmute([]u8) string(`{"id":5,"ok":true,"rows":[],"total":1234}`))
 	defer answer_free(c)
 	testing.expect(t, c_ok)
 	testing.expect_value(t, c.total, 1234)
-	n, n_ok := answer_decode(transmute([]u8)string(`{"id":5,"ok":true,"rows":[]}`))
+	n, n_ok := answer_decode(transmute([]u8) string(`{"id":5,"ok":true,"rows":[]}`))
 	defer answer_free(n)
 	testing.expect(t, n_ok)
-	testing.expect_value(t, n.total, -1)   // (not said)
+	testing.expect_value(t, n.total, -1) // (not said)
 	k: Request
 	request_begin(&k, 6, .Totp, 8)
 	request_string(&k, "item", "x")
@@ -215,25 +215,25 @@ search_and_totp_requests_are_written :: proc(t: ^testing.T) {
 @(test)
 kinds_and_card_fields_decode :: proc(t: ^testing.T) {
 	src := `{"id":2,"ok":true,"rows":[` +
-		`{"id":"c","kind":"card","name":"Visa","username":"Visa *1111","uri":"","has_totp":false},` +
-		`{"id":"i","kind":"identity","name":"Me","username":"Ada Lovelace","uri":""},` +
-		`{"id":"n","kind":"secure_note","name":"Note","username":"","uri":""}]}`
-	a, ok := answer_decode(transmute([]u8)src)
+	`{"id":"c","kind":"card","name":"Visa","username":"Visa *1111","uri":"","has_totp":false},` +
+	`{"id":"i","kind":"identity","name":"Me","username":"Ada Lovelace","uri":""},` +
+	`{"id":"n","kind":"secure_note","name":"Note","username":"","uri":""}]}`
+	a, ok := answer_decode(transmute([]u8) src)
 	defer answer_free(a)
 	testing.expect(t, ok)
-	testing.expect_value(t, a.rows.count, 2)   // (a kind this version does not know is dropped)
+	testing.expect_value(t, a.rows.count, 2) // (a kind this version does not know is dropped)
 	testing.expect_value(t, a.rows.data[0].kind, Item_Kind.Card)
 	testing.expect_value(t, a.rows.data[1].kind, Item_Kind.Identity)
-	f, ok2 := answer_decode(transmute([]u8)string(`{"id":3,"ok":true,"number":"4111","exp_month":"7","exp_year":"2031","code":"123","full_name":"Ada Lovelace"}`))
+	f, ok2 := answer_decode(transmute([]u8) string(`{"id":3,"ok":true,"number":"4111","exp_month":"7","exp_year":"2031","code":"123","full_name":"Ada Lovelace"}`))
 	defer answer_free(f)
 	testing.expect(t, ok2)
-	testing.expect_value(t, f.has, Fill_Fields{.Number, .Exp_Month, .Exp_Year, .Code, .Full_Name})
+	testing.expect_value(t, f.has, Fill_Fields {.Number, .Exp_Month, .Exp_Year, .Code, .Full_Name})
 	testing.expect_value(t, f.values[.Exp_Year], "2031")
-	g, ok3 := answer_decode(transmute([]u8)string(`{"id":4,"ok":true,"value":"x-y-z"}`))
+	g, ok3 := answer_decode(transmute([]u8) string(`{"id":4,"ok":true,"value":"x-y-z"}`))
 	defer answer_free(g)
 	testing.expect(t, ok3)
 	testing.expect_value(t, g.value, "x-y-z")
-	sv, ok4 := answer_decode(transmute([]u8)string(`{"id":5,"ok":true,"item":"abc"}`))
+	sv, ok4 := answer_decode(transmute([]u8) string(`{"id":5,"ok":true,"item":"abc"}`))
 	defer answer_free(sv)
 	testing.expect(t, ok4)
 	testing.expect_value(t, sv.item, "abc")
@@ -262,18 +262,18 @@ save_and_generate_requests_are_written :: proc(t: ^testing.T) {
 
 @(test)
 passkey_rows_and_assertions_decode :: proc(t: ^testing.T) {
-	src := `{"id":5,"ok":true,"rows":[{"item":"i1","name":"Example","username":"me","credential_id":"Y3JlZA","user_handle":"dXNlcg"},{"item":"i2","name":"No credential"},{"name":"No item","credential_id":"eA"}]}`
-	a, ok := answer_decode(transmute([]u8)src)
+	src   := `{"id":5,"ok":true,"rows":[{"item":"i1","name":"Example","username":"me","credential_id":"Y3JlZA","user_handle":"dXNlcg"},{"item":"i2","name":"No credential"},{"name":"No item","credential_id":"eA"}]}`
+	a, ok := answer_decode(transmute([]u8) src)
 	defer answer_free(a)
 	testing.expect(t, ok)
 	testing.expect_value(t, a.passkeys.count, 1)
-	testing.expect_value(t, a.rows.count, 0)   // (a passkey row is no item row, and a row with neither id goes)
+	testing.expect_value(t, a.rows.count, 0) // (a passkey row is no item row, and a row with neither id goes)
 	testing.expect_value(t, a.passkeys.data[0].item, "i1")
 	testing.expect_value(t, a.passkeys.data[0].name, "Example")
 	testing.expect_value(t, a.passkeys.data[0].username, "me")
 	testing.expect_value(t, a.passkeys.data[0].credential_id, "Y3JlZA")
 	testing.expect_value(t, a.passkeys.data[0].user_handle, "dXNlcg")
-	s, ok2 := answer_decode(transmute([]u8)string(`{"id":6,"ok":true,"authenticator_data":"YWQ","signature":"c2ln","user_handle":"dWg","credential_id":"Y3JlZA"}`))
+	s, ok2 := answer_decode(transmute([]u8) string(`{"id":6,"ok":true,"authenticator_data":"YWQ","signature":"c2ln","user_handle":"dWg","credential_id":"Y3JlZA"}`))
 	defer answer_free(s)
 	testing.expect(t, ok2)
 	testing.expect_value(t, s.signed.authenticator_data, "YWQ")

@@ -10,7 +10,7 @@ fmt :: #import "std:format"
 #import "std:collections"
 #import "std:os"
 
-@(private = "file") NO_SHARED_CACHE :: []string{"WREN_TEST_WASM_CACHE="}
+@(private = "file") NO_SHARED_CACHE :: []string {"WREN_TEST_WASM_CACHE="}
 // A value of a preference that is part of what the code is compiled for, other than the default: the program's code no longer fits.
 @(private = "file") OTHER_CONFIGURATION :: "wasm.wasmtime.max_stack_bytes=16777216"
 @(private = "file") SCRIPT :: "String(6 * 7)"
@@ -19,7 +19,7 @@ fmt :: #import "std:format"
 @(private = "file") EXTERNAL_SOURCE :: "var a = 1"
 @(private = "file") PAGE :: "<!doctype html><title>t</title><script src=script.js></script><p>x"
 // Every script goes to a compile thread, which has an instance of the engine of its own: the code must serve it too (it ran on the other Wasmtime engine, and each thread compiled the image).
-@(private = "file") SCRIPTS_TO_COMPILE_THREADS :: []string{"javascript.compile.offthread_min_bytes=0", "javascript.bytecode_cache.min_source_bytes=0"}
+@(private = "file") SCRIPTS_TO_COMPILE_THREADS :: []string {"javascript.compile.offthread_min_bytes=0", "javascript.bytecode_cache.min_source_bytes=0"}
 @(private = "file") REALM_AND_COMPILE_THREAD :: 2
 
 @(private = "file")
@@ -27,12 +27,12 @@ scripted :: proc(t: ^testing.T, prefs: []string) -> ^e2e.Wren_Process {
 	all := collections.array_make(string, 0, context.temp_allocator)
 	collections.append_slice(&all, SCRIPTS_TO_COMPILE_THREADS)
 	collections.append_slice(&all, prefs)
-	p := e2e.launch(t, {profile = e2e.temp_profile(t), prefs = collections.to_slice(&all), start = {env = NO_SHARED_CACHE}})
-	dir := e2e.temp_folder(t)
+	p    := e2e.launch(t, {profile = e2e.temp_profile(t), prefs = collections.to_slice(&all), start = {env = NO_SHARED_CACHE}})
+	dir  := e2e.temp_folder(t)
 	page := fmt.temp("{}/page.html", dir)
 	e2e.write_text(page, PAGE)
 	e2e.write_text(fmt.temp("{}/{}", dir, EXTERNAL_SCRIPT), EXTERNAL_SOURCE)
-	_ = api.navigate(p.s, e2e.file_url(page), .Load)
+	_       = api.navigate(p.s, e2e.file_url(page), .Load)
 	got, _ := api.eval(p.s, SCRIPT)
 	testing.expect_value(t, got, SCRIPT_RESULT)
 	api.wait_until(p.s, proc(s: ^api.Session) -> bool { st, _ := api.stats(s); return st.memory.wasm_instances >= REALM_AND_COMPILE_THREAD }, "the compile thread's instance")
@@ -41,16 +41,16 @@ scripted :: proc(t: ^testing.T, prefs: []string) -> ^e2e.Wren_Process {
 
 @(test)
 a_new_profile_runs_scripts_on_the_shipped_code_and_compiles_nothing :: proc(t: ^testing.T) {
-	p := scripted(t, nil)
+	p     := scripted(t, nil)
 	st, _ := api.stats(p.s)
-	m := st.memory
+	m     := st.memory
 	testing.expectf(t, m.wasm_shipped_hits == 1 && m.wasm_compiles == 0 && m.wasm_shipped_refused == 0, "the engine from the program: {} taken, {} compiled, {} refused", m.wasm_shipped_hits, m.wasm_compiles, m.wasm_shipped_refused)
 }
 
 @(test)
 another_configuration_passes_the_shipped_code_by_and_scripts_run :: proc(t: ^testing.T) {
-	p := scripted(t, {OTHER_CONFIGURATION})
+	p     := scripted(t, {OTHER_CONFIGURATION})
 	st, _ := api.stats(p.s)
-	m := st.memory
+	m     := st.memory
 	testing.expectf(t, m.wasm_shipped_hits == 0 && m.wasm_compiles == 1 && m.wasm_shipped_refused == 1, "{}", fmt.temp("compiled once, however many threads wanted it: {} taken, {} compiled, {} refused", m.wasm_shipped_hits, m.wasm_compiles, m.wasm_shipped_refused))
 }

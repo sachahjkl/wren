@@ -27,7 +27,7 @@ lay :: #import "wb:layout"
 #import "base:intrinsics"
 #import "std:sys/linux"
 
-PAGE_THREAD_PREFS := [7]config.Def{
+PAGE_THREAD_PREFS := [7]config.Def {
 	{name = "browser.shell.page_thread", kind = .Bool, default = {b = true},
 		description = "Run long layout passes of a page on a thread of their own, so the browser draws its interface meanwhile (tabs, address bar, menus, scrolling, resizing). Off: on the interface thread, which waits for them."},
 	{name = "browser.shell.page_thread_min_ms", kind = .Float, default = {f = 3}, bounded = true, min = 0, max = 1000, value_kind = .Duration,
@@ -48,25 +48,24 @@ register_page_thread_prefs :: proc(p: ^config.Prefs) { config.register(p, PAGE_T
 
 @(private = "file")
 Layout_Job :: struct {
-	app:      ^App,
-	l:        ^Layout,
-	t:        ^Tab,
-	styled:   ^style.Styled,
-	size:     draw.Vec2,
-	scale:    f32,
+	app:       ^App,
+	l:         ^Layout,
+	t:         ^Tab,
+	styled:    ^style.Styled,
+	size:      draw.Vec2,
+	scale:     f32,
 	fonts_gen: u64,
 }
 
 Page_Thread :: struct {
-	thread:   ^host.Thread,
-	go, done: sync.Sema,
-	job:      Layout_Job,
-	stop:     Atomic(bool),
-	passes:   u64,           // passes run on the thread (statistics)
+	thread:      ^host.Thread,
+	go, done:    sync.Sema,
+	job:         Layout_Job,
+	stop:        Atomic(bool),
+	passes:      u64, // passes run on the thread (statistics)
 	shrink_temp: Atomic(bool), // (atomic) memory is being given back: after its next pass the thread's arena goes back to its first size
-	thread_id: Atomic(int),    // the page thread's id (page_world_check)
+	thread_id:   Atomic(int), // the page thread's id (page_world_check)
 }
-
 
 // The layout of `t` for this frame, on the page thread when it is expected to be long (see above), else here.
 page_layout :: proc(app: ^App, t: ^Tab, styled: ^style.Styled, size: draw.Vec2, scale: f32, fonts_gen: u64) {
@@ -76,17 +75,17 @@ page_layout :: proc(app: ^App, t: ^Tab, styled: ^style.Styled, size: draw.Vec2, 
 	// CSS Scroll Anchoring (wb:layout scroll_anchor.odin): what the reader looks at stays put when content above it changes size
 	anchor := lay.scroll_anchor_select(&t.layout, styled, scale, t.scroll, size.y)
 	defer if shift := lay.scroll_anchor_shift(&t.layout, anchor); shift != 0 {
-		lo, hi := lay.doc_scroll_y_range(&t.layout, size.y)
+		lo, hi  := lay.doc_scroll_y_range(&t.layout, size.y)
 		t.scroll = clamp(t.scroll + shift, lo, hi)
 	}
-	job := Layout_Job{app, &t.layout, t, styled, size, scale, fonts_gen}
+	job := Layout_Job {app, &t.layout, t, styled, size, scale, fonts_gen}
 	if !page_thread_wanted(app) || (t.layout_ms_known && t.layout_ms < app.cfg.page_thread_min_ms) {
 		layout_job_run(&job)
 		return
 	}
 	if app.pt.thread == nil {
-		stack := (app.cfg.page_thread_stack_mb > 0 ? app.cfg.page_thread_stack_mb : 32) << 20
-		context = base.process_context()
+		stack        := (app.cfg.page_thread_stack_mb > 0 ?app.cfg.page_thread_stack_mb: 32) << 20
+		context       = base.process_context()
 		app.pt.thread = host.thread_start(page_thread_main, &app.pt, stack, name = "wren-page-layout")
 		if app.pt.thread == nil { layout_job_run(&job); return }
 	}
@@ -95,8 +94,9 @@ page_layout :: proc(app: ^App, t: ^Tab, styled: ^style.Styled, size: draw.Vec2, 
 	defer app.chrome_frames.page_work = .None
 	sync.sema_post(&app.pt.go)
 	app.pt.passes += 1
+
 	// chrome frames while it runs, at the frame rate (shell_preempt decides when one is due)
-	for !(proc(_s: ^sync.Sema, _dur: time.Duration) -> bool { if _s == nil do return false; #if target.OS == .Windows { sync.mutex_lock(&_s.mutex); defer sync.mutex_unlock(&_s.mutex); if _s.count > 0 { _s.count -= 1; return true }; if _dur <= 0 do return false; _start := time.monotonic_now(); for _s.count <= 0 { _el := time.monotonic_since(_start); if _el >= _dur do return false; _ = sync.cond_wait_with_timeout(&_s.cond, &_s.mutex, _dur - _el) }; _s.count -= 1; return true } else { _start := time.monotonic_now(); for { _cur := _s.count.load(.Acquire); if _cur > 0 { _, _ok := _s.count.compare_exchange(_cur, _cur - 1, .Acquire, .Relaxed); if _ok do return true; continue }; _el := time.monotonic_since(_start); if _el >= _dur do return false; #if target.OS == .Linux { _rem := i64(_dur - _el); _ts := linux.Time_Specification{seconds = _rem / 1_000_000_000, nanoseconds = _rem % 1_000_000_000}; _ = intrinsics.syscall(linux.SYS_FUTEX, uintptr(&_s.count), uintptr(u32(linux.FUTEX_WAIT_PRIVATE)), 0, uintptr(&_ts), 0, 0) } else { _ = sync.futex_wait_with_timeout((^sync.Futex)(rawptr(&_s.count)), 0, _dur - _el) } } } })(&app.pt.done, time.Millisecond) { shell_preempt(app) }
+	for !(proc(_s: ^sync.Sema, _dur: time.Duration) -> bool { if _s == nil do return false; #if target.OS == .Windows { sync.mutex_lock(&_s.mutex); defer sync.mutex_unlock(&_s.mutex); if _s.count > 0 { _s.count -= 1; return true }; if _dur <= 0 do return false; _start := time.monotonic_now(); for _s.count <= 0 { _el := time.monotonic_since(_start); if _el >= _dur do return false; _ = sync.cond_wait_with_timeout(&_s.cond, &_s.mutex, _dur - _el) }; _s.count -= 1; return true } else { _start := time.monotonic_now(); for { _cur := _s.count.load(.Acquire); if _cur > 0 { _, _ok := _s.count.compare_exchange(_cur, _cur - 1, .Acquire, .Relaxed); if _ok do return true; continue }; _el := time.monotonic_since(_start); if _el >= _dur do return false; #if target.OS == .Linux { _rem := i64(_dur - _el); _ts := linux.Time_Specification { seconds = _rem / 1_000_000_000, nanoseconds = _rem % 1_000_000_000 }; _ = intrinsics.syscall(linux.SYS_FUTEX, uintptr(&_s.count), uintptr(u32(linux.FUTEX_WAIT_PRIVATE)), 0, uintptr(&_ts), 0, 0) } else { _ = sync.futex_wait_with_timeout((^sync.Futex)(rawptr(&_s.count)), 0, _dur - _el) } } } })(&app.pt.done, time.Millisecond) { shell_preempt(app) }
 }
 
 // Debug builds: who may touch the current page's world (its layout, document, styles) now. Not a chrome frame (it
@@ -133,7 +133,7 @@ layout_job_run :: proc(j: ^Layout_Job) {
 @(private = "file") PAGE_TEMP_FIRST :: 4 << 20
 @(private) PAGE_TEMP_KEEP_MAX :: 32 << 20
 @(private = "file") PAGE_TEMP_ROOM_NUM :: 5
-@(private = "file") PAGE_TEMP_ROOM_DEN :: 4   // the block: what the largest pass used times 5 / 4
+@(private = "file") PAGE_TEMP_ROOM_DEN :: 4 // the block: what the largest pass used times 5 / 4
 
 @(private = "file")
 page_thread_main :: proc(data: rawptr) {
@@ -143,12 +143,13 @@ page_thread_main :: proc(data: rawptr) {
 	// (set in this scope: an assignment to the context inside a block lasts only as long as the block)
 	own := !base.POISON_MEMORY
 	if own { temp = memory.growing_arena_make(os.page_allocator(), PAGE_TEMP_FIRST) }
-	_ctx_0 := context; _ctx_0.temp_allocator = own ? memory.growing_arena_allocator(&temp) : context.temp_allocator; context = _ctx_0
+	_ctx_0 := context; _ctx_0.temp_allocator = own ?memory.growing_arena_allocator(&temp): context.temp_allocator; context = _ctx_0
 	defer if own { memory.growing_arena_destroy(&temp) }
+
 	for {
 		sync.sema_wait(&p.go)
 		if p.stop.load(.Acquire) { return }
-		the_app = p.job.app   // (this thread is the App's: what the layout reaches of it without an argument)
+		the_app = p.job.app // (this thread is the App's: what the layout reaches of it without an argument)
 		page.bind(&p.job.app.pages)
 		layout_job_run(&p.job)
 		used := temp.total_allocated
@@ -159,7 +160,7 @@ page_thread_main :: proc(data: rawptr) {
 		memory.free_all(context.temp_allocator)
 		shrink := p.shrink_temp.exchange(false, .Acq_Rel)
 		if (grew || shrink) && own {
-			size := grew && !shrink && used <= PAGE_TEMP_KEEP_MAX ? used * PAGE_TEMP_ROOM_NUM / PAGE_TEMP_ROOM_DEN : PAGE_TEMP_FIRST
+			size := grew && !shrink && used <= PAGE_TEMP_KEEP_MAX ?used * PAGE_TEMP_ROOM_NUM / PAGE_TEMP_ROOM_DEN: PAGE_TEMP_FIRST
 			memory.growing_arena_destroy(&temp)
 			temp = memory.growing_arena_make(os.page_allocator(), size)
 		}

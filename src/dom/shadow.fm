@@ -6,8 +6,8 @@
 #import "std:memory"
 #import "std:os"
 
-SLOT_FLATTEN_MAX_DEPTH :: 1024   // slots followed when a slot's assigned nodes are flattened
-SLOT_CHAIN_MAX_HOPS :: 256       // the chain of slots a node is assigned through
+SLOT_FLATTEN_MAX_DEPTH :: 1024 // slots followed when a slot's assigned nodes are flattened
+SLOT_CHAIN_MAX_HOPS :: 256 // the chain of slots a node is assigned through
 
 // Shadow trees (DOM Standard §4.2.2, §4.8 attachShadow, HTML slots).
 //
@@ -29,18 +29,18 @@ Shadow_Mode :: enum u8 { Open, Closed }
 Slot_Assignment :: enum u8 { Named, Manual }
 
 Shadow_Init :: struct {
-	mode:            Shadow_Mode,
+	mode: Shadow_Mode,
 	delegates_focus: bool,
 	slot_assignment: Slot_Assignment,
 	clonable:        bool,
 	serializable:    bool,
-	declarative:     bool,   // made by the HTML parser (<template shadowrootmode>)
+	declarative:     bool, // made by the HTML parser (<template shadowrootmode>)
 }
 
 Shadow_Info :: struct {
-	using init:  Shadow_Init,
-	available_to_internals: bool,   // ElementInternals.shadowRoot may return it
-	slots:       collections.Array(base.Handle),   // the tree's slots in tree order (a cache, `slots_valid`)
+	using init: Shadow_Init,
+	available_to_internals: bool, // ElementInternals.shadowRoot may return it
+	slots:       collections.Array(base.Handle), // the tree's slots in tree order (a cache, `slots_valid`)
 	slots_valid: bool,
 }
 
@@ -75,12 +75,13 @@ shadow_info :: proc(d: ^Document, root: base.Handle) -> ^Shadow_Info {
 containing_shadow_root :: proc(d: ^Document, h: base.Handle) -> base.Handle {
 	if d.shadow_roots.count == 0 { return base.NIL_HANDLE }
 	r := tree_root(d, h)
-	return is_shadow_root(d, r) ? r : base.NIL_HANDLE
+	return is_shadow_root(d, r) ?r: base.NIL_HANDLE
 }
 
 // The root of `h`'s tree, then of its host's while that root is a shadow root (DOM "shadow-including root").
 shadow_including_root :: proc(d: ^Document, h: base.Handle) -> base.Handle {
 	cur := tree_root(d, h)
+
 	for {
 		n := get(d, cur)
 		if n == nil || !(.Is_Shadow in n.flags) || n.shadow == base.NIL_HANDLE { return cur }
@@ -90,7 +91,7 @@ shadow_including_root :: proc(d: ^Document, h: base.Handle) -> base.Handle {
 
 // Node.getRootNode({composed})
 root_node :: proc(d: ^Document, h: base.Handle, composed: bool) -> base.Handle {
-	return composed ? shadow_including_root(d, h) : tree_root(d, h)
+	return composed ?shadow_including_root(d, h): tree_root(d, h)
 }
 
 // The parent of `h`, or the host when `h` is a shadow root (DOM "host-including" and "shadow-including" ancestry).
@@ -106,6 +107,7 @@ shadow_including_ancestor :: proc(d: ^Document, a, b: base.Handle) -> bool {
 	for cur := b; cur != base.NIL_HANDLE; cur = parent_or_host(d, cur) {
 		if cur == a { return true }
 	}
+
 	return false
 }
 
@@ -115,8 +117,9 @@ host_including_ancestor :: proc(d: ^Document, a, b: base.Handle) -> bool { retur
 // shadow-including inclusive ancestor of B.
 retarget :: proc(d: ^Document, a, b: base.Handle) -> base.Handle {
 	cur := a
+
 	for {
-		r := tree_root(d, cur)
+		r  := tree_root(d, cur)
 		rn := get(d, r)
 		if rn == nil || !(.Is_Shadow in rn.flags) || shadow_including_ancestor(d, r, b) { return cur }
 		cur = rn.shadow
@@ -130,7 +133,7 @@ can_host_shadow :: proc(d: ^Document, h: base.Handle) -> bool {
 	if n == nil || n.kind != .Element || n.ns != .HTML { return false }
 	switch n.name {
 	case "article", "aside", "blockquote", "body", "div", "footer", "h1", "h2", "h3", "h4", "h5", "h6", "header", "main",
-	     "nav", "p", "section", "span":
+		"nav", "p", "section", "span":
 		return true
 	}
 	return is_valid_custom_element_name(n.name)
@@ -141,16 +144,18 @@ can_host_shadow :: proc(d: ^Document, h: base.Handle) -> bool {
 is_valid_custom_element_name :: proc(name: string) -> bool {
 	if len(name) == 0 || name[0] < 'a' || name[0] > 'z' { return false }
 	hyphen := false
-	for c in transmute([]u8)name {
+
+	for c in transmute([]u8) name {
 		switch c {
 		case '-': hyphen = true
 		case 'A'..='Z', 0, '\t', '\n', '\f', '\r', ' ', '/', '>': return false
 		}
 	}
+
 	if !hyphen { return false }
 	switch name {
 	case "annotation-xml", "color-profile", "font-face", "font-face-src", "font-face-uri", "font-face-format",
-	     "font-face-name", "missing-glyph":
+		"font-face-name", "missing-glyph":
 		return false
 	}
 	return true
@@ -169,6 +174,7 @@ attach_shadow :: proc(d: ^Document, host: base.Handle, init: Shadow_Init) -> (ba
 		if info == nil || !info.declarative || info.mode != init.mode { return base.NIL_HANDLE, .Not_Supported }
 		batch := batch_begin(d)
 		defer batch_end(d, batch)
+
 		for {
 			r := get(d, root)
 			if r == nil || r.first_child == base.NIL_HANDLE { break }
@@ -176,17 +182,20 @@ attach_shadow :: proc(d: ^Document, host: base.Handle, init: Shadow_Init) -> (ba
 			detach(d, c)
 			destroy_unpinned(d, c)
 		}
+
 		if info = shadow_info(d, root); info != nil { info.declarative = false }
 		return root, .None
 	}
-	root, rn := base.pool_insert_tagged(&d.nodes, d.tag, Node{kind = .Fragment, flags = {.Is_Shadow}, shadow = host, doc = get(d, host).doc})
-	_ = rn
+	root, rn := base.pool_insert_tagged(&d.nodes, d.tag, Node {kind = .Fragment, flags = {.Is_Shadow}, shadow = host, doc = get(d, host).doc})
+	_         = rn
 	get(d, host).shadow = root
-	collections.set(&d.shadow_roots, root, Shadow_Info{init = init})
+	collections.set(&d.shadow_roots, root, Shadow_Info {init = init})
 	touch(d)
 	d.tree_version += 1
-	journal_record(d, .Reslot, host, base.NIL_HANDLE)   // its children leave the flat tree
+	journal_record(d, .Reslot, host, base.NIL_HANDLE) // its children leave the flat tree
+
 	for c := get(d, host).first_child; c != base.NIL_HANDLE; c = get(d, c).next { journal_record(d, .Reslot, c, host) }
+
 	assign_slottables_for_tree(d, root)
 	return root, .None
 }
@@ -200,13 +209,16 @@ is_slot :: #force_inline proc(n: ^Node) -> bool { return n.kind == .Element && n
 // A slot's name (its `name` attribute, "" when absent).
 slot_name :: proc(n: ^Node) -> string {
 	for a in n.attrs { if a.name == "name" && a.ns == ATTR_NS_NONE { return a.value } }
+
 	return ""
 }
 
 // A slottable's name: an element's `slot` attribute, "" otherwise.
 slottable_name :: proc(n: ^Node) -> string {
 	if n.kind != .Element { return "" }
+
 	for a in n.attrs { if a.name == "slot" && a.ns == ATTR_NS_NONE { return a.value } }
+
 	return ""
 }
 
@@ -216,9 +228,11 @@ shadow_slots :: proc(d: ^Document, root: base.Handle) -> []base.Handle {
 	if info == nil { return nil }
 	if !info.slots_valid {
 		collections.clear(&info.slots)
+
 		for cur := next_in_tree(d, root, root); cur != base.NIL_HANDLE; cur = next_in_tree(d, cur, root) {
 			if is_slot(get(d, cur)) { collections.append(&info.slots, cur) }
 		}
+
 		info.slots_valid = true
 	}
 	return collections.to_slice(&info.slots)
@@ -245,13 +259,16 @@ assigned_nodes :: proc(d: ^Document, slot: base.Handle, flatten: bool, allocator
 		if len(list) == 0 {
 			// fallback: the slot's own slottable children
 			n := get(d, slot)
+
 			for c := n.first_child; c != base.NIL_HANDLE; c = get(d, c).next {
 				cn := get(d, c)
 				if cn.kind != .Element && cn.kind != .Text { continue }
 				if is_slot(cn) && containing_shadow_root(d, c) != base.NIL_HANDLE { flatten_into(d, c, out, depth + 1) } else { collections.append(out, c) }
 			}
+
 			return
 		}
+
 		for c in list {
 			cn := get(d, c)
 			if is_slot(cn) && containing_shadow_root(d, c) != base.NIL_HANDLE { flatten_into(d, c, out, depth + 1) } else { collections.append(out, c) }
@@ -276,14 +293,18 @@ slot_assign :: proc(d: ^Document, slot: base.Handle, nodes: []base.Handle) -> Er
 	affected := collections.array_make(base.Handle, 4, context.temp_allocator)
 	if old, ok := collections.get(&d.manual_nodes, slot); ok {
 		for x in collections.to_slice(&old) { if (collections.get(&d.manual_slot, x) or_else {}) == slot { collections.remove(&d.manual_slot, x) } }
+
 		collections.destroy(&old)
 		collections.remove(&d.manual_nodes, slot)
 	}
 	list := collections.array_make(base.Handle, 0, context.allocator)
+
 	for x in nodes {
 		if get(d, x) == nil { continue }
 		dup := false
+
 		for y in collections.to_slice(&list) { if y == x { dup = true; break } }
+
 		if dup { continue }
 		if prev, had := collections.get(&d.manual_slot, x); had && prev != slot {
 			if pl := collections.get_ptr(&d.manual_nodes, prev); pl != nil {
@@ -294,13 +315,18 @@ slot_assign :: proc(d: ^Document, slot: base.Handle, nodes: []base.Handle) -> Er
 		collections.set(&d.manual_slot, x, slot)
 		collections.append(&list, x)
 	}
+
 	collections.set(&d.manual_nodes, slot, list)
 	if r := containing_shadow_root(d, slot); r != base.NIL_HANDLE { collections.append(&affected, r) }
+
 	for r, i in collections.to_slice(&affected) {
 		seen := false
+
 		for q in collections.to_slice(&affected)[:i] { if q == r { seen = true; break } }
+
 		if !seen { assign_slottables_for_tree(d, r) }
 	}
+
 	return .None
 }
 
@@ -309,20 +335,21 @@ slot_assign :: proc(d: ^Document, slot: base.Handle, nodes: []base.Handle) -> Er
 assign_slottables_for_tree :: proc(d: ^Document, root: base.Handle) {
 	info := shadow_info(d, root)
 	if info == nil { return }
-	host := info_host(d, root)
+	host      := info_host(d, root)
 	old_slots := collections.array_make(base.Handle, info.slots.count, context.temp_allocator)
 	if info.slots_valid { collections.append_slice(&old_slots, collections.to_slice(&info.slots)) } else { for _me0 in d.assigned.entries { if _me0.state != .Occupied do continue; s := _me0.key; if containing_root_was(d, s, root) { collections.append(&old_slots, s) } } }
 	slots := shadow_slots(d, root)
-	info = shadow_info(d, root)
+	info   = shadow_info(d, root)
 	// the new assigned nodes of each slot
 	fresh := collections.map_make(base.Handle, collections.Array(base.Handle), len(slots), context.temp_allocator)
-	hn := get(d, host)
+	hn    := get(d, host)
 	if hn != nil && len(slots) > 0 {
 		if info.slot_assignment == .Named {
 			for c := hn.first_child; c != base.NIL_HANDLE; c = get(d, c).next {
 				cn := get(d, c)
 				if cn.kind != .Element && cn.kind != .Text { continue }
 				name := slottable_name(cn)
+
 				for s in slots {
 					if slot_name(get(d, s)) != name { continue }
 					l := (collections.get(&fresh, s) or_else {})
@@ -336,6 +363,7 @@ assign_slottables_for_tree :: proc(d: ^Document, root: base.Handle) {
 			for s in slots {
 				ml, ok := collections.get(&d.manual_nodes, s)
 				if !ok { continue }
+
 				for x in collections.to_slice(&ml) {
 					xn := get(d, x)
 					if xn == nil || xn.parent != host { continue }
@@ -349,34 +377,43 @@ assign_slottables_for_tree :: proc(d: ^Document, root: base.Handle) {
 	}
 	// compare and apply: slots that were (old list) and slots that are
 	apply_slot :: proc(d: ^Document, s: base.Handle, now: []base.Handle) {
-		old := assigned_nodes_raw(d, s)
+		old  := assigned_nodes_raw(d, s)
 		same := len(old) == len(now)
 		if same { for x, i in old { if x != now[i] { same = false; break } } }
 		if same { return }
+
 		// readers of the journal learn which nodes left their place in the flat tree (and the slot's fallback
 		// children, when it gets its first assigned nodes)
 		for x in old {
 			kept := false
+
 			for y in now { if y == x { kept = true; break } }
+
 			if !kept && get(d, x) != nil { journal_record(d, .Reslot, x, s) }
 		}
+
 		if len(old) == 0 && len(now) > 0 {
 			for c := get(d, s).first_child; c != base.NIL_HANDLE; c = get(d, c).next { journal_record(d, .Reslot, c, s) }
 		}
+
 		for x in old { if xn := get(d, x); xn != nil && xn.slot == s { xn.slot = base.NIL_HANDLE; xn.slot_pos = 0 } }
+
 		if l, ok := collections.get(&d.assigned, s); ok { collections.destroy(&l); collections.remove(&d.assigned, s) }
 		if len(now) > 0 {
 			l := collections.array_make(base.Handle, len(now), context.allocator)
+
 			for x, i in now {
 				collections.append(&l, x)
 				xn := get(d, x)
 				xn.slot, xn.slot_pos = s, u32(i)
 			}
+
 			collections.set(&d.assigned, s, l)
 		}
 		touch(d)
 		d.tree_version += 1
 		journal_record(d, .Reslot, s, base.NIL_HANDLE)
+
 		// the slots `s` is assigned through: their flattened assigned nodes changed too (:has-slotted)
 		for t, hops := get(d, s).slot, 0; t != base.NIL_HANDLE && hops < SLOT_CHAIN_MAX_HOPS; hops += 1 {
 			journal_record(d, .Reslot, t, base.NIL_HANDLE)
@@ -384,13 +421,18 @@ assign_slottables_for_tree :: proc(d: ^Document, root: base.Handle) {
 			if tn == nil { break }
 			t = tn.slot
 		}
+
 		if d.slot_changed != nil { d.slot_changed(d.slot_user, d, s) }
 	}
+
 	for s in collections.to_slice(&old_slots) {
 		in_new := false
+
 		for t in slots { if t == s { in_new = true; break } }
+
 		if !in_new && get(d, s) != nil { apply_slot(d, s, nil) }
 	}
+
 	for s in slots {
 		l := (collections.get(&fresh, s) or_else {})
 		apply_slot(d, s, collections.to_slice(&l))
@@ -400,7 +442,7 @@ assign_slottables_for_tree :: proc(d: ^Document, root: base.Handle) {
 @(private = "file")
 info_host :: proc(d: ^Document, root: base.Handle) -> base.Handle {
 	n := get(d, root)
-	return n != nil ? n.shadow : base.NIL_HANDLE
+	return n != nil ?n.shadow: base.NIL_HANDLE
 }
 
 // Without a valid slot cache: whether slot `s` with assigned nodes belongs to the host of `root` (its assigned nodes
@@ -416,9 +458,11 @@ containing_root_was :: proc(d: ^Document, s: base.Handle, root: base.Handle) -> 
 @(private = "file")
 subtree_has_slot :: proc(d: ^Document, h: base.Handle) -> bool {
 	if is_slot(get(d, h)) { return true }
+
 	for cur := next_in_tree(d, h, h); cur != base.NIL_HANDLE; cur = next_in_tree(d, cur, h) {
 		if is_slot(get(d, cur)) { return true }
 	}
+
 	return false
 }
 
@@ -435,7 +479,7 @@ shadow_inserted :: proc(d: ^Document, child, parent: base.Handle) {
 		assign_slottables_for_tree(d, root)
 	}
 	if pn = get(d, parent); pn != nil && is_slot(pn) && len(assigned_nodes_raw(d, parent)) == 0 && d.slot_changed != nil {
-		d.slot_changed(d.slot_user, d, parent)   // its fallback content changed
+		d.slot_changed(d.slot_user, d, parent) // its fallback content changed
 	}
 }
 
@@ -455,13 +499,17 @@ shadow_removed :: proc(d: ^Document, h, old_parent: base.Handle) {
 			collections.append_slice(&keep, collections.to_slice(&info.slots))
 			info.slots_valid = false
 			fresh := shadow_slots(d, root)
+
 			for s in collections.to_slice(&keep) {
 				gone := true
+
 				for t in fresh { if t == s { gone = false; break } }
+
 				if gone && len(assigned_nodes_raw(d, s)) > 0 {
 					for x in assigned_nodes_raw(d, s) {
 						if xn := get(d, x); xn != nil && xn.slot == s { xn.slot = base.NIL_HANDLE; journal_record(d, .Reslot, x, s) }
 					}
+
 					l := (collections.get(&d.assigned, s) or_else {})
 					collections.destroy(&l)
 					collections.remove(&d.assigned, s)
@@ -511,13 +559,20 @@ shadow_forget_node :: proc(d: ^Document, h: base.Handle, n: ^Node) {
 @(private)
 shadow_free_all :: proc(d: ^Document) {
 	for _me0 in d.shadow_roots.entries { if _me0.state != .Occupied do continue; info := _me0.value; collections.destroy(&info.slots) }
+
 	collections.destroy(&d.shadow_roots)
+
 	for _me1 in d.assigned.entries { if _me1.state != .Occupied do continue; l := _me1.value; collections.destroy(&l) }
+
 	collections.destroy(&d.assigned)
+
 	for _me2 in d.manual_nodes.entries { if _me2.state != .Occupied do continue; l := _me2.value; collections.destroy(&l) }
+
 	collections.destroy(&d.manual_nodes)
 	collections.destroy(&d.manual_slot)
+
 	for _me3 in d.custom_states.entries { if _me3.state != .Occupied do continue; l := _me3.value; for s in collections.to_slice(&l) { memory.free(s, context.allocator) }; collections.destroy(&l) }
+
 	collections.destroy(&d.custom_states)
 	collections.destroy(&d.ce_custom)
 }
@@ -560,7 +615,7 @@ flat_next :: proc(d: ^Document, h: base.Handle) -> base.Handle {
 	if n.slot != base.NIL_HANDLE {
 		l := (collections.get(&d.assigned, n.slot) or_else {})
 		i := int(n.slot_pos) + 1
-		return i < l.count ? l.data[i] : base.NIL_HANDLE
+		return i < l.count ?l.data[i]: base.NIL_HANDLE
 	}
 	return n.next
 }
@@ -585,9 +640,9 @@ flat_parent :: proc(d: ^Document, h: base.Handle) -> base.Handle {
 	if p == nil { return base.NIL_HANDLE }
 	if .Is_Shadow in p.flags { return p.shadow }
 	if p.kind == .Element {
-		if p.shadow != base.NIL_HANDLE { return base.NIL_HANDLE }   // a host's child no slot takes
+		if p.shadow != base.NIL_HANDLE { return base.NIL_HANDLE } // a host's child no slot takes
 		if d.assigned.count > 0 && len(p.name) == 4 && p.name == "slot" {
-			if l, ok := collections.get(&d.assigned, n.parent); ok && l.count > 0 { return base.NIL_HANDLE }   // fallback not used
+			if l, ok := collections.get(&d.assigned, n.parent); ok && l.count > 0 { return base.NIL_HANDLE } // fallback not used
 		}
 	}
 	return n.parent
@@ -598,15 +653,18 @@ in_flat_tree :: proc(d: ^Document, h: base.Handle) -> bool {
 	for cur := h; cur != base.NIL_HANDLE; cur = flat_parent(d, cur) {
 		if cur == d.root { return true }
 	}
+
 	return false
 }
 
 // `a` is a flat-tree inclusive ancestor of `b` (:hover, :focus-within).
 flat_ancestor_or_self :: proc(d: ^Document, a, b: base.Handle) -> bool {
 	if d.shadow_roots.count == 0 { return is_ancestor_or_self(d, a, b) }
+
 	for cur := b; cur != base.NIL_HANDLE; cur = flat_parent(d, cur) {
 		if cur == a { return true }
 	}
+
 	return false
 }
 
@@ -617,6 +675,7 @@ next_shadow_including :: proc(d: ^Document, cur, root: base.Handle) -> base.Hand
 	if n == nil { return base.NIL_HANDLE }
 	if n.kind == .Element && n.shadow != base.NIL_HANDLE { return n.shadow }
 	if n.first_child != base.NIL_HANDLE { return n.first_child }
+
 	for c := cur; c != base.NIL_HANDLE && c != root; {
 		cn := get(d, c)
 		if cn == nil { return base.NIL_HANDLE }
@@ -630,17 +689,21 @@ next_shadow_including :: proc(d: ^Document, cur, root: base.Handle) -> base.Hand
 		if cn.next != base.NIL_HANDLE { return cn.next }
 		c = cn.parent
 	}
+
 	return base.NIL_HANDLE
 }
 
 // The id of an element of tree `root` (a shadow root): ShadowRoot.getElementById.
 find_by_id_in_shadow :: proc(d: ^Document, root: base.Handle, id: string) -> base.Handle {
 	if id == "" { return base.NIL_HANDLE }
+
 	for cur := next_in_tree(d, root, root); cur != base.NIL_HANDLE; cur = next_in_tree(d, cur, root) {
 		n := get(d, cur)
 		if n.kind != .Element { continue }
+
 		for a in n.attrs { if a.name == "id" && a.ns == ATTR_NS_NONE { if a.value == id { return cur }; break } }
 	}
+
 	return base.NIL_HANDLE
 }
 
@@ -650,6 +713,7 @@ part_names :: proc(n: ^Node) -> []string {
 		if a.name != "part" || a.ns != ATTR_NS_NONE { continue }
 		return (strings.fields(a.value, context.temp_allocator) or_else nil)
 	}
+
 	return nil
 }
 
@@ -662,7 +726,9 @@ CUSTOM_STATE_ATTRIBUTE :: ":state"
 custom_state_has :: proc(d: ^Document, h: base.Handle, name: string) -> bool {
 	l, ok := collections.get(&d.custom_states, h)
 	if !ok { return false }
+
 	for s in collections.to_slice(&l) { if s == name { return true } }
+
 	return false
 }
 
@@ -676,7 +742,9 @@ custom_state_set :: proc(d: ^Document, h: base.Handle, name: string, on: bool) -
 		collections.set(&d.custom_states, h, l)
 	} else {
 		l := (collections.get(&d.custom_states, h) or_else {})
+
 		for s, i in collections.to_slice(&l) { if s == name { memory.free(s, context.allocator); collections.ordered_remove(&l, i); break } }
+
 		if l.count == 0 { collections.destroy(&l); collections.remove(&d.custom_states, h) } else { collections.set(&d.custom_states, h, l) }
 	}
 	touch(d)
@@ -690,6 +758,7 @@ custom_states :: proc(d: ^Document, h: base.Handle) -> []string {
 	if l, ok := collections.get(&d.custom_states, h); ok { return collections.to_slice(&l) }
 	return nil
 }
+
 // Custom element state as CSS sees it (:defined): the elements whose definition ran (HTML "custom"). The embedder
 // keeps the full state; it reports this part, which is journaled like a custom state change.
 custom_element_set_defined :: proc(d: ^Document, h: base.Handle, custom: bool) {

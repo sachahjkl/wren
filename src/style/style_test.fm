@@ -46,13 +46,14 @@ near :: proc(a, b: f32, eps: f32 = 0.01) -> bool { return math.absolute(a - b) <
 
 @(private = "file")
 same_color :: proc(a, b: css.Color, eps: f32 = 0.01) -> bool {
-	for i in 0 ..< 4 { if math.absolute(a[i] - b[i]) > eps { return false } }
+	for i in 0..<4 { if math.absolute(a[i] - b[i]) > eps { return false } }
+
 	return true
 }
 
-RED :: css.Color{1, 0, 0, 1}
-BLUE :: css.Color{0, 0, 1, 1}
-GREEN :: css.Color{0, 0.5, 0, 1}
+RED :: css.Color {1, 0, 0, 1}
+BLUE :: css.Color {0, 0, 1, 1}
+GREEN :: css.Color {0, 0.5, 0, 1}
 
 @(test)
 cascade_specificity_order_important :: proc(t: ^testing.T) {
@@ -114,7 +115,7 @@ browser_defaults :: proc(t: ^testing.T) {
 	testing.expect_value(t, at(f, "ul").list_style_type, List_Style_Type.Disc)
 	testing.expect(t, near(at(f, "ul").padding[.Left].v, 40))
 	testing.expect_value(t, at(f, "b").font_weight, u16(700))
-	testing.expect(t, same_color(at(f, "a").color, css.Color{0, 0, 0.933, 1}), "links are blue")
+	testing.expect(t, same_color(at(f, "a").color, css.Color {0, 0, 0.933, 1}), "links are blue")
 	testing.expect(t, .Underline in at(f, "a").text_decoration)
 	testing.expect(t, same_color(at(f, "na").color, at(f, "p").color), "an anchor without href is not a link")
 	testing.expect_value(t, at(f, "s").display, Display.None)
@@ -147,11 +148,12 @@ monospace_and_keyword_sizes :: proc(t: ^testing.T) {
 <div style="font-size:small"><span id=k6 style="font-size:larger">a</span><span id=k7 style="font-size:smaller">a</span><code id=k8 style="font-size:larger">a</code></div>
 <div style="font-size:larger"><code id=k9>a</code></div>`)
 	defer fixture_unload(f)
-	want := [24]struct { id: string, px: f32 }{
+	want := [24]struct { id: string, px: f32 } {
 		{"c1", 13}, {"c2", 14}, {"c3", 15.6}, {"c5", 16}, {"c7", 12}, {"c8", 16}, {"c9", 13}, {"c10", 16}, {"c12", 16},
 		{"c13", 20}, {"c14", 11.7}, {"c15", 26}, {"c16", 15.84375}, {"c17", 26}, {"c18", 16},
 		{"k1", 9}, {"k2", 13}, {"k3", 18}, {"k4", 24}, {"k5", 20}, {"k6", 15.6}, {"k7", 13 / 1.2}, {"k8", 12.675}, {"k9", 15.6},
 	}
+
 	for w in want {
 		got := at(f, w.id).font_size
 		testing.expectf(t, math.absolute(got - w.px) < 0.01, "{}: {} px, want {}", w.id, got, w.px)
@@ -260,7 +262,7 @@ custom_properties :: proc(t: ^testing.T) {
 	b := at(f, "b")
 	testing.expect(t, same_color(b.color, RED), "fallback")
 	testing.expect(t, near(b.margin[.Top].v, 8), "fallback that is itself a var()")
-	testing.expect(t, same_color(at(f, "c").color, css.Color{0, 0, 0, 1}), "a missing variable without fallback: unset, so the inherited color")
+	testing.expect(t, same_color(at(f, "c").color, css.Color {0, 0, 0, 1}), "a missing variable without fallback: unset, so the inherited color")
 	testing.expect(t, same_color(at(f, "d").color, GREEN), "a cycle is invalid, so the fallback is used")
 	testing.expect(t, near(at(f, "e").margin[.Top].v, 1))
 	testing.expect(t, near(at(f, "inner").margin[.Top].v, 1), "custom properties inherit")
@@ -274,7 +276,9 @@ var_expansion_is_bounded :: proc(t: ^testing.T) {
 	// each level doubles the size of the previous one: 2^40 without a limit
 	sb := strings.builder_make(0, context.temp_allocator)
 	strings.builder_write_string(&sb, "<style>:root { --v0: aaaaaaaaaaaaaaaa; ")
-	for i in 1 ..= 40 { fmt.write(&sb, "--v{}: var(--v{}) var(--v{}); ", i, i - 1, i - 1) }
+
+	for i in 1..=40 { fmt.write(&sb, "--v{}: var(--v{}) var(--v{}); ", i, i - 1, i - 1) }
+
 	strings.builder_write_string(&sb, "} #a { font-family: var(--v40); color: green }</style><div id=a></div>")
 	f := fixture_load(strings.to_string(&sb))
 	defer fixture_unload(f)
@@ -287,9 +291,13 @@ var_expansion_is_bounded :: proc(t: ^testing.T) {
 var_substitution_memory_is_per_element :: proc(t: ^testing.T) {
 	sb := strings.builder_make(0, context.temp_allocator)
 	strings.builder_write_string(&sb, "<style>:root { --a: ")
-	for _ in 0 ..< 2_000 { strings.builder_write_string(&sb, "a b ") }
+
+	for _ in 0..<2_000 { strings.builder_write_string(&sb, "a b ") }
+
 	strings.builder_write_string(&sb, "; --c: green } * { color: var(--a); margin: var(--a); background-color: var(--c) }</style><body>")
-	for _ in 0 ..< 200 { strings.builder_write_string(&sb, "<div class=d></div>") }
+
+	for _ in 0..<200 { strings.builder_write_string(&sb, "<div class=d></div>") }
+
 	strings.builder_write_string(&sb, "<p id=p></p></body>")
 	f := fixture_load(strings.to_string(&sb))
 	defer fixture_unload(f)
@@ -362,7 +370,7 @@ selector_matching :: proc(t: ^testing.T) {
 	testing.expect(t, near(m(f, "dis").margin[.Top].v, 22) && near(m(f, "chk").margin[.Top].v, 23))
 	testing.expect(t, near(m(f, "p2").margin[.Top].v, 24), ":empty")
 	testing.expect(t, near(m(f, "fr").margin[.Top].v, 26), ":lang(fr)")
-	testing.expect(t, near(m(f, "only").margin[.Top].v, 27) , ":only-child")
+	testing.expect(t, near(m(f, "only").margin[.Top].v, 27), ":only-child")
 	testing.expect(t, near(m(f, "sp").margin[.Top].v, 28), ":first-of-type")
 	testing.expect(t, near(m(f, "sp2").margin[.Top].v, 0))
 	root := style_of(f.st, dom.find_first_by_tag(f.doc, "html"))
@@ -378,14 +386,14 @@ dynamic_state :: proc(t: ^testing.T) {
 	defer fixture_unload(f)
 	a_h := dom.find_by_id(f.doc, "a")
 	testing.expect(t, !same_color(at(f, "a").color, RED))
-	restyle(f, State{hover = a_h})
+	restyle(f, State {hover = a_h})
 	testing.expect(t, same_color(at(f, "a").color, RED), ":hover on the element")
 	testing.expect(t, near(at(f, "d").margin[.Top].v, 5), ":hover also applies to ancestors")
-	restyle(f, State{focus = a_h})
+	restyle(f, State {focus = a_h})
 	testing.expect(t, same_color(at(f, "a").color, BLUE) && near(at(f, "d").margin[.Left].v, 6), ":focus and :focus-within")
-	restyle(f, State{target_id = "frag"})
+	restyle(f, State {target_id = "frag"})
 	testing.expect(t, near(at(f, "frag").margin[.Top].v, 7), ":target")
-	restyle(f, State{active = dom.find_by_id(f.doc, "btn")})
+	restyle(f, State {active = dom.find_by_id(f.doc, "btn")})
 	testing.expect(t, near(at(f, "btn").margin[.Top].v, 8), ":active")
 }
 
@@ -400,7 +408,7 @@ fullscreen_state :: proc(t: ^testing.T) {
 	testing.expect(t, near(at(f, "v").padding[.Left].v, 0) && near(at(f, "in").margin[.Top].v, 0), "no fullscreen element")
 	testing.expect(t, near(at(f, "w").margin[.Top].v, 6), ":not(:fullscreen)")
 	v := dom.find_by_id(f.doc, "v")
-	restyle(f, State{fullscreen = v})
+	restyle(f, State {fullscreen = v})
 	testing.expect(t, near(at(f, "v").padding[.Left].v, 3), ":fullscreen matches the element")
 	testing.expect(t, near(at(f, "v").padding[.Bottom].v, 7), ":-webkit-full-screen alone matches the element")
 	testing.expect(t, near(at(f, "v").padding[.Right].v, 4), ":-webkit-full-screen matches the element")
@@ -408,9 +416,9 @@ fullscreen_state :: proc(t: ^testing.T) {
 	testing.expect(t, at(f, "in").position == .Static, "... for the fullscreen element only")
 	testing.expect(t, near(at(f, "in").margin[.Top].v, 5), "a rule through :fullscreen reaches its child")
 	testing.expect(t, near(at(f, "w").margin[.Top].v, 6), "the other element is not fullscreen")
-	restyle(f, State{fullscreen = dom.find_by_id(f.doc, "w")})
+	restyle(f, State {fullscreen = dom.find_by_id(f.doc, "w")})
 	testing.expect(t, near(at(f, "v").padding[.Left].v, 0) && near(at(f, "in").margin[.Top].v, 0) && near(at(f, "w").margin[.Top].v, 0), "another element: the old one is restyled, :not(:fullscreen) stops")
-	restyle(f, State{})
+	restyle(f, State {})
 	testing.expect(t, near(at(f, "v").padding[.Left].v, 0) && near(at(f, "w").margin[.Top].v, 6), "leaving restores the styles")
 }
 
@@ -424,12 +432,12 @@ fullscreen_top_layer_frees_the_ancestors :: proc(t: ^testing.T) {
 	defer fixture_unload(f)
 	a, b := at(f, "a"), at(f, "b")
 	testing.expect(t, len(a.transform) == 1 && !a.z_auto && near(a.opacity, 0.5) && len(a.filter) == 1, "before: the ancestors make stacking contexts and containing blocks")
-	restyle(f, State{fullscreen = dom.find_by_id(f.doc, "v")})
+	restyle(f, State {fullscreen = dom.find_by_id(f.doc, "v")})
 	a, b = at(f, "a"), at(f, "b")
 	testing.expect(t, a.transform == nil && a.z_auto && near(a.opacity, 1) && a.filter == nil && a.contain == {} && a.will_change == nil, "in full screen: no transform, stacking context, opacity, filter or containment above it")
 	testing.expect(t, b.perspective == 0 && b.clip_path == nil, "... at any depth")
 	testing.expect(t, len(at(f, "o").transform) == 1 && near(at(f, "o").opacity, 0.5), "an element that is not above it keeps its style")
-	restyle(f, State{})
+	restyle(f, State {})
 	a = at(f, "a")
 	testing.expect(t, len(a.transform) == 1 && !a.z_auto && near(a.opacity, 0.5), "leaving gives them their style back")
 }
@@ -473,7 +481,7 @@ media_and_supports :: proc(t: ^testing.T) {
 	testing.expect(t, near(at(f, "e").margin[.Top].v, 0))
 	testing.expect(t, near(at(f, "f").margin[.Top].v, 0), "print rules do not apply on screen")
 
-	env := f.eng.env
+	env      := f.eng.env
 	env.width = 600
 	env.prefers_dark = true
 	testing.expect(t, engine_set_environment(f.eng, env))
@@ -518,7 +526,7 @@ media_flip_restyles_what_its_rules_reach :: proc(t: ^testing.T) {
 	testing.expect(t, !e.dirty && !e.restyle_needed && e.gates_pending, "a breakpoint is crossed: no rebuild, no full pass")
 	changed, ok := restyle_media(e, f.doc, f.st)
 	testing.expect(t, ok && changed && !e.gates_pending)
-	testing.expect_value(t, e.last_restyle.marked, 7)   // a, d, p and its child (font-size is inherited), e, n, s
+	testing.expect_value(t, e.last_restyle.marked, 7) // a, d, p and its child (font-size is inherited), e, n, s
 	testing.expect(t, near(at(f, "a").margin[.Top].v, 1) && near(at(f, "d").margin[.Top].v, 1), "the elements of .w")
 	testing.expect(t, at(f, "e").display != .None && near(at(f, "s").margin[.Left].v, 4), "display and a rule that comes in")
 	testing.expect(t, near(at(f, "c").margin[.Left].v, 32), "a child whose em follows the font size of its parent")
@@ -560,7 +568,7 @@ media_blocks_that_stay_a_rebuild :: proc(t: ^testing.T) {
 	f := fixture_load(`<style>@media (min-width: 900px) { @keyframes k { to { opacity: 0 } } #a { margin-top: 2px } }</style><div id=a></div>`)
 	defer fixture_unload(f)
 	testing.expect(t, f.eng.gates.count == 0, "a block with @keyframes is not gated")
-	env := f.eng.env
+	env      := f.eng.env
 	env.width = 700
 	engine_set_environment(f.eng, env)
 	testing.expect(t, f.eng.dirty && !f.eng.gates_pending)
@@ -571,7 +579,7 @@ media_blocks_that_stay_a_rebuild :: proc(t: ^testing.T) {
 	defer fixture_unload(g)
 	settings_destroy(&s)
 	testing.expect(t, g.eng.gates.count == 0)
-	env = g.eng.env
+	env       = g.eng.env
 	env.width = 700
 	engine_set_environment(g.eng, env)
 	testing.expect(t, g.eng.dirty && g.eng.restyle_needed, "style.media_queries.partial off: as before")
@@ -583,7 +591,7 @@ media_lists_of_sheets :: proc(t: ^testing.T) {
 	f := fixture_load(`<style media="(max-width: 500px)">#a { margin-top: 3px }</style><div id=a></div>`)
 	defer fixture_unload(f)
 	testing.expect(t, near(at(f, "a").margin[.Top].v, 0))
-	env := f.eng.env
+	env      := f.eng.env
 	env.width = 900
 	engine_set_environment(f.eng, env)
 	testing.expect(t, !f.eng.dirty, "still wider than 500px")
@@ -608,7 +616,7 @@ link_sheet_media_attribute :: proc(t: ^testing.T) {
 	testing.expect(t, f.eng.dirty)
 	restyle(f)
 	testing.expect(t, near(at(f, "a").margin[.Top].v, 3), "the same sheet, now for all media")
-	testing.expect_value(t, f.eng.sheets.count, 2)   // (the UA sheet and the link's: not loaded again)
+	testing.expect_value(t, f.eng.sheets.count, 2) // (the UA sheet and the link's: not loaded again)
 	dom.remove_attribute(f.doc, l, "media")
 	sync_document_sheets(f.eng, f.doc, "about:test")
 	restyle(f)
@@ -661,9 +669,9 @@ invalid_values_are_ignored :: proc(t: ^testing.T) {
 @(test)
 settings_change_behaviour :: proc(t: ^testing.T) {
 	s := settings_default()
-	s.author_colors = false
+	s.author_colors     = false
 	s.default_font_size = 20
-	s.body_margin = 0
+	s.body_margin       = 0
 	f := fixture_load(`<style>div { color: red; background: blue; font-size: 2em }</style><div id=a>x</div>`, {set = &s})
 	settings_destroy(&s)
 	defer fixture_unload(f)
@@ -684,11 +692,13 @@ settings_change_behaviour :: proc(t: ^testing.T) {
 hostile_stylesheets :: proc(t: ^testing.T) {
 	sb := strings.builder_make(0, context.temp_allocator)
 	strings.builder_write_string(&sb, "<style>")
-	for i in 0 ..< 50_000 { fmt.write(&sb, ".c{} {{ color: red }} ", i) }
+
+	for i in 0..<50_000 { fmt.write(&sb, ".c{} {{ color: red }} ", i) }
+
 	strings.builder_write_string(&sb, "div div div div div div div div div div div div div div div div div div div div div div div div div div div div div div div div div div div div { color: blue } ")
 	strings.builder_write_string(&sb, "#a { margin-top: 3px }</style><div id=a class=c777></div>")
 	s := settings_default()
-	s.max_rules_total = 1000
+	s.max_rules_total        = 1000
 	s.max_selector_compounds = 8
 	f := fixture_load(strings.to_string(&sb), {set = &s})
 	settings_destroy(&s)
@@ -733,37 +743,44 @@ partial_restyle_matches_a_full_pass :: proc(t: ^testing.T) {
 	<div class=tint id=ti1>tint <u id=u2>u</u></div>
 	<button id=bt1>b</button><span id=frag>f</span>`)
 	defer fixture_unload(f)
-	ids := []string{"c1", "t1", "p1", "b1", "n1", "u1", "l1", "l2", "l3", "d1", "i1", "a1", "x1", "bx1", "p2", "i2", "ti1", "u2", "bt1", "frag"}
+	ids    := []string {"c1", "t1", "p1", "b1", "n1", "u1", "l1", "l2", "l3", "d1", "i1", "a1", "x1", "bx1", "p2", "i2", "ti1", "u2", "bt1", "frag"}
 	states := collections.array_make(State, 0, context.temp_allocator)
-	collections.array_append(&states, State{})
-	for id in ids { collections.array_append(&states, State{hover = dom.find_by_id(f.doc, id)}) }
-	for id in ids { collections.array_append(&states, State{focus = dom.find_by_id(f.doc, id)}) }
-	collections.append_slice(&states, []State{State{active = dom.find_by_id(f.doc, "bt1")}, State{target_id = "frag"}, State{hover = dom.find_by_id(f.doc, "l2"), target_id = "frag"}, State{}})
+	collections.array_append(&states, State {})
+
+	for id in ids { collections.array_append(&states, State { hover = dom.find_by_id(f.doc, id) }) }
+
+	for id in ids { collections.array_append(&states, State { focus = dom.find_by_id(f.doc, id) }) }
+
+	collections.append_slice(&states, []State {State {active = dom.find_by_id(f.doc, "bt1")}, State {target_id = "frag"}, State {hover = dom.find_by_id(f.doc, "l2"), target_id = "frag"}, State {}})
 	reference_failures := 0
+
 	for st in collections.array_to_slice(&states) {
 		changed, ok := restyle_state(f.eng, f.doc, f.st, st)
 		testing.expect(t, ok)
-		_ = changed
+		_      = changed
 		fresh := compute_styles(f.eng, f.doc, st)
+
 		for id in ids {
 			h := dom.find_by_id(f.doc, id)
 			if !computed_equal(style_of(f.st, h), style_of(fresh, h)) { reference_failures += 1; testing.expectf(t, false, "state {}: element {} differs from a full pass", "<State>", id) }
 		}
+
 		styled_destroy(fresh)
 	}
+
 	testing.expect_value(t, reference_failures, 0)
 
 	// a state nobody's rules depend on costs nothing
 	g := fixture_load(`<style>p { color: red }</style><p id=a>a</p>`)
 	defer fixture_unload(g)
-	changed, ok := restyle_state(g.eng, g.doc, g.st, State{hover = dom.find_by_id(g.doc, "a")})
+	changed, ok := restyle_state(g.eng, g.doc, g.st, State {hover = dom.find_by_id(g.doc, "a")})
 	testing.expect(t, ok && !changed)
 
 	// a hover that only toggles a rule on one element restyles that element alone
 	h := fixture_load(`<style>.k:hover { color: red }</style><p id=a class=k>a</p><p id=b>b</p>`)
 	defer fixture_unload(h)
-	before_b := style_of(h.st, dom.find_by_id(h.doc, "b"))
-	changed, ok = restyle_state(h.eng, h.doc, h.st, State{hover = dom.find_by_id(h.doc, "a")})
+	before_b   := style_of(h.st, dom.find_by_id(h.doc, "b"))
+	changed, ok = restyle_state(h.eng, h.doc, h.st, State {hover = dom.find_by_id(h.doc, "a")})
 	testing.expect(t, ok && changed)
 	testing.expect(t, style_of(h.st, dom.find_by_id(h.doc, "b")) == before_b, "unrelated elements keep their computed style")
 }
@@ -787,25 +804,32 @@ restyle_state_has :: proc(t: ^testing.T) {
 	<div class=wrap id=w1><i id=i1>i</i><span id=s1>s</span></div>
 	<div class=hov id=h1><b id=hb1>x</b></div><div class=other id=o1><b id=ob1>y</b></div>`)
 	defer fixture_unload(f)
-	ids := []string{"c1", "p1", "a1", "c2", "a2", "b2", "l1", "l2", "l3", "r1", "ce1", "lb1", "w1", "i1", "s1", "h1", "hb1", "o1", "ob1"}
+	ids    := []string {"c1", "p1", "a1", "c2", "a2", "b2", "l1", "l2", "l3", "r1", "ce1", "lb1", "w1", "i1", "s1", "h1", "hb1", "o1", "ob1"}
 	states := collections.array_make(State, 0, context.temp_allocator)
-	collections.array_append(&states, State{})
-	for id in ids { collections.array_append(&states, State{hover = dom.find_by_id(f.doc, id)}) }
-	for id in ids { collections.array_append(&states, State{focus = dom.find_by_id(f.doc, id)}) }
-	collections.append_slice(&states, []State{State{hover = dom.find_by_id(f.doc, "a1")}, State{hover = dom.find_by_id(f.doc, "p1")}, State{hover = dom.find_by_id(f.doc, "l3")}, State{}})
+	collections.array_append(&states, State {})
+
+	for id in ids { collections.array_append(&states, State { hover = dom.find_by_id(f.doc, id) }) }
+
+	for id in ids { collections.array_append(&states, State { focus = dom.find_by_id(f.doc, id) }) }
+
+	collections.append_slice(&states, []State {State {hover = dom.find_by_id(f.doc, "a1")}, State {hover = dom.find_by_id(f.doc, "p1")}, State {hover = dom.find_by_id(f.doc, "l3")}, State {}})
+
 	for st in collections.array_to_slice(&states) {
 		_, ok := restyle_state(f.eng, f.doc, f.st, st)
 		testing.expectf(t, ok, "state {}: scoped", "<State>")
 		fresh := compute_styles(f.eng, f.doc, st)
+
 		for id in ids {
 			h := dom.find_by_id(f.doc, id)
 			testing.expectf(t, computed_equal(style_of(f.st, h), style_of(fresh, h)), "state {}: element {} differs from a full pass", "<State>", id)
 		}
+
 		styled_destroy(fresh)
 	}
+
 	// :is() with a state in it names what it says: a hover elsewhere does not restyle the subtrees it would reach
 	before := style_of(f.st, dom.find_by_id(f.doc, "ob1"))
-	_, ok := restyle_state(f.eng, f.doc, f.st, State{hover = dom.find_by_id(f.doc, "hb1")})
+	_, ok  := restyle_state(f.eng, f.doc, f.st, State {hover = dom.find_by_id(f.doc, "hb1")})
 	testing.expect(t, ok)
 	testing.expect(t, style_of(f.st, dom.find_by_id(f.doc, "ob1")) == before, "an unrelated element keeps its computed style")
 }
@@ -817,15 +841,17 @@ restyle_state_root_font :: proc(t: ^testing.T) {
 	f := fixture_load(`<style>html:hover { font-size: 20px } html:focus-within { line-height: 40px } p { width: 1rem; height: 1rlh }</style><p id=p tabindex=0>x</p>`)
 	defer fixture_unload(f)
 	html := dom.find_first_by_tag(f.doc, "html")
-	for st in ([]State{{hover = html}, {focus = dom.find_by_id(f.doc, "p")}}) {
+
+	for st in ([]State { { hover = html }, { focus = dom.find_by_id(f.doc, "p") } }) {
 		if _, ok := restyle_state(f.eng, f.doc, f.st, st); ok {
 			testing.expect_value(t, verify_styles(f.eng, f.doc, f.st, context.temp_allocator), "")
 		} else {
 			restyle(f, st)
 		}
-		testing.expect(t, at(f, "p").width.v == (st.hover != {} ? 20 : 16), "rem follows the root")
+		testing.expect(t, at(f, "p").width.v == (st.hover != {}?20: 16), "rem follows the root")
 	}
 }
+
 // overflow-x: clip alone does not make a scroll container (CSS Overflow 3 §3.1: visible / clip pair up).
 @(test)
 overflow_clip_pairs :: proc(t: ^testing.T) {
@@ -836,6 +862,7 @@ overflow_clip_pairs :: proc(t: ^testing.T) {
 	testing.expect(t, at(f, "c").overflow_x == .Hidden && at(f, "c").overflow_y == .Auto)
 	testing.expect(t, at(f, "d").overflow_x == .Visible && at(f, "d").overflow_y == .Clip)
 }
+
 // @import of a sheet's own URL is a cycle: refused when it arrives; and loads are bounded per document
 // (style.max_imports) whatever the fan-out.
 @(test)
@@ -848,33 +875,40 @@ imports_are_bounded :: proc(t: ^testing.T) {
 	text := `@import "self.css"; @import "self.css"; @import "self.css"; @import "self.css"; @import "self.css"; @import "other.css"; p { color: red }`
 	engine_add_sheet(e, text, base.NIL_HANDLE, "", "http://a/self.css", from_link = true)
 	loads := 0
-	for _ in 0 ..< 20 {
+
+	for _ in 0..<20 {
 		pend := engine_take_pending_imports(e)
 		if len(pend) == 0 { break }
+
 		for pi in pend {
 			loads += 1
-			url := pi.url == "self.css" ? "http://a/self.css" : fmt.temp("http://a/other{}.css", loads)
+			url   := pi.url == "self.css" ?"http://a/self.css": fmt.temp("http://a/other{}.css", loads)
 			engine_resolve_import_by_id(e, pi.sheet_id, pi.slot, text, url)
 		}
 	}
+
 	testing.expectf(t, loads <= 50, "{} imports loaded", loads)
 	// the direct self-imports are refused: the sheet itself has no imported child that is itself
 	root := e.sheets.data[e.sheets.count - 1]
+
 	for &slot in collections.array_to_slice(&root.imports) {
 		if slot.rule.url == "self.css" { testing.expect(t, slot.child == nil && slot.failed, "a self import is refused") }
 	}
 }
+
 // counters() on a deep tree lists the innermost style.counters.max_listed instances (each level listed every level
 // above: text quadratic in the depth); a counter list longer than style.counters.max_ops is invalid.
 @(test)
 counters_are_bounded :: proc(t: ^testing.T) {
 	sb := strings.builder_make(0, context.temp_allocator)
 	strings.builder_write_string(&sb, "<style>div { counter-reset: c } div::before { content: counters(c, \".\") }</style>")
-	for _ in 0 ..< 300 { strings.builder_write_string(&sb, "<div>") }
+
+	for _ in 0..<300 { strings.builder_write_string(&sb, "<div>") }
+
 	strings.builder_write_string(&sb, "<div id=deep></div>")
 	s := settings_default()
 	s.counters_max_listed = 50
-	s.counters_max_ops = 3
+	s.counters_max_ops    = 3
 	f := fixture_load(strings.to_string(&sb), {set = &s})
 	defer fixture_unload(f)
 	b := at(f, "deep").before
@@ -885,6 +919,7 @@ counters_are_bounded :: proc(t: ^testing.T) {
 	defer fixture_unload(g)
 	testing.expect(t, len(at(g, "a").counter_reset) == 0 && len(at(g, "b").counter_reset) == 3)
 }
+
 // Nested rules: the implicit `& ` is for the rule's own selectors, not for those inside :not() or :nth-child(of S)
 // (`&:not(:last-child)` matched the last child too); a `&` inside :is() counts as an explicit one.
 @(test)
@@ -897,12 +932,13 @@ nesting_inside_pseudo_classes :: proc(t: ^testing.T) {
 	testing.expectf(t, at(f, "a").margin[.Top].v == 3 && at(f, "b").margin[.Top].v != 3, "1 of .x: {} {}", "<Length>", "<Length>")
 	testing.expect(t, at(f, "d").margin[.Left].v == 4 && at(f, "c").margin[.Left].v == 0, ".z:is(&) is .z.y, not .y .z.y")
 }
+
 // Colors or fonts from pages off: the page's declarations are reverted to the browser's own (headings keep their size,
 // links their color), not dropped to the inherited value.
 @(test)
 author_colors_and_fonts_off_revert :: proc(t: ^testing.T) {
 	s := settings_default()
-	s.author_fonts = false
+	s.author_fonts  = false
 	s.author_colors = false
 	f := fixture_load(`<style>h1 { font-size: 40px; color: red } p { color: red; -webkit-text-fill-color: red }</style><h1 id=h>t</h1><p id=p>x</p>`, {set = &s})
 	settings_destroy(&s)
@@ -913,6 +949,7 @@ author_colors_and_fonts_off_revert :: proc(t: ^testing.T) {
 	testing.expect(t, same_color(at(f, "h").color, at(ref, "h").color) && same_color(at(f, "p").color, at(ref, "p").color), "no page colors")
 	testing.expect(t, at(f, "p").text_fill_color == at(ref, "p").text_fill_color, "-webkit-text-fill-color is a color too")
 }
+
 @(test)
 forced_visited_state :: proc(t: ^testing.T) {
 	f := fixture_load(`<style>
@@ -921,10 +958,10 @@ forced_visited_state :: proc(t: ^testing.T) {
 	defer fixture_unload(f)
 	a_h := dom.find_by_id(f.doc, "a")
 	testing.expect(t, near(at(f, "a").margin[.Top].v, 3) && near(at(f, "b").margin[.Top].v, 3), ":link matches an unvisited link")
-	restyle(f, State{visited = a_h})
+	restyle(f, State {visited = a_h})
 	testing.expect(t, near(at(f, "a").margin[.Top].v, 9) && same_color(at(f, "a").color, RED), ":visited applies to the forced element")
 	testing.expect(t, near(at(f, "b").margin[.Top].v, 3), "the other link stays unvisited")
-	restyle(f, State{})
+	restyle(f, State {})
 	testing.expect(t, near(at(f, "a").margin[.Top].v, 3), "the forced state is dropped by the next state")
 }
 
@@ -940,8 +977,8 @@ placeholder_styles :: proc(t: ^testing.T) {
 	a := at(f, "a").placeholder
 	testing.expect(t, a != nil && near(a.font_size, 11) && same_color(a.color, RED) && near(a.opacity, 0.5), "the author's size, color and opacity")
 	testing.expect(t, a != nil && a.text_align == .Right && a.font_weight == 700, "the author's alignment and weight")
-	GREY := css.Color{0x75 / 255.0, 0x75 / 255.0, 0x75 / 255.0, 1}
-	b := at(f, "b").placeholder
+	GREY := css.Color {0x75 / 255.0, 0x75 / 255.0, 0x75 / 255.0, 1}
+	b    := at(f, "b").placeholder
 	testing.expect(t, b != nil && same_color(b.color, GREY) && near(b.font_size, 20), "the UA's grey, the field's font size")
 	testing.expect(t, at(f, "c").placeholder != nil && same_color(at(f, "c").placeholder.color, GREY), "a textarea's too")
 	testing.expect(t, at(f, "d").placeholder != nil && same_color(at(f, "d").placeholder.color, at(f, "d").color), "color: inherit: the field's")
@@ -976,10 +1013,13 @@ backdrop_styles :: proc(t: ^testing.T) {
 	defer fixture_unload(g)
 	ps: [3]base.Handle
 	ps[0] = dom.get(g.doc, dom.find_by_id(g.doc, "s")).first_child
-	for i in 1 ..< len(ps) { ps[i] = dom.get(g.doc, ps[i - 1]).next }
-	for top in 0 ..< len(ps) {
+
+	for i in 1..<len(ps) { ps[i] = dom.get(g.doc, ps[i - 1]).next }
+
+	for top in 0..<len(ps) {
 		engine_set_top_layer(g.eng, {ps[top]})
 		restyle(g)
+
 		for p, i in ps {
 			testing.expectf(t, (style_of(g.st, p).backdrop != nil) == (i == top), "p {} of 3, the top layer's p {}: a backdrop {}", i, top, style_of(g.st, p).backdrop != nil)
 		}
@@ -1002,9 +1042,9 @@ computed_layout_compact_and_group_sharing :: proc(t: ^testing.T) {
 	defer fixture_unload(f)
 
 	init_decor := (^Decor_Group)(initial_groups[.Decor])
-	init_box := (^Box_Extra_Group)(initial_groups[.Box_Extra])
-	init_flex := (^Flex_Group)(initial_groups[.Flex])
-	init_rare := (^Rare_Group)(initial_groups[.Rare])
+	init_box   := (^Box_Extra_Group)(initial_groups[.Box_Extra])
+	init_flex  := (^Flex_Group)(initial_groups[.Flex])
+	init_rare  := (^Rare_Group)(initial_groups[.Rare])
 
 	plain := at(f, "plain")
 	testing.expect(t, plain.decor_group == init_decor, "plain shares initial Decor_Group")
@@ -1028,4 +1068,3 @@ computed_layout_compact_and_group_sharing :: proc(t: ^testing.T) {
 	testing.expect(t, rare.rare_group != init_rare && near(rare.aspect_ratio, 2) && near(rare.outline_offset, 3))
 	testing.expect(t, rare.decor_group == init_decor && rare.box_extra_group == init_box && rare.flex_group == init_flex)
 }
-

@@ -11,27 +11,27 @@ config :: #import "trame:config"
 #import "std:os"
 
 Settings :: struct {
-	enabled:              bool,
-	sites_disabled:       []string,   // hosts (or *.domain) where scripts never run (owned)
-	sites_enabled:        []string,   // hosts where they run even when javascript.enabled is off (owned)
-	slow_script_ms:       i64,        // a task past this is interrupted cleanly ("slow script"); -1 = never
-	max_heap_bytes:       i64,
-	gc_threshold_bytes:   i64,
+	enabled:        bool,
+	sites_disabled: []string, // hosts (or *.domain) where scripts never run (owned)
+	sites_enabled:  []string, // hosts where they run even when javascript.enabled is off (owned)
+	slow_script_ms: i64, // a task past this is interrupted cleanly ("slow script"); -1 = never
+	max_heap_bytes: i64,
+	gc_threshold_bytes:     i64,
 	gc_heap_growth_percent: int,
-	gc_min_growth_bytes:  i64,
-	expose_unimplemented: bool,
-	unimplemented_throw:  bool,       // javascript.bindings.unimplemented = throw
-	console_eval:         bool,
-	workers:              bool,
-	webassembly:          bool,       // the pages' realms have the WebAssembly object (javascript.webassembly.enabled)
-	offthread_min_bytes:  int,        // scripts at least this large are compiled on a background thread
-	touch_handlers:       bool,       // ontouch* and the Touch, TouchEvent, TouchList constructors are exposed (browser.touch.expose)
-	touch_points:         int,        // navigator.maxTouchPoints (browser.touch.expose)
-	cache:                Cache_Settings,
-	jit:                  Jit_Settings,
+	gc_min_growth_bytes:    i64,
+	expose_unimplemented:   bool,
+	unimplemented_throw:    bool, // javascript.bindings.unimplemented = throw
+	console_eval: bool,
+	workers:      bool,
+	webassembly:  bool, // the pages' realms have the WebAssembly object (javascript.webassembly.enabled)
+	offthread_min_bytes: int, // scripts at least this large are compiled on a background thread
+	touch_handlers:      bool, // ontouch* and the Touch, TouchEvent, TouchList constructors are exposed (browser.touch.expose)
+	touch_points:        int, // navigator.maxTouchPoints (browser.touch.expose)
+	cache: Cache_Settings,
+	jit:   Jit_Settings,
 }
 
-PREFS := [19]config.Def{
+PREFS := [19]config.Def {
 	{name = "javascript.enabled", kind = .Bool, default = {b = true},
 		description = "Run the JavaScript of pages (scripts, event handler attributes, javascript: URLs). Off, pages run only their WebAssembly modules and <noscript> content is shown, as in Wren without JavaScript."},
 	{name = "javascript.sites.disabled", kind = .String, default = {s = ""},
@@ -78,30 +78,30 @@ register_prefs :: proc(p: ^config.Prefs) {
 }
 
 settings_from_prefs :: proc(p: ^config.Prefs, profile_dir: string = "") -> Settings {
-	s := Settings{
-		enabled = config.bool_of(p, "javascript.enabled"),
+	s := Settings {
+		enabled        = config.bool_of(p, "javascript.enabled"),
 		sites_disabled = split_sites(config.string_of(p, "javascript.sites.disabled")),
-		sites_enabled = split_sites(config.string_of(p, "javascript.sites.enabled")),
+		sites_enabled  = split_sites(config.string_of(p, "javascript.sites.enabled")),
 		slow_script_ms = config.int_of(p, "javascript.slow_script_ms"),
 		max_heap_bytes = config.int_of(p, "javascript.max_heap_bytes"),
-		gc_threshold_bytes = config.int_of(p, "javascript.gc_threshold_bytes"),
+		gc_threshold_bytes     = config.int_of(p, "javascript.gc_threshold_bytes"),
 		gc_heap_growth_percent = int(config.int_of(p, "javascript.gc_heap_growth_percent")),
-		gc_min_growth_bytes = config.int_of(p, "javascript.gc_min_growth_bytes"),
-		expose_unimplemented = config.bool_of(p, "javascript.bindings.expose_unimplemented"),
-		unimplemented_throw = config.string_of(p, "javascript.bindings.unimplemented") == "throw",
+		gc_min_growth_bytes    = config.int_of(p, "javascript.gc_min_growth_bytes"),
+		expose_unimplemented   = config.bool_of(p, "javascript.bindings.expose_unimplemented"),
+		unimplemented_throw    = config.string_of(p, "javascript.bindings.unimplemented") == "throw",
 		console_eval = config.bool_of(p, "javascript.console_eval"),
-		workers = config.bool_of(p, "javascript.workers.enabled"),
-		webassembly = config.bool_of(p, "javascript.webassembly.enabled"),
+		workers      = config.bool_of(p, "javascript.workers.enabled"),
+		webassembly  = config.bool_of(p, "javascript.webassembly.enabled"),
 		offthread_min_bytes = int(config.int_of(p, "javascript.compile.offthread_min_bytes")),
 		jit = jit_settings_from_prefs(p),
 	}
 	s.touch_points, s.touch_handlers = touch_exposure(config.string_of(p, "browser.touch.expose"), touch_points())
-	s.cache = Cache_Settings{
+	s.cache = Cache_Settings {
 		memory_bytes = config.int_of(p, "javascript.bytecode_cache.memory_bytes"),
-		disk = config.bool_of(p, "javascript.bytecode_cache.disk") && profile_dir != "",
-		disk_max_bytes = config.int_of(p, "javascript.bytecode_cache.disk_max_bytes"),
+		disk         = config.bool_of(p, "javascript.bytecode_cache.disk") && profile_dir != "",
+		disk_max_bytes   = config.int_of(p, "javascript.bytecode_cache.disk_max_bytes"),
 		min_source_bytes = int(config.int_of(p, "javascript.bytecode_cache.min_source_bytes")),
-		profile_dir = (strings.clone(profile_dir, context.allocator) or_else ""),
+		profile_dir      = (strings.clone(profile_dir, context.allocator) or_else ""),
 	}
 	return s
 }
@@ -114,7 +114,9 @@ settings_default :: proc() -> Settings {
 
 settings_destroy :: proc(s: ^Settings) {
 	for h in s.sites_disabled { memory.free(h, context.allocator) }
+
 	for h in s.sites_enabled { memory.free(h, context.allocator) }
+
 	memory.free(s.sites_disabled, context.allocator)
 	memory.free(s.sites_enabled, context.allocator)
 	memory.free(s.cache.profile_dir, context.allocator)
@@ -123,8 +125,8 @@ settings_destroy :: proc(s: ^Settings) {
 
 settings_clone :: proc(s: Settings) -> Settings {
 	c := s
-	c.sites_disabled = clone_list(s.sites_disabled)
-	c.sites_enabled = clone_list(s.sites_enabled)
+	c.sites_disabled    = clone_list(s.sites_disabled)
+	c.sites_enabled     = clone_list(s.sites_enabled)
 	c.cache.profile_dir = (strings.clone(s.cache.profile_dir, context.allocator) or_else "")
 	return c
 }
@@ -132,21 +134,25 @@ settings_clone :: proc(s: Settings) -> Settings {
 @(private)
 clone_list :: proc(l: []string) -> []string {
 	out := (memory.make_slice(string, len(l), context.allocator) or_else nil)
+
 	for h, i in l { out[i] = (strings.clone(h, context.allocator) or_else "") }
+
 	return out
 }
 
 @(private)
 split_sites :: proc(v: string) -> []string {
-	out := collections.array_make(string, 0, context.allocator)
+	out  := collections.array_make(string, 0, context.allocator)
 	rest := v
+
 	for len(rest) > 0 {
-		i := strings.index_any(rest, ", \t;")
-		item := i < 0 ? rest : rest[:i]
-		rest = i < 0 ? "" : rest[i + 1:]
-		item = strings.trim_space(item)
+		i    := strings.index_any(rest, ", \t;")
+		item := i < 0 ?rest: rest[:i]
+		rest  = i < 0 ?"": rest[i + 1:]
+		item  = strings.trim_space(item)
 		if item != "" { collections.append(&out, base.ascii_lower_clone(item)) }
 	}
+
 	return collections.to_slice(&out)
 }
 
@@ -154,7 +160,7 @@ split_sites :: proc(v: string) -> []string {
 host_matches :: proc(host, pattern: string) -> bool {
 	if strings.has_prefix(pattern, "*.") {
 		base := pattern[2:]
-		return host == base || strings.has_suffix(host, (strings.concatenate([]string{".", base}, context.temp_allocator) or_else ""))
+		return host == base || strings.has_suffix(host, (strings.concatenate([]string {".", base}, context.temp_allocator) or_else ""))
 	}
 	return host == pattern
 }
@@ -162,8 +168,12 @@ host_matches :: proc(host, pattern: string) -> bool {
 // Whether scripts run on a document of `host` (lower case; "" for documents without one: file:, about:, data:).
 enabled_for :: proc(s: ^Settings, host: string) -> bool {
 	h := base.ascii_lower(host)
+
 	for p in s.sites_disabled { if host_matches(h, p) { return false } }
+
 	if s.enabled { return true }
+
 	for p in s.sites_enabled { if host_matches(h, p) { return true } }
+
 	return false
 }

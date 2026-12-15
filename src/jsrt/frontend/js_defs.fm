@@ -115,7 +115,7 @@ A_static :: Atom(45)
 A_yield :: Atom(46)
 A_await :: Atom(47)
 A_empty_string :: Atom(48)
-JS_ATOM_LAST_KEYWORD :: Atom(37)        // using
+JS_ATOM_LAST_KEYWORD :: Atom(37) // using
 JS_ATOM_LAST_STRICT_KEYWORD :: Atom(46) // yield
 
 A_using: Atom
@@ -168,87 +168,89 @@ A_ECMAScript_ignore: Atom
 init_well_known_atoms :: proc "contextless" () {
 	find :: proc "contextless" (name: string) -> Atom {
 		for n, i in PREDEFINED_ATOMS {
-			if n == name {return Atom(i + 1)}
+			if n == name { return Atom(i + 1) }
 		}
+
 		return JS_ATOM_NULL
 	}
-	A_using = find("using")
-	A_length = find("length")
-	A_name = find("name")
-	A_eval = find("eval")
-	A_prototype = find("prototype")
+	A_using       = find("using")
+	A_length      = find("length")
+	A_name        = find("name")
+	A_eval        = find("eval")
+	A_prototype   = find("prototype")
 	A_constructor = find("constructor")
-	A_value = find("value")
-	A_get = find("get")
-	A_set = find("set")
-	A_of = find("of")
+	A_value       = find("value")
+	A_get         = find("get")
+	A_set         = find("set")
+	A_of        = find("of")
 	A___proto__ = find("__proto__")
 	A_undefined = find("undefined")
 	A_arguments = find("arguments")
-	A__eval_ = find("<eval>")
-	A__ret_ = find("<ret>")
-	A__var_ = find("<var>")
+	A__eval_    = find("<eval>")
+	A__ret_     = find("<ret>")
+	A__var_     = find("<var>")
 	A__arg_var_ = find("<arg_var>")
-	A__with_ = find("<with>")
+	A__with_    = find("<with>")
 	A__using_dispose_ = find("<using_dispose>")
-	A_use = find("use")
+	A_use     = find("use")
 	A_dispose = find("dispose")
 	A_disposeAsync = find("disposeAsync")
-	A_target = find("target")
-	A_concat = find("concat")
-	A_done = find("done")
-	A_next = find("next")
-	A_raw = find("raw")
+	A_target       = find("target")
+	A_concat       = find("concat")
+	A_done         = find("done")
+	A_next         = find("next")
+	A_raw        = find("raw")
 	A_new_target = find("new.target")
 	A_this_active_func = find("this.active_func")
-	A_home_object = find("<home_object>")
-	A_computed_field = find("<computed_field>")
+	A_home_object      = find("<home_object>")
+	A_computed_field   = find("<computed_field>")
 	A_static_computed_field = find("<static_computed_field>")
-	A_class_fields_init = find("<class_fields_init>")
+	A_class_fields_init     = find("<class_fields_init>")
 	A_brand = find("<brand>")
 	A_hash_constructor = find("#constructor")
-	A_as = find("as")
-	A_from = find("from")
-	A_meta = find("meta")
+	A_as        = find("as")
+	A_from      = find("from")
+	A_meta      = find("meta")
 	A__default_ = find("*default*")
-	A__star_ = find("*")
-	A_async = find("async")
-	A_default = find("default")
-	A_return = find("return")
-	A_function = find("function")
+	A__star_    = find("*")
+	A_async     = find("async")
+	A_default   = find("default")
+	A_return    = find("return")
+	A_function  = find("function")
 }
 
 JS_Token :: struct {
-	val:         int,
-	line_num:    int,
-	col_num:     int,
-	ptr:         int, // byte index of the token start
-	line_start:  int,
+	val:        int,
+	line_num:   int,
+	col_num:    int,
+	ptr:        int, // byte index of the token start
+	line_start: int,
 	// TOK_STRING / TOK_TEMPLATE
-	str:         String_Value,
-	sep:         int,
+	str: String_Value,
+	sep: int,
 	// TOK_NUMBER
-	num:         JS_Value,
+	num: JS_Value,
 	// TOK_IDENT / keywords / TOK_PRIVATE_NAME
 	atom:        Atom,
 	has_escape:  bool,
 	is_reserved: bool,
 	// TOK_REGEXP
-	re_body:     String_Value,
-	re_flags:    String_Value,
+	re_body:  String_Value,
+	re_flags: String_Value,
 }
 
 // --- function definition (JSFunctionDef) ------------------------------------------------------------------
 
 Func_Kind :: enum u8 {
-	normal          = 0,
-	generator       = 1,
-	async           = 2,
+	normal    = 0,
+	generator = 1,
+	async     = 2,
 	async_generator = 3,
 }
 
-func_kind_is_generator :: #force_inline proc(k: Func_Kind) -> bool {return (u8(k) & 1) != 0}
-func_kind_is_async :: #force_inline proc(k: Func_Kind) -> bool {return (u8(k) & 2) != 0}
+func_kind_is_generator :: #force_inline proc(k: Func_Kind) -> bool { return (u8(k) & 1) != 0 }
+
+func_kind_is_async :: #force_inline proc(k: Func_Kind) -> bool { return (u8(k) & 2) != 0 }
 
 Parse_Func :: enum u8 {
 	statement,
@@ -298,16 +300,16 @@ Closure_Type :: enum u8 {
 }
 
 Var_Def :: struct {
-	var_name:          Atom,
-	scope_level:       int,
-	scope_next:        int,
-	is_const:          bool,
-	is_lexical:        bool,
-	is_captured:       bool,
+	var_name:    Atom,
+	scope_level: int,
+	scope_next:  int,
+	is_const:    bool,
+	is_lexical:  bool,
+	is_captured: bool,
 	is_static_private: bool,
-	var_kind:          Var_Kind,
-	var_ref_idx:       int,
-	func_pool_idx:     int,
+	var_kind:      Var_Kind,
+	var_ref_idx:   int,
+	func_pool_idx: int,
 }
 
 Closure_Var :: struct {
@@ -320,9 +322,9 @@ Closure_Var :: struct {
 }
 
 Var_Scope :: struct {
-	parent:            int,
-	first:             int,
-	has_using:         bool,
+	parent:    int,
+	first:     int,
+	has_using: bool,
 	is_await_using:    bool,
 	using_label_catch: int,
 	using_label_end:   int,
@@ -336,11 +338,11 @@ JS_MAX_LOCAL_VARS :: 65535
 JS_STACK_SIZE_MAX :: 65534
 
 Block_Env :: struct {
-	prev:              ^Block_Env,
-	label_name:        Atom,
-	label_break:       int,
-	label_cont:        int,
-	drop_count:        int,
+	prev:        ^Block_Env,
+	label_name:  Atom,
+	label_break: int,
+	label_cont:  int,
+	drop_count:  int,
 	label_finally:     int,
 	scope_level:       int,
 	has_iterator:      bool,
@@ -384,87 +386,87 @@ Source_Loc_Slot :: struct {
 }
 
 Func_Def :: struct {
-	parent:                       ^Func_Def,
-	parent_cpool_idx:             int,
-	parent_scope_level:           int,
-	child_list:                   collections.Array(^Func_Def),
+	parent: ^Func_Def,
+	parent_cpool_idx:   int,
+	parent_scope_level: int,
+	child_list:         collections.Array(^Func_Def),
 
-	eval_type:                    Eval_Type,
-	is_eval:                      bool,
-	is_global_var:                bool,
-	is_func_expr:                 bool,
-	has_home_object:              bool,
-	has_prototype:                bool,
-	has_simple_parameter_list:    bool,
-	has_parameter_expressions:    bool,
-	has_use_strict:               bool,
-	has_eval_call:                bool,
-	has_arguments_binding:        bool,
-	has_this_binding:             bool,
-	new_target_allowed:           bool,
-	super_call_allowed:           bool,
-	super_allowed:                bool,
-	arguments_allowed:            bool,
+	eval_type:       Eval_Type,
+	is_eval:         bool,
+	is_global_var:   bool,
+	is_func_expr:    bool,
+	has_home_object: bool,
+	has_prototype:   bool,
+	has_simple_parameter_list: bool,
+	has_parameter_expressions: bool,
+	has_use_strict:        bool,
+	has_eval_call:         bool,
+	has_arguments_binding: bool,
+	has_this_binding:      bool,
+	new_target_allowed:    bool,
+	super_call_allowed:    bool,
+	super_allowed:         bool,
+	arguments_allowed:     bool,
 	is_derived_class_constructor: bool,
-	in_function_body:             bool,
-	backtrace_barrier:            bool,
-	need_home_object:             bool,
-	use_short_opcodes:            bool,
-	has_await:                    bool,
+	in_function_body:  bool,
+	backtrace_barrier: bool,
+	need_home_object:  bool,
+	use_short_opcodes: bool,
+	has_await:         bool,
 
-	func_kind:                    Func_Kind,
-	func_type:                    Parse_Func,
-	is_strict_mode:               bool,
-	func_name:                    Atom,
+	func_kind:      Func_Kind,
+	func_type:      Parse_Func,
+	is_strict_mode: bool,
+	func_name:      Atom,
 
-	vars:                         collections.Array(Var_Def),
-	source_loc_size:              int, // the number of OP_source_loc resolve_variables left in byte_code
-	args:                         collections.Array(Var_Def),
-	defined_arg_count:            int,
-	var_ref_count:                int,
-	var_object_idx:               int,
-	arg_var_object_idx:           int,
-	arguments_var_idx:            int,
-	arguments_arg_idx:            int,
-	func_var_idx:                 int,
-	eval_ret_idx:                 int,
-	this_var_idx:                 int,
-	new_target_var_idx:           int,
-	this_active_func_var_idx:     int,
-	home_object_var_idx:          int,
+	vars: collections.Array(Var_Def),
+	source_loc_size: int, // the number of OP_source_loc resolve_variables left in byte_code
+	args: collections.Array(Var_Def),
+	defined_arg_count:  int,
+	var_ref_count:      int,
+	var_object_idx:     int,
+	arg_var_object_idx: int,
+	arguments_var_idx:  int,
+	arguments_arg_idx:  int,
+	func_var_idx:       int,
+	eval_ret_idx:       int,
+	this_var_idx:       int,
+	new_target_var_idx: int,
+	this_active_func_var_idx: int,
+	home_object_var_idx:      int,
 
-	scope_level:                  int,
-	scope_first:                  int,
-	scopes:                       collections.Array(Var_Scope),
-	body_scope:                   int,
+	scope_level: int,
+	scope_first: int,
+	scopes:      collections.Array(Var_Scope),
+	body_scope:  int,
 
-	global_vars:                  collections.Array(Global_Var),
-	var_index:                    Name_Index, // the lookups by name in vars, global_vars and closure_var when they are long (js_emit.odin)
-	global_index:                 Name_Index,
-	closure_index:                Name_Index,
+	global_vars:   collections.Array(Global_Var),
+	var_index:     Name_Index, // the lookups by name in vars, global_vars and closure_var when they are long (js_emit.odin)
+	global_index:  Name_Index,
+	closure_index: Name_Index,
 
-	byte_code:                    collections.Array(u8),
-	last_opcode_pos:              int,
+	byte_code:       collections.Array(u8),
+	last_opcode_pos: int,
 
-	label_slots:                  collections.Array(Label_Slot),
-	top_break:                    ^Block_Env,
+	label_slots: collections.Array(Label_Slot),
+	top_break:   ^Block_Env,
 
-	cpool:                        collections.Array(JS_Value),
-	closure_var:                  collections.Array(Closure_Var),
+	cpool:       collections.Array(JS_Value),
+	closure_var: collections.Array(Closure_Var),
 
-	jump_slots:                   collections.Array(Jump_Slot),
-	source_loc_slots:             collections.Array(Source_Loc_Slot),
-	line_number_last:             int,
-	line_number_last_pc:          int,
-	col_number_last:              int,
+	jump_slots:       collections.Array(Jump_Slot),
+	source_loc_slots: collections.Array(Source_Loc_Slot),
+	line_number_last: int,
+	line_number_last_pc: int,
+	col_number_last:     int,
 
-	filename:                     Atom,
-	line_num:                     int,
-	col_num:                      int,
-	pc2line:                      collections.Array(u8),
-	source:                       []u8, // the function's text for toString (a slice of the parse buffer), kept only with Compile_Options.keep_source
+	filename: Atom,
+	line_num: int,
+	col_num:  int,
+	pc2line:  collections.Array(u8),
+	source:   []u8, // the function's text for toString (a slice of the parse buffer), kept only with Compile_Options.keep_source
 
-	module:                       ^Module_Def,
+	module: ^Module_Def,
 }
 
 Eval_Type :: enum u8 {
@@ -507,71 +509,71 @@ Module_Def :: struct {
 	export_entries:      collections.Array(Export_Entry),
 	star_export_entries: collections.Array(int),
 	import_entries:      collections.Array(Import_Entry),
-	has_tla:             bool,
-	func_obj:            ^Function_Bytecode,
+	has_tla:  bool,
+	func_obj: ^Function_Bytecode,
 }
 
 // --- output (JSFunctionBytecode, the serialized shape) -----------------------------------------------------
 
 Function_Bytecode :: struct {
-	is_strict_mode:               bool,
-	has_prototype:                bool,
+	is_strict_mode: bool,
+	has_prototype:  bool,
 	has_simple_parameter_list:    bool,
 	is_derived_class_constructor: bool,
-	need_home_object:             bool,
-	func_kind:                    Func_Kind,
-	new_target_allowed:           bool,
-	super_call_allowed:           bool,
-	super_allowed:                bool,
-	arguments_allowed:            bool,
-	backtrace_barrier:            bool,
-	byte_code:                    []u8,
-	func_name:                    Atom,
-	vardefs:                      []Var_Def, // nil when the function has no vardefs table
-	closure_var:                  []Closure_Var,
-	arg_count:                    int,
-	var_count:                    int,
-	defined_arg_count:            int,
-	stack_size:                   int,
-	var_ref_count:                int,
-	cpool:                        []JS_Value,
-	filename:                     Atom,
-	line_num:                     int,
-	col_num:                      int,
-	pc2line:                      []u8,
-	source:                       []u8,
+	need_home_object: bool,
+	func_kind:        Func_Kind,
+	new_target_allowed: bool,
+	super_call_allowed: bool,
+	super_allowed:      bool,
+	arguments_allowed:  bool,
+	backtrace_barrier:  bool,
+	byte_code:   []u8,
+	func_name:   Atom,
+	vardefs:     []Var_Def, // nil when the function has no vardefs table
+	closure_var: []Closure_Var,
+	arg_count:   int,
+	var_count:   int,
+	defined_arg_count: int,
+	stack_size:        int,
+	var_ref_count:     int,
+	cpool:    []JS_Value,
+	filename: Atom,
+	line_num: int,
+	col_num:  int,
+	pc2line:  []u8,
+	source:   []u8,
 }
 
 // --- parse state (JSParseState) ---------------------------------------------------------------------------
 
 Parse_State :: struct {
-	allocator:           Allocator,
-	atoms:               ^Atom_Table,
-	last_line_num:       int,
-	last_col_num:        int,
-	line_num:            int,
-	col_num:             int,
-	filename:            Atom,
-	token:               JS_Token,
-	got_lf:              bool,
-	last_ptr:            int,
-	buf_start:           int,
-	buf_ptr:             int,
-	buf_end:             int,
-	line_start:          int,
-	eol:                 int,
-	mark:                int,
-	buf:                 []u8, // source bytes followed by NUL padding (the C lexer reads a few bytes ahead)
-	cur_func:            ^Func_Def,
-	keep_source:         bool,
-	is_module:           bool,
+	allocator:     Allocator,
+	atoms:         ^Atom_Table,
+	last_line_num: int,
+	last_col_num:  int,
+	line_num:      int,
+	col_num:       int,
+	filename:      Atom,
+	token:         JS_Token,
+	got_lf:        bool,
+	last_ptr:      int,
+	buf_start:     int,
+	buf_ptr:       int,
+	buf_end:       int,
+	line_start:    int,
+	eol:         int,
+	mark:        int,
+	buf:         []u8, // source bytes followed by NUL padding (the C lexer reads a few bytes ahead)
+	cur_func:    ^Func_Def,
+	keep_source: bool,
+	is_module:   bool,
 	allow_html_comments: bool,
 	// error state: the first error wins, like a thrown SyntaxError
-	has_error:           bool,
-	error:               Error,
-	depth:               int, // recursion guard (js_check_stack_overflow)
-	max_depth:           int,
-	stack:               Stack_Guard,
+	has_error: bool,
+	error:     Error,
+	depth:     int, // recursion guard (js_check_stack_overflow)
+	max_depth: int,
+	stack:     Stack_Guard,
 }
 
 // Stack_Guard is js_check_stack_overflow: the recursive parts of the compiler stop with a "stack overflow" error
@@ -585,13 +587,13 @@ Stack_Guard :: struct {
 @(require_results)
 stack_guard_here :: #force_no_inline proc(budget: uintptr) -> Stack_Guard {
 	marker: u8
-	return Stack_Guard{base = uintptr(&marker), budget = budget}
+	return Stack_Guard {base = uintptr(&marker), budget = budget}
 }
 
 stack_exhausted :: #force_no_inline proc(g: Stack_Guard) -> bool {
-	if g.budget == 0 {return false}
+	if g.budget == 0 { return false }
 	marker: u8
-	sp := uintptr(&marker)
-	used := g.base > sp ? g.base - sp : sp - g.base
+	sp   := uintptr(&marker)
+	used := g.base > sp ?g.base - sp: sp - g.base
 	return used > g.budget
 }

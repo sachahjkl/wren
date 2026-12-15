@@ -41,10 +41,10 @@ Ext_Type_Kind :: enum u8 { Unresolved, Void, Bool, Integer, Number, String, Any,
 
 Ext_Type :: struct {
 	name: string,
-	seq:  bool,        // T[]
+	seq:  bool, // T[]
 	pos:  Pos,
 	kind: Ext_Type_Kind,
-	item: ^Ext_Item,   // enum, struct, union
+	item: ^Ext_Item, // enum, struct, union
 }
 
 // A parameter of a method or an event, or a field of a struct.
@@ -67,24 +67,24 @@ Ext_Item :: struct {
 	pos:     Pos,
 	attrs:   []Attr,
 	ns:      ^Ext_Namespace,
-	params:  []Ext_Param,   // method, event
-	fields:  []Ext_Param,   // struct
-	result:  Ext_Type,      // method; property and const: their type
-	values:  []string,      // enum
-	members: []Ext_Type,    // union
-	literal: string,        // const, as written
+	params:  []Ext_Param, // method, event
+	fields:  []Ext_Param, // struct
+	result:  Ext_Type, // method; property and const: their type
+	values:  []string, // enum
+	members: []Ext_Type, // union
+	literal: string, // const, as written
 
 	// resolved
 	permission: string,
 	contexts:   Ext_Contexts,
-	action:     bool,       // the manifest must have an action
-	local:      bool,       // answered in the realm
-	host_name:  string,     // method: the implementation
-	odin_name:  string,     // struct, union, enum: the generated name; method: its arguments' struct ("" : none)
+	action:     bool, // the manifest must have an action
+	local:      bool, // answered in the realm
+	host_name:  string, // method: the implementation
+	odin_name:  string, // struct, union, enum: the generated name; method: its arguments' struct ("" : none)
 }
 
 Ext_Namespace :: struct {
-	name:       string,     // "storage.local"
+	name:       string, // "storage.local"
 	doc:        string,
 	pos:        Pos,
 	attrs:      []Attr,
@@ -96,13 +96,14 @@ Ext_Namespace :: struct {
 }
 
 // The dotted name of a member: "storage.local.get".
-ext_qname :: proc(it: ^Ext_Item) -> string { return (strings.concatenate([]string{it.ns.name, ".", it.name}, context.temp_allocator) or_else "") }
+ext_qname :: proc(it: ^Ext_Item) -> string { return (strings.concatenate([]string { it.ns.name, ".", it.name }, context.temp_allocator) or_else "") }
 
 @(private)
 parse_namespace :: proc(p: ^Parser, doc: string, attrs: []Attr) {
-	advance(p)   // 'namespace'
+	advance(p) // 'namespace'
 	pos := p.tok.pos
-	b := strings.builder_make(0, context.allocator)
+	b   := strings.builder_make(0, context.allocator)
+
 	for {
 		part, _, ok := expect_ident(p, "a namespace name")
 		if !ok { return }
@@ -111,11 +112,14 @@ parse_namespace :: proc(p: ^Parser, doc: string, attrs: []Attr) {
 		strings.builder_write_byte(&b, '.')
 		advance(p)
 	}
+
 	ns := (memory.new(Ext_Namespace, context.allocator) or_else nil)
-	ns^ = Ext_Namespace{name = strings.to_string(&b), doc = doc, pos = pos, attrs = attrs, file = p.file, items = collections.array_make(^Ext_Item, 0, context.allocator)}
+	ns^ = Ext_Namespace {name = strings.to_string(&b), doc = doc, pos = pos, attrs = attrs, file = p.file, items = collections.array_make(^Ext_Item, 0, context.allocator)}
 	collections.append(&p.api.namespaces, ns)
 	if !expect_punct(p, "{") { return }
+
 	for !is_punct(p, "}") && p.tok.kind != .EOF && !p.failed { parse_ext_item(p, ns) }
+
 	expect_punct(p, "}")
 }
 
@@ -123,7 +127,7 @@ parse_namespace :: proc(p: ^Parser, doc: string, attrs: []Attr) {
 parse_ext_type :: proc(p: ^Parser) -> (t: Ext_Type, ok: bool) {
 	name, pos, idok := expect_ident(p, "a type")
 	if !idok { return }
-	t = Ext_Type{name = name, pos = pos}
+	t = Ext_Type {name = name, pos = pos}
 	if is_punct(p, "[") {
 		advance(p)
 		if !expect_punct(p, "]") { return }
@@ -135,9 +139,9 @@ parse_ext_type :: proc(p: ^Parser) -> (t: Ext_Type, ok: bool) {
 // One parameter or field: [attributes] [optional] type name.
 @(private)
 parse_ext_param :: proc(p: ^Parser) -> (par: Ext_Param, ok: bool) {
-	par.doc = p.tok.doc
+	par.doc   = p.tok.doc
 	par.attrs = parse_attrs(p)
-	par.pos = p.tok.pos
+	par.pos   = p.tok.pos
 	if is_word(p, "optional") { par.optional = true; advance(p) }
 	if par.type, ok = parse_ext_type(p); !ok { return }
 	if par.name, _, ok = expect_ident(p, "a name"); !ok { return }
@@ -148,6 +152,7 @@ parse_ext_param :: proc(p: ^Parser) -> (par: Ext_Param, ok: bool) {
 parse_ext_params :: proc(p: ^Parser) -> []Ext_Param {
 	out := collections.array_make(Ext_Param, 0, context.allocator)
 	if !expect_punct(p, "(") { return nil }
+
 	for !is_punct(p, ")") && !p.failed {
 		par, ok := parse_ext_param(p)
 		if !ok { break }
@@ -155,13 +160,14 @@ parse_ext_params :: proc(p: ^Parser) -> []Ext_Param {
 		if is_punct(p, ",") { advance(p); continue }
 		if !is_punct(p, ")") { p_error(p, "expected ',' or ')', found '{}'", p.tok.text); break }
 	}
+
 	expect_punct(p, ")")
 	return collections.to_slice(&out)
 }
 
 @(private)
 parse_ext_item :: proc(p: ^Parser, ns: ^Ext_Namespace) {
-	doc := p.tok.doc
+	doc   := p.tok.doc
 	attrs := parse_attrs(p)
 	if doc == "" { doc = p.tok.doc }
 	it := (memory.new(Ext_Item, context.allocator) or_else nil)
@@ -174,9 +180,10 @@ parse_ext_item :: proc(p: ^Parser, ns: ^Ext_Namespace) {
 		if it.name, it.pos, ok = expect_ident(p, "an enum name"); !ok { return }
 		if !expect_punct(p, "{") { return }
 		values := collections.array_make(string, 0, context.allocator)
+
 		for !is_punct(p, "}") && !p.failed {
 			switch p.tok.kind {
-			case .Ident:  collections.append(&values, p.tok.text)
+			case .Ident: collections.append(&values, p.tok.text)
 			case .String: collections.append(&values, p.tok.text[1:len(p.tok.text) - 1])
 			case .EOF, .Int, .Float, .Punct:
 				p_error(p, "expected an enum value (a name or a string), found '{}'", p.tok.text)
@@ -186,6 +193,7 @@ parse_ext_item :: proc(p: ^Parser, ns: ^Ext_Namespace) {
 			if is_punct(p, ",") { advance(p); continue }
 			if !is_punct(p, "}") { p_error(p, "expected ',' or '}}', found '{}'", p.tok.text); return }
 		}
+
 		expect_punct(p, "}")
 		it.values = collections.to_slice(&values)
 	case is_word(p, "struct"):
@@ -194,12 +202,14 @@ parse_ext_item :: proc(p: ^Parser, ns: ^Ext_Namespace) {
 		if it.name, it.pos, ok = expect_ident(p, "a struct name"); !ok { return }
 		if !expect_punct(p, "{") { return }
 		fields := collections.array_make(Ext_Param, 0, context.allocator)
+
 		for !is_punct(p, "}") && !p.failed {
 			f, fok := parse_ext_param(p)
 			if !fok { break }
 			if !expect_punct(p, ";") { break }
 			collections.append(&fields, f)
 		}
+
 		expect_punct(p, "}")
 		it.fields = collections.to_slice(&fields)
 	case is_word(p, "typedef"):
@@ -207,6 +217,7 @@ parse_ext_item :: proc(p: ^Parser, ns: ^Ext_Namespace) {
 		it.kind = .Union
 		if !expect_punct(p, "(") { return }
 		members := collections.array_make(Ext_Type, 0, context.allocator)
+
 		for !p.failed {
 			t, tok := parse_ext_type(p)
 			if !tok { return }
@@ -214,6 +225,7 @@ parse_ext_item :: proc(p: ^Parser, ns: ^Ext_Namespace) {
 			if !is_word(p, "or") { break }
 			advance(p)
 		}
+
 		if !expect_punct(p, ")") { return }
 		if it.name, it.pos, ok = expect_ident(p, "a type name"); !ok { return }
 		expect_punct(p, ";")
@@ -238,7 +250,7 @@ parse_ext_item :: proc(p: ^Parser, ns: ^Ext_Namespace) {
 		it.kind = .Event
 		if it.name, it.pos, ok = expect_ident(p, "an event name"); !ok { return }
 		it.params = parse_ext_params(p)
-		it.result = Ext_Type{name = "void", pos = it.pos}
+		it.result = Ext_Type {name = "void", pos = it.pos}
 		expect_punct(p, ";")
 	case is_word(p, "attribute"):
 		advance(p)
@@ -259,32 +271,36 @@ parse_ext_item :: proc(p: ^Parser, ns: ^Ext_Namespace) {
 // "getBytesInUse" -> "get_bytes_in_use", "getURL" -> "get_url", "storage.local" -> "storage_local".
 ext_snake :: proc(s: string, allocator: Allocator = context.allocator) -> string {
 	b := strings.builder_make(0, allocator)
-	for i in 0 ..< len(s) {
+
+	for i in 0..<len(s) {
 		c := s[i]
 		if c == '.' || c == '-' { strings.builder_write_byte(&b, '_'); continue }
 		upper := c >= 'A' && c <= 'Z'
 		if upper && i > 0 {
-			prev := s[i - 1]
+			prev       := s[i - 1]
 			prev_lower := (prev >= 'a' && prev <= 'z') || (prev >= '0' && prev <= '9')
 			prev_upper := prev >= 'A' && prev <= 'Z'
 			next_lower := i + 1 < len(s) && s[i + 1] >= 'a' && s[i + 1] <= 'z'
 			if prev_lower || (prev_upper && next_lower) { strings.builder_write_byte(&b, '_') }
 		}
-		strings.builder_write_byte(&b, upper ? c + 32 : c)
+		strings.builder_write_byte(&b, upper ?c + 32: c)
 	}
+
 	return strings.to_string(&b)
 }
 
 // The same words in Ada_Case: "storage.local" -> "Storage_Local", "CreateProperties" -> "Create_Properties".
 ext_ada :: proc(s: string, allocator: Allocator = context.allocator) -> string {
 	snake := ext_snake(s, context.temp_allocator)
-	b := strings.builder_make(0, allocator)
-	up := true
-	for i in 0 ..< len(snake) {
+	b     := strings.builder_make(0, allocator)
+	up    := true
+
+	for i in 0..<len(snake) {
 		c := snake[i]
 		if c == '_' { strings.builder_write_byte(&b, '_'); up = true; continue }
-		strings.builder_write_byte(&b, up && c >= 'a' && c <= 'z' ? c - 32 : c)
+		strings.builder_write_byte(&b, up && c >= 'a' && c <= 'z' ?c - 32: c)
 		up = false
 	}
+
 	return strings.to_string(&b)
 }

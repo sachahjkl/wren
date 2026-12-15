@@ -26,15 +26,17 @@ media_flip_on_several_threads_gives_the_full_result :: proc(t: ^testing.T) {
 		}
 		@media (max-width: 899px) { .s { font-size: 11px } }
 	</style><body>`)
-	for i in 0 ..< 60 {
-		fmt.write(&sb, `<section class="{}"><p class=w>a <em>b</em></p><ul><li>x<li class=n>y<li class=h>z</ul><span class=s>c</span></section>`, i % 3 == 0 ? "w" : "")
+
+	for i in 0..<60 {
+		fmt.write(&sb, `<section class="{}"><p class=w>a <em>b</em></p><ul><li>x<li class=n>y<li class=h>z</ul><span class=s>c</span></section>`, i % 3 == 0 ?"w": "")
 	}
+
 	strings.builder_write_string(&sb, `</body>`)
 	src := strings.to_string(&sb)
 
 	doc := dom.document_create(nil)
 	defer dom.document_destroy(doc)
-	html.parse_into(doc, doc.root, transmute([]byte)src, 2_000_000)
+	html.parse_into(doc, doc.root, transmute([]byte) src, 2_000_000)
 	settings := settings_default()
 	settings.media_parallel_min = 1
 	defer settings_destroy(&settings)
@@ -47,8 +49,8 @@ media_flip_on_several_threads_gives_the_full_result :: proc(t: ^testing.T) {
 	pool := host.thread_pool_make(3)
 	defer host.thread_pool_destroy(pool)
 
-	for width, i in ([4]f64{600, 1000, 800, 1000}) {
-		env := e.env
+	for width, i in ([4]f64 { 600, 1000, 800, 1000 }) {
+		env      := e.env
 		env.width = width
 		engine_set_environment(e, env)
 		testing.expect(t, e.gates_pending && !e.dirty && !e.restyle_needed, "the gates flipped")

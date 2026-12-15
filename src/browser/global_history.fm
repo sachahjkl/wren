@@ -94,5 +94,5 @@ global_history_remove :: proc(app: ^App, ids: []u64) {
 global_history_remove_range :: proc(app: ^App, from_ms, to_ms: i64) {
 	history_ensure_host(app)
 	profile.history_remove_range(&app.ghist, from_ms, to_ms)
-	closed_forget_range(app, from_ms, to_ms)   // closed_tabs.odin: what was closed then holds those pages too
+	closed_forget_range(app, from_ms, to_ms) // closed_tabs.odin: what was closed then holds those pages too
 }

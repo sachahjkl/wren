@@ -13,7 +13,7 @@
 #module trace
 
 #import "base:runtime"
-@(require) #import "std:strings"   // (the builds with a profiler)
+@(require) #import "std:strings" // (the builds with a profiler)
 #import "base:target"
 
 TRACY :: #config(WREN_TRACY, false)
@@ -54,7 +54,7 @@ start :: proc() {
 site_init :: proc(s: ^Site, name: string, allocator: Allocator) {
 	#if ON {
 		s.name = (strings.clone_to_cstring(name, allocator) or_else nil)
-		#if TRACY { s.tracy = {name = s.name, function = s.name, file = "wren", line = 0} }
+		#if TRACY { s.tracy = { name = s.name, function = s.name, file = "wren", line = 0 } }
 		#if ETW { s.etw = etw_event(name) }
 	}
 }
@@ -106,7 +106,7 @@ close_down_to :: proc "contextless" (from: int) {
 	#if ON {
 		for zones.n > from {
 			zones.n -= 1
-			o := zones.open[zones.n]
+			o       := zones.open[zones.n]
 			#if TRACY { tracy_end(o.tracy) }
 			#if ETW { etw_emit(&o.site.etw, .Stop, KEYWORD_ZONES) }
 		}
@@ -117,7 +117,7 @@ close_down_to :: proc "contextless" (from: int) {
 stack_push :: proc "contextless" (z: ^Zone_Stack, s: ^Site) -> int {
 	if z.n == ZONE_DEPTH { z.dropped += 1; return -1 }
 	z.open[z.n] = {site = s}
-	z.n += 1
+	z.n        += 1
 	return z.n - 1
 }
 
@@ -125,8 +125,10 @@ stack_push :: proc "contextless" (z: ^Zone_Stack, s: ^Site) -> int {
 // it; z.n (nothing) when `s` is not open or when the end is one of a dropped zone.
 stack_closing :: proc "contextless" (z: ^Zone_Stack, s: ^Site) -> int {
 	if z.dropped > 0 { z.dropped -= 1; return z.n }
+
 	for i := z.n - 1; i >= 0; i -= 1 {
 		if z.open[i].site == s { return i }
 	}
+
 	return z.n
 }

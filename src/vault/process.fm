@@ -26,22 +26,23 @@ read_full_file :: proc(f: os.File, buf: []u8) -> (total: int, err: os.Error) {
 		if n == 0 { return total, .EOF }
 		total += n
 	}
+
 	return total, .None
 }
 
 @(private)
 Proc_Transport :: struct {
-	using tr:  Transport,   // (first: a ^Transport is a ^Proc_Transport)
-	path:      string,          // owned
-	mu:        sync.Mutex,
-	cond:      sync.Cond,
-	queue:     collections.Array([]u8),   // frames to write, owned
-	closing:   bool,            // close asked: write what is queued, then close the input
-	started:   bool,            // the start of the process is decided (`failed`: it did not start)
-	failed:    bool,
-	reaping:   bool,            // the reader waits for the process from now on: nobody kills it any more (its pid may be reused)
-	input:     os.File,         // the write end of the helper's standard input (the writer's)
-	process:   os.Process,
+	using tr: Transport, // (first: a ^Transport is a ^Proc_Transport)
+	path:     string, // owned
+	mu:       sync.Mutex,
+	cond:     sync.Cond,
+	queue:    collections.Array([]u8), // frames to write, owned
+	closing:  bool, // close asked: write what is queued, then close the input
+	started:  bool, // the start of the process is decided (`failed`: it did not start)
+	failed:   bool,
+	reaping:  bool, // the reader waits for the process from now on: nobody kills it any more (its pid may be reused)
+	input:    os.File, // the write end of the helper's standard input (the writer's)
+	process:  os.Process,
 	reader, writer: ^host.Thread,
 }
 
@@ -50,8 +51,8 @@ process_spawn :: proc(v: ^Vault, path: string) -> ^Transport {
 	p, _ := mem.new(Proc_Transport, base.process_allocator())
 	p.send, p.close, p.destroy = process_send, process_close, process_destroy
 	p.vault, p.loop = v, v.loop
-	p.path = (strings.clone(path, base.process_allocator()) or_else "")
-	p.queue = collections.array_make([]u8, 0, base.process_allocator())
+	p.path   = (strings.clone(path, base.process_allocator()) or_else "")
+	p.queue  = collections.array_make([]u8, 0, base.process_allocator())
 	p.reader = host.thread_start(process_reader, p, name = "wren-vault-read")
 	p.writer = host.thread_start(process_writer, p, name = "wren-vault-write")
 	return &p.tr
@@ -88,11 +89,13 @@ process_destroy :: proc(t: ^Transport) {
 	sync.mutex_lock(&p.mu)
 	p.closing = true
 	sync.cond_broadcast(&p.cond)
-	if p.started && !p.failed && !p.reaping { _ = os.process_kill(&p.process) }   // (under the lock: not reaped yet)
+	if p.started && !p.failed && !p.reaping { _ = os.process_kill(&p.process) } // (under the lock: not reaped yet)
 	sync.mutex_unlock(&p.mu)
 	if p.writer != nil { host.thread_join(p.writer) }
 	if p.reader != nil { host.thread_join(p.reader) }
+
 	for f in collections.to_slice(&p.queue) { frame_free(f) }
+
 	collections.destroy(&p.queue)
 	mem.free(p.path, base.process_allocator())
 	mem.free(p, base.process_allocator())
@@ -102,19 +105,19 @@ process_destroy :: proc(t: ^Transport) {
 process_reader :: proc(data: rawptr) {
 	p := (^Proc_Transport)(data)
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
-	in_r, in_w, err1 := os.pipe()
+	in_r, in_w, err1   := os.pipe()
 	out_r, out_w, err2 := os.pipe()
 	process: os.Process
-	start_err: os.Error = err1 != .None ? err1 : err2
+	start_err: os.Error = err1 != .None ?err1: err2
 	if start_err == .None {
-		process, start_err = helper_start(p.path, in_r, out_w)   // helper_start_<os>.fm
+		process, start_err = helper_start(p.path, in_r, out_w) // helper_start_<os>.fm
 	}
 	// (the child has its ends now; ours of them go, so that its exit closes our read end)
 	if os.file_is_valid(in_r) { _ = os.close(in_r) }
 	if os.file_is_valid(out_w) { _ = os.close(out_w) }
 	sync.mutex_lock(&p.mu)
 	p.started = true
-	p.failed = start_err != .None
+	p.failed  = start_err != .None
 	p.process = process
 	if p.failed { p.closing = true } else { p.input = in_w }
 	sync.cond_broadcast(&p.cond)
@@ -126,13 +129,14 @@ process_reader :: proc(data: rawptr) {
 		return
 	}
 	broken := false
+
 	for {
 		head: [FRAME_HEAD]u8
 		if n, e := read_full_file(out_r, head[:]); e != .None || n != FRAME_HEAD { break }
 		size, size_ok := frame_length(head)
 		if !size_ok { broken = true; break }
 		body, _ := mem.make_slice(u8, size, context.allocator)
-		n, e := read_full_file(out_r, body)
+		n, e    := read_full_file(out_r, body)
 		if e != .None || n != size {
 			mem.zero_explicit(raw_data(body), len(body))
 			mem.free(body, context.allocator)
@@ -144,15 +148,16 @@ process_reader :: proc(data: rawptr) {
 		if !ok { broken = true; break }
 		transport_post(&p.tr, answer)
 	}
+
 	_ = os.close(out_r)
 	sync.mutex_lock(&p.mu)
-	if broken { _ = os.process_kill(&process) }   // (a helper that breaks the protocol is not trusted to exit)
+	if broken { _ = os.process_kill(&process) } // (a helper that breaks the protocol is not trusted to exit)
 	p.reaping = true
-	p.closing = true   // (the writer stops too)
+	p.closing = true // (the writer stops too)
 	sync.cond_broadcast(&p.cond)
 	sync.mutex_unlock(&p.mu)
 	_, _ = os.process_wait(&process, os.TIMEOUT_INFINITE)
-	_ = os.process_close(&process)
+	_    = os.process_close(&process)
 	transport_post(&p.tr, nil, exited = true, broken = broken)
 }
 
@@ -162,23 +167,30 @@ process_writer :: proc(data: rawptr) {
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
 	writer_thread_signals()
 	sync.mutex_lock(&p.mu)
+
 	for !p.started { sync.cond_wait(&p.cond, &p.mu) }
+
 	input := p.input
+
 	for {
 		for p.queue.count == 0 && !p.closing { sync.cond_wait(&p.cond, &p.mu) }
-		if p.queue.count == 0 { break }   // closing, all written
+
+		if p.queue.count == 0 { break } // closing, all written
 		frame := p.queue.data[0]
 		collections.ordered_remove(&p.queue, 0)
 		sync.mutex_unlock(&p.mu)
 		written := 0
+
 		for os.file_is_valid(input) && written < len(frame) {
 			n, e := os.write(input, frame[written:])
 			if e != .None || n <= 0 { break }
 			written += n
 		}
+
 		frame_free(frame)
 		sync.mutex_lock(&p.mu)
 	}
+
 	sync.mutex_unlock(&p.mu)
 	// the helper reads the end of its input and exits: lock is the exit of the process
 	if os.file_is_valid(input) { _ = os.close(input) }

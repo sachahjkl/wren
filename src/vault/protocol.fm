@@ -12,7 +12,7 @@ mem :: #import "std:memory"
 #import "std:collections"
 
 PROTOCOL_VERSION :: 5
-MAX_FRAME :: 1 << 20   // the helper's bound too: a larger frame is a broken peer
+MAX_FRAME :: 1 << 20 // the helper's bound too: a larger frame is a broken peer
 FRAME_HEAD :: 4
 
 Op :: enum u8 {
@@ -21,7 +21,7 @@ Op :: enum u8 {
 	Remember_Unlock,
 }
 
-OP_NAMES := [Op]string{
+OP_NAMES := [Op]string {
 	.Hello = "hello", .Login = "login", .Login_Api_Key = "login_api_key", .Unlock = "unlock", .Lock = "lock", .Logout = "logout",
 	.Sync = "sync", .Pin_Set = "pin_set", .Pin_Clear = "pin_clear", .Logins_For = "logins_for", .Search = "search", .Fill = "fill",
 	.Totp = "totp", .Keepalive = "keepalive", .Password_Hint = "password_hint", .Device_Request = "device_request",
@@ -34,7 +34,7 @@ OP_NAMES := [Op]string{
 Factor :: enum u8 { Authenticator, Email }
 Factors :: bit_set[Factor; u8]
 
-FACTOR_NAMES := [Factor]string{.Authenticator = "authenticator", .Email = "email"}
+FACTOR_NAMES := [Factor]string {.Authenticator = "authenticator", .Email = "email"}
 
 // What a `login` (or a `device_poll`) answered when it succeeded. Pending: the other device has not answered yet.
 Login_Result :: enum u8 { None, Ok, Need_Two_Factor, Need_Device_Code, Pending }
@@ -47,14 +47,14 @@ Login_Result :: enum u8 { None, Ok, Need_Two_Factor, Need_Device_Code, Pending }
 Request :: struct {
 	buf:      collections.Array(u8),
 	reserved: int,
-	first:    bool,   // no field written yet after id and op
+	first:    bool, // no field written yet after id and op
 }
 
 // `room`: the bytes of the values to come (each string may grow 6 times when escaped).
 request_begin :: proc(r: ^Request, id: u64, op: Op, room: int) {
-	r.buf = collections.array_make(u8, FRAME_HEAD + 64 + 6 * room, base.process_allocator())
+	r.buf      = collections.array_make(u8, FRAME_HEAD + 64 + 6 * room, base.process_allocator())
 	r.reserved = r.buf.capacity
-	collections.append_slice(&r.buf, []u8{0, 0, 0, 0})
+	collections.append_slice(&r.buf, []u8 {0, 0, 0, 0})
 	collections.append_slice(&r.buf, transmute([]u8)(`{"id":`))
 	n: [24]u8
 	collections.append_slice(&r.buf, transmute([]u8)(strconv.format_u64(n[:], id, 10) or_else ""))
@@ -73,7 +73,7 @@ request_string :: proc(r: ^Request, key, value: string) {
 request_bool :: proc(r: ^Request, key: string, value: bool) {
 	collections.append(&r.buf, ',')
 	json_string(&r.buf, key)
-	collections.append_slice(&r.buf, transmute([]u8)(value ? ":true" : ":false"))
+	collections.append_slice(&r.buf, transmute([]u8)(value ?":true": ":false"))
 }
 
 request_int :: proc(r: ^Request, key: string, value: int) {
@@ -88,10 +88,12 @@ request_list :: proc(r: ^Request, key: string, values: []string) {
 	collections.append(&r.buf, ',')
 	json_string(&r.buf, key)
 	collections.append_slice(&r.buf, transmute([]u8)(":["))
+
 	for v, i in values {
 		if i > 0 { collections.append(&r.buf, ',') }
 		json_string(&r.buf, v)
 	}
+
 	collections.append(&r.buf, ']')
 }
 
@@ -122,16 +124,18 @@ frame_free :: proc(frame: []u8) {
 json_string :: proc(b: ^collections.Array(u8), s: string) {
 	hex := "0123456789abcdef"
 	collections.append(b, '"')
-	for i in 0 ..< len(s) {
+
+	for i in 0..<len(s) {
 		c := s[i]
 		if c == '"' || c == '\\' {
-			collections.append_slice(b, []u8{'\\', c})
+			collections.append_slice(b, []u8 {'\\', c})
 		} else if c < 0x20 {
-			collections.append_slice(b, []u8{u8('\\'), 'u', '0', '0', hex[c >> 4], hex[c & 15]})
+			collections.append_slice(b, []u8 {u8('\\'), 'u', '0', '0', hex[c >> 4], hex[c & 15]})
 		} else {
 			collections.append(b, c)
 		}
 	}
+
 	collections.append(b, '"')
 }
 
@@ -147,18 +151,18 @@ frame_length :: proc(head: [FRAME_HEAD]u8) -> (n: int, ok: bool) {
 // How the helper says a row matched (its `match`): the rule that Wren checks again (match.odin).
 Match_Kind :: enum u8 { Domain, Host, Equivalent, Starts_With, Exact }
 
-MATCH_NAMES := [Match_Kind]string{.Domain = "domain", .Host = "host", .Equivalent = "equivalent", .Starts_With = "starts_with", .Exact = "exact"}
+MATCH_NAMES := [Match_Kind]string {.Domain = "domain", .Host = "host", .Equivalent = "equivalent", .Starts_With = "starts_with", .Exact = "exact"}
 
 // What an item of the vault is (a row's `kind`). Secure notes and SSH keys are never listed.
 Item_Kind :: enum u8 { Login, Card, Identity }
 
-ITEM_KIND_NAMES := [Item_Kind]string{.Login = "login", .Card = "card", .Identity = "identity"}
+ITEM_KIND_NAMES := [Item_Kind]string {.Login = "login", .Card = "card", .Identity = "identity"}
 
 Item_Kinds :: bit_set[Item_Kind; u8]
-ALL_KINDS :: Item_Kinds{.Login, .Card, .Identity}
+ALL_KINDS :: Item_Kinds {.Login, .Card, .Identity}
 
-SEARCH_PAGE :: 100       // the rows of one page of a search (the helper's default)
-SEARCH_PAGE_MAX :: 500   // the helper's bound on `limit`
+SEARCH_PAGE :: 100 // the rows of one page of a search (the helper's default)
+SEARCH_PAGE_MAX :: 500 // the helper's bound on `limit`
 
 // The fields of a `search`: the words, the page (`offset`, `limit` clamped to 1 ... SEARCH_PAGE_MAX) and the kinds of
 // item asked ({}: every kind).
@@ -168,16 +172,18 @@ request_search :: proc(r: ^Request, query: string, offset, limit: int, kinds: It
 	request_int(r, "limit", clamp(limit, 1, SEARCH_PAGE_MAX))
 	names: [len(Item_Kind)]string
 	n := 0
+
 	for k in Item_Kind {
 		if k in kinds { names[n] = ITEM_KIND_NAMES[k]; n += 1 }
 	}
+
 	request_list(r, "kinds", names[:n])
 }
 
 // One item of `logins_for` or `search`: what a surface shows. No password, no code. A card's `username` is its brand
 // and last 4 digits, an identity's its full name or email; their `uri` is "".
 Row :: struct {
-	id, name, username, uri: string,   // owned
+	id, name, username, uri: string, // owned
 	kind:     Item_Kind,
 	match:    Match_Kind,
 	has_totp: bool,
@@ -192,7 +198,7 @@ Fill_Field :: enum u8 {
 }
 Fill_Fields :: bit_set[Fill_Field; u32]
 
-FILL_FIELD_NAMES := [Fill_Field]string{
+FILL_FIELD_NAMES := [Fill_Field]string {
 	.Username = "username", .Password = "password", .Totp = "totp",
 	.Cardholder = "cardholder", .Number = "number", .Exp_Month = "exp_month", .Exp_Year = "exp_year", .Code = "code", .Brand = "brand",
 	.Title = "title", .First_Name = "first_name", .Middle_Name = "middle_name", .Last_Name = "last_name", .Full_Name = "full_name",
@@ -212,50 +218,50 @@ Passkey_Signed :: struct {
 	authenticator_data, signature, user_handle, credential_id: string,
 }
 
-CARD_FIELDS :: Fill_Fields{.Cardholder, .Number, .Exp_Month, .Exp_Year, .Code, .Brand}
-IDENTITY_FIELDS :: Fill_Fields{.Title, .First_Name, .Middle_Name, .Last_Name, .Full_Name, .Address1, .Address2, .Address3,
+CARD_FIELDS :: Fill_Fields {.Cardholder, .Number, .Exp_Month, .Exp_Year, .Code, .Brand}
+IDENTITY_FIELDS :: Fill_Fields {.Title, .First_Name, .Middle_Name, .Last_Name, .Full_Name, .Address1, .Address2, .Address3,
 	.City, .State, .Postal_Code, .Country, .Company, .Email, .Phone, .Ssn, .Passport, .License}
 
 // One answer of the helper, owned (process allocator). answer_free zeroes every string. Id 0: an event (`event`).
 Answer :: struct {
-	id:             u64,
-	ok:             bool,
+	id: u64,
+	ok: bool,
 	error, message: string,
-	event:          string,   // id 0: "locked" (the helper locked itself at its idle deadline and exits)
+	event: string, // id 0: "locked" (the helper locked itself at its idle deadline and exits)
 	// hello
 	account, email, helper_version: string,
-	pin:            bool,     // a PIN can unlock the remembered account
-	passkey:        bool,     // a passkey of the remembered account can unlock it
+	pin:     bool, // a PIN can unlock the remembered account
+	passkey: bool, // a passkey of the remembered account can unlock it
 	// login, login_api_key, device_poll, login_passkey (and `email`)
-	result:         Login_Result,
+	result: Login_Result,
 	// device_request: the phrase that the other device shows too
-	fingerprint:    string,
+	fingerprint: string,
 	// passkey_options: the ceremony's options (WebAuthn's PublicKeyCredentialRequestOptionsJSON)
-	options:        string,
-	factors:        Factors,  // Need_Two_Factor: the second steps that the account offers and the Vault supports
-	email_sent:     bool,     // Need_Two_Factor: a code was mailed already
+	options:    string,
+	factors:    Factors, // Need_Two_Factor: the second steps that the account offers and the Vault supports
+	email_sent: bool, // Need_Two_Factor: a code was mailed already
 	// unlock with a PIN: bad_pin
-	tries_left:     int,
+	tries_left: int,
 	// sync
-	items:          int,
-	last_sync:      i64,
+	items:     int,
+	last_sync: i64,
 	// logins_for, search
-	rows:           collections.Array(Row),
-	total:          int,      // search: how many items match in all (-1: not said, an older helper)
-	equivalent:     collections.Array(string),   // logins_for: the domains the account makes equivalent to the page's
+	rows:       collections.Array(Row),
+	total:      int, // search: how many items match in all (-1: not said, an older helper)
+	equivalent: collections.Array(string), // logins_for: the domains the account makes equivalent to the page's
 	// fill (and totp: `totp`): one value per asked field that the item has
-	values:         [Fill_Field]string,
-	has:            Fill_Fields,
+	values: [Fill_Field]string,
+	has:    Fill_Fields,
 	// totp
 	period, remaining: int,
 	// save: `item`
-	item:           string,
+	item: string,
 	// generate: a secret
-	value:          string,
+	value: string,
 	// passkeys_for: its rows (`rows` keeps the item rows of logins_for and search)
-	passkeys:       collections.Array(Passkey_Row),
+	passkeys: collections.Array(Passkey_Row),
 	// passkey_assert (owned strings)
-	signed:         Passkey_Signed,
+	signed: Passkey_Signed,
 }
 
 // Decodes the JSON of one answer. ok = false when it is not an answer of this protocol.
@@ -266,33 +272,34 @@ answer_decode :: proc(body: []u8) -> (a: ^Answer, ok: bool) {
 	if err.kind != .None { return nil, false }
 	o, is_object := v.(json.Object)
 	if !is_object { return nil, false }
-	id, has_id := (json.object_get(&o, "id") or_else nil).(json.Integer)
+	id, has_id  := (json.object_get(&o, "id") or_else nil).(json.Integer)
 	okv, has_ok := (json.object_get(&o, "ok") or_else nil).(json.Boolean)
 	if !has_id || !has_ok || id < 0 { return nil, false }
-	a, _ = mem.new(Answer, context.allocator)
+	a, _       = mem.new(Answer, context.allocator)
 	a.id, a.ok = u64(id), bool(okv)
-	a.error = owned_string(o, "error")
-	a.message = owned_string(o, "message")
-	a.account = owned_string(o, "account")
-	a.email = owned_string(o, "email")
+	a.error    = owned_string(o, "error")
+	a.message  = owned_string(o, "message")
+	a.account  = owned_string(o, "account")
+	a.email    = owned_string(o, "email")
 	a.helper_version = owned_string(o, "helper_version")
 	a.event = owned_string(o, "event")
 	if r, is_str := (json.object_get(&o, "result") or_else nil).(json.String); is_str {
 		switch r {
-		case "ok":               a.result = .Ok
-		case "need_two_factor":  a.result = .Need_Two_Factor
+		case "ok": a.result = .Ok
+		case "need_two_factor": a.result = .Need_Two_Factor
 		case "need_device_code": a.result = .Need_Device_Code
-		case "pending":          a.result = .Pending
+		case "pending": a.result = .Pending
 		}
 	}
 	a.fingerprint = owned_string(o, "fingerprint")
-	a.options = owned_string(o, "options")
+	a.options     = owned_string(o, "options")
 	if b, is_bool := (json.object_get(&o, "passkey") or_else nil).(json.Boolean); is_bool { a.passkey = bool(b) }
 	if list, is_array := (json.object_get(&o, "providers") or_else nil).(json.Array); is_array {
 		for p in json.array_slice(&list) {
 			name, is_str := p.(json.String)
 			if !is_str { continue }
-			for f in Factor { if FACTOR_NAMES[f] == name { a.factors += {f} } }
+
+			for f in Factor { if FACTOR_NAMES[f] == name { a.factors += { f } } }
 		}
 	}
 	if b, is_bool := (json.object_get(&o, "email_sent") or_else nil).(json.Boolean); is_bool { a.email_sent = bool(b) }
@@ -302,47 +309,54 @@ answer_decode :: proc(body: []u8) -> (a: ^Answer, ok: bool) {
 	if n, is_int := (json.object_get(&o, "last_sync") or_else nil).(json.Integer); is_int { a.last_sync = i64(n) }
 	a.total = -1
 	if n, is_int := (json.object_get(&o, "total") or_else nil).(json.Integer); is_int && n >= 0 { a.total = int(n) }
+
 	for f in Fill_Field {
 		if s, is_str := (json.object_get(&o, FILL_FIELD_NAMES[f]) or_else nil).(json.String); is_str {
 			a.values[f] = clone(s)
-			a.has += {f}
+			a.has      += {f}
 		}
 	}
-	a.item = owned_string(o, "item")
+
+	a.item  = owned_string(o, "item")
 	a.value = owned_string(o, "value")
-	a.signed = Passkey_Signed{authenticator_data = owned_string(o, "authenticator_data"), signature = owned_string(o, "signature"),
+	a.signed = Passkey_Signed {authenticator_data = owned_string(o, "authenticator_data"), signature = owned_string(o, "signature"),
 		user_handle = owned_string(o, "user_handle"), credential_id = owned_string(o, "credential_id")}
 	if n, is_int := (json.object_get(&o, "period") or_else nil).(json.Integer); is_int { a.period = int(n) }
 	if n, is_int := (json.object_get(&o, "remaining") or_else nil).(json.Integer); is_int { a.remaining = int(n) }
 	if list, is_array := (json.object_get(&o, "equivalent") or_else nil).(json.Array); is_array {
 		a.equivalent = collections.array_make(string, json.array_len(&list), context.allocator)
+
 		for d in json.array_slice(&list) {
 			if ds, is_str := d.(json.String); is_str && ds != "" { collections.append(&a.equivalent, clone(ds)) }
 		}
 	}
 	if rows, is_array := (json.object_get(&o, "rows") or_else nil).(json.Array); is_array {
 		a.rows = collections.array_make(Row, json.array_len(&rows), context.allocator)
+
 		for r in json.array_slice(&rows) {
 			ro, row_ok := r.(json.Object)
 			if !row_ok { continue }
 			// (a row of passkeys_for: an item and a credential, no id)
 			if _, is_passkey := (json.object_get(&ro, "credential_id") or_else nil).(json.String); is_passkey {
-				pk := Passkey_Row{item = owned_string(ro, "item"), name = owned_string(ro, "name"), username = owned_string(ro, "username"),
+				pk := Passkey_Row {item = owned_string(ro, "item"), name = owned_string(ro, "name"), username = owned_string(ro, "username"),
 					credential_id = owned_string(ro, "credential_id"), user_handle = owned_string(ro, "user_handle")}
 				if pk.item == "" || pk.credential_id == "" { passkey_row_free(&pk); continue }
 				collections.append(&a.passkeys, pk)
 				continue
 			}
-			row := Row{id = owned_string(ro, "id"), name = owned_string(ro, "name"), username = owned_string(ro, "username"), uri = owned_string(ro, "uri")}
+			row   := Row {id = owned_string(ro, "id"), name = owned_string(ro, "name"), username = owned_string(ro, "username"), uri = owned_string(ro, "uri")}
 			known := true
 			if m, is_str := (json.object_get(&ro, "match") or_else nil).(json.String); is_str {
 				known = false
+
 				for k in Match_Kind { if MATCH_NAMES[k] == m { row.match, known = k, true } }
 			}
 			// (no kind: a login, as every row of version 4 was; a kind this version does not know is no item it can show)
 			if k, is_str := (json.object_get(&ro, "kind") or_else nil).(json.String); is_str {
 				kind_known := false
+
 				for ik in Item_Kind { if ITEM_KIND_NAMES[ik] == k { row.kind, kind_known = ik, true } }
+
 				known = known && kind_known
 			}
 			if t, is_bool := (json.object_get(&ro, "has_totp") or_else nil).(json.Boolean); is_bool { row.has_totp = bool(t) }
@@ -386,6 +400,7 @@ row_free :: proc(r: ^Row) {
 
 rows_free :: proc(rows: ^collections.Array(Row)) {
 	for &r in collections.to_slice(rows) { row_free(&r) }
+
 	collections.destroy(rows)
 	rows^ = {}
 }
@@ -400,6 +415,7 @@ passkey_row_free :: proc(r: ^Passkey_Row) {
 
 passkey_rows_free :: proc(rows: ^collections.Array(Passkey_Row)) {
 	for &r in collections.to_slice(rows) { passkey_row_free(&r) }
+
 	collections.destroy(rows)
 	rows^ = {}
 }
@@ -413,6 +429,7 @@ passkey_signed_free :: proc(s: ^Passkey_Signed) {
 
 strings_free :: proc(list: ^collections.Array(string)) {
 	for &s in collections.to_slice(list) { string_wipe(&s) }
+
 	collections.destroy(list)
 	list^ = {}
 }
@@ -427,7 +444,9 @@ answer_free :: proc(a: ^Answer) {
 	string_wipe(&a.event)
 	string_wipe(&a.fingerprint)
 	string_wipe(&a.options)
+
 	for &value in a.values { string_wipe(&value) }
+
 	string_wipe(&a.item)
 	string_wipe(&a.value)
 	rows_free(&a.rows)
@@ -443,6 +462,7 @@ json_wipe :: proc(v: ^json.Value) {
 	stack := collections.array_make(json.Value, 16, base.process_allocator())
 	defer collections.destroy(&stack)
 	collections.append(&stack, v^)
+
 	for stack.count > 0 {
 		x, _ := collections.pop(&stack)
 		#partial switch e in x {
@@ -450,14 +470,17 @@ json_wipe :: proc(v: ^json.Value) {
 			if len(e) > 0 { mem.zero_explicit(raw_data(e), len(e)) }
 		case json.Array:
 			arr := e
+
 			for c in json.array_slice(&arr) { collections.append(&stack, c) }
 		case json.Object:
 			obj := e
+
 			for _me0 in json.object_entries(&obj) { if _me0.state != .Occupied do continue; k := _me0.key; c := _me0.value;
 				if len(k) > 0 { mem.zero_explicit(raw_data(k), len(k)) }
 				collections.append(&stack, c)
 			}
 		}
 	}
+
 	json.destroy(v, base.process_allocator())
 }

@@ -21,7 +21,7 @@ kernel32 :: #foreign "system:Kernel32.lib"
 
 Process :: struct {
 	handle:   win.HANDLE,
-	out, err: win.HANDLE,   // the read ends of the pipes it writes to, those it was given (Start_Options)
+	out, err: win.HANDLE, // the read ends of the pipes it writes to, those it was given (Start_Options)
 }
 
 // What a pipe of Output holds before the program writing to it waits (a program that writes more waits for process_output).
@@ -74,31 +74,33 @@ process_stacks :: proc(pid: int, minidump: string = "") -> (text: string, ok: bo
 @(private)
 quote_arg :: proc(s: string) -> string {
 	if s != "" && !strings.contains_any(s, " \t\"") { return s }
-	return (strings.concatenate([]string{`"`, strings.trim_right(s, `\`), `"`}, context.temp_allocator) or_else "")
+	return (strings.concatenate([]string {`"`, strings.trim_right(s, `\`), `"`}, context.temp_allocator) or_else "")
 }
 
 // The command line of `args`. The program as Windows spells a path: CreateProcessW does not find a relative one written with forward slashes (error 2).
 @(private)
 command_line :: proc(args: []string) -> string {
 	line := strings.builder_make(0, context.temp_allocator)
+
 	for a, i in args {
 		if i > 0 { strings.builder_write_byte(&line, ' ') }
 		program, _ := strings.replace_all(a, "/", `\`, context.temp_allocator)
-		strings.builder_write_string(&line, quote_arg(i == 0 ? program : a))
+		strings.builder_write_string(&line, quote_arg(i == 0 ?program: a))
 	}
+
 	return strings.to_string(&line)
 }
 
 // Starts `args` (args[0] the program). err "": started.
-process_start :: proc(args: []string, o: Start_Options = Start_Options{}) -> (p: Process, pid: int, err: string) {
-	si := win.STARTUPINFOW{cb = size_of(win.STARTUPINFOW)}
+process_start :: proc(args: []string, o: Start_Options = Start_Options {}) -> (p: Process, pid: int, err: string) {
+	si := win.STARTUPINFOW {cb = size_of(win.STARTUPINFOW)}
 	pi: win.PROCESS_INFORMATION
-	wline := tkbase.utf8_to_wstring(command_line(args), context.temp_allocator)
+	wline      := tkbase.utf8_to_wstring(command_line(args), context.temp_allocator)
 	redirected := o.stdout != {} || o.stderr != {} || o.merged
 	if redirected {
-		si.dwFlags = win.STARTF_USESTDHANDLES
+		si.dwFlags    = win.STARTF_USESTDHANDLES
 		si.hStdOutput = output_of_child(o.stdout, &p.out)
-		si.hStdError = o.merged ? si.hStdOutput : output_of_child(o.stderr, &p.err)
+		si.hStdError  = o.merged ?si.hStdOutput: output_of_child(o.stderr, &p.err)
 	}
 	defer if redirected {
 		if si.hStdOutput != nil { win.CloseHandle(si.hStdOutput) }
@@ -110,7 +112,7 @@ process_start :: proc(args: []string, o: Start_Options = Start_Options{}) -> (p:
 	if redirected { flags |= win.CREATE_NO_WINDOW }
 	block: [^]u16
 	if o.env != nil { flags |= win.CREATE_UNICODE_ENVIRONMENT; block = environment_block(o.env) }
-	cwd: win.LPCWSTR = o.cwd != "" ? tkbase.utf8_to_wstring(o.cwd, context.temp_allocator) : nil
+	cwd: win.LPCWSTR = o.cwd != "" ?tkbase.utf8_to_wstring(o.cwd, context.temp_allocator): nil
 	if !win.CreateProcessW(nil, wline, nil, nil, win.BOOL(redirected), flags, block, cwd, &si, &pi) {
 		code := win.GetLastError()
 		process_release(&p)
@@ -124,10 +126,10 @@ process_start :: proc(args: []string, o: Start_Options = Start_Options{}) -> (p:
 // The handle a child writes one of its outputs to (nil: it has none); `read` gets the read end of a pipe.
 @(private = "file")
 output_of_child :: proc(o: Output, read: ^win.HANDLE) -> win.HANDLE {
-	sa := win.SECURITY_ATTRIBUTES{nLength = size_of(win.SECURITY_ATTRIBUTES), bInheritHandle = true}
+	sa := win.SECURITY_ATTRIBUTES {nLength = size_of(win.SECURITY_ATTRIBUTES), bInheritHandle = true}
 	if o.file != "" {
 		h := win.CreateFileW(tkbase.utf8_to_wstring(o.file, context.temp_allocator), win.GENERIC_WRITE, win.FILE_SHARE_READ | win.FILE_SHARE_WRITE, &sa, win.CREATE_ALWAYS, win.FILE_ATTRIBUTE_NORMAL, nil)
-		return h != win.INVALID_HANDLE_VALUE ? h : nil
+		return h != win.INVALID_HANDLE_VALUE ?h: nil
 	}
 	if !o.pipe { return nil }
 	r, w: win.HANDLE
@@ -141,13 +143,17 @@ output_of_child :: proc(o: Output, read: ^win.HANDLE) -> win.HANDLE {
 @(private = "file")
 environment_block :: proc(over: []string) -> [^]u16 {
 	b := strings.builder_make(0, context.temp_allocator)
-	name_of :: proc(v: string) -> string { i := strings.index_byte(v[1:], '='); return i < 0 ? v : v[:i + 1] }   // (a name of the system's may begin with =)
+	name_of :: proc(v: string) -> string { i := strings.index_byte(v[1:], '='); return i < 0 ?v: v[:i + 1] } // (a name of the system's may begin with =)
 	vars, _ := os.environ_list(context.temp_allocator)
+
 	outer: for v in vars {
 		for n in over { if strings.equal_fold(name_of(v), name_of(n)) { continue outer } }
+
 		strings.builder_write_string(&b, v); strings.builder_write_byte(&b, 0)
 	}
+
 	for n in over { if !strings.has_suffix(n, "=") { strings.builder_write_string(&b, n); strings.builder_write_byte(&b, 0) } }
+
 	strings.builder_write_byte(&b, 0)
 	return raw_data(tkbase.utf8_to_utf16(strings.to_string(&b), context.temp_allocator))
 }
@@ -157,6 +163,7 @@ process_output :: proc(p: ^Process, allocator: Allocator = context.temp_allocato
 	drain :: proc(pipe: win.HANDLE, allocator: Allocator = context.allocator) -> string {
 		if pipe == nil { return "" }
 		b := strings.builder_make(0, allocator)
+
 		for {
 			there: win.DWORD
 			if !win.PeekNamedPipe(pipe, nil, 0, nil, &there, nil) || there == 0 { break }
@@ -165,6 +172,7 @@ process_output :: proc(p: ^Process, allocator: Allocator = context.temp_allocato
 			if !win.ReadFile(pipe, raw_data(chunk), there, &n, nil) || n == 0 { break }
 			strings.builder_write_bytes(&b, chunk[:n])
 		}
+
 		return strings.to_string(&b)
 	}
 	return drain(p.out, allocator), drain(p.err, allocator)

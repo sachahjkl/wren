@@ -15,7 +15,9 @@ TW_VARS :: #config(TW_VARS, 100)
 tailwind_like_css :: proc() -> string {
 	b := strings.builder_make(0, context.temp_allocator)
 	strings.builder_write_string(&b, ":root { --brand: #123456 }\n*, ::before, ::after {")
-	for i in 0 ..< TW_VARS { fmt.write(&b, " --tw-v{}: initial;", i) }
+
+	for i in 0..<TW_VARS { fmt.write(&b, " --tw-v{}: initial;", i) }
+
 	strings.builder_write_string(&b, " }\n.ring { --tw-v7: 3px; outline-width: var(--tw-v7, 1px) }\n")
 	strings.builder_write_string(&b, "p { color: var(--brand); margin-top: var(--tw-v3, 2px) }\n")
 	return strings.to_string(&b)
@@ -35,11 +37,13 @@ tailwind_like_doc :: proc(doc: ^dom.Document, sections: int) -> (n: Tw_Nodes) {
 	dom.set_text_content(doc, st, tailwind_like_css())
 	body := dom.create_element(doc, "body")
 	dom.append_child(doc, html, body)
-	for i in 0 ..< sections {
+
+	for i in 0..<sections {
 		sec := dom.create_element(doc, "section")
 		if i % 10 == 0 { dom.set_attribute(doc, sec, "class", "ring") }
 		dom.append_child(doc, body, sec)
-		for _ in 0 ..< 4 {
+
+		for _ in 0..<4 {
 			d := dom.create_element(doc, "div")
 			dom.append_child(doc, sec, d)
 			p := dom.create_element(doc, "p")
@@ -49,6 +53,7 @@ tailwind_like_doc :: proc(doc: ^dom.Document, sections: int) -> (n: Tw_Nodes) {
 			if i == 1 { n.plain_div, n.plain_p = d, p }
 		}
 	}
+
 	return
 }
 
@@ -67,7 +72,7 @@ custom_properties_shared_when_unchanged :: proc(t: ^testing.T) {
 	s := compute_styles(e, doc, {})
 	defer styled_destroy(s)
 
-	p := style_of(s, n.plain_p)
+	p   := style_of(s, n.plain_p)
 	div := style_of(s, n.plain_div)
 	testing.expect(t, p.custom == div.custom, "a universal reset that changes nothing shares the parent's table")
 	brand, _ := custom_get(p.custom, "--brand")
@@ -75,7 +80,7 @@ custom_properties_shared_when_unchanged :: proc(t: ^testing.T) {
 	has := custom_has(p.custom, "--tw-v3")
 	testing.expect(t, !has, "initial: the guaranteed-invalid value")
 
-	ring := style_of(s, n.ring_sec)
+	ring  := style_of(s, n.ring_sec)
 	v7, _ := custom_get(ring.custom, "--tw-v7")
 	testing.expect_value(t, v7, "3px")
 	// its children reset --tw-v7 to initial: a value that differs, a table of their own without it
@@ -98,13 +103,15 @@ custom_properties_tailwind_like_pass_time :: proc(t: ^testing.T) {
 	tailwind_like_doc(doc, 600)
 	sync_document_sheets(e, doc, "http://x.test/")
 	best := max(f64)
-	for _ in 0 ..< 5 {
+
+	for _ in 0..<5 {
 		t0 := time.monotonic_now()
-		s := compute_styles(e, doc, {})
+		s  := compute_styles(e, doc, {})
 		ms := time.duration_milliseconds(time.monotonic_since(t0))
 		styled_destroy(s)
 		best = min(best, ms)
 	}
+
 	_ = os.write_standard_output(fmt.temp("STYLE_TAILWIND_PASS_MS {:.2f} (best of 5, {} elements)\n", best, 600 * 9 + 4))
 	testing.expect(t, best > 0)
 }

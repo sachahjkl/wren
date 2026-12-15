@@ -19,21 +19,21 @@ tk_log :: #import "trame:log"
 @(private = "file")
 crash_settings: struct {
 	buf: [CRASH_SETTINGS_BYTES]u8,
-	n:   Atomic(int),   // (atomic)
+	n:   Atomic(int), // (atomic)
 }
 
 // The handler, once for the process, with the profile's folder: before anything that can crash. A report ends with the last lines
 // of the log (program_log.odin; `log_data` its runtime.Logger's data, nil: none), the ones its thread had not written yet included.
 crash_report_install :: proc(app: ^App, log_data: rawptr) {
 	tail: crash.Source
-	if log_data != nil { tail = {tk_log.tail, log_data} }
+	if log_data != nil { tail = { tk_log.tail, log_data } }
 	_ = crash.install({
-		program = APP_NAME, version = APP_VERSION, commit = app_commit(),
-		report_dir = (strings.concatenate([]string{app.profile_dir, "/crashes"}, context.temp_allocator) or_else ""),
-		minidump = true,   // (Windows: WinDbg reads what the text cannot say)
-		settings = {crash_settings_text, nil},
-		log_tail = tail,
-	})
+			program = APP_NAME, version = APP_VERSION, commit = app_commit(),
+			report_dir = (strings.concatenate([]string {app.profile_dir, "/crashes"}, context.temp_allocator) or_else ""),
+			minidump   = true, // (Windows: WinDbg reads what the text cannot say)
+			settings   = {crash_settings_text, nil},
+			log_tail   = tail,
+		})
 }
 
 // The session of the process starts; the report the last one left, if any, goes to the recovery bar of the App that starts it

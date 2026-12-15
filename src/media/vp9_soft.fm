@@ -42,40 +42,40 @@ Vp9_Picture :: struct {
 
 @(private, default_calling_convention = "c")
 #foreign _ {
-	wm_vp9_open    :: proc(max_pixels: u64, out: ^rawptr) -> i32 ---
-	wm_vp9_send    :: proc(d: rawptr, data: [^]u8, len: uint, pts: i64) -> i32 ---
-	wm_vp9_get     :: proc(d: rawptr, pic: ^Vp9_Picture) -> i32 ---
+	wm_vp9_open :: proc(max_pixels: u64, out: ^rawptr) -> i32 ---
+	wm_vp9_send :: proc(d: rawptr, data: [^]u8, len: uint, pts: i64) -> i32 ---
+	wm_vp9_get :: proc(d: rawptr, pic: ^Vp9_Picture) -> i32 ---
 	wm_vp9_release :: proc(handle: rawptr) ---
-	wm_vp9_flush   :: proc(d: rawptr) ---
-	wm_vp9_close   :: proc(d: rawptr) ---
+	wm_vp9_flush :: proc(d: rawptr) ---
+	wm_vp9_close :: proc(d: rawptr) ---
 }
 
 @(private)
-VP9_MAX_PIXELS :: u64(8192 * 8192)   // VP9 level 6.2's largest picture; the container's limits come first
+VP9_MAX_PIXELS :: u64(8192 * 8192) // VP9 level 6.2's largest picture; the container's limits come first
 
 @(private)
 Vp9_Soft :: struct {
 	ctx:   rawptr,
 	track: Track,
-	refs:  Atomic(int),      // atomic: the decoder itself and every picture handed out; the last one closes the context
+	refs:  Atomic(int), // atomic: the decoder itself and every picture handed out; the last one closes the context
 }
 
-vp9_soft_supported :: proc() -> Decoder_Support { return {supported = true} }
+vp9_soft_supported :: proc() -> Decoder_Support { return { supported = true } }
 
 vp9_soft_create :: proc(track: Track) -> ^Video_Decoder {
 	ctx: rawptr
 	if wm_vp9_open(VP9_MAX_PIXELS, &ctx) != 0 || ctx == nil { return nil }
-	v := (memory.new(Vp9_Soft, base.process_allocator()) or_else nil)
+	v    := (memory.new(Vp9_Soft, base.process_allocator()) or_else nil)
 	v.ctx = ctx
 	v.refs.store(1, .Release)
-	v.track = track_clone(track)
-	d := (memory.new(Video_Decoder, base.process_allocator()) or_else nil)
-	d.impl = v
-	d.name = "VP9 (software)"
-	d.push = vp9_soft_push
-	d.pull = vp9_soft_pull
-	d.flush = vp9_soft_flush
-	d.drain = vp9_soft_drain
+	v.track   = track_clone(track)
+	d        := (memory.new(Video_Decoder, base.process_allocator()) or_else nil)
+	d.impl    = v
+	d.name    = "VP9 (software)"
+	d.push    = vp9_soft_push
+	d.pull    = vp9_soft_pull
+	d.flush   = vp9_soft_flush
+	d.drain   = vp9_soft_drain
 	d.destroy = vp9_soft_destroy
 	return d
 }
@@ -85,7 +85,7 @@ vp9_soft_push :: proc(d: ^Video_Decoder, s: ^Sample) -> bool {
 	v := (^Vp9_Soft)(d.impl)
 	if len(s.data) == 0 { return true }
 	r := wm_vp9_send(v.ctx, raw_data(s.data), uint(len(s.data)), i64(s.pts))
-	return r != 1   // 1: refused (pull first); an error drops the sample, the next keyframe recovers
+	return r != 1 // 1: refused (pull first); an error drops the sample, the next keyframe recovers
 }
 
 @(private)
@@ -98,7 +98,7 @@ vp9_soft_pull :: proc(d: ^Video_Decoder, out: ^Video_Frame) -> Pull_Result {
 	switch wm_vp9_get(v.ctx, &pic) {
 	case 0:
 	case 1: return .Need_Input
-	case:   return .Error
+	case: return .Error
 	}
 	if pic.layout != 0 {
 		// 4:2:2, 4:4:4 and monochrome are not drawn yet: the picture is dropped (the stream plays on, without it)
@@ -107,15 +107,15 @@ vp9_soft_pull :: proc(d: ^Video_Decoder, out: ^Video_Frame) -> Pull_Result {
 	}
 	o := (memory.new(Vp9_Frame_Owner, base.process_allocator()) or_else nil)
 	o.v, o.handle = v, pic.handle
-	_ = v.refs.add(1, .Acq_Rel)
+	_     = v.refs.add(1, .Acq_Rel)
 	w, h := int(pic.width), int(pic.height)
-	out^ = Video_Frame{
-		pts = Time(pic.pts), format = pic.bits > 8 ? .I420_10 : .I420,
+	out^ = Video_Frame {
+		pts = Time(pic.pts), format = pic.bits > 8 ? .I420_10: .I420,
 		width = w, height = h, surface = {w, h},
-		color = v.track.color,
+		color    = v.track.color,
 		rotation = v.track.rotation,
-		planes = {pic.planes[0][:pic.strides[0] * h], pic.planes[1][:pic.strides[1] * ((h + 1) / 2)], pic.planes[2][:pic.strides[2] * ((h + 1) / 2)]},
-		strides = pic.strides,
+		planes   = {pic.planes[0][:pic.strides[0] * h], pic.planes[1][:pic.strides[1] * ((h + 1) / 2)], pic.planes[2][:pic.strides[2] * ((h + 1) / 2)]},
+		strides  = pic.strides,
 		backend = o, release = vp9_frame_release,
 	}
 	return .Frame

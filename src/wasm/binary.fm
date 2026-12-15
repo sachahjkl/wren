@@ -12,21 +12,21 @@ fmt :: #import "std:format"
 Image_Info :: struct {
 	has_memory:    bool,
 	has_table:     bool,
-	memory64:      bool,     // memory 0 is 64-bit (its addresses are i64)
-	memory_export: string,   // name under which memory 0 is exported (in the image, or ours to add); "" = no memory
+	memory64:      bool, // memory 0 is 64-bit (its addresses are i64)
+	memory_export: string, // name under which memory 0 is exported (in the image, or ours to add); "" = no memory
 	table_export:  string,
-	add_memory:    bool,     // the name is ours: the export must be added
+	add_memory:    bool, // the name is ours: the export must be added
 	add_table:     bool,
-	export_start:  int,      // the export section (header included) when the module has one, else -1
+	export_start:  int, // the export section (header included) when the module has one, else -1
 	export_end:    int,
 	export_count:  u32,
-	insert_at:     int,      // where a new export section goes when there is none
+	insert_at:     int, // where a new export section goes when there is none
 	// imports of the module "env" (temporary allocator): what wasm-ld makes of a foreign declaration that names no
 	// module. The browser's own images must have none (src/tools/jsengine): such an import is a call that traps
-	env_imports:   []string,
+	env_imports: []string,
 }
 
-@(private) WASM_MAGIC :: [8]u8{0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00}
+@(private) WASM_MAGIC :: [8]u8 {0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00}
 @(private) OUR_MEMORY_EXPORT :: "__wren_memory0"
 @(private) OUR_TABLE_EXPORT :: "__wren_table0"
 
@@ -48,14 +48,16 @@ rd_byte :: proc(r: ^Reader) -> u8 {
 rd_leb :: proc(r: ^Reader, max_bits: uint = 64) -> u64 {
 	v: u64
 	shift: uint
+
 	for {
 		c := rd_byte(r)
 		if r.bad { return 0 }
-		v |= u64(c & 0x7f) << shift
+		v     |= u64(c & 0x7f) << shift
 		shift += 7
 		if c & 0x80 == 0 { break }
 		if shift >= max_bits + 7 { r.bad = true; return 0 }
 	}
+
 	return v
 }
 
@@ -63,26 +65,26 @@ rd_leb :: proc(r: ^Reader, max_bits: uint = 64) -> u64 {
 rd_name :: proc(r: ^Reader) -> string {
 	n := int(rd_leb(r, 32))
 	if r.bad || n < 0 || r.pos + n > len(r.b) { r.bad = true; return "" }
-	s := string(r.b[r.pos:r.pos + n])
+	s     := string(r.b[r.pos:r.pos + n])
 	r.pos += n
 	return s
 }
 
 @(private)
 rd_limits :: proc(r: ^Reader) -> (flags: u8) {
-	flags = rd_byte(r)
-	wide := flags & 0x04 != 0
-	bits: uint = wide ? 64 : 32
+	flags      = rd_byte(r)
+	wide      := flags & 0x04 != 0
+	bits: uint = wide ?64: 32
 	rd_leb(r, bits)
 	if flags & 0x01 != 0 { rd_leb(r, bits) }
-	if flags & 0x08 != 0 { rd_leb(r, 32) }   // custom page size (log2)
+	if flags & 0x08 != 0 { rd_leb(r, 32) } // custom page size (log2)
 	return
 }
 
 @(private)
 rd_reftype :: proc(r: ^Reader) {
 	t := rd_byte(r)
-	if t == 0x63 || t == 0x64 { rd_leb(r, 33) }   // (ref null? heaptype)
+	if t == 0x63 || t == 0x64 { rd_leb(r, 33) } // (ref null? heaptype)
 }
 
 // Section order of the binary format (custom sections excepted): an inserted export section goes before the first
@@ -90,19 +92,19 @@ rd_reftype :: proc(r: ^Reader) {
 @(private)
 section_rank :: proc(id: u8) -> int {
 	switch id {
-	case 1: return 1    // type
-	case 2: return 2    // import
-	case 3: return 3    // function
-	case 4: return 4    // table
-	case 5: return 5    // memory
-	case 13: return 6   // tag
-	case 6: return 7    // global
-	case 7: return 8    // export
-	case 8: return 9    // start
-	case 9: return 10   // element
-	case 12: return 11  // data count
-	case 10: return 12  // code
-	case 11: return 13  // data
+	case 1: return 1 // type
+	case 2: return 2 // import
+	case 3: return 3 // function
+	case 4: return 4 // table
+	case 5: return 5 // memory
+	case 13: return 6 // tag
+	case 6: return 7 // global
+	case 7: return 8 // export
+	case 8: return 9 // start
+	case 9: return 10 // element
+	case 12: return 11 // data count
+	case 10: return 12 // code
+	case 11: return 13 // data
 	}
 	return 0
 }
@@ -113,27 +115,29 @@ analyze_image :: proc(image: []byte) -> (info: Image_Info, err: string) {
 	if len(image) < 8 || string(image[:8]) != string(magic[:]) {
 		return info, "not a WebAssembly module (bad magic or version)"
 	}
-	r := Reader{b = image, pos = 8}
+	r := Reader {b = image, pos = 8}
 	tables, memories := 0, 0
 	mem_name, table_name: string
 	inserted := false
-	exports := collections.array_make(string, 0, context.temp_allocator)
-	env := collections.array_make(string, 0, context.temp_allocator)
+	exports  := collections.array_make(string, 0, context.temp_allocator)
+	env      := collections.array_make(string, 0, context.temp_allocator)
+
 	for r.pos < len(image) {
 		start := r.pos
-		id := rd_byte(&r)
-		size := int(rd_leb(&r, 32))
+		id    := rd_byte(&r)
+		size  := int(rd_leb(&r, 32))
 		if r.bad || r.pos + size > len(image) { return info, "malformed module: truncated section" }
-		body := Reader{b = image[r.pos:r.pos + size]}
-		end := r.pos + size
+		body := Reader {b = image[r.pos:r.pos + size]}
+		end  := r.pos + size
 		if !inserted && id != 0 && section_rank(id) > section_rank(7) { info.insert_at = start; inserted = true }
 		switch id {
 		case 2:
 			n := int(rd_leb(&body, 32))
-			for _ in 0 ..< n {
+
+			for _ in 0..<n {
 				if body.bad { break }
 				module := rd_name(&body)
-				name := rd_name(&body)
+				name   := rd_name(&body)
 				if module == "env" { collections.append(&env, name) }
 				kind := rd_byte(&body)
 				switch kind {
@@ -156,10 +160,11 @@ analyze_image :: proc(image: []byte) -> (info: Image_Info, err: string) {
 			info.export_start, info.export_end = start, end
 			n := rd_leb(&body, 32)
 			info.export_count = u32(n)
-			for _ in 0 ..< n {
+
+			for _ in 0..<n {
 				if body.bad { break }
-				name := rd_name(&body)
-				kind := rd_byte(&body)
+				name  := rd_name(&body)
+				kind  := rd_byte(&body)
 				index := rd_leb(&body, 32)
 				collections.append(&exports, name)
 				if kind == 1 && index == 0 && table_name == "" { table_name = name }
@@ -169,13 +174,17 @@ analyze_image :: proc(image: []byte) -> (info: Image_Info, err: string) {
 		if body.bad { return info, fmt.temp("malformed module: section {} cannot be read", id) }
 		r.pos = end
 	}
+
 	info.has_memory = memories > 0
-	info.has_table = tables > 0
+	info.has_table  = tables > 0
 	unique :: proc(base: string, taken: []string) -> string {
 		name := base
-		for k := 1; ; k += 1 {
+
+		for k := 1;; k += 1 {
 			clash := false
+
 			for t in taken { if t == name { clash = true; break } }
+
 			if !clash { return name }
 			name = fmt.temp("{}_{}", base, k)
 		}
@@ -193,8 +202,9 @@ analyze_image :: proc(image: []byte) -> (info: Image_Info, err: string) {
 @(private)
 put_leb :: proc(b: ^collections.Array(byte), v: u64) {
 	v := v
+
 	for {
-		c := u8(v & 0x7f)
+		c  := u8(v & 0x7f)
 		v >>= 7
 		if v != 0 { collections.append(b, c | 0x80) } else { collections.append(b, c); break }
 	}
@@ -205,36 +215,39 @@ put_leb :: proc(b: ^collections.Array(byte), v: u64) {
 unbound_tables :: proc(image: []byte, allocator: Allocator = context.allocator) -> (out: []byte, err: string) {
 	magic := WASM_MAGIC
 	if len(image) < 8 || string(image[:8]) != string(magic[:]) { return nil, "not a WebAssembly module" }
-	r := Reader{b = image, pos = 8}
+	r := Reader {b = image, pos = 8}
+
 	for r.pos < len(image) {
 		start := r.pos
-		id := rd_byte(&r)
-		size := int(rd_leb(&r, 32))
+		id    := rd_byte(&r)
+		size  := int(rd_leb(&r, 32))
 		if r.bad || r.pos + size > len(image) { return nil, "malformed module: truncated section" }
 		end := r.pos + size
 		if id != 4 { r.pos = end; continue }
-		body := Reader{b = image[r.pos:end]}
-		n := rd_leb(&body, 32)
-		nb := collections.array_make(byte, 0, context.temp_allocator)
+		body := Reader {b = image[r.pos:end]}
+		n    := rd_leb(&body, 32)
+		nb   := collections.array_make(byte, 0, context.temp_allocator)
 		put_leb(&nb, n)
 		changed := false
-		for _ in 0 ..< n {
+
+		for _ in 0..<n {
 			// table type: [0x40 0x00] reftype limits [init expr] (the 0x40 form carries an initializer)
-			t0 := body.pos
+			t0       := body.pos
 			has_init := body.pos + 1 < len(body.b) && body.b[body.pos] == 0x40 && body.b[body.pos + 1] == 0x00
 			if has_init { body.pos += 2 }
 			rd_reftype(&body)
 			collections.append_slice(&nb, body.b[t0:body.pos])
-			flags := rd_byte(&body)
-			wide := flags & 0x04 != 0
-			bits: uint = wide ? 64 : 32
-			mn := rd_leb(&body, bits)
+			flags     := rd_byte(&body)
+			wide      := flags & 0x04 != 0
+			bits: uint = wide ?64: 32
+			mn        := rd_leb(&body, bits)
 			if flags & 0x01 != 0 { rd_leb(&body, bits); changed = true }
 			collections.append(&nb, flags &~ 0x01)
 			put_leb(&nb, mn)
 			if has_init { return nil, "tables with an initializer expression are not handled" }
 			if body.bad { return nil, "malformed module: table section" }
 		}
+
 		if !changed { return image, "" }
 		b := strings.builder_make(len(image), allocator)
 		strings.builder_write_bytes(&b, image[:start])
@@ -244,8 +257,9 @@ unbound_tables :: proc(image: []byte, allocator: Allocator = context.allocator) 
 		collections.append_slice(&sec, collections.to_slice(&nb))
 		strings.builder_write_bytes(&b, collections.to_slice(&sec))
 		strings.builder_write_bytes(&b, image[end:])
-		return transmute([]byte)strings.to_string(&b), ""
+		return transmute([]byte) strings.to_string(&b), ""
 	}
+
 	return image, ""
 }
 
@@ -256,9 +270,9 @@ patch_image :: proc(image: []byte, info: Image_Info, allocator: Allocator = cont
 	extra: u64
 	add :: proc(b: ^collections.Array(byte), name: string, kind: u8) {
 		put_leb(b, u64(len(name)))
-		collections.append_slice(b, transmute([]byte)name)
+		collections.append_slice(b, transmute([]byte) name)
 		collections.append(b, kind)
-		collections.append(b, 0)   // index 0
+		collections.append(b, 0) // index 0
 	}
 	if info.add_memory { add(&entries, info.memory_export, 2); extra += 1 }
 	if info.add_table { add(&entries, info.table_export, 1); extra += 1 }
@@ -268,7 +282,7 @@ patch_image :: proc(image: []byte, info: Image_Info, allocator: Allocator = cont
 	before, after: int
 	if info.export_start >= 0 {
 		// keep the original entries: skip the section header and the old count
-		r := Reader{b = image, pos = info.export_start + 1}
+		r := Reader {b = image, pos = info.export_start + 1}
 		rd_leb(&r, 32)
 		rd_leb(&r, 32)
 		collections.append_slice(&body, image[r.pos:info.export_end])
@@ -286,13 +300,13 @@ patch_image :: proc(image: []byte, info: Image_Info, allocator: Allocator = cont
 	strings.builder_write_bytes(&b, image[:before])
 	strings.builder_write_bytes(&b, collections.to_slice(&section))
 	strings.builder_write_bytes(&b, image[after:])
-	return transmute([]byte)strings.to_string(&b), true
+	return transmute([]byte) strings.to_string(&b), true
 }
 
 @(private = "file")
 is_name_custom_section :: proc(image: []byte, s: Section) -> bool {
 	if s.id != 0 { return false }
-	r := Reader{b = image[:s.end], pos = s.body}
+	r := Reader {b = image[:s.end], pos = s.body}
 	return rd_name(&r) == "name" && !r.bad
 }
 
@@ -300,9 +314,11 @@ is_name_custom_section :: proc(image: []byte, s: Section) -> bool {
 has_name_section :: proc(image: []byte) -> bool {
 	secs, err := sections_of(image)
 	if err != "" { return false }
+
 	for s in collections.to_slice(&secs) {
 		if is_name_custom_section(image, s) { return true }
 	}
+
 	return false
 }
 
@@ -312,15 +328,19 @@ strip_name_section :: proc(image: []byte, allocator: Allocator = context.allocat
 	secs, serr := sections_of(image)
 	if serr != "" { return nil, false, serr }
 	found := false
+
 	for s in collections.to_slice(&secs) {
 		if is_name_custom_section(image, s) { found = true; break }
 	}
+
 	if !found { return image, false, "" }
 	res := collections.array_make(byte, len(image), allocator)
 	collections.append_slice(&res, image[:8])
+
 	for s in collections.to_slice(&secs) {
 		if is_name_custom_section(image, s) { continue }
 		collections.append_slice(&res, image[s.start:s.end])
 	}
+
 	return collections.to_slice(&res), true, ""
 }

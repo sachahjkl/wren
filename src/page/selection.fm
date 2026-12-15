@@ -28,10 +28,10 @@ lay :: #import "wb:layout"
 
 Page_Selection :: struct {
 	anchor, focus: lay.Text_Pos,
-	has:       bool,     // a range exists (it may be collapsed)
-	mutations: u64,      // doc.mutations the boundaries were last checked against
-	pending:   bool,     // selectionchange to fire
-	serial:    u64,      // changes on every change (the painter repaints)
+	has:       bool, // a range exists (it may be collapsed)
+	mutations: u64, // doc.mutations the boundaries were last checked against
+	pending:   bool, // selectionchange to fire
+	serial:    u64, // changes on every change (the painter repaints)
 }
 
 selection_get :: proc(p: ^Page) -> ^Page_Selection {
@@ -57,8 +57,8 @@ selection_active :: proc(p: ^Page) -> bool { return !selection_is_collapsed(p) }
 
 @(private)
 selection_changed :: proc(p: ^Page) {
-	p.selection.pending = true
-	p.selection.serial += 1
+	p.selection.pending   = true
+	p.selection.serial   += 1
 	p.selection.mutations = p.doc.mutations
 }
 
@@ -121,9 +121,9 @@ selection_validate :: proc(p: ^Page) {
 		n := dom.get(p.doc, pos.node)
 		if n == nil || !lay.in_document(p.doc, pos.node) { return false, false }
 		limit := lay.node_length(p.doc, pos.node)
-		o := clamp(pos.offset, 0, limit)
+		o     := clamp(pos.offset, 0, limit)
 		if n.kind == .Text { for o > 0 && o < len(n.text) && n.text[o] & 0xC0 == 0x80 { o -= 1 } }
-		moved = o != pos.offset
+		moved      = o != pos.offset
 		pos.offset = o
 		return true, moved
 	}
@@ -152,5 +152,5 @@ selection_flush :: proc(p: ^Page) {
 	selection_validate(p)
 	if !p.selection.pending { return }
 	p.selection.pending = false
-	dispatch_event(p, p.doc.root, dom.Event{type = "selectionchange"})
+	dispatch_event(p, p.doc.root, dom.Event {type = "selectionchange"})
 }

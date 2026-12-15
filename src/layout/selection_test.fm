@@ -12,16 +12,19 @@ fmt :: #import "std:format"
 
 @(private = "file")
 first_text_of :: proc(f: ^Fixture, id: string) -> base.Handle {
-	h := dom.find_by_id(f.doc, id)
+	h     := dom.find_by_id(f.doc, id)
 	stack := collections.array_make(base.Handle, 0, context.temp_allocator)
 	collections.append(&stack, h)
+
 	for stack.count > 0 {
 		x := (collections.pop(&stack) or_else {})
 		n := dom.get(f.doc, x)
 		if n == nil { continue }
 		if n.kind == .Text { return x }
+
 		for c := n.last_child; c != base.NIL_HANDLE; c = dom.get(f.doc, c).prev { collections.append(&stack, c) }
 	}
+
 	return base.NIL_HANDLE
 }
 
@@ -41,15 +44,15 @@ text_of_all :: proc(f: ^Fixture) -> string {
 boundary_order :: proc(t: ^testing.T) {
 	f := fixture_load(`<body><div id=a>one<b id=b>two</b>three</div><p id=c>four</p></body>`)
 	defer fixture_unload(f)
-	a := dom.find_by_id(f.doc, "a")
-	one := first_text_of(f, "a")
-	two := first_text_of(f, "b")
+	a    := dom.find_by_id(f.doc, "a")
+	one  := first_text_of(f, "a")
+	two  := first_text_of(f, "b")
 	four := first_text_of(f, "c")
 	testing.expect_value(t, pos_compare(f.doc, {one, 1}, {one, 2}), -1)
 	testing.expect_value(t, pos_compare(f.doc, {one, 3}, {two, 0}), -1)
 	testing.expect_value(t, pos_compare(f.doc, {four, 0}, {two, 3}), 1)
-	testing.expect_value(t, pos_compare(f.doc, {a, 0}, {one, 0}), -1)      // before the first child
-	testing.expect_value(t, pos_compare(f.doc, {a, 1}, {one, 2}), 1)       // after the first child
+	testing.expect_value(t, pos_compare(f.doc, {a, 0}, {one, 0}), -1) // before the first child
+	testing.expect_value(t, pos_compare(f.doc, {a, 1}, {one, 2}), 1) // after the first child
 	testing.expect_value(t, pos_compare(f.doc, {a, 1}, {two, 0}), -1)
 	testing.expect(t, node_in_range(f.doc, dom.find_by_id(f.doc, "b"), {one, 0}, {four, 1}), "b inside")
 	testing.expect(t, !node_in_range(f.doc, dom.find_by_id(f.doc, "c"), {one, 0}, {four, 1}), "c only partly")
@@ -62,14 +65,14 @@ point_to_position :: proc(t: ^testing.T) {
 <div id=moved style="transform:translateX(300px)">abcdef</div>
 <p id=ns style="margin:0;user-select:none">skip me</p><p id=after style="margin:0">tail</p></body>`)
 	defer fixture_unload(f)
-	p := first_text_of(f, "p")
+	p       := first_text_of(f, "p")
 	pos, ok := position_at(&f.l, f.doc, f.st, {12, 5}, f.vp, 0, FAKE_TEXT)
 	testing.expect(t, ok && pos.node == p, "on the first line")
-	testing.expect_value(t, pos.offset, 2)          // 12 px: nearer to the 2nd boundary (10) than the 3rd (15)
+	testing.expect_value(t, pos.offset, 2) // 12 px: nearer to the 2nd boundary (10) than the 3rd (15)
 	pos, ok = position_at(&f.l, f.doc, f.st, {14, 5}, f.vp, 0, FAKE_TEXT)
 	testing.expect_value(t, pos.offset, 3)
 	pos, _ = position_at(&f.l, f.doc, f.st, {700, 5}, f.vp, 0, FAKE_TEXT)
-	testing.expect_value(t, pos.offset, 11)         // right of the line: its end
+	testing.expect_value(t, pos.offset, 11) // right of the line: its end
 	// in the gutter of the flex item "left side": stays in that item
 	pos, ok = position_at(&f.l, f.doc, f.st, {150, 25}, f.vp, 0, FAKE_TEXT)
 	testing.expect(t, ok && pos.node == first_text_of(f, "l"), "the column the point is in")
@@ -91,9 +94,10 @@ item_ranges :: proc(t: ^testing.T) {
 	f := fixture_load(`<body style="margin:0;font:10px/20px x"><p id=p style="margin:0">Hello <b id=b>bold</b> end</p></body>`)
 	defer fixture_unload(f)
 	hello := first_text_of(f, "p")
-	bold := first_text_of(f, "b")
-	n := 0
-	for i in 0 ..< f.l.items.count {
+	bold  := first_text_of(f, "b")
+	n     := 0
+
+	for i in 0..<f.l.items.count {
 		a, b, ok := item_range(&f.l, f.doc, i, {hello, 2}, {bold, 2})
 		if !ok { continue }
 		node, _, _, _ := item_source(&f.l, f.doc, i)
@@ -101,6 +105,7 @@ item_ranges :: proc(t: ^testing.T) {
 		if node == bold { testing.expect_value(t, f.l.items.data[i].text[a:b], "bo") }
 		n += 1
 	}
+
 	testing.expect_value(t, n, 2)
 }
 
@@ -127,7 +132,7 @@ words :: proc(t: ^testing.T) {
 words_across_elements :: proc(t: ^testing.T) {
 	f := fixture_load(`<body><p id=p>say foo<b id=b>bar</b> baz</p><div id=d>first<br>second line</div></body>`)
 	defer fixture_unload(f)
-	bar := first_text_of(f, "b")
+	bar      := first_text_of(f, "b")
 	s, e, ok := word_range(f.doc, f.st, {bar, 1})
 	testing.expect(t, ok, "found")
 	testing.expect_value(t, range_text(f.doc, f.st, s, e).text, "foobar")
@@ -202,8 +207,8 @@ html_of_a_range :: proc(t: ^testing.T) {
 	f := fixture_load(`<body><p id=p>one <a href="x?a=1&amp;b=2" onclick="evil()">two</a> three</p></body>`)
 	defer fixture_unload(f)
 	one := first_text_of(f, "p")
-	p := dom.find_by_id(f.doc, "p")
-	s := range_html(f.doc, {one, 2}, {p, child_count(f.doc, p)})
+	p   := dom.find_by_id(f.doc, "p")
+	s   := range_html(f.doc, {one, 2}, {p, child_count(f.doc, p)})
 	testing.expect(t, strings.contains(s, `e <a href="x?a=1&amp;b=2">two</a> three`), s)
 	testing.expect(t, !strings.contains(s, "onclick"), "no event handlers")
 }

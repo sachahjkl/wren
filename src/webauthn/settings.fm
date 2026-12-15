@@ -10,32 +10,32 @@ config :: #import "trame:config"
 // Pages get a plain copy (page.Settings.webauthn), rebuilt when a preference changes.
 
 Settings :: struct {
-	enabled:                       bool,
-	allow_platform:                bool,   // Windows Hello and the passkey managers of the system
-	allow_security_keys:           bool,   // USB / NFC / BLE security keys
-	allow_hybrid:                  bool,   // a phone or tablet over hybrid (caBLE)
-	require_user_activation:       bool,
-	user_activation_ms:            int,
-	require_focus:                 bool,
-	timeout_min_ms:                int,
-	timeout_max_ms:                int,
-	timeout_default_ms:            int,
+	enabled:        bool,
+	allow_platform: bool, // Windows Hello and the passkey managers of the system
+	allow_security_keys: bool, // USB / NFC / BLE security keys
+	allow_hybrid:        bool, // a phone or tablet over hybrid (caBLE)
+	require_user_activation: bool,
+	user_activation_ms:      int,
+	require_focus:      bool,
+	timeout_min_ms:     int,
+	timeout_max_ms:     int,
+	timeout_default_ms: int,
 	timeout_default_discouraged_ms: int,
-	attestation:                   Attestation_Policy,
-	enterprise_rp_ids:             []string,   // owned
-	max_options_bytes:             int,
-	max_list_entries:              int,
-	cancel_grace_ms:               int,
-	virtual:                       bool,   // the software authenticator (tests only: see settings_from_prefs)
-	virtual_mode:                  Virtual_Mode,
-	virtual_delay_ms:              int,
+	attestation:       Attestation_Policy,
+	enterprise_rp_ids: []string, // owned
+	max_options_bytes: int,
+	max_list_entries:  int,
+	cancel_grace_ms:   int,
+	virtual:      bool, // the software authenticator (tests only: see settings_from_prefs)
+	virtual_mode: Virtual_Mode,
+	virtual_delay_ms: int,
 }
 
 Attestation_Policy :: enum u8 { Allow, None }
 
 Virtual_Mode :: enum u8 { Accept, Decline, No_Credentials, Stuck }
 
-PREFS := [19]config.Def{
+PREFS := [19]config.Def {
 	{name = "security.webauthn.enabled", kind = .Bool, default = {b = true},
 		description = "Web Authentication (passkeys, security keys): navigator.credentials.create() / get() with a publicKey member. Off, PublicKeyCredential and navigator.credentials are absent from pages."},
 	{name = "security.webauthn.platform_authenticator", kind = .Bool, default = {b = true},
@@ -80,28 +80,30 @@ register_prefs :: proc(p: ^config.Prefs) { config.register(p, PREFS[:]) }
 
 settings_from_prefs :: proc(p: ^config.Prefs, allocator: Allocator = context.allocator) -> Settings {
 	s: Settings
-	s.enabled = config.bool_of(p, "security.webauthn.enabled")
+	s.enabled        = config.bool_of(p, "security.webauthn.enabled")
 	s.allow_platform = config.bool_of(p, "security.webauthn.platform_authenticator")
 	s.allow_security_keys = config.bool_of(p, "security.webauthn.security_keys")
-	s.allow_hybrid = config.bool_of(p, "security.webauthn.hybrid")
+	s.allow_hybrid        = config.bool_of(p, "security.webauthn.hybrid")
 	s.require_user_activation = config.bool_of(p, "security.webauthn.require_user_activation")
-	s.user_activation_ms = int(config.int_of(p, "security.webauthn.user_activation_ms"))
-	s.require_focus = config.bool_of(p, "security.webauthn.require_focus")
-	s.timeout_min_ms = int(config.int_of(p, "security.webauthn.timeout.min_ms"))
-	s.timeout_max_ms = int(config.int_of(p, "security.webauthn.timeout.max_ms"))
+	s.user_activation_ms      = int(config.int_of(p, "security.webauthn.user_activation_ms"))
+	s.require_focus      = config.bool_of(p, "security.webauthn.require_focus")
+	s.timeout_min_ms     = int(config.int_of(p, "security.webauthn.timeout.min_ms"))
+	s.timeout_max_ms     = int(config.int_of(p, "security.webauthn.timeout.max_ms"))
 	s.timeout_default_ms = int(config.int_of(p, "security.webauthn.timeout.default_ms"))
 	s.timeout_default_discouraged_ms = int(config.int_of(p, "security.webauthn.timeout.default_discouraged_ms"))
-	s.attestation = config.string_of(p, "security.webauthn.attestation") == "none" ? .None : .Allow
+	s.attestation = config.string_of(p, "security.webauthn.attestation") == "none" ? .None: .Allow
 	ids := collections.array_make(string, 0, allocator)
+
 	for part in (strings.split(config.string_of(p, "security.webauthn.enterprise_rp_ids"), ",", context.temp_allocator) or_else nil) {
 		t := base.ascii_lower(strings.trim_space(part))
 		if t != "" { collections.append(&ids, strings.clone(t, allocator) or_else "") }
 	}
+
 	s.enterprise_rp_ids = collections.to_slice(&ids)
 	s.max_options_bytes = int(config.int_of(p, "security.webauthn.max_options_bytes"))
-	s.max_list_entries = int(config.int_of(p, "security.webauthn.max_list_entries"))
-	s.cancel_grace_ms = int(config.int_of(p, "security.webauthn.cancel_grace_ms"))
-	ref := config.ref_of(p, "security.webauthn.testing.virtual_authenticator")
+	s.max_list_entries  = int(config.int_of(p, "security.webauthn.max_list_entries"))
+	s.cancel_grace_ms   = int(config.int_of(p, "security.webauthn.cancel_grace_ms"))
+	ref      := config.ref_of(p, "security.webauthn.testing.virtual_authenticator")
 	s.virtual = config.bool_of(p, "security.webauthn.testing.virtual_authenticator") && ref != config.NO_REF && p.entries.data[int(ref)].source == .Command_Line
 	switch config.string_of(p, "security.webauthn.testing.virtual_mode") {
 	case "decline": s.virtual_mode = .Decline
@@ -121,11 +123,13 @@ settings_default :: proc(allocator: Allocator = context.allocator) -> Settings {
 
 settings_destroy :: proc(s: ^Settings) {
 	for id in s.enterprise_rp_ids { memory.free(id, context.allocator) }
+
 	memory.free(s.enterprise_rp_ids, context.allocator)
 	s.enterprise_rp_ids = nil
 }
 
 enterprise_allowed :: proc(s: ^Settings, rp_id: string) -> bool {
 	for id in s.enterprise_rp_ids { if id == rp_id { return true } }
+
 	return false
 }

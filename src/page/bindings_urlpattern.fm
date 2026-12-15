@@ -12,13 +12,13 @@
 #import "std:memory"
 
 Pattern_Object :: struct {
-	pat:    urlpattern.Url_Pattern,
+	pat: urlpattern.Url_Pattern,
 	// the last successful match (exec): kept until the next exec or release, for the C glue to read out
-	result: urlpattern.Pattern_Match_Result,
+	result:     urlpattern.Pattern_Match_Result,
 	has_result: bool,
 }
 
-pattern_vt := Object_VTable{
+pattern_vt := Object_VTable {
 	name = "URLPattern",
 	destroy = proc(p: ^Page, data: rawptr) {
 		o := (^Pattern_Object)(data)
@@ -40,10 +40,10 @@ pattern_component :: proc(api: Api_URLPatternComponent) -> urlpattern.Pattern_Co
 	case .Username: return .Username
 	case .Password: return .Password
 	case .Hostname: return .Hostname
-	case .Port:     return .Port
+	case .Port: return .Port
 	case .Pathname: return .Pathname
-	case .Search:   return .Search
-	case .Hash:     return .Hash
+	case .Search: return .Search
+	case .Hash: return .Hash
 	}
 	return .Protocol
 }
@@ -64,7 +64,7 @@ URLPattern_createString :: proc(c: ^Call, input: string, base: string, has_base:
 	}
 	pat, pok := urlpattern.pattern_create(init, ignore_case)
 	if !pok { return 0, fail(c, .Type, "TypeError: invalid URLPattern") }
-	o := (memory.new(Pattern_Object, context.allocator) or_else nil)
+	o    := (memory.new(Pattern_Object, context.allocator) or_else nil)
 	o.pat = pat
 	return object_create(p, &pattern_vt, o, c.owner), .None
 }
@@ -80,14 +80,14 @@ URLPattern_createInit :: proc(c: ^Call,
 	if has_username { init.username = username }
 	if has_password { init.password = password }
 	if has_hostname { init.hostname = hostname }
-	if has_port     { init.port = port }
+	if has_port { init.port = port }
 	if has_pathname { init.pathname = pathname }
-	if has_search   { init.search = search }
-	if has_hash     { init.hash = hash }
-	if has_base     { init.base_url = base }
+	if has_search { init.search = search }
+	if has_hash { init.hash = hash }
+	if has_base { init.base_url = base }
 	pat, pok := urlpattern.pattern_create(init, ignore_case)
 	if !pok { return 0, fail(c, .Type, "TypeError: invalid URLPattern") }
-	o := (memory.new(Pattern_Object, context.allocator) or_else nil)
+	o    := (memory.new(Pattern_Object, context.allocator) or_else nil)
 	o.pat = pat
 	return object_create(p, &pattern_vt, o, c.owner), .None
 }
@@ -107,7 +107,7 @@ pattern_store_result :: proc(o: ^Pattern_Object, r: urlpattern.Pattern_Match_Res
 	if o.has_result { urlpattern.pattern_result_destroy(&o.result) }
 	o.has_result = false
 	if !matched { return 0 }
-	o.result = r
+	o.result     = r
 	o.has_result = true
 	return 1
 }
@@ -115,8 +115,8 @@ pattern_store_result :: proc(o: ^Pattern_Object, r: urlpattern.Pattern_Match_Res
 URLPattern_execString :: proc(c: ^Call, pattern: Api_URLPattern, input: string, base: string, has_base: bool) -> i32 {
 	o := pattern.data
 	if o == nil { return 0 }
-	bopt: Maybe(string) = has_base ? base : nil
-	r, matched := urlpattern.pattern_match_url(&o.pat, input, bopt)
+	bopt: Maybe(string) = has_base ?base: nil
+	r, matched         := urlpattern.pattern_match_url(&o.pat, input, bopt)
 	return pattern_store_result(o, r, matched)
 }
 
@@ -131,11 +131,11 @@ URLPattern_execInit :: proc(c: ^Call, pattern: Api_URLPattern,
 	if has_username { init.username = username }
 	if has_password { init.password = password }
 	if has_hostname { init.hostname = hostname }
-	if has_port     { init.port = port }
+	if has_port { init.port = port }
 	if has_pathname { init.pathname = pathname }
-	if has_search   { init.search = search }
-	if has_hash     { init.hash = hash }
-	if has_base     { init.base_url = base }
+	if has_search { init.search = search }
+	if has_hash { init.hash = hash }
+	if has_base { init.base_url = base }
 	r, matched := urlpattern.pattern_match_init(&o.pat, init)
 	return pattern_store_result(o, r, matched)
 }
@@ -177,6 +177,6 @@ URLPattern_groupValue :: proc(c: ^Call, pattern: Api_URLPattern, component: Api_
 	if o == nil || !o.has_result { return "", .Not_Found }
 	caps := o.result.groups[pattern_component(component)]
 	if index < 0 || int(index) >= len(caps) { return "", .Not_Found }
-	if !caps[index].present { return "", .Not_Found }   // undefined for a group that did not participate
+	if !caps[index].present { return "", .Not_Found } // undefined for a group that did not participate
 	return caps[index].value, .None
 }

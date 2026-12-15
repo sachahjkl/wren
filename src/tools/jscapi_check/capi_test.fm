@@ -28,7 +28,7 @@ check :: proc(ok: bool, what: string) {
 	checks += 1
 	if !ok {
 		fails += 1
-		_ = os.write_standard_error(fmt.to_string("{} {}\n", "FAIL:", what))
+		_      = os.write_standard_error(fmt.to_string("{} {}\n", "FAIL:", what))
 	}
 }
 
@@ -40,8 +40,8 @@ Point :: struct {
 
 @(private = "file")
 point_finalizer :: proc "c" (rt: ^capi.Runtime, val: capi.JSValue) {
-	context = Context{allocator = os.heap_allocator(), temp_allocator = os.heap_allocator()}
-	p := cast(^Point)capi.JS_GetOpaque(val, cls_point)
+	context    = Context {allocator = os.heap_allocator(), temp_allocator = os.heap_allocator()}
+	p         := cast(^Point) capi.JS_GetOpaque(val, cls_point)
 	finalized += 1
 	if p != nil {
 		capi.JS_FreeValueRT(rt, p.held)
@@ -51,8 +51,8 @@ point_finalizer :: proc "c" (rt: ^capi.Runtime, val: capi.JSValue) {
 
 @(private = "file")
 point_gc_mark :: proc "c" (rt: ^capi.Runtime, val: capi.JSValue, mark: capi.Mark_Func) {
-	p := cast(^Point)capi.JS_GetOpaque(val, cls_point)
-	if p != nil {capi.JS_MarkValue(rt, p.held, mark)}
+	p := cast(^Point) capi.JS_GetOpaque(val, cls_point)
+	if p != nil { capi.JS_MarkValue(rt, p.held, mark) }
 }
 
 @(private = "file") epilogues: int
@@ -68,30 +68,30 @@ count_epilogue :: proc "c" (rt: ^capi.Runtime, opaque: rawptr) {
 // payload holds and frees nothing else.
 @(private = "file") cls_pod: capi.Class_ID
 @(private = "file") pods_finalized: int
-@(private = "file") pod_marks: int   // calls of its gc_mark
+@(private = "file") pod_marks: int // calls of its gc_mark
 @(private = "file") PODS_SOAK :: 10000
 
 @(private = "file")
 pod_finalizer :: proc "c" (rt: ^capi.Runtime, val: capi.JSValue) {
-	p := cast(^Point)capi.JS_GetOpaque(val, cls_pod)
+	p := cast(^Point) capi.JS_GetOpaque(val, cls_pod)
 	pods_finalized += 1
-	if p != nil {capi.JS_FreeValueRT(rt, p.held)}
+	if p != nil { capi.JS_FreeValueRT(rt, p.held) }
 }
 
 @(private = "file")
 pod_gc_mark :: proc "c" (rt: ^capi.Runtime, val: capi.JSValue, mark: capi.Mark_Func) {
 	pod_marks += 1
-	p := cast(^Point)capi.JS_GetOpaque(val, cls_pod)
-	if p != nil {capi.JS_MarkValue(rt, p.held, mark)}
+	p         := cast(^Point) capi.JS_GetOpaque(val, cls_pod)
+	if p != nil { capi.JS_MarkValue(rt, p.held, mark) }
 }
 
 // mk(x): a Point.
 @(private = "file")
 mk_point :: proc "c" (ctx: ^capi._Pkg_Context, this: capi.JSValue, argc: i32, argv: [^]capi.JSValue) -> capi.JSValue {
-	context = Context{allocator = os.heap_allocator(), temp_allocator = os.heap_allocator()}
-	o := capi.JS_NewObjectProtoClass(ctx, point_proto, cls_point)
-	p := (mem.new(Point, context.allocator) or_else nil)
-	p.held = capi.UNDEFINED
+	context = Context {allocator = os.heap_allocator(), temp_allocator = os.heap_allocator()}
+	o      := capi.JS_NewObjectProtoClass(ctx, point_proto, cls_point)
+	p      := (mem.new(Point, context.allocator) or_else nil)
+	p.held  = capi.UNDEFINED
 	if argc > 0 {
 		x: i32
 		capi.JS_ToInt32(ctx, &x, argv[0])
@@ -104,8 +104,8 @@ mk_point :: proc "c" (ctx: ^capi._Pkg_Context, this: capi.JSValue, argc: i32, ar
 // hold(point, value): the point keeps a counted reference to value.
 @(private = "file")
 hold_value :: proc "c" (ctx: ^capi._Pkg_Context, this: capi.JSValue, argc: i32, argv: [^]capi.JSValue) -> capi.JSValue {
-	p := cast(^Point)capi.JS_GetOpaque(argv[0], cls_point)
-	if p == nil {return capi.JS_ThrowTypeError(ctx, "not a Point")}
+	p := cast(^Point) capi.JS_GetOpaque(argv[0], cls_point)
+	if p == nil { return capi.JS_ThrowTypeError(ctx, "not a Point") }
 	capi.JS_FreeValue(ctx, p.held)
 	p.held = capi.JS_DupValue(ctx, argv[1])
 	return capi.UNDEFINED
@@ -113,8 +113,8 @@ hold_value :: proc "c" (ctx: ^capi._Pkg_Context, this: capi.JSValue, argc: i32, 
 
 @(private = "file")
 point_x :: proc "c" (ctx: ^capi._Pkg_Context, this: capi.JSValue) -> capi.JSValue {
-	p := cast(^Point)capi.JS_GetOpaque(this, cls_point)
-	if p == nil {return capi.JS_ThrowTypeError(ctx, "not a Point")}
+	p := cast(^Point) capi.JS_GetOpaque(this, cls_point)
+	if p == nil { return capi.JS_ThrowTypeError(ctx, "not a Point") }
 	return capi.mkval(capi.TAG_INT, u32(p.x))
 }
 
@@ -145,23 +145,23 @@ virt_has :: proc "c" (ctx: ^capi._Pkg_Context, obj: capi.JSValue, prop: capi.Ato
 
 @(private = "file")
 virt_names :: proc "c" (ctx: ^capi._Pkg_Context, ptab: ^[^]capi.Property_Enum, plen: ^u32, obj: capi.JSValue) -> i32 {
-	context = Context{allocator = os.heap_allocator(), temp_allocator = os.heap_allocator()}
-	tab := (mem.make_slice(capi.Property_Enum, 2, capi.host_allocator) or_else nil)
-	tab[0] = {true, capi.JS_NewAtom(ctx, "a")}
-	tab[1] = {true, capi.JS_NewAtom(ctx, "b")}
-	ptab^ = raw_data(tab)
-	plen^ = 2
+	context = Context {allocator = os.heap_allocator(), temp_allocator = os.heap_allocator()}
+	tab    := (mem.make_slice(capi.Property_Enum, 2, capi.host_allocator) or_else nil)
+	tab[0]  = {true, capi.JS_NewAtom(ctx, "a")}
+	tab[1]  = {true, capi.JS_NewAtom(ctx, "b")}
+	ptab^   = raw_data(tab)
+	plen^   = 2
 	return 0
 }
 
 @(private = "file")
 virt_own :: proc "c" (ctx: ^capi._Pkg_Context, desc: ^capi.Property_Descriptor, obj: capi.JSValue, prop: capi.Atom) -> i32 {
-	n := capi.JS_AtomToString(ctx, prop)
+	n  := capi.JS_AtomToString(ctx, prop)
 	cs := capi.JS_ToCString(ctx, n)
 	ok := cs == "a" || cs == "b"
 	capi.JS_FreeCString(ctx, cs)
 	capi.JS_FreeValue(ctx, n)
-	if !ok {return 0}
+	if !ok { return 0 }
 	if desc != nil {
 		desc^ = {flags = capi.PROP_ENUMERABLE | capi.PROP_CONFIGURABLE, value = capi.mkval(capi.TAG_INT, 5), getter = capi.UNDEFINED, setter = capi.UNDEFINED}
 	}
@@ -172,7 +172,7 @@ virt_own :: proc "c" (ctx: ^capi._Pkg_Context, desc: ^capi.Property_Descriptor, 
 buffer_free :: proc "c" (rt: ^capi.Runtime, opaque: rawptr, ptr: rawptr, size: uint) -> rawptr {
 	if size == 0 {
 		freed_buffers += 1
-		context = Context{allocator = os.heap_allocator(), temp_allocator = os.heap_allocator()}
+		context        = Context {allocator = os.heap_allocator(), temp_allocator = os.heap_allocator()}
 		mem.free((^u8)(ptr), context.allocator)
 	}
 	return nil
@@ -183,12 +183,12 @@ buffer_free :: proc "c" (rt: ^capi.Runtime, opaque: rawptr, ptr: rawptr, size: u
 
 @(private = "file")
 shared_read :: proc "contextless" (user: u64, offset: int, dst: [^]u8, n: int) {
-	for i in 0 ..< n {dst[i] = shared_bytes[offset + i]}
+	for i in 0..<n { dst[i] = shared_bytes[offset + i] }
 }
 
 @(private = "file")
 shared_write :: proc "contextless" (user: u64, offset: int, src: [^]u8, n: int) {
-	for i in 0 ..< n {shared_bytes[offset + i] = src[i]}
+	for i in 0..<n { shared_bytes[offset + i] = src[i] }
 }
 
 @(private = "file")
@@ -221,21 +221,22 @@ eval :: proc(ctx: ^capi._Pkg_Context, src: string, flags: i32 = 0) -> capi.JSVal
 @(private = "file")
 text :: proc(ctx: ^capi._Pkg_Context, v: capi.JSValue) -> string {
 	cs := capi.JS_ToCString(ctx, v)
-	s := (strings.clone(string(cs), context.allocator) or_else "")
+	s  := (strings.clone(string(cs), context.allocator) or_else "")
 	capi.JS_FreeCString(ctx, cs)
 	capi.JS_FreeValue(ctx, v)
 	return s
 }
 
 @(private = "file")
-int_of :: proc(v: capi.JSValue) -> i32 {return i32(u32(v))}
+int_of :: proc(v: capi.JSValue) -> i32 { return i32(u32(v)) }
 
 @(private = "file")
-is_int :: proc(v: capi.JSValue, n: i32) -> bool {return capi.tag_of(v) == capi.TAG_INT && int_of(v) == n}
+is_int :: proc(v: capi.JSValue, n: i32) -> bool { return capi.tag_of(v) == capi.TAG_INT && int_of(v) == n }
 
 @(private = "file")
 run_jobs :: proc(rt: ^capi.Runtime) {
 	pc: ^capi._Pkg_Context
+
 	for capi.JS_ExecutePendingJob(rt, &pc) > 0 {}
 }
 
@@ -257,10 +258,10 @@ Low_Heap :: struct {
 @(private = "file")
 low_heap_init :: proc(h: ^Low_Heap, buf: []u8) {
 	usable := len(buf) & ~15
-	h.base = uintptr(raw_data(buf))
-	h.end = h.base + uintptr(usable)
-	b := (^Low_Block)(h.base)
-	b^ = Low_Block{size = usable}
+	h.base  = uintptr(raw_data(buf))
+	h.end   = h.base + uintptr(usable)
+	b      := (^Low_Block)(h.base)
+	b^      = Low_Block {size = usable}
 	h.free_head = b
 }
 
@@ -282,19 +283,20 @@ low_free_remove :: proc(h: ^Low_Heap, b: ^Low_Block) {
 @(private = "file")
 low_alloc_bytes :: proc(h: ^Low_Heap, size, alignment: int, zero: bool) -> ([]u8, bool) {
 	if size == 0 { return nil, true }
-	align := alignment < 8 ? 8 : alignment
+	align := alignment < 8 ?8: alignment
+
 	for b := h.free_head; b != nil; b = b.next_free {
-		start := uintptr(b) + uintptr(size_of(Low_Block)) + uintptr(size_of(uintptr))
+		start   := uintptr(b) + uintptr(size_of(Low_Block)) + uintptr(size_of(uintptr))
 		aligned := (start + uintptr(align - 1)) & ~uintptr(align - 1)
-		need := int((aligned - uintptr(b)) + uintptr(size))
-		need = (need + 15) & ~15
+		need    := int((aligned - uintptr(b)) + uintptr(size))
+		need     = (need + 15) & ~15
 		if need < size_of(Low_Block) + 16 { need = size_of(Low_Block) + 16 }
 		if b.size < need { continue }
 		low_free_remove(h, b)
 		rem := b.size - need
 		if rem >= size_of(Low_Block) + 32 {
 			split := (^Low_Block)(uintptr(b) + uintptr(need))
-			split^ = Low_Block{size = rem, used = false, prev_phys = b}
+			split^ = Low_Block {size = rem, used = false, prev_phys = b}
 			b.size = need
 			after := (^Low_Block)(uintptr(split) + uintptr(split.size))
 			if uintptr(after) < h.end { after.prev_phys = split }
@@ -306,6 +308,7 @@ low_alloc_bytes :: proc(h: ^Low_Heap, size, alignment: int, zero: bool) -> ([]u8
 		if zero { mem.bytes_zero(out) }
 		return out, true
 	}
+
 	return nil, false
 }
 
@@ -326,7 +329,7 @@ low_free_ptr :: proc(h: ^Low_Heap, p: rawptr) {
 		prev := b.prev_phys
 		low_free_remove(h, prev)
 		prev.size += b.size
-		after3 := (^Low_Block)(uintptr(prev) + uintptr(prev.size))
+		after3    := (^Low_Block)(uintptr(prev) + uintptr(prev.size))
 		if uintptr(after3) < h.end { after3.prev_phys = prev }
 		b = prev
 	}
@@ -339,10 +342,10 @@ low_heap_proc :: proc(allocator_data: rawptr, mode: mem.Allocator_Mode, size, al
 	switch mode {
 	case .Allocate:
 		out, ok := low_alloc_bytes(h, size, alignment, true)
-		return out, ok ? .None : .Out_Of_Memory
+		return out, ok ? .None: .Out_Of_Memory
 	case .Allocate_Non_Zeroed:
 		out, ok := low_alloc_bytes(h, size, alignment, false)
-		return out, ok ? .None : .Out_Of_Memory
+		return out, ok ? .None: .Out_Of_Memory
 	case .Free:
 		low_free_ptr(h, old_memory)
 		return nil, .None
@@ -352,13 +355,13 @@ low_heap_proc :: proc(allocator_data: rawptr, mode: mem.Allocator_Mode, size, al
 	case .Resize, .Resize_Non_Zeroed:
 		if old_memory == nil {
 			out, ok := low_alloc_bytes(h, size, alignment, mode == .Resize)
-			return out, ok ? .None : .Out_Of_Memory
+			return out, ok ? .None: .Out_Of_Memory
 		}
 		if size == 0 { low_free_ptr(h, old_memory); return nil, .None }
-		b := (^^Low_Block)(uintptr(old_memory) - uintptr(size_of(uintptr)))^
-		avail := int(uintptr(b) + uintptr(b.size) - uintptr(old_memory))
-		copy_len := old_size > 0 ? min(min(old_size, avail), size) : min(avail, size)
-		out, ok := low_alloc_bytes(h, size, alignment, false)
+		b        := (^^Low_Block)(uintptr(old_memory) - uintptr(size_of(uintptr)))^
+		avail    := int(uintptr(b) + uintptr(b.size) - uintptr(old_memory))
+		copy_len := old_size > 0 ?min(min(old_size, avail), size): min(avail, size)
+		out, ok  := low_alloc_bytes(h, size, alignment, false)
 		if !ok { return nil, .Out_Of_Memory }
 		if copy_len > 0 { _ = mem.bytes_copy(out[:copy_len], ([^]u8)(old_memory)[:copy_len]) }
 		if mode == .Resize && size > copy_len { mem.bytes_zero(out[copy_len:]) }
@@ -373,23 +376,25 @@ low_heap_proc :: proc(allocator_data: rawptr, mode: mem.Allocator_Mode, size, al
 capi_main :: proc() -> int {
 	// an arena below 4 GiB
 	arena: []u8
-	for addr in ([]uintptr{0x10000000, 0x20000000, 0x30000000, 0x40000000, 0x50000000}) {
-		p := low_memory_reserve(addr, 1 << 28)   // capi_arena_*.odin
+
+	for addr in ([]uintptr { 0x10000000, 0x20000000, 0x30000000, 0x40000000, 0x50000000 }) {
+		p := low_memory_reserve(addr, 1 << 28) // capi_arena_*.odin
 		if p != nil && uintptr(p) + (1 << 28) <= 0x100000000 {
 			arena = ([^]u8)(p)[:1 << 28]
 			break
 		}
 	}
+
 	if arena == nil {
 		_ = os.write_standard_error("capi: cannot reserve memory below 4 GiB\n")
 		return 2
 	}
 	heap: Low_Heap
 	low_heap_init(&heap, arena)
-	capi.host_allocator = Allocator{procedure = rawptr(low_heap_proc), data = &heap}
+	capi.host_allocator = Allocator {procedure = rawptr(low_heap_proc), data = &heap}
 
-	rt := capi.JS_NewRuntime()
-	ctx := capi.JS_NewContext(rt)
+	rt     := capi.JS_NewRuntime()
+	ctx    := capi.JS_NewContext(rt)
 	global := capi.JS_GetGlobalObject(ctx)
 
 	// --- values, strings, evaluation ---
@@ -409,12 +414,12 @@ capi_main :: proc() -> int {
 	check(is_int(eval(ctx, "var q = {}; q.dead7 = 3; q.live = 4; var r = {}; r.live = 5; Object.keys(q).length * 10 + Object.keys(r).length"), 21), "a transition after a collection that dropped others")
 	// weak atoms: the keys made at run time and dropped go at the next collection and their slots are used again; a key
 	// that a live object, a registered symbol, a for-in or the host holds stays
-	rtj := cast(^js.Runtime)rt
+	rtj := cast(^js.Runtime) rt
 	eval(ctx, "globalThis.kept = {}; kept['kept' + 7] = 7; globalThis.sym = Symbol.for('reg' + 1); 0")
 	held := capi.JS_NewAtom(ctx, "held-by-the-host")
 	capi.JS_RunGC(rt)
 	freed0 := rtj.atoms_freed
-	live0 := js.atoms_live(rtj)
+	live0  := js.atoms_live(rtj)
 	eval(ctx, "(function () { for (var i = 0; i < 20000; i++) { var o = {}; o['tmp' + i] = i; if (!(('tmp' + i) in o)) throw 1; } })(); 0")
 	capi.JS_RunGC(rt)
 	check(rtj.atoms_freed - freed0 >= 19000 && js.atoms_live(rtj) < live0 + 1000, fmt.temp("dropped keys are freed ({} freed, {} live, {} before)", rtj.atoms_freed - freed0, js.atoms_live(rtj), live0))
@@ -465,7 +470,7 @@ capi_main :: proc() -> int {
 	check(text(ctx, eval(ctx, "sparse.length + ',' + sparse[100000] + ',' + Object.keys(sparse)")) == "100001,1,100000", "the dictionary array reads the same")
 	// shapes: the shapes of a chain of transitions share one block of keys and its table; a shape that is the start of a
 	// block does not see the keys after it; a second branch copies its start; blocks go with their last shape
-	cv := eval(ctx, "globalThis.chain = {}; for (var i = 0; i < 40; i++) chain['k' + i] = i; chain")
+	cv  := eval(ctx, "globalThis.chain = {}; for (var i = 0; i < 40; i++) chain['k' + i] = i; chain")
 	csh := js.as_obj(capi.dec(cv)).shape
 	check(!csh.is_dict && csh.props.count == 40 && csh.block != nil && csh.block.refs >= 10 && csh.props.data == js.props_block_entries(csh.block), "the shapes of a chain share their keys")
 	capi.JS_FreeValue(ctx, cv)
@@ -476,7 +481,7 @@ capi_main :: proc() -> int {
 	check(text(ctx, eval(ctx, "(function () { var s = 0, o; for (var j = 0; j < 7; j++) { o = {}; for (var i = 0; i < 30; i++) o['g' + j + '_' + i] = i; for (var i = 0; i < 30; i++) s += o['g' + j + '_' + i]; } var d = {}; for (var i = 0; i < 60; i++) d['m' + i] = i; delete d.m3; var t = {a: 1, b: 2, c: 3}; delete t.b; return s + ',' + Object.keys(d).length + ',' + d.m59 + ',' + Object.keys(t) + ',' + chain.k39 + ',' + ('k40' in chain) })()")) == "3045,59,59,a,c,39,false", "shapes after a collection freed blocks; dictionaries")
 	// strings: a long slice shares its string's units and reads the same; equality and order by width
 	check(text(ctx, eval(ctx, "(function () { var b = 'x'.repeat(100) + 'abc' + 'y'.repeat(100); var p = b.slice(50, 160); return p.length + ',' + p.indexOf('abc') + ',' + (p === 'x'.repeat(50) + 'abc' + 'y'.repeat(57)) })()")) == "110,50,true", "a long slice")
-	check(text(ctx, eval(ctx, "String(['b\\u0100', 'a\\u0100', 'a', 'ab'.repeat(20) + 'c', 'ab'.repeat(20) + 'b'].sort())")) == (strings.concatenate([]string{"a,ab", (strings.repeat("ab", 19, context.temp_allocator) or_else ""), "b,ab", (strings.repeat("ab", 19, context.temp_allocator) or_else ""), "c,aĀ,bĀ"}, context.temp_allocator) or_else ""), "compare of strings by width")
+	check(text(ctx, eval(ctx, "String(['b\\u0100', 'a\\u0100', 'a', 'ab'.repeat(20) + 'c', 'ab'.repeat(20) + 'b'].sort())")) == (strings.concatenate([]string {"a,ab", (strings.repeat("ab", 19, context.temp_allocator) or_else ""), "b,ab", (strings.repeat("ab", 19, context.temp_allocator) or_else ""), "c,aĀ,bĀ"}, context.temp_allocator) or_else ""), "compare of strings by width")
 	check(is_int(eval(ctx, "('abc' + 'x'.repeat(40) + 'abc').lastIndexOf('abc')"), 43), "lastIndexOf")
 	check(is_int(eval(ctx, "'a\\u0100bca\\u0100b'.lastIndexOf('a\\u0100', 3)"), 0), "lastIndexOf, 16-bit, from a position")
 	check(text(ctx, eval(ctx, "JSON.stringify({a: 1, '\\u0101': undefined, b: 2})")) == "{\"a\":1,\"b\":2}", "JSON: a 16-bit key rolled back")
@@ -525,26 +530,26 @@ capi_main :: proc() -> int {
 	// --- native functions, closures with data, exceptions ---
 	capi.JS_SetPropertyStr(ctx, global, "thrower", capi.JS_NewCFunction2(ctx, thrower, "thrower", 0, capi.CFUNC_generic, 0))
 	check(text(ctx, eval(ctx, "try { thrower() } catch (e) { e.name + ':' + e.message }")) == "TypeError:bad thing 7", "formatted TypeError from C")
-	data := [1]capi.JSValue{capi.mkval(capi.TAG_INT, 10)}
+	data := [1]capi.JSValue {capi.mkval(capi.TAG_INT, 10)}
 	capi.JS_SetPropertyStr(ctx, global, "add3", capi.JS_NewCFunctionData(ctx, add3, 1, 100, 1, raw_data(data[:])))
 	check(is_int(eval(ctx, "add3(5)"), 115), "C function with data and magic")
-	fn := eval(ctx, "(function (a, b) { return a * b })")
-	args := [2]capi.JSValue{capi.mkval(capi.TAG_INT, 6), capi.mkval(capi.TAG_INT, 7)}
+	fn   := eval(ctx, "(function (a, b) { return a * b })")
+	args := [2]capi.JSValue {capi.mkval(capi.TAG_INT, 6), capi.mkval(capi.TAG_INT, 7)}
 	check(is_int(capi.JS_Call(ctx, fn, capi.UNDEFINED, 2, raw_data(args[:])), 42), "JS_Call of a script function")
 	capi.JS_FreeValue(ctx, fn)
 
 	// --- classes: opaque data, finalizer, cycles through gc_mark ---
 	capi.JS_NewClassID(rt, &cls_point)
-	cdef := capi.Class_Def{class_name = "Point", finalizer = point_finalizer, gc_mark = point_gc_mark}
+	cdef := capi.Class_Def {class_name = "Point", finalizer = point_finalizer, gc_mark = point_gc_mark}
 	check(capi.JS_NewClass(rt, cls_point, &cdef) == 0, "JS_NewClass")
 	point_proto = capi.JS_NewObject(ctx)
-	capi.JS_DefinePropertyGetSet(ctx, point_proto, capi.JS_NewAtom(ctx, "x"), capi.JS_NewCFunction2(ctx, cast(capi.Native)point_x, "x", 0, capi.CFUNC_getter, 0), capi.UNDEFINED, capi.PROP_CONFIGURABLE)
+	capi.JS_DefinePropertyGetSet(ctx, point_proto, capi.JS_NewAtom(ctx, "x"), capi.JS_NewCFunction2(ctx, cast(capi.Native) point_x, "x", 0, capi.CFUNC_getter, 0), capi.UNDEFINED, capi.PROP_CONFIGURABLE)
 	capi.JS_SetPropertyStr(ctx, global, "mk", capi.JS_NewCFunction2(ctx, mk_point, "mk", 1, capi.CFUNC_generic, 0))
 	capi.JS_SetPropertyStr(ctx, global, "hold", capi.JS_NewCFunction2(ctx, hold_value, "hold", 2, capi.CFUNC_generic, 0))
 	check(is_int(eval(ctx, "mk(9).x"), 9), "getter reads the opaque data")
 	capi.JS_RunGC(rt)
 	base := finalized
-	r := eval(ctx, "for (var i = 0; i < 1000; i++) { (function () { var p = mk(i); hold(p, function () { return p; }); })(); } 0")
+	r    := eval(ctx, "for (var i = 0; i < 1000; i++) { (function () { var p = mk(i); hold(p, function () { return p; }); })(); } 0")
 	check(is_int(r, 0), "create 1000 points held in cycles")
 	capi.JS_RunGC(rt)
 	check(finalized - base == 1000, fmt.temp("cycles through opaque data are collected ({} of 1000)", finalized - base))
@@ -557,13 +562,13 @@ capi_main :: proc() -> int {
 	capi.JS_RunGC(rt)
 	check(finalized == base + 1, "dropped, then collected")
 	// the finalizers' pass goes through the objects of such classes, not through the heap: what is listed is what lives
-	listed := (cast(^js.Runtime)rt).host_finals.count
+	listed := (cast(^js.Runtime) rt).host_finals.count
 	eval(ctx, "globalThis.two = [mk(1), mk(2)]; globalThis.plain = []; for (var i = 0; i < 1000; i++) plain.push({}); mk(3); 0")
 	capi.JS_RunGC(rt)
-	check((cast(^js.Runtime)rt).host_finals.count == listed + 2, fmt.temp("two more points listed ({}, then {})", listed, (cast(^js.Runtime)rt).host_finals.count))
+	check((cast(^js.Runtime) rt).host_finals.count == listed + 2, fmt.temp("two more points listed ({}, then {})", listed, (cast(^js.Runtime) rt).host_finals.count))
 	eval(ctx, "two = plain = null; 0")
 	capi.JS_RunGC(rt)
-	check((cast(^js.Runtime)rt).host_finals.count == listed, "and off the list when collected")
+	check((cast(^js.Runtime) rt).host_finals.count == listed, "and off the list when collected")
 
 	// the epilogue: once a collection, after its finalizers (the glue unpins the nodes they released in one call)
 	capi.JS_SetGCEpilogue(rt, count_epilogue, nil)
@@ -577,23 +582,25 @@ capi_main :: proc() -> int {
 
 	// a string's bytes read in place: ASCII only (its UTF-8), a rope flattened first, nothing for anything else
 	ascii := capi.JS_DupValue(ctx, eval(ctx, "'li'"))
-	rope := capi.JS_DupValue(ctx, eval(ctx, "var s = 'item '; for (var i = 0; i < 3; i++) s += i; s"))
+	rope  := capi.JS_DupValue(ctx, eval(ctx, "var s = 'item '; for (var i = 0; i < 3; i++) s += i; s"))
 	vn, rn: uint
 	vp := capi.JS_ToStringView(ctx, &vn, ascii)
 	check(vp != nil && string(vp[:vn]) == "li" && capi.JS_ToStringView(ctx, &vn, ascii) == vp, "an ASCII string read in place")
 	rp := capi.JS_ToStringView(ctx, &rn, rope)
 	check(rp != nil && string(rp[:rn]) == "item 012", "a concatenation read in place")
-	for src in ([]string{"'caf\\u00e9'", "'\\ud83d\\ude00'", "12", "({})"}) {
+
+	for src in ([]string { "'caf\\u00e9'", "'\\ud83d\\ude00'", "12", "({})" }) {
 		check(capi.JS_ToStringView(ctx, &vn, eval(ctx, src)) == nil, fmt.temp("no view of {}", src))
 	}
+
 	capi.JS_FreeValue(ctx, ascii)
 	capi.JS_FreeValue(ctx, rope)
 
 	// a counted reference keeps an object alive; freeing it releases it
 	base = finalized
-	p1 := capi.JS_NewObjectProtoClass(ctx, point_proto, cls_point)
+	p1  := capi.JS_NewObjectProtoClass(ctx, point_proto, cls_point)
 	capi.JS_SetOpaque(p1, (mem.new(Point, context.allocator) or_else nil))
-	(cast(^Point)capi.JS_GetOpaque(p1, cls_point)).held = capi.UNDEFINED
+	(cast(^Point) capi.JS_GetOpaque(p1, cls_point)).held = capi.UNDEFINED
 	extra := capi.JS_DupValue(ctx, p1)
 	capi.JS_FreeValue(ctx, p1)
 	capi.JS_RunGC(rt)
@@ -605,14 +612,14 @@ capi_main :: proc() -> int {
 	// opaque data in the object's own block (JS_NewObjectProtoClassPayload, the glue's wrappers): zeroed, one block per
 	// object, what it holds traced through gc_mark, freed with the object (the finalizer frees nothing of its own)
 	capi.JS_NewClassID(rt, &cls_pod)
-	pdef := capi.Class_Def{class_name = "Pod", finalizer = pod_finalizer, gc_mark = pod_gc_mark}
+	pdef := capi.Class_Def {class_name = "Pod", finalizer = pod_finalizer, gc_mark = pod_gc_mark}
 	check(capi.JS_NewClass(rt, cls_pod, &pdef) == 0, "JS_NewClass (payload)")
-	q1 := capi.JS_NewObjectProtoClassPayload(ctx, capi.NULL, cls_pod, size_of(Point))
-	q2 := capi.JS_NewObjectProtoClassPayload(ctx, capi.NULL, cls_pod, size_of(Point))
-	d1, d2 := cast(^Point)capi.JS_GetOpaque(q1, cls_pod), cast(^Point)capi.JS_GetOpaque(q2, cls_pod)
+	q1     := capi.JS_NewObjectProtoClassPayload(ctx, capi.NULL, cls_pod, size_of(Point))
+	q2     := capi.JS_NewObjectProtoClassPayload(ctx, capi.NULL, cls_pod, size_of(Point))
+	d1, d2 := cast(^Point) capi.JS_GetOpaque(q1, cls_pod), cast(^Point) capi.JS_GetOpaque(q2, cls_pod)
 	check(d1 != nil && d2 != nil && d1 != d2 && d1.x == 0 && d1.held == 0 && d2.held == 0, "payloads: one each, zeroed")
 	check(uintptr(d1) % 8 == 0 && capi.JS_GetOpaque(q1, cls_point) == nil, "a payload is 8-aligned, and its class's only")
-	half := eval(ctx, "-0.5")   // (a float: its high word is no tag, whatever its value)
+	half := eval(ctx, "-0.5") // (a float: its high word is no tag, whatever its value)
 	check(capi.JS_GetOpaque(half, cls_pod) == nil && capi.JS_GetClassID(half) == 0 && capi.JS_GetClassID(capi.mkval(capi.TAG_INT, 5)) == 0, "no object, no opaque data, no class")
 	check(capi.JS_DupValue(ctx, half) == half && capi.JS_GetClassID(q1) == cls_pod, "a float is no reference; an object's class")
 	// JS_GetAnyOpaque: JS_GetClassID's answer and the opaque data in one call
@@ -628,7 +635,7 @@ capi_main :: proc() -> int {
 	d1.x, d2.x = 1, 2
 	capi.JS_RunGC(rt)
 	check(pod_marks == 0, fmt.temp("payload objects unmarked when made: gc_mark not called ({})", pod_marks))
-	d1.held, d2.held = capi.JS_DupValue(ctx, q2), capi.JS_DupValue(ctx, q1)   // a cycle through the payloads
+	d1.held, d2.held = capi.JS_DupValue(ctx, q2), capi.JS_DupValue(ctx, q1) // a cycle through the payloads
 	capi.JS_FreeValue(ctx, q1)
 	capi.JS_FreeValue(ctx, q2)
 	capi.JS_RunGC(rt)
@@ -638,9 +645,9 @@ capi_main :: proc() -> int {
 	capi.JS_RunGC(rt)
 	check(pods_finalized == 0 && pod_marks == 0, "marked, then unmarked: not asked")
 	capi.JS_SetOpaqueMarked(ctx, q1, true)
-	capi.JS_SetOpaqueMarked(ctx, q1, true)   // (twice: listed once)
+	capi.JS_SetOpaqueMarked(ctx, q1, true) // (twice: listed once)
 	capi.JS_SetOpaqueMarked(ctx, q2, true)
-	capi.JS_SetOpaqueMarked(ctx, half, true)   // (no object: nothing)
+	capi.JS_SetOpaqueMarked(ctx, half, true) // (no object: nothing)
 	capi.JS_RunGC(rt)
 	check(pods_finalized == 2 && pod_marks == 2, fmt.temp("marked: a cycle through payloads is collected ({} of 2, gc_mark {} times)", pods_finalized, pod_marks))
 	// made and dropped by the thousand: the payloads go back with their objects (were they kept, the heap would grow by
@@ -648,7 +655,9 @@ capi_main :: proc() -> int {
 	usage: capi.Memory_Usage
 	capi.JS_ComputeMemoryUsage(rt, &usage)
 	before := usage.malloc_size
-	for _ in 0 ..< PODS_SOAK {capi.JS_FreeValue(ctx, capi.JS_NewObjectProtoClassPayload(ctx, capi.NULL, cls_pod, size_of(Point)))}
+
+	for _ in 0..<PODS_SOAK { capi.JS_FreeValue(ctx, capi.JS_NewObjectProtoClassPayload(ctx, capi.NULL, cls_pod, size_of(Point))) }
+
 	capi.JS_RunGC(rt)
 	capi.JS_ComputeMemoryUsage(rt, &usage)
 	check(pods_finalized == 2 + PODS_SOAK && usage.malloc_size < before + PODS_SOAK * size_of(Point), fmt.temp("payloads freed with their objects ({} finalized, heap {} -> {} bytes)", pods_finalized, before, usage.malloc_size))
@@ -656,12 +665,12 @@ capi_main :: proc() -> int {
 	// --- exotic objects ---
 	capi.JS_NewClassID(rt, &cls_virt)
 	ex_methods := capi.Class_Exotic_Methods {
-		get_property           = virt_get,
-		has_property           = virt_has,
+		get_property = virt_get,
+		has_property = virt_has,
 		get_own_property_names = virt_names,
 		get_own_property       = virt_own,
 	}
-	vdef := capi.Class_Def{class_name = "Virt", exotic = &ex_methods}
+	vdef := capi.Class_Def {class_name = "Virt", exotic = &ex_methods}
 	capi.JS_NewClass(rt, cls_virt, &vdef)
 	capi.JS_SetPropertyStr(ctx, global, "virt", capi.JS_NewObjectProtoClass(ctx, capi.NULL, cls_virt))
 	check(text(ctx, eval(ctx, "virt.hello")) == "hello", "exotic get_property")
@@ -674,7 +683,7 @@ capi_main :: proc() -> int {
 	pr := capi.JS_NewPromiseCapability(ctx, raw_data(funcs[:]))
 	capi.JS_SetPropertyStr(ctx, global, "pr", capi.JS_DupValue(ctx, pr))
 	eval(ctx, "globalThis.got = 0; pr.then(v => { got = v * 2; }); 0")
-	one := [1]capi.JSValue{capi.mkval(capi.TAG_INT, 21)}
+	one := [1]capi.JSValue {capi.mkval(capi.TAG_INT, 21)}
 	capi.JS_FreeValue(ctx, capi.JS_Call(ctx, funcs[0], capi.UNDEFINED, 1, raw_data(one[:])))
 	check(capi.JS_PromiseState(ctx, pr) == .Fulfilled, "promise fulfilled through the resolving function")
 	run_jobs(rt)
@@ -684,22 +693,22 @@ capi_main :: proc() -> int {
 	capi.JS_FreeValue(ctx, pr)
 
 	// --- array buffers ---
-	raw := (mem.make_slice(u8, 16, context.allocator) or_else nil)
+	raw   := (mem.make_slice(u8, 16, context.allocator) or_else nil)
 	raw[3] = 9
-	ab := capi.JS_NewArrayBuffer(ctx, raw_data(raw), 16, max(uint), buffer_free, nil, false)
+	ab    := capi.JS_NewArrayBuffer(ctx, raw_data(raw), 16, max(uint), buffer_free, nil, false)
 	capi.JS_SetPropertyStr(ctx, global, "ab", ab)
 	check(is_int(eval(ctx, "new Uint8Array(ab)[3]"), 9), "adopted buffer is readable")
 	eval(ctx, "ab = null; 0")
 	capi.JS_RunGC(rt)
 	check(freed_buffers == 1, "adopted buffer released on collection")
-	ta := capi.JS_NewUint8ArrayCopy(ctx, raw_data([]u8{1, 2, 3}), 3)
+	ta := capi.JS_NewUint8ArrayCopy(ctx, raw_data([]u8 {1, 2, 3}), 3)
 	capi.JS_SetPropertyStr(ctx, global, "ta", ta)
 	check(is_int(eval(ctx, "ta.length + ta[2]"), 6), "Uint8Array copy")
-	shared_ops := capi.Host_Shared{read = shared_read, write = shared_write}
-	sab := capi.JS_NewArrayBufferShared(ctx, len(shared_bytes), &shared_ops, 0, false, -1)
+	shared_ops := capi.Host_Shared {read = shared_read, write = shared_write}
+	sab        := capi.JS_NewArrayBufferShared(ctx, len(shared_bytes), &shared_ops, 0, false, -1)
 	capi.JS_SetPropertyStr(ctx, global, "sab", sab)
 	check(is_int(eval(ctx, "globalThis.sv = new Int32Array(sab); sv[0] = 2; sv[0]"), 2), "a shared host buffer written and read")
-	shared_bytes[0] = 3   // (another agent, between two calls: a message says so)
+	shared_bytes[0] = 3 // (another agent, between two calls: a message says so)
 	check(is_int(eval(ctx, "sv[0]"), 3), "the next call reads what another agent wrote")
 	check(shared_bytes[0] == 3 && eval(ctx, "sv[1] = 7; 0") == capi.mkval(capi.TAG_INT, 0) && shared_bytes[4] == 7, "a write reaches the host at once")
 
@@ -713,7 +722,7 @@ capi_main :: proc() -> int {
 
 	// --- a compiled function written out and read back (the realm snapshot of the glue) ---
 	code := "globalThis.viaImage = 7 * 6;"
-	fnv := capi.JS_Eval(ctx, raw_data(code), uint(len(code)), "img.js", capi.EVAL_FLAG_COMPILE_ONLY)
+	fnv  := capi.JS_Eval(ctx, raw_data(code), uint(len(code)), "img.js", capi.EVAL_FLAG_COMPILE_ONLY)
 	size: uint
 	img := capi.JS_WriteObject(ctx, &size, fnv, capi.WRITE_OBJ_BYTECODE)
 	check(img != nil && size > 0, "JS_WriteObject of a compiled function")
@@ -727,17 +736,19 @@ capi_main :: proc() -> int {
 	// the instruction a function that has not run starts with ---
 	PUSH_I32 :: 1
 	LAZY_BODY :: u8(js.Opcode.lazy_body)
-	marked := [5]u8{PUSH_I32, 0xb1, 0xcb, 0x74, 0}   // push_i32 7654321
-	code = "globalThis.broken = function () { return 7654321; }; globalThis.sound = function () { return 5; };"
-	fnv = capi.JS_Eval(ctx, raw_data(code), uint(len(code)), "broken.js", capi.EVAL_FLAG_COMPILE_ONLY)
-	img = capi.JS_WriteObject(ctx, &size, fnv, capi.WRITE_OBJ_BYTECODE)
-	at := -1
-	for i in 0 ..< int(size) - len(marked) {
-		if string(img[i:i + len(marked)]) == string(marked[:]) {at = i}
+	marked := [5]u8 {PUSH_I32, 0xb1, 0xcb, 0x74, 0} // push_i32 7654321
+	code    = "globalThis.broken = function () { return 7654321; }; globalThis.sound = function () { return 5; };"
+	fnv     = capi.JS_Eval(ctx, raw_data(code), uint(len(code)), "broken.js", capi.EVAL_FLAG_COMPILE_ONLY)
+	img     = capi.JS_WriteObject(ctx, &size, fnv, capi.WRITE_OBJ_BYTECODE)
+	at     := -1
+
+	for i in 0..<int(size) - len(marked) {
+		if string(img[i:i + len(marked)]) == string(marked[:]) { at = i }
 	}
+
 	check(at >= 0, "the function's code is in the stream")
 	img[at] = LAZY_BODY
-	fn2 = capi.JS_ReadObject(ctx, img, size, capi.READ_OBJ_BYTECODE)
+	fn2     = capi.JS_ReadObject(ctx, img, size, capi.READ_OBJ_BYTECODE)
 	check(capi.tag_of(fn2) != capi.TAG_EXCEPTION, "a stream with a broken function loads")
 	capi.JS_FreeValue(ctx, capi.JS_EvalFunction(ctx, fn2))
 	check(is_int(eval(ctx, "sound()"), 5), "the other functions run")
@@ -753,22 +764,23 @@ capi_main :: proc() -> int {
 	capi.JS_ComputeMemoryUsage(rt, &lim)
 	capi.JS_SetMemoryLimit(rt, uint(lim.malloc_size + (8 << 20)))
 	oom_check := "(function (f) { try { f(); return 0 } catch (e) { return e instanceof RangeError ? 1 : 2 } })"
-	check(is_int(eval(ctx, (strings.concatenate([]string{oom_check, "(() => 'x'.repeat(2 ** 28))"}, context.temp_allocator) or_else "")), 1), "repeat past the heap limit")
-	check(is_int(eval(ctx, (strings.concatenate([]string{oom_check, "(() => 'ab'.padEnd(2 ** 28, 'c'))"}, context.temp_allocator) or_else "")), 1), "padEnd past the heap limit")
-	check(is_int(eval(ctx, (strings.concatenate([]string{oom_check, "(() => Array.prototype.toReversed.call({length: 4e9}))"}, context.temp_allocator) or_else "")), 1), "toReversed of a length past any block")
+	check(is_int(eval(ctx, (strings.concatenate([]string {oom_check, "(() => 'x'.repeat(2 ** 28))"}, context.temp_allocator) or_else "")), 1), "repeat past the heap limit")
+	check(is_int(eval(ctx, (strings.concatenate([]string {oom_check, "(() => 'ab'.padEnd(2 ** 28, 'c'))"}, context.temp_allocator) or_else "")), 1), "padEnd past the heap limit")
+	check(is_int(eval(ctx, (strings.concatenate([]string {oom_check, "(() => Array.prototype.toReversed.call({length: 4e9}))"}, context.temp_allocator) or_else "")), 1), "toReversed of a length past any block")
 	check(is_int(eval(ctx, "'x'.repeat(1000).length"), 1000), "and the engine goes on")
 	capi.JS_SetMemoryLimit(rt, 0)
 
 	// --- soak: many temporaries through the API, GC in between ---
-	for i in 0 ..< 20000 {
+	for i in 0..<20000 {
 		a := capi.JS_NewObject(ctx)
 		s := capi.JS_NewString(ctx, "temp")
 		capi.JS_SetPropertyStr(ctx, a, "s", s)
 		arr := capi.JS_NewArray(ctx)
 		capi.JS_SetPropertyUint32(ctx, arr, 0, a)
 		capi.JS_FreeValue(ctx, arr)
-		if i % 5000 == 0 {capi.JS_RunGC(rt)}
+		if i % 5000 == 0 { capi.JS_RunGC(rt) }
 	}
+
 	capi.JS_RunGC(rt)
 	st: capi.Memory_Usage
 	capi.JS_ComputeMemoryUsage(rt, &st)
@@ -779,5 +791,5 @@ capi_main :: proc() -> int {
 	capi.JS_FreeContext(ctx)
 	capi.JS_FreeRuntime(rt)
 	_ = os.write_standard_output(fmt.to_string("capi: {} checks, {} failures\n", checks, fails))
-	return fails == 0 ? 0 : 1
+	return fails == 0 ?0: 1
 }

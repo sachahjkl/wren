@@ -7,7 +7,7 @@
 #import "trame:platform"
 #import "wb:base"
 
-ARIA_INT_SATURATE :: 1_000_000_000   // an integer ARIA attribute stops being read past this
+ARIA_INT_SATURATE :: 1_000_000_000 // an integer ARIA attribute stops being read past this
 #import "wb:dom"
 
 Role :: platform.A11y_Role
@@ -103,12 +103,12 @@ aria_role :: proc(token: string) -> (r: Role, ok: bool) {
 // something). `has_name`: the element has an accessible name of its own (a section, a form: regions only then).
 implicit_role :: proc(d: ^dom.Document, h: base.Handle, n: ^dom.Node, has_name: bool) -> Role {
 	attr :: proc(d: ^dom.Document, h: base.Handle, name: string) -> (string, bool) { return dom.get_attribute(d, h, name) }
-	if n.ns == .SVG { return n.name == "svg" ? .Svg_Root : .Unknown }
-	if n.ns == .MathML { return n.name == "math" ? .Math : .Unknown }
+	if n.ns == .SVG { return n.name == "svg" ? .Svg_Root: .Unknown }
+	if n.ns == .MathML { return n.name == "math" ? .Math: .Unknown }
 	switch n.name {
 	case "a", "area":
 		_, href := attr(d, h, "href")
-		return href ? .Link : .Unknown
+		return href ? .Link: .Unknown
 	case "article": return .Article
 	case "aside": return .Complementary
 	case "blockquote": return .Blockquote
@@ -127,10 +127,10 @@ implicit_role :: proc(d: ^dom.Document, h: base.Handle, n: ^dom.Node, has_name: 
 	case "fieldset": return .Group
 	case "figcaption": return .Figure_Caption
 	case "figure": return .Figure
-	case "footer": return in_sectioning(d, h) ? .Section_Footer : .Content_Info
-	case "form": return has_name ? .Form : .Unknown
+	case "footer": return in_sectioning(d, h) ? .Section_Footer: .Content_Info
+	case "form": return has_name ? .Form: .Unknown
 	case "h1", "h2", "h3", "h4", "h5", "h6": return .Heading
-	case "header": return in_sectioning(d, h) ? .Section_Header : .Banner
+	case "header": return in_sectioning(d, h) ? .Section_Header: .Banner
 	case "hr": return .Splitter
 	case "iframe": return .Iframe
 	case "img":
@@ -157,12 +157,12 @@ implicit_role :: proc(d: ^dom.Document, h: base.Handle, n: ^dom.Node, has_name: 
 	case "pre": return .Generic_Container
 	case "progress": return .Progress_Indicator
 	case "search": return .Search
-	case "section": return has_name ? .Region : .Unknown
+	case "section": return has_name ? .Region: .Unknown
 	case "select":
 		_, multiple := attr(d, h, "multiple")
-		size := 1
+		size        := 1
 		if v, ok := attr(d, h, "size"); ok { size = max(parse_int(v, 1), 1) }
-		return (multiple || size > 1) ? .List_Box : .Combo_Box
+		return (multiple || size > 1) ? .List_Box: .Combo_Box
 	case "strong": return .Strong
 	case "summary": return .Disclosure_Triangle
 	case "table": return .Table
@@ -183,7 +183,7 @@ implicit_role :: proc(d: ^dom.Document, h: base.Handle, n: ^dom.Node, has_name: 
 
 @(private)
 input_role :: proc(d: ^dom.Document, h: base.Handle) -> Role {
-	t, _ := dom.get_attribute(d, h, "type")
+	t, _        := dom.get_attribute(d, h, "type")
 	_, has_list := dom.get_attribute(d, h, "list")
 	switch base.ascii_lower(t) {
 	case "button", "submit", "reset", "image": return .Button
@@ -192,10 +192,10 @@ input_role :: proc(d: ^dom.Document, h: base.Handle) -> Role {
 	case "range": return .Slider
 	case "number": return .Spin_Button
 	case "hidden": return .Unknown
-	case "search": return has_list ? .Combo_Box : .Search_Input
-	case "email": return has_list ? .Combo_Box : .Email_Input
-	case "tel": return has_list ? .Combo_Box : .Phone_Number_Input
-	case "url": return has_list ? .Combo_Box : .Url_Input
+	case "search": return has_list ? .Combo_Box: .Search_Input
+	case "email": return has_list ? .Combo_Box: .Email_Input
+	case "tel": return has_list ? .Combo_Box: .Phone_Number_Input
+	case "url": return has_list ? .Combo_Box: .Url_Input
 	case "password": return .Password_Input
 	case "date": return .Date_Input
 	case "datetime-local": return .Date_Time_Input
@@ -205,7 +205,7 @@ input_role :: proc(d: ^dom.Document, h: base.Handle) -> Role {
 	case "color": return .Color_Well
 	case "file": return .Button
 	}
-	return has_list ? .Combo_Box : .Text_Input
+	return has_list ? .Combo_Box: .Text_Input
 }
 
 // A th: a row header when it heads its row (scope=row, or the first of a row whose other cells are data), else a
@@ -220,6 +220,7 @@ header_role :: proc(d: ^dom.Document, h: base.Handle) -> Role {
 	}
 	n := dom.get(d, h)
 	if n == nil { return .Column_Header }
+
 	// in a row with data cells: a header of that row
 	for c := n.next; c != base.NIL_HANDLE; {
 		cn := dom.get(d, c)
@@ -227,6 +228,7 @@ header_role :: proc(d: ^dom.Document, h: base.Handle) -> Role {
 		if cn.kind == .Element && cn.name == "td" { return .Row_Header }
 		c = cn.next
 	}
+
 	return .Column_Header
 }
 
@@ -234,6 +236,7 @@ header_role :: proc(d: ^dom.Document, h: base.Handle) -> Role {
 @(private)
 in_sectioning :: proc(d: ^dom.Document, h: base.Handle) -> bool {
 	n := dom.get(d, h)
+
 	for n != nil && n.parent != base.NIL_HANDLE {
 		p := dom.get(d, n.parent)
 		if p == nil || p.kind != .Element { break }
@@ -242,6 +245,7 @@ in_sectioning :: proc(d: ^dom.Document, h: base.Handle) -> bool {
 		}
 		n = p
 	}
+
 	return false
 }
 
@@ -250,20 +254,22 @@ parse_int :: proc(s: string, fallback: int) -> int {
 	t := strings.trim_space(s)
 	if t == "" { return fallback }
 	v, neg := 0, false
-	i := 0
+	i      := 0
 	if t[0] == '-' || t[0] == '+' { neg = t[0] == '-'; i = 1 }
 	if i >= len(t) || t[i] < '0' || t[i] > '9' { return fallback }
-	for ; i < len(t) && t[i] >= '0' && t[i] <= '9'; i += 1 { v = v * 10 + int(t[i] - '0'); if v > ARIA_INT_SATURATE { break } }
-	return neg ? -v : v
+
+	for; i < len(t) && t[i] >= '0' && t[i] <= '9'; i += 1 { v = v * 10 + int(t[i] - '0'); if v > ARIA_INT_SATURATE { break } }
+
+	return neg ? - v: v
 }
 
 // Roles whose content names them (accname 1.2 §4.3.2 step 2F: "name from content").
 name_from_content :: proc(r: Role) -> bool {
 	#partial switch r {
 	case .Button, .Default_Button, .Cell, .Check_Box, .Column_Header, .Grid_Cell, .Heading, .Link, .Menu_Item,
-	     .Menu_Item_Check_Box, .Menu_Item_Radio, .List_Box_Option, .Radio_Button, .Row, .Row_Header, .Switch, .Tab,
-	     .Tooltip, .Tree_Item, .Label, .Legend, .Caption, .Figure_Caption, .Disclosure_Triangle, .Term, .Abbr,
-	     .Doc_Back_Link, .Doc_Biblio_Ref, .Doc_Gloss_Ref, .Doc_Note_Ref:
+		.Menu_Item_Check_Box, .Menu_Item_Radio, .List_Box_Option, .Radio_Button, .Row, .Row_Header, .Switch, .Tab,
+		.Tooltip, .Tree_Item, .Label, .Legend, .Caption, .Figure_Caption, .Disclosure_Triangle, .Term, .Abbr,
+		.Doc_Back_Link, .Doc_Biblio_Ref, .Doc_Gloss_Ref, .Doc_Note_Ref:
 		return true
 	}
 	return false
@@ -273,10 +279,10 @@ name_from_content :: proc(r: Role) -> bool {
 children_presentational :: proc(r: Role) -> bool {
 	#partial switch r {
 	case .Button, .Default_Button, .Check_Box, .Image, .Math, .Menu_Item_Check_Box, .Menu_Item_Radio, .Meter,
-	     .List_Box_Option, .Progress_Indicator, .Radio_Button, .Scroll_Bar, .Splitter, .Slider, .Switch, .Tab,
-	     .Text_Input, .Multiline_Text_Input, .Search_Input, .Email_Input, .Phone_Number_Input, .Url_Input,
-	     .Password_Input, .Number_Input, .Spin_Button, .Date_Input, .Date_Time_Input, .Month_Input, .Week_Input,
-	     .Time_Input, .Color_Well, .Link:
+		.List_Box_Option, .Progress_Indicator, .Radio_Button, .Scroll_Bar, .Splitter, .Slider, .Switch, .Tab,
+		.Text_Input, .Multiline_Text_Input, .Search_Input, .Email_Input, .Phone_Number_Input, .Url_Input,
+		.Password_Input, .Number_Input, .Spin_Button, .Date_Input, .Date_Time_Input, .Month_Input, .Week_Input,
+		.Time_Input, .Color_Well, .Link:
 		return true
 	}
 	return false

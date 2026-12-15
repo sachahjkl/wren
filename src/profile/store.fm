@@ -8,13 +8,13 @@ time :: #import "std:temporal"
 
 // Host environment supplied by the embedder (browser.App, tests, tools) to profile stores.
 Store_Host :: struct {
-	dir:       string,               // profile directory ("" = memory only)
-	persist:   bool,                 // whether the store reads and writes files in `dir`
-	writer:    ^host.File_Writer,    // shared background writer (nil = synchronous writes)
-	loop:      ^host.Loop,           // event loop for delayed writes and retries (nil = immediate)
-	blocking:  ^host.Blocking_Pool,  // worker pool for custom write jobs (nil = calling thread)
-	on_change: proc(user: rawptr),   // optional: notifies owner when store data changes
-	user:      rawptr,               // passed to `on_change`
+	dir:       string, // profile directory ("" = memory only)
+	persist:   bool, // whether the store reads and writes files in `dir`
+	writer:    ^host.File_Writer, // shared background writer (nil = synchronous writes)
+	loop:      ^host.Loop, // event loop for delayed writes and retries (nil = immediate)
+	blocking:  ^host.Blocking_Pool, // worker pool for custom write jobs (nil = calling thread)
+	on_change: proc(user: rawptr), // optional: notifies owner when store data changes
+	user:      rawptr, // passed to `on_change`
 }
 
 now_ms :: proc() -> i64 { return i64(time.instant_to_unix_nanoseconds(time.instant_now()) / 1_000_000) }

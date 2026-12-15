@@ -20,13 +20,13 @@ lay :: #import "wb:layout"
 #import "std:memory"
 #import "std:os"
 
-Ro_Box :: enum u8 { Content, Border, Device }   // the ResizeObserverBoxOptions, in the order the engine numbers them
+Ro_Box :: enum u8 { Content, Border, Device } // the ResizeObserverBoxOptions, in the order the engine numbers them
 
 @(private)
 Ro_Target :: struct {
 	node: base.Handle,
 	box:  Ro_Box,
-	last: [2]f64,   // the observed box's size when last reported (inline, block): 0 x 0 before the first report
+	last: [2]f64, // the observed box's size when last reported (inline, block): 0 x 0 before the first report
 }
 
 @(private)
@@ -37,7 +37,7 @@ Resize_Observer :: struct {
 	notify:   u32,
 	user:     u32,
 	targets:  collections.Array(Ro_Target),
-	pending:  collections.Array(u8),   // the entries the engine is to take, packed (ro_entry_size bytes each)
+	pending:  collections.Array(u8), // the entries the engine is to take, packed (ro_entry_size bytes each)
 }
 
 // An entry: target u64, then eight f64: borderBoxSize (inline, block), contentBoxSize, devicePixelContentBoxSize, and
@@ -45,18 +45,20 @@ Resize_Observer :: struct {
 RO_ENTRY_SIZE :: 8 + 8 * 8
 
 @(private)
-ro_vt := Object_VTable{name = "ResizeObserver", destroy = proc(p: ^Page, data: rawptr) {
-	ro := (^Resize_Observer)(data)
-	ro_clear(p, ro)
-	if p.web != nil {
-		list := &p.web.observers.resize
-		for x, i in collections.array_to_slice(list) { if x == ro { collections.ordered_remove(list, i); break } }
-		observers_refresh(p)
-	}
-	collections.array_destroy(&ro.targets)
-	collections.array_destroy(&ro.pending)
-	memory.free_ptr(ro, context.allocator)
-}}
+ro_vt := Object_VTable { name = "ResizeObserver", destroy = proc(p: ^Page, data: rawptr) {
+		ro := (^Resize_Observer)(data)
+		ro_clear(p, ro)
+		if p.web != nil {
+			list := &p.web.observers.resize
+
+			for x, i in collections.array_to_slice(list) { if x == ro { collections.ordered_remove(list, i); break } }
+
+			observers_refresh(p)
+		}
+		collections.array_destroy(&ro.targets)
+		collections.array_destroy(&ro.pending)
+		memory.free_ptr(ro, context.allocator)
+	}}
 
 @(private)
 resize_observer_of :: proc(c: ^Call, h: u64) -> ^Resize_Observer {
@@ -75,7 +77,7 @@ ResizeObserver_create :: proc(c: ^Call, notify: u32, user: i32) -> u64 {
 	if call_doc(c) == nil { return 0 }
 	ro := (memory.new(Resize_Observer, context.allocator) or_else nil)
 	ro.page, ro.instance, ro.notify, ro.user = c.page, c.owner, notify, u32(user)
-	h := object_create(c.page, &ro_vt, ro, c.owner)
+	h      := object_create(c.page, &ro_vt, ro, c.owner)
 	ro.self = h
 	collections.array_append(&c.page.web.observers.resize, ro)
 	return h
@@ -86,18 +88,20 @@ ResizeObserver_observe :: proc(c: ^Call, observer: u64, target: Api_Element, box
 	if ro == nil { return fail(c, .Invalid_Handle, "not a ResizeObserver") }
 	h := H(target.handle)
 	b := Ro_Box(clamp(box, 0, i32(Ro_Box.Device)))
+
 	// observing a target again with another box replaces its observation (and it is reported again); with the same, nothing
 	for &t in collections.array_to_slice(&ro.targets) {
 		if t.node != h { continue }
 		if t.box == b { return .None }
 		t.box, t.last = b, {}
-		c.page.web.observers.ro_target_serial += 1
+		c.page.web.observers.ro_target_serial      += 1
 		c.page.web.ro_active, c.page.web.ro_pending = true, true
 		return .None
 	}
+
 	if !dom.pin(c.page.doc, h) { return fail(c, .Invalid_Handle, "not a live Element") }
-	collections.array_append(&ro.targets, Ro_Target{node = h, box = b})
-	c.page.web.observers.ro_target_serial += 1
+	collections.array_append(&ro.targets, Ro_Target {node = h, box = b})
+	c.page.web.observers.ro_target_serial      += 1
 	c.page.web.ro_active, c.page.web.ro_pending = true, true
 	return .None
 }
@@ -106,12 +110,14 @@ ResizeObserver_unobserve :: proc(c: ^Call, observer: u64, target: Api_Element) {
 	ro := resize_observer_of(c, observer)
 	if ro == nil { return }
 	h := H(target.handle)
+
 	for t, i in collections.array_to_slice(&ro.targets) {
 		if t.node != h { continue }
 		collections.ordered_remove(&ro.targets, i)
 		dom.unpin(c.page.doc, h)
 		break
 	}
+
 	observers_refresh(c.page)
 }
 
@@ -125,19 +131,19 @@ ResizeObserver_disconnect :: proc(c: ^Call, observer: u64) {
 // How many targets the observer observes: the engine keeps the observer's script object alive while it is not 0.
 ResizeObserver_observed :: proc(c: ^Call, observer: u64) -> u32 {
 	ro := resize_observer_of(c, observer)
-	return ro == nil ? 0 : u32(ro.targets.count)
+	return ro == nil ?0: u32(ro.targets.count)
 }
 
 // The entries of the delivery in progress (the engine asks again with a larger buffer when this did not fit).
 ResizeObserver_takeEntries :: proc(c: ^Call, observer: u64) -> []u8 {
 	ro := resize_observer_of(c, observer)
-	return ro == nil ? nil : collections.array_to_slice(&ro.pending)
+	return ro == nil ? nil: collections.array_to_slice(&ro.pending)
 }
 
 @(private)
 Ro_Sizes :: struct {
 	border, content, device: [2]f64,
-	left, top:               f64,
+	left, top: f64,
 }
 
 // The boxes of a target as the layout has them now, read directly without building a lay.View. Not rendered: all zero.
@@ -146,11 +152,11 @@ ro_measure :: proc(p: ^Page, l: ^lay.Layout, scale: f64, node: base.Handle) -> (
 	if l == nil || !dom.is_connected(p.doc, node) { return }
 	border, content, pad_off, inline_box, ok := lay.box_sizes(l, node)
 	if !ok || inline_box { return }
-	sc := scale > 0 ? scale : 1
-	s := f32(sc)
-	m.border = {f64(border.x / s), f64(border.y / s)}
+	sc       := scale > 0 ?scale: 1
+	s        := f32(sc)
+	m.border  = {f64(border.x / s), f64(border.y / s)}
 	m.content = {f64(content.x / s), f64(content.y / s)}
-	m.device = {math.round(m.content[0] * sc), math.round(m.content[1] * sc)}
+	m.device  = {math.round(m.content[0] * sc), math.round(m.content[1] * sc)}
 	m.left, m.top = f64(pad_off.x / s), f64(pad_off.y / s)
 	return
 }
@@ -161,8 +167,9 @@ ro_measure :: proc(p: ^Page, l: ^lay.Layout, scale: f64, node: base.Handle) -> (
 ro_gather :: proc(p: ^Page, l: ^lay.Layout, scale: f64, ro: ^Resize_Observer) -> int {
 	collections.array_clear(&ro.pending)
 	n := 0
+
 	for &t in collections.array_to_slice(&ro.targets) {
-		m := ro_measure(p, l, scale, t.node)
+		m    := ro_measure(p, l, scale, t.node)
 		size := m.content
 		switch t.box {
 		case .Content:
@@ -172,19 +179,22 @@ ro_gather :: proc(p: ^Page, l: ^lay.Layout, scale: f64, ro: ^Resize_Observer) ->
 		if size == t.last { continue }
 		t.last = size
 		put_u64(&ro.pending, u64(t.node))
-		for v in ([8]f64{m.border[0], m.border[1], m.content[0], m.content[1], m.device[0], m.device[1], m.left, m.top}) {
-			put_u64(&ro.pending, transmute(u64)v)
+
+		for v in ([8]f64 { m.border[0], m.border[1], m.content[0], m.content[1], m.device[0], m.device[1], m.left, m.top }) {
+			put_u64(&ro.pending, transmute(u64) v)
 		}
+
 		n += 1
 	}
+
 	return n
 }
 
 @(private)
 ro_key_of :: proc(p: ^Page, l: ^lay.Layout, vp: Viewport) -> Ro_Key {
-	k := Ro_Key{layout = l, mutations = p.doc != nil ? p.doc.mutations : 0, scale = vp.scale, target_serial = p.web.observers.ro_target_serial}
+	k := Ro_Key {layout = l, mutations = p.doc != nil ?p.doc.mutations: 0, scale = vp.scale, target_serial = p.web.observers.ro_target_serial}
 	if l != nil && l.valid {
-		k.valid = true
+		k.valid         = true
 		k.layout_passes = l.passes[.Full] + l.passes[.Incremental]
 		k.layout_serial = l.layout_serial
 	}
@@ -198,15 +208,18 @@ resize_observers_update :: proc(p: ^Page) {
 	w := p.web
 	if p.closed || !w.ro_active { return }
 	w.ro_pending = false
-	l, vp := js_layout_now(p)
-	key := ro_key_of(p, l, vp)
+	l, vp       := js_layout_now(p)
+	key         := ro_key_of(p, l, vp)
 	if w.observers.ro_has_key && key == w.observers.ro_key { return }
-	passes := max(p.settings.dom.max_resize_passes, 1)
+	passes    := max(p.settings.dom.max_resize_passes, 1)
 	delivered := false
-	for _ in 0 ..< passes {
+
+	for _ in 0..<passes {
 		delivered = false
-		handles := collections.array_make(u64, w.observers.resize.count, context.temp_allocator)
+		handles  := collections.array_make(u64, w.observers.resize.count, context.temp_allocator)
+
 		for ro in collections.array_to_slice(&w.observers.resize) { collections.array_append(&handles, ro.self) }
+
 		for h in collections.array_to_slice(&handles) {
 			ro := (^Resize_Observer)(object_data(p, h, &ro_vt))
 			if ro == nil || ro.targets.count == 0 { continue }
@@ -214,20 +227,22 @@ resize_observers_update :: proc(p: ^Page) {
 			inst := instance_by_index(p, ro.instance)
 			if inst == nil { collections.array_clear(&ro.pending); continue }
 			delivered = true
-			argv := [1]u32{ro.user}
+			argv     := [1]u32 {ro.user}
 			call_guest(p, inst, ro.notify, argv[:])
 			if p.closed { return }
 			if (^Resize_Observer)(object_data(p, h, &ro_vt)) == ro { collections.array_clear(&ro.pending) }
-			l, vp = js_layout_now(p)   // fast path when the callback did not change layout
+			l, vp = js_layout_now(p) // fast path when the callback did not change layout
 		}
+
 		if !delivered { break }
 	}
+
 	// still changing after the last pass: the next frame delivers the rest
 	if delivered && w.ro_active {
 		w.ro_pending = true
 		w.observers.ro_has_key = false
 	} else {
-		w.observers.ro_key = ro_key_of(p, l, vp)
+		w.observers.ro_key     = ro_key_of(p, l, vp)
 		w.observers.ro_has_key = true
 	}
 }

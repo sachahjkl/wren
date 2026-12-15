@@ -22,9 +22,9 @@ Value_Source :: struct {
 // still the one that was put (not replaced, not deleted meanwhile).
 Value_Ref :: struct {
 	store: u32,
-	key:   []byte,   // a copy
-	ptr:   rawptr,   // the record's value in memory
-	rel:   int,      // where the value is in the transaction's ops
+	key:   []byte, // a copy
+	ptr:   rawptr, // the record's value in memory
+	rel:   int, // where the value is in the transaction's ops
 	len:   u32,
 }
 
@@ -36,7 +36,7 @@ cache_unlink :: proc(d: ^Data, r: ^Record) {
 	if r.lru_prev != nil { r.lru_prev.lru_next = r.lru_next } else { d.lru_head = r.lru_next }
 	if r.lru_next != nil { r.lru_next.lru_prev = r.lru_prev } else { d.lru_tail = r.lru_prev }
 	r.lru_prev, r.lru_next = nil, nil
-	r.cached = false
+	r.cached       = false
 	d.cache_bytes -= i64(r.vlen)
 }
 
@@ -47,7 +47,7 @@ cache_push_front :: proc(d: ^Data, r: ^Record) {
 	if d.lru_head != nil { d.lru_head.lru_prev = r }
 	d.lru_head = r
 	if d.lru_tail == nil { d.lru_tail = r }
-	r.cached = true
+	r.cached       = true
 	d.cache_bytes += i64(r.vlen)
 }
 
@@ -56,13 +56,15 @@ cache_push_front :: proc(d: ^Data, r: ^Record) {
 cache_add :: proc(d: ^Data, r: ^Record) {
 	if r.cached { cache_unlink(d, r) }
 	cache_push_front(d, r)
+
 	for d.cache_bytes > d.cache_limit && d.lru_tail != nil && d.lru_tail != r {
 		v := d.lru_tail
 		cache_unlink(d, v)
 		memory.free(v.value, d.allocator)
 		v.value = nil
 	}
-	if d.cache_bytes > d.cache_limit && d.lru_tail == r {   // alone and too big: not kept
+
+	if d.cache_bytes > d.cache_limit && d.lru_tail == r { // alone and too big: not kept
 		cache_unlink(d, r)
 		memory.free(r.value, d.allocator)
 		r.value = nil
@@ -103,7 +105,7 @@ w_value :: proc(d: ^Data, w: ^Writer, r: ^Record) -> Error {
 	mark := w.data.count
 	w_uv(w, u64(n))
 	start := w.data.count
-	_ = collections.resize(&w.data, start + n)
+	_      = collections.resize(&w.data, start + n)
 	if !file_read_at(d.vsrc.files[r.gen & 1], r.voff, collections.to_slice(&w.data)[start:]) {
 		_ = collections.resize(&w.data, mark)
 		return .Io

@@ -10,6 +10,6 @@ cell_block_open :: proc(rt: ^Runtime) {}
 
 cell_block_close :: proc(rt: ^Runtime) {}
 
-cell_block_take :: proc(rt: ^Runtime, size: int) -> rawptr {return nil}
+cell_block_take :: proc(rt: ^Runtime, size: int) -> rawptr { return nil }
 
-cell_block_spare :: proc(rt: ^Runtime, size: int) -> rawptr {return nil}
+cell_block_spare :: proc(rt: ^Runtime, size: int) -> rawptr { return nil }

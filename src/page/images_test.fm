@@ -33,12 +33,13 @@ images_found_among_the_documents_images :: proc(t: ^testing.T) {
 		if parent != base.NIL_HANDLE { dom.append_child(d, parent, h) }
 		return h
 	}
+
 	followed :: proc(p: ^Page) -> int { images_sync(p); return p.images.elements.count }
 	box := el(d, body, "div")
 	img := el(d, box, "img")
-	_ = el(d, body, "input", "image")
+	_    = el(d, body, "input", "image")
 	text_input := el(d, body, "input")
-	words := dom.create_text(d, "words")
+	words      := dom.create_text(d, "words")
 	dom.append_child(d, body, words)
 	testing.expect_value(t, followed(p), 2)
 	loose := el(d, base.NIL_HANDLE, "img")
@@ -50,7 +51,7 @@ images_found_among_the_documents_images :: proc(t: ^testing.T) {
 	testing.expect(t, !collections.map_has(&p.images.elements, img) && !collections.map_has(&p.images.elements, loose))
 	dom.set_attribute(d, text_input, "type", "image")
 	testing.expect_value(t, followed(p), 2)
-	host_el := el(d, body, "div")
+	host_el   := el(d, body, "div")
 	root, err := dom.attach_shadow(d, host_el, {mode = .Open})
 	testing.expect_value(t, err, dom.Error.None)
 	_ = el(d, root, "img")
@@ -58,7 +59,7 @@ images_found_among_the_documents_images :: proc(t: ^testing.T) {
 	pass := p.images.pass
 	dom.set_data(d, words, "other words")
 	testing.expect_value(t, followed(p), 3)
-	testing.expect_value(t, p.images.pass, pass)   // (not looked for again)
+	testing.expect_value(t, p.images.pass, pass) // (not looked for again)
 }
 
 // The last request of an entry out of the index frees it, and nothing reads it after (test_all runs this package on pages of

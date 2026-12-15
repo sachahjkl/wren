@@ -15,11 +15,17 @@ emit_odin :: proc(g: ^Gen, pkg: string) -> string {
 	wl(&b, "#module {}", pkg)
 	wl(&b, "")
 	names := collections.array_make(string, 0, context.temp_allocator)
+
 	for it in collections.to_slice(&g.included) { collections.append(&names, it.name) }
+
 	for n in NODE_INTERFACES { if !slice.contains(collections.to_slice(&names), n) { collections.append(&names, n) } }
+
 	for e in HTML_ELEMENTS { if !slice.contains(collections.to_slice(&names), e[1]) { collections.append(&names, e[1]) } }
+
 	for e in SVG_ELEMENTS { if !slice.contains(collections.to_slice(&names), e[1]) { collections.append(&names, e[1]) } }
+
 	slice.sort(collections.to_slice(&names))
+
 	for n in collections.to_slice(&names) {
 		if i, ok := collections.get(&g.index_of, n); ok {
 			wl(&b, "JS_IFACE_{} :: u32({})", n, i)
@@ -27,6 +33,7 @@ emit_odin :: proc(g: ^Gen, pkg: string) -> string {
 			wl(&b, "JS_IFACE_{} :: u32({})   // not in the vendored IDL: the nearest interface", n, nearest(g, n))
 		}
 	}
+
 	wl(&b, "JS_IFACE_COUNT :: u32({})", g.included.count)
 	wl(&b, "")
 	wl(&b, "// The interface of an HTML element by its (lower-case) local name: HTMLUnknownElement for unknown names,")
@@ -50,24 +57,31 @@ emit_odin :: proc(g: ^Gen, pkg: string) -> string {
 @(private)
 emit_name_switch :: proc(b: ^strings.Builder, elements: [][2]string, none: string) {
 	firsts := collections.array_make(u8, 0, context.temp_allocator)
+
 	for e in elements { if !slice.contains(collections.to_slice(&firsts), e[0][0]) { collections.append(&firsts, e[0][0]) } }
+
 	wl(b, "\tif len(name) == 0 {{ return JS_IFACE_{} }}", none)
 	wl(b, "\tswitch name[0] {")
+
 	for c in collections.to_slice(&firsts) {
 		wl(b, "\tcase '{:c}':", rune(c))
 		wl(b, "\t\tswitch name {")
+
 		for e in elements { if e[0][0] == c { wl(b, "\t\tcase {:q}: return JS_IFACE_{}", e[0], e[1]) } }
+
 		wl(b, "\t\t}")
 	}
+
 	wl(b, "\t}")
 }
 
 // An interface missing from the IDL falls back to the nearest one that exists (HTMLElement, SVGElement, Element).
 @(private)
 nearest :: proc(g: ^Gen, name: string) -> int {
-	for fallback in ([]string{strings.has_prefix(name, "SVG") ? "SVGElement" : "HTMLElement", "Element", "Node"}) {
+	for fallback in ([]string { strings.has_prefix(name, "SVG") ?"SVGElement": "HTMLElement", "Element", "Node" }) {
 		if i, ok := collections.get(&g.index_of, fallback); ok { return i }
 	}
+
 	return 0
 }
 
@@ -90,62 +104,74 @@ emit_coverage :: proc(g: ^Gen, impls: [][]Member_Impl) -> string {
 	exposed_n := 0
 	Row :: struct { name, file: string, impl, total: int, exposed: bool }
 	rows := collections.array_make(Row, 0, context.temp_allocator)
+
 	for it, i in collections.to_slice(&g.included) {
 		t, n := 0, 0
+
 		for mb, j in collections.to_slice(&it.members) {
 			if mb.kind == .Operation && mb.name == "" { continue }
 			t += 1
 			if impls[i][j].kind != .None { n += 1 }
 		}
-		total_m += t
+
+		total_m    += t
 		total_impl += n
 		if (collections.get(&g.supported, it.name) or_else {}) { exposed_n += 1 }
-		collections.append(&rows, Row{it.name, it.file, n, t, (collections.get(&g.supported, it.name) or_else {})})
+		collections.append(&rows, Row {it.name, it.file, n, t, (collections.get(&g.supported, it.name) or_else {})})
 	}
+
 	wl(&b, "| | count |")
 	wl(&b, "|---|---:|")
 	wl(&b, "| interfaces, namespaces in the table | {} |", g.included.count)
 	wl(&b, "| exposed by default | {} |", exposed_n)
 	wl(&b, "| members | {} |", total_m)
-	wl(&b, "| members implemented | {} ({:.1f} %) |", total_impl, total_m > 0 ? 100 * f64(total_impl) / f64(total_m) : 0)
+	wl(&b, "| members implemented | {} ({:.1f} %) |", total_impl, total_m > 0 ?100 * f64(total_impl) / f64(total_m): 0)
 	wl(&b, "")
 	// by specification file
 	Spec :: struct { impl, total, ifaces, exposed: int }
 	specs := collections.map_make(string, Spec, 64, context.temp_allocator)
+
 	for r in collections.to_slice(&rows) {
 		f := r.file
 		if i := strings.last_index_any(f, "/\\"); i >= 0 { f = f[i + 1:] }
-		s := (collections.get(&specs, f) or_else {})
-		s.impl += r.impl
-		s.total += r.total
+		s        := (collections.get(&specs, f) or_else {})
+		s.impl   += r.impl
+		s.total  += r.total
 		s.ifaces += 1
 		if r.exposed { s.exposed += 1 }
 		collections.set(&specs, f, s)
 	}
+
 	files := collections.array_make(string, 0, context.temp_allocator)
+
 	for _me0 in specs.entries { if _me0.state != .Occupied do continue; f := _me0.key; collections.append(&files, f) }
+
 	slice.sort(collections.to_slice(&files))
 	wl(&b, "## By specification")
 	wl(&b, "")
 	wl(&b, "| IDL file | interfaces (exposed) | members implemented |")
 	wl(&b, "|---|---:|---:|")
+
 	for f in collections.to_slice(&files) {
 		s := (collections.get(&specs, f) or_else {})
 		wl(&b, "| `{}` | {} ({}) | {} / {} |", f, s.ifaces, s.exposed, s.impl, s.total)
 	}
+
 	wl(&b, "")
 	wl(&b, "## By interface")
 	wl(&b, "")
+
 	for it, i in collections.to_slice(&g.included) {
 		if !(collections.get(&g.supported, it.name) or_else {}) { continue }
 		r := rows.data[i]
-		wl(&b, "### {}{}", it.name, it.parent != "" ? fmt.temp(" : {}", it.parent) : "")
+		wl(&b, "### {}{}", it.name, it.parent != "" ?fmt.temp(" : {}", it.parent): "")
 		wl(&b, "")
 		wl(&b, "{} / {} members.", r.impl, r.total)
 		wl(&b, "")
+
 		for mb, j in collections.to_slice(&it.members) {
 			if mb.kind == .Operation && mb.name == "" { continue }
-			mi := impls[i][j]
+			mi   := impls[i][j]
 			what := "not supported"
 			switch mi.kind {
 			case .Raw: what = fmt.temp("C `{}`", mi.note)
@@ -154,24 +180,30 @@ emit_coverage :: proc(g: ^Gen, impls: [][]Member_Impl) -> string {
 			case .None:
 			}
 			label := member_label(mb)
-			wl(&b, "- {}{}: {}", label, mb.from_mixin != "" ? fmt.temp(" ({})", mb.from_mixin) : "", what)
+			wl(&b, "- {}{}: {}", label, mb.from_mixin != "" ?fmt.temp(" ({})", mb.from_mixin): "", what)
 		}
+
 		wl(&b, "")
 	}
+
 	wl(&b, "## Not exposed (nothing implemented)")
 	wl(&b, "")
 	line := strings.builder_make(0, context.temp_allocator)
+
 	for it in collections.to_slice(&g.included) {
 		if (collections.get(&g.supported, it.name) or_else {}) { continue }
 		if strings.builder_len(&line) > 0 { strings.builder_write_string(&line, ", ") }
 		strings.builder_write_string(&line, it.name)
 	}
+
 	wl(&b, "{}", strings.to_string(&line))
 	wl(&b, "")
 	if g.problems.count > 0 {
 		wl(&b, "## Browser functions that could not be bound")
 		wl(&b, "")
+
 		for p in collections.to_slice(&g.problems) { wl(&b, "- {}", p) }
+
 		wl(&b, "")
 	}
 	return strings.to_string(&b)
@@ -181,8 +213,8 @@ emit_coverage :: proc(g: ^Gen, impls: [][]Member_Impl) -> string {
 member_label :: proc(mb: ^webidl.Member) -> string {
 	switch mb.kind {
 	case .Const: return fmt.temp("`const {}`", mb.name)
-	case .Attribute: return fmt.temp("`{}{}{}`", mb.static_ ? "static " : "", mb.readonly ? "readonly " : "", mb.name)
-	case .Operation: return fmt.temp("`{}{}()`", mb.static_ ? "static " : "", mb.name)
+	case .Attribute: return fmt.temp("`{}{}{}`", mb.static_ ?"static ": "", mb.readonly ?"readonly ": "", mb.name)
+	case .Operation: return fmt.temp("`{}{}()`", mb.static_ ?"static ": "", mb.name)
 	case .Constructor: return "`constructor()`"
 	case .Stringifier: return "`stringifier`"
 	case .Iterable: return "`iterable`"

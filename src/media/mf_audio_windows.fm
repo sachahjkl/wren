@@ -15,18 +15,18 @@ MF_AUDIO_MIN_OUT_BYTES :: 8192
 
 @(private)
 MF_Audio :: struct {
-	mft:      ^IMFTransform,
-	track:    Track,
-	float:    bool,         // the transform outputs 32-bit float (else 16-bit integer)
-	channels: int,
-	rate:     int,
-	provides: bool,
+	mft:       ^IMFTransform,
+	track:     Track,
+	float:     bool, // the transform outputs 32-bit float (else 16-bit integer)
+	channels:  int,
+	rate:      int,
+	provides:  bool,
 	out_bytes: u32,
-	next_pts: Time,
-	have_pts: bool,
-	discont:  bool,
-	skip_ns:  Time,         // the pre-skip of Opus: dropped from the start of the stream
-	skipped:  bool,
+	next_pts:  Time,
+	have_pts:  bool,
+	discont:   bool,
+	skip_ns:   Time, // the pre-skip of Opus: dropped from the start of the stream
+	skipped:   bool,
 }
 
 @(private)
@@ -43,13 +43,15 @@ audio_subtype :: proc(codec: Codec) -> (GUID, bool) {
 mf_audio_supported :: proc(codec: Codec) -> Decoder_Support {
 	sub, ok := audio_subtype(codec)
 	if !ok || !mf_startup() { return {} }
-	com_thread_init()   // (see enum_transforms)
+	com_thread_init() // (see enum_transforms)
 	acts, n := enum_transforms(MFT_CATEGORY_AUDIO_DECODER, MFMediaType_Audio, sub)
 	defer free_activates(acts, n)
-	for i in 0 ..< int(n) {
+
+	for i in 0..<int(n) {
 		if is_async(acts[i]) { continue }
 		return {supported = true}
 	}
+
 	return {}
 }
 
@@ -61,31 +63,33 @@ mf_audio_create :: proc(track: Track) -> ^Audio_Decoder {
 	acts, n := enum_transforms(MFT_CATEGORY_AUDIO_DECODER, MFMediaType_Audio, sub)
 	defer free_activates(acts, n)
 	mft: ^IMFTransform
-	for i in 0 ..< int(n) {
+
+	for i in 0..<int(n) {
 		if is_async(acts[i]) { continue }
 		if hr_ok(acts[i].ActivateObject(acts[i], &IID_IMFTransform, (^rawptr)(&mft))) && mft != nil { break }
 	}
+
 	if mft == nil { return nil }
-	a := (mem.new(MF_Audio, base.process_allocator()) or_else nil)
-	a.mft = mft
-	a.track = track_clone(track)
+	a         := (mem.new(MF_Audio, base.process_allocator()) or_else nil)
+	a.mft      = mft
+	a.track    = track_clone(track)
 	a.channels = max(track.channels, 1)
-	a.rate = max(track.sample_rate, MF_AUDIO_MIN_RATE)
-	a.discont = true
-	a.skip_ns = track.codec_delay
+	a.rate     = max(track.sample_rate, MF_AUDIO_MIN_RATE)
+	a.discont  = true
+	a.skip_ns  = track.codec_delay
 	if !mf_audio_input_type(a, sub) || !mf_audio_output_type(a) {
 		mf_audio_free(a)
 		return nil
 	}
 	mft.ProcessMessage(mft, MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0)
 	mft.ProcessMessage(mft, MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0)
-	d := (mem.new(Audio_Decoder, base.process_allocator()) or_else nil)
-	d.impl = a
-	d.name = "Media Foundation"
-	d.push = mf_audio_push
-	d.pull = mf_audio_pull
-	d.flush = mf_audio_flush
-	d.drain = mf_audio_drain
+	d        := (mem.new(Audio_Decoder, base.process_allocator()) or_else nil)
+	d.impl    = a
+	d.name    = "Media Foundation"
+	d.push    = mf_audio_push
+	d.pull    = mf_audio_pull
+	d.flush   = mf_audio_flush
+	d.drain   = mf_audio_drain
 	d.destroy = mf_audio_destroy
 	return d
 }
@@ -103,11 +107,11 @@ mf_audio_input_type :: proc(a: ^MF_Audio, sub: GUID) -> bool {
 	t.SetUINT32(t, &MF_MT_AUDIO_BITS_PER_SAMPLE, 16)
 	#partial switch a.track.codec {
 	case .AAC:
-		t.SetUINT32(t, &MF_MT_AAC_PAYLOAD_TYPE, 0)   // raw access units
+		t.SetUINT32(t, &MF_MT_AAC_PAYLOAD_TYPE, 0) // raw access units
 		t.SetUINT32(t, &MF_MT_AAC_AUDIO_PROFILE_LEVEL_INDICATION, 0x29)
 		// HEAACWAVEINFO after its WAVEFORMATEX, then the AudioSpecificConfig
 		ud := collections.array_make(u8, 12 + len(a.track.config), context.temp_allocator)
-		collections.append_slice(&ud, []u8{0, 0, 0x29, 0, 0, 0, 0, 0, 0, 0, 0, 0})
+		collections.append_slice(&ud, []u8 {0, 0, 0x29, 0, 0, 0, 0, 0, 0, 0, 0, 0})
 		collections.append_slice(&ud, a.track.config)
 		t.SetBlob(t, &MF_MT_USER_DATA, ud.data, u32(ud.count))
 	case .Opus, .FLAC:
@@ -120,7 +124,8 @@ mf_audio_input_type :: proc(a: ^MF_Audio, sub: GUID) -> bool {
 mf_audio_output_type :: proc(a: ^MF_Audio) -> bool {
 	best: ^IMFMediaType
 	best_float := false
-	for i: u32 = 0; ; i += 1 {
+
+	for i: u32 = 0;; i += 1 {
 		t: ^IMFMediaType
 		if !hr_ok(a.mft.GetOutputAvailableType(a.mft, 0, i, &t)) { break }
 		sub: GUID
@@ -137,6 +142,7 @@ mf_audio_output_type :: proc(a: ^MF_Audio) -> bool {
 		}
 		com_release(t)
 	}
+
 	if best == nil { return false }
 	defer com_release(best)
 	if !hr_ok(a.mft.SetOutputType(a.mft, 0, best, 0)) { return false }
@@ -156,7 +162,7 @@ mf_audio_read_output :: proc(a: ^MF_Audio) -> bool {
 	if rate > 0 { a.rate = int(rate) }
 	info: MFT_OUTPUT_STREAM_INFO
 	a.mft.GetOutputStreamInfo(a.mft, 0, &info)
-	a.provides = info.dwFlags & (MFT_OUTPUT_STREAM_PROVIDES_SAMPLES | MFT_OUTPUT_STREAM_CAN_PROVIDE_SAMPLES) != 0
+	a.provides  = info.dwFlags & (MFT_OUTPUT_STREAM_PROVIDES_SAMPLES | MFT_OUTPUT_STREAM_CAN_PROVIDE_SAMPLES) != 0
 	a.out_bytes = max(info.cbSize, MF_AUDIO_MIN_OUT_BYTES)
 	return true
 }
@@ -190,8 +196,9 @@ mf_audio_push :: proc(d: ^Audio_Decoder, s: ^Sample) -> bool {
 @(private)
 mf_audio_pull :: proc(d: ^Audio_Decoder, out: ^Audio_Block) -> Pull_Result {
 	a := (^MF_Audio)(d.impl)
+
 	for {
-		buffers := MFT_OUTPUT_DATA_BUFFER{}
+		buffers := MFT_OUTPUT_DATA_BUFFER {}
 		own: ^IMFSample
 		if !a.provides {
 			if !hr_ok(MFCreateSample(&own)) { return .Error }
@@ -230,23 +237,24 @@ mf_audio_block :: proc(a: ^MF_Audio, sample: ^IMFSample, out: ^Audio_Block) -> b
 	cur: u32
 	if !hr_ok(buf.Lock(buf, &p, nil, &cur)) { return false }
 	defer buf.Unlock(buf)
-	bytes_per := a.float ? 4 : 2
-	frames := int(cur) / (bytes_per * a.channels)
+	bytes_per := a.float ?4: 2
+	frames    := int(cur) / (bytes_per * a.channels)
 	if frames <= 0 { return false }
 	t: i64
-	have_t := hr_ok(sample.GetSampleTime(sample, &t))
-	pts := have_t ? Time(t * 100) : a.next_pts
+	have_t  := hr_ok(sample.GetSampleTime(sample, &t))
+	pts     := have_t ?Time(t * 100): a.next_pts
 	samples := (mem.make_slice(f32, int(frames * a.channels), context.allocator) or_else nil)
 	if a.float {
 		mem.bytes_copy(([^]u8)(raw_data(samples))[:frames * a.channels * 4], ([^]u8)(p)[:frames * a.channels * 4])
 	} else {
 		src := ([^]i16)(p)
-		for i in 0 ..< frames * a.channels { samples[i] = f32(src[i]) / 32768 }
+
+		for i in 0..<frames * a.channels { samples[i] = f32(src[i]) / 32768 }
 	}
 	a.next_pts = pts + Time(i64(frames) * NS_PER_S / i64(a.rate))
-	skip := 0
+	skip      := 0
 	if !a.skipped && a.skip_ns > 0 {
-		skip = min(frames, int(i64(a.skip_ns) * i64(a.rate) / NS_PER_S))
+		skip      = min(frames, int(i64(a.skip_ns) * i64(a.rate) / NS_PER_S))
 		a.skipped = true
 	}
 	if skip >= frames { mem.free(samples, context.allocator); return false }
@@ -255,10 +263,10 @@ mf_audio_block :: proc(a: ^MF_Audio, sample: ^IMFSample, out: ^Audio_Block) -> b
 		copy(trimmed, samples[skip * a.channels:])
 		mem.free(samples, context.allocator)
 		samples = trimmed
-		pts += Time(i64(skip) * NS_PER_S / i64(a.rate))
+		pts    += Time(i64(skip) * NS_PER_S / i64(a.rate))
 		frames -= skip
 	}
-	out^ = Audio_Block{pts = pts, frames = frames, channels = a.channels, rate = a.rate, samples = samples}
+	out^ = Audio_Block {pts = pts, frames = frames, channels = a.channels, rate = a.rate, samples = samples}
 	return true
 }
 
@@ -266,7 +274,7 @@ mf_audio_block :: proc(a: ^MF_Audio, sample: ^IMFSample, out: ^Audio_Block) -> b
 mf_audio_flush :: proc(d: ^Audio_Decoder) {
 	a := (^MF_Audio)(d.impl)
 	a.mft.ProcessMessage(a.mft, MFT_MESSAGE_COMMAND_FLUSH, 0)
-	a.discont = true
+	a.discont  = true
 	a.have_pts = false
 }
 

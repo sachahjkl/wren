@@ -18,7 +18,7 @@ fieldset_flags :: proc(c: ^Ctx, bi: i32, n: ^dom.Node, parent: i32) {
 		return
 	}
 	if n.name != "legend" || parent == NONE || .Fieldset not_in c.l.boxes.data[parent].flags { return }
-	if b.flags & {.Float, .Abs, .Atomic, .Block_In_Inline} != {} || b.kind == .Inline { return }
+	if b.flags & { .Float, .Abs, .Atomic, .Block_In_Inline } != {} || b.kind == .Inline { return }
 	if c.l.boxes.data[parent].node != n.parent { return }
 	// a candidate: the first one among the fieldset's children is the rendered legend (fieldset_legend)
 	b.flags += {.Legend}
@@ -28,9 +28,11 @@ fieldset_flags :: proc(c: ^Ctx, bi: i32, n: ^dom.Node, parent: i32) {
 // NONE when it has none.
 fieldset_legend :: proc(l: ^Layout, bi: i32) -> i32 {
 	if bi < 0 || int(bi) >= l.boxes.count || .Fieldset not_in l.boxes.data[bi].flags { return NONE }
+
 	for ch := l.boxes.data[bi].first; ch != NONE; ch = l.boxes.data[ch].next {
 		if .Legend in l.boxes.data[ch].flags { return ch }
 	}
+
 	return NONE
 }
 
@@ -63,19 +65,19 @@ place_legend :: proc(c: ^Ctx, bi, lg: i32, cw: f32) -> f32 {
 	} else {
 		w = clamp_w(c, k, shrink_to_fit(c, lg, cw - mg_w(k)), cw)
 	}
-	res := layout_contents(c, lg, w, -1, -1, nil)
-	k = &c.l.boxes.data[lg]
-	f := &c.l.boxes.data[bi]
+	res  := layout_contents(c, lg, w, -1, -1, nil)
+	k     = &c.l.boxes.data[lg]
+	f    := &c.l.boxes.data[bi]
 	free := cw - w - mg_w(k)
-	x := k.margin[3]
+	x    := k.margin[3]
 	switch {
 	case auto_l && auto_r: x += max(free, 0) * 0.5
 	case auto_l: x += max(free, 0)
 	case is_rtl(f.cs) && !auto_r: x += max(free, 0)
 	}
 	tall := res.h + mg_h(k)
-	bt := f.border[0]
-	top := tall > bt ? f32(0) : (bt - tall) * 0.5
+	bt   := f.border[0]
+	top  := tall > bt ?f32(0): (bt - tall) * 0.5
 	k.pos = {content_x(f) + x, top + k.margin[0]}
 	return max(tall - bt, 0)
 }

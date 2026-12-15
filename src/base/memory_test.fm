@@ -30,16 +30,18 @@ process_allocators :: proc(t: ^testing.T) {
 		return
 	}
 	sync.mutex_lock(&mem_test_lock); defer sync.mutex_unlock(&mem_test_lock)
-	a := process_allocator()
+	a  := process_allocator()
 	s0 := mem_stats()
 	testing.expect(t, s0.tracked)
 	p, _ := memory.new(int, a)
-	s1 := mem_stats()
+	s1   := mem_stats()
 	testing.expect_value(t, s1.live_blocks - s0.live_blocks, 1)
 	testing.expect_value(t, s1.live_bytes - s0.live_bytes, size_of(int))
 	// a resize follows the block
 	buf := collections.array_make(u8, 16, a)
-	for _ in 0 ..< 1000 { collections.append(&buf, 1) }
+
+	for _ in 0..<1000 { collections.append(&buf, 1) }
+
 	s2 := mem_stats()
 	testing.expect_value(t, s2.live_blocks - s0.live_blocks, 2)
 	testing.expect_value(t, s2.live_bytes - s0.live_bytes, i64(size_of(int) + buf.capacity))
@@ -48,7 +50,7 @@ process_allocators :: proc(t: ^testing.T) {
 	s3 := mem_stats()
 	testing.expect_value(t, s3.live_blocks, s0.live_blocks)
 	testing.expect_value(t, s3.live_bytes, s0.live_bytes)
-	#if POISON_MEMORY { return }   // (there it ends the process: src\tools\e2e\crash_reports.odin)
+	#if POISON_MEMORY { return } // (there it ends the process: src\tools\e2e\crash_reports.odin)
 	// a double free is refused and counted; a block the tracker never saw is freed on the heap
 	q, _ := memory.new(int, a)
 	memory.free(q, a)
@@ -62,9 +64,9 @@ process_allocators :: proc(t: ^testing.T) {
 permanent_blocks_are_not_leaks :: proc(t: ^testing.T) {
 	#if !TRACK_MEMORY { return }
 	sync.mutex_lock(&mem_test_lock); defer sync.mutex_unlock(&mem_test_lock)
-	s0 := mem_stats()
+	s0   := mem_stats()
 	p, _ := memory.new([64]u8, permanent_allocator())
-	s1 := mem_stats()
+	s1   := mem_stats()
 	testing.expect_value(t, s1.live_blocks, s0.live_blocks)
 	testing.expect_value(t, s1.permanent_blocks - s0.permanent_blocks, 1)
 	memory.free(p, permanent_allocator())
@@ -79,29 +81,36 @@ threads_share_the_tracker :: proc(t: ^testing.T) {
 	N :: 8
 	blocks: [N]collections.Array(rawptr)
 	threads: [N]^thread.Thread
-	for i in 0 ..< N {
+
+	for i in 0..<N {
 		threads[i] = thread.create_and_start_with_data(rawptr(&blocks[i]), proc(data: rawptr) {
-			context = process_context()
-			list := (^collections.Array(rawptr))(data)
-			for k in 0 ..< 500 {
-				v, _ := memory.new(int, context.allocator)
-				collections.append(list, rawptr(v))
-				if k % 2 == 1 {
-					if popped, ok := collections.pop(list); ok {
-						memory.free((^int)(popped), context.allocator)
+				context = process_context()
+				list   := (^collections.Array(rawptr))(data)
+
+				for k in 0..<500 {
+					v, _ := memory.new(int, context.allocator)
+					collections.append(list, rawptr(v))
+					if k % 2 == 1 {
+						if popped, ok := collections.pop(list); ok {
+							memory.free((^int)(popped), context.allocator)
+						}
 					}
 				}
-			}
-		})
+			})
 	}
+
 	for th in threads { thread.join(th); thread.destroy(th) }
+
 	s1 := mem_stats()
 	// each thread keeps 250 ints and its list
 	testing.expect_value(t, s1.live_blocks - s0.live_blocks, N * 251)
+
 	// freed from another thread than the one that allocated
 	for &l in blocks {
 		for p in collections.to_slice(&l) { memory.free((^int)(p), process_allocator()) }
+
 		collections.destroy(&l)
 	}
+
 	testing.expect_value(t, mem_stats().live_blocks, s0.live_blocks)
 }

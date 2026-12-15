@@ -16,8 +16,8 @@ tree_ops_and_cycles :: proc(t: ^testing.T) {
 	testing.expect_value(t, append_child(d, d.root, a), Error.None)
 	testing.expect_value(t, append_child(d, a, b), Error.None)
 	testing.expect_value(t, append_child(d, b, c), Error.None)
-	testing.expect_value(t, append_child(d, b, a), Error.Hierarchy)   // cycle
-	testing.expect_value(t, append_child(d, c, b), Error.Hierarchy)   // text has no children
+	testing.expect_value(t, append_child(d, b, a), Error.Hierarchy) // cycle
+	testing.expect_value(t, append_child(d, c, b), Error.Hierarchy) // text has no children
 	testing.expect_value(t, append_child(d, d.root, d.root), Error.Hierarchy)
 	testing.expect_value(t, text_content(d, a), "hi")
 
@@ -60,7 +60,7 @@ node_document_follows_insertion :: proc(t: ^testing.T) {
 	defer document_destroy(d)
 	own := create_fragment(d)
 	get(d, own).flags += {.As_Document}
-	host := create_element(d, "div")
+	host  := create_element(d, "div")
 	inner := create_element(d, "span")
 	append_child(d, host, inner)
 	root, err := attach_shadow(d, host, {mode = .Open})
@@ -69,7 +69,9 @@ node_document_follows_insertion :: proc(t: ^testing.T) {
 	append_child(d, root, in_shadow)
 
 	testing.expect_value(t, append_child(d, own, host), Error.None)
-	for h in ([]base.Handle{host, inner, root, in_shadow}) { testing.expect_value(t, get(d, h).doc, own) }
+
+	for h in ([]base.Handle { host, inner, root, in_shadow }) { testing.expect_value(t, get(d, h).doc, own) }
+
 	remove_child(d, host, inner)
 	testing.expect_value(t, get(d, inner).doc, own)
 	testing.expect_value(t, get(d, clone_node(d, inner, false)).doc, own)
@@ -103,7 +105,7 @@ xml_element_attribute_case :: proc(t: ^testing.T) {
 	testing.expect(t, ok && v == "a")
 	_, ok = get_attribute_exact(d, x, "VIEWBOX")
 	testing.expect(t, !ok)
-	v, ok = get_attribute(d, x, "VIEWBOX")   // the browser's readers ignore case
+	v, ok = get_attribute(d, x, "VIEWBOX") // the browser's readers ignore case
 	testing.expect(t, ok)
 	remove_attribute(d, x, "viewBox")
 	testing.expect_value(t, len(get(d, x).attrs), 1)
@@ -131,7 +133,7 @@ release_invalidates_handles :: proc(t: ^testing.T) {
 	testing.expect_value(t, release(d, a), Error.None)
 	testing.expect(t, get(d, a) == nil)
 	testing.expect(t, get(d, b) == nil, "descendants die with the subtree")
-	testing.expect_value(t, d.nodes.count, 1)   // only the Document node is left
+	testing.expect_value(t, d.nodes.count, 1) // only the Document node is left
 }
 
 // A detached tree goes whole, walked by its own links: a chain deeper than any native stack, siblings, a template's
@@ -144,12 +146,15 @@ release_frees_deep_trees_templates_and_shadows :: proc(t: ^testing.T) {
 	SIBLINGS :: 5
 	top := create_element(d, "div")
 	cur := top
-	for _ in 0 ..< DEPTH {
+
+	for _ in 0..<DEPTH {
 		next := create_element(d, "div")
 		append_child(d, cur, next)
 		cur = next
 	}
-	for i in 0 ..< SIBLINGS { append_child(d, top, i % 2 == 0 ? create_text(d, "text") : create_element(d, "span")) }
+
+	for i in 0..<SIBLINGS { append_child(d, top, i % 2 == 0 ?create_text(d, "text"): create_element(d, "span")) }
+
 	tpl := create_element(d, "template")
 	append_child(d, top, tpl)
 	append_child(d, template_content(d, tpl), create_element(d, "b"))
@@ -159,12 +164,12 @@ release_frees_deep_trees_templates_and_shadows :: proc(t: ^testing.T) {
 	testing.expect_value(t, err, Error.None)
 	append_child(d, root, create_element(d, "i"))
 	testing.expect_value(t, release(d, top), Error.None)
-	testing.expect_value(t, d.nodes.count, 1)   // only the Document node is left
+	testing.expect_value(t, d.nodes.count, 1) // only the Document node is left
 	testing.expect_value(t, d.templates.count, 0)
 
-	kept := create_element(d, "template")
+	kept    := create_element(d, "template")
 	content := template_content(d, kept)
-	inner := create_element(d, "b")
+	inner   := create_element(d, "b")
 	append_child(d, content, inner)
 	pin(d, inner)
 	testing.expect_value(t, release(d, kept), Error.None)
@@ -180,18 +185,21 @@ release_frees_deep_trees_templates_and_shadows :: proc(t: ^testing.T) {
 document_lists_its_image_elements :: proc(t: ^testing.T) {
 	d := document_create()
 	defer document_destroy(d)
-	div := create_element(d, "div")
-	img := create_element(d, "IMG")
+	div   := create_element(d, "div")
+	img   := create_element(d, "IMG")
 	input := create_element(d, "input")
 	append_child(d, div, img)
 	copy := clone_node(d, div, true)
 	testing.expect_value(t, d.images.count, 3)
 	testing.expect(t, d.images.count == 3 && d.images.data[0] == img && d.images.data[1] == input && get(d, d.images.data[2]).parent == copy)
 	testing.expect_value(t, release(d, copy), Error.None)
+
 	for d.images.count < d.images.capacity { create_element(d, "img") }
+
 	full := d.images.count
 	create_element(d, "input")
-	testing.expect_value(t, d.images.count, full)   // (the freed clone's dropped, the new one appended)
+	testing.expect_value(t, d.images.count, full) // (the freed clone's dropped, the new one appended)
+
 	for h in collections.to_slice(&d.images) { testing.expect(t, get(d, h) != nil, "only live elements") }
 }
 
@@ -200,12 +208,14 @@ deep_tree_does_not_overflow_the_stack :: proc(t: ^testing.T) {
 	d := document_create()
 	defer document_destroy(d)
 	cur := d.root
-	for _ in 0 ..< 200_000 {
+
+	for _ in 0..<200_000 {
 		n := create_element(d, "div")
 		append_child(d, cur, n)
 		cur = n
 	}
-	set_text_content(d, d.root, "")   // destroys 200k nested nodes iteratively
+
+	set_text_content(d, d.root, "") // destroys 200k nested nodes iteratively
 	testing.expect_value(t, d.nodes.count, 1)
 }
 
@@ -233,12 +243,12 @@ Trace :: struct { log: collections.Array(string), d: ^Document, dp: ^Dispatcher,
 
 @(private = "file")
 invoke :: proc(user: rawptr, l: Listener, eh: base.Handle) -> bool {
-	tr := (^Trace)(user)
-	e := base.pool_get(&tr.dp.events, eh)
-	n := get(tr.d, e.current_target)
+	tr    := (^Trace)(user)
+	e     := base.pool_get(&tr.dp.events, eh)
+	n     := get(tr.d, e.current_target)
 	label := n.name
 	switch l.user {
-	case 1: label = "capture:" 
+	case 1: label = "capture:"
 	case 2: label = "bubble:"
 	case 3: label = "stop:"
 	case 4: label = "prevent:"
@@ -256,50 +266,52 @@ dispatch_phases_stop_and_prevent :: proc(t: ^testing.T) {
 	defer document_destroy(d)
 	dp: Dispatcher
 	defer dispatcher_destroy(&dp)
-	tr := Trace{d = d, dp = &dp}
+	tr := Trace {d = d, dp = &dp}
 	defer collections.destroy(&tr.log)
 	dp.invoke = invoke
-	dp.user = &tr
+	dp.user   = &tr
 
 	outer := create_element(d, "outer")
 	inner := create_element(d, "inner")
 	append_child(d, d.root, outer)
 	append_child(d, outer, inner)
-	add_listener(d, outer, "click", 1, 1, true, false, false)    // capture on outer
-	add_listener(d, outer, "click", 2, 2, false, false, false)   // bubble on outer
+	add_listener(d, outer, "click", 1, 1, true, false, false) // capture on outer
+	add_listener(d, outer, "click", 2, 2, false, false, false) // bubble on outer
 	add_listener(d, inner, "click", 2, 2, false, false, false)
 
-	ok := dispatch(d, &dp, inner, Event{type = "click", bubbles = true, cancelable = true})
+	ok := dispatch(d, &dp, inner, Event {type = "click", bubbles = true, cancelable = true})
 	testing.expect(t, ok)
-	want := []string{"capture:", "outer", "bubble:", "inner", "bubble:", "outer"}
+	want := []string {"capture:", "outer", "bubble:", "inner", "bubble:", "outer"}
 	testing.expect_value(t, tr.log.count, len(want))
+
 	for w, i in want { if i < tr.log.count { testing.expect_value(t, tr.log.data[i], w) } }
-	testing.expect_value(t, dp.events.count, 0)   // the transient event is gone
+
+	testing.expect_value(t, dp.events.count, 0) // the transient event is gone
 
 	// stopPropagation at the target prevents the bubble phase
 	collections.clear(&tr.log)
 	add_listener(d, inner, "tap", 3, 3, false, false, false)
 	add_listener(d, outer, "tap", 2, 2, false, false, false)
-	dispatch(d, &dp, inner, Event{type = "tap", bubbles = true})
+	dispatch(d, &dp, inner, Event {type = "tap", bubbles = true})
 	testing.expect_value(t, tr.log.count, 2)
 
 	// preventDefault on a cancelable event
 	add_listener(d, inner, "submit", 4, 4, false, false, false)
-	testing.expect(t, !dispatch(d, &dp, inner, Event{type = "submit", bubbles = true, cancelable = true}))
-	testing.expect(t, dispatch(d, &dp, inner, Event{type = "submit", bubbles = true, cancelable = false}))
+	testing.expect(t, !dispatch(d, &dp, inner, Event {type = "submit", bubbles = true, cancelable = true}))
+	testing.expect(t, dispatch(d, &dp, inner, Event {type = "submit", bubbles = true, cancelable = false}))
 
 	// a trusted event no listener takes under its name goes to those of its legacy name, an untrusted one does not
 	add_listener(d, inner, "webkitAnimationEnd", 2, 2, false, false, false)
 	collections.clear(&tr.log)
-	dispatch(d, &dp, inner, Event{type = "animationend"})
+	dispatch(d, &dp, inner, Event {type = "animationend"})
 	testing.expect_value(t, tr.log.count, 2)
 	collections.clear(&tr.log)
-	dispatch(d, &dp, inner, Event{type = "animationend", untrusted = true})
+	dispatch(d, &dp, inner, Event {type = "animationend", untrusted = true})
 	testing.expect_value(t, tr.log.count, 0)
 	add_listener(d, inner, "animationend", 3, 3, false, false, false)
 	collections.clear(&tr.log)
-	dispatch(d, &dp, inner, Event{type = "animationend"})
-	testing.expect_value(t, tr.log.data[0], "stop:")   // the listener of its name, alone
+	dispatch(d, &dp, inner, Event {type = "animationend"})
+	testing.expect_value(t, tr.log.data[0], "stop:") // the listener of its name, alone
 	testing.expect_value(t, tr.log.count, 2)
 }
 
@@ -309,16 +321,16 @@ once_and_removal_during_dispatch :: proc(t: ^testing.T) {
 	defer document_destroy(d)
 	dp: Dispatcher
 	defer dispatcher_destroy(&dp)
-	tr := Trace{d = d, dp = &dp}
+	tr := Trace {d = d, dp = &dp}
 	defer collections.destroy(&tr.log)
 	dp.invoke = invoke
-	dp.user = &tr
-	n := create_element(d, "n")
+	dp.user   = &tr
+	n        := create_element(d, "n")
 	append_child(d, d.root, n)
-	add_listener(d, n, "go", 2, 2, false, true, false)   // once
-	dispatch(d, &dp, n, Event{type = "go"})
-	dispatch(d, &dp, n, Event{type = "go"})
-	testing.expect_value(t, tr.log.count, 2)   // ran a single time
+	add_listener(d, n, "go", 2, 2, false, true, false) // once
+	dispatch(d, &dp, n, Event {type = "go"})
+	dispatch(d, &dp, n, Event {type = "go"})
+	testing.expect_value(t, tr.log.count, 2) // ran a single time
 	id, _ := add_listener(d, n, "go", 9, 2, false, false, false)
 	testing.expect_value(t, remove_listener(d, n, id), Error.None)
 	testing.expect_value(t, remove_listener(d, n, id), Error.Not_Found)
@@ -328,15 +340,15 @@ once_and_removal_during_dispatch :: proc(t: ^testing.T) {
 // listeners that went with it, invoked by that document's dispatcher.
 @(private = "file") MOVED_TAG_FROM :: 1
 @(private = "file") MOVED_TAG_TO :: 2
-@(private = "file") MOVED_FIRST :: 1    // the listener that moves the node
+@(private = "file") MOVED_FIRST :: 1 // the listener that moves the node
 @(private = "file") MOVED_SECOND :: 2
 
 @(private = "file")
 Moved_Trace :: struct {
 	from, to:       ^Document,
 	from_dp, to_dp: ^Dispatcher,
-	node:           base.Handle,
-	by_from, by_to: collections.Array(u32),   // the callbacks each dispatcher invoked
+	node: base.Handle,
+	by_from, by_to: collections.Array(u32), // the callbacks each dispatcher invoked
 }
 
 @(test)
@@ -351,10 +363,10 @@ event_follows_a_node_moved_to_another_document :: proc(t: ^testing.T) {
 	from_dp.tag, to_dp.tag = MOVED_TAG_FROM, MOVED_TAG_TO
 	n := create_element(from, "n")
 	append_child(from, from.root, n)
-	tr := Moved_Trace{from = from, to = to, from_dp = &from_dp, to_dp = &to_dp, node = n}
+	tr := Moved_Trace {from = from, to = to, from_dp = &from_dp, to_dp = &to_dp, node = n}
 	defer { collections.destroy(&tr.by_from); collections.destroy(&tr.by_to) }
 	from_dp.user = &tr
-	to_dp.user = &tr
+	to_dp.user   = &tr
 	from_dp.other = proc(user: rawptr, node: base.Handle) -> (^Document, ^Dispatcher) {
 		x := (^Moved_Trace)(user)
 		return x.to, x.to_dp
@@ -368,7 +380,9 @@ event_follows_a_node_moved_to_another_document :: proc(t: ^testing.T) {
 		collections.append(&x.by_from, l.callback)
 		moved := create_element(x.to, "n")
 		append_child(x.to, x.to.root, moved)
+
 		for cur in node_listeners(x.from, x.node) { if !cur.removed { listener_copy(x.to, moved, cur, cur.owner) } }
+
 		event_path_moved(x.from_dp, x.node, moved)
 		detach(x.from, x.node)
 		destroy_unpinned(x.from, x.node)
@@ -376,7 +390,7 @@ event_follows_a_node_moved_to_another_document :: proc(t: ^testing.T) {
 	}
 	add_listener(from, n, "go", MOVED_FIRST, 0, false, false, false)
 	add_listener(from, n, "go", MOVED_SECOND, 0, false, false, false)
-	dispatch(from, &from_dp, n, Event{type = "go"})
+	dispatch(from, &from_dp, n, Event {type = "go"})
 	testing.expect_value(t, tr.by_from.count, 1)
 	testing.expect_value(t, tr.by_to.count, 1)
 	if tr.by_to.count == 1 { testing.expect_value(t, tr.by_to.data[0], u32(MOVED_SECOND)) }
@@ -385,14 +399,16 @@ event_follows_a_node_moved_to_another_document :: proc(t: ^testing.T) {
 @(test)
 document_scope_frees_everything :: proc(t: ^testing.T) {
 	scope := base.scope_make("doc")
-	d := document_create(scope)
-	for _ in 0 ..< 1000 {
+	d     := document_create(scope)
+
+	for _ in 0..<1000 {
 		e := create_element(d, "div")
 		set_attribute(d, e, "class", "x")
 		add_listener(d, e, "click", 1, 1, false, false, false)
 		append_child(d, d.root, e)
 	}
-	base.scope_close(scope)   // the test allocator reports any leak
+
+	base.scope_close(scope) // the test allocator reports any leak
 }
 
 // Listeners added and removed in a loop on a node that never sees an event: the list stays small (its tombstones
@@ -401,16 +417,19 @@ document_scope_frees_everything :: proc(t: ^testing.T) {
 listener_churn_is_bounded :: proc(t: ^testing.T) {
 	d := document_create()
 	defer document_destroy(d)
-	a := create_element(d, "div")
+	a       := create_element(d, "div")
 	keep, _ := add_listener(d, a, "click", 1, 0, false, false, false)
-	_ = keep
-	for i in 0 ..< 100_000 {
+	_        = keep
+
+	for i in 0..<100_000 {
 		id, err := add_listener(d, a, "click", 2, u32(i), false, false, false)
 		testing.expect_value(t, err, Error.None)
 		remove_listener(d, a, id)
 	}
+
 	testing.expectf(t, len(node_listeners(d, a)) <= 4, "{} listener entries", len(node_listeners(d, a)))
 }
+
 // Templates nested in templates' contents and clonable shadow hosts nested in shadow trees, as deep as a script makes
 // them: cloning walks them with its own stack (it recursed once per level and overflowed the native stack).
 @(test)
@@ -420,35 +439,43 @@ deep_clone_is_iterative :: proc(t: ^testing.T) {
 	N :: 50_000
 	top := create_element(d, "template")
 	cur := top
-	for _ in 0 ..< N {
+
+	for _ in 0..<N {
 		next := create_element(d, "template")
 		append_child(d, template_content(d, cur), next)
 		cur = next
 	}
-	copy := clone_node(d, top, true)
+
+	copy  := clone_node(d, top, true)
 	depth := 0
+
 	for x := copy; x != base.NIL_HANDLE; depth += 1 {
 		c, ok := collections.get(&d.templates, x)
 		if !ok { break }
 		x = get(d, c).first_child
 	}
+
 	testing.expect_value(t, depth, N)
 	host := create_element(d, "div")
-	h := host
-	for _ in 0 ..< N / 5 {
+	h    := host
+
+	for _ in 0..<N / 5 {
 		r, err := attach_shadow(d, h, {mode = .Open, clonable = true})
 		if err != .None { break }
 		inner := create_element(d, "div")
 		append_child(d, r, inner)
 		h = inner
 	}
-	hc := clone_node(d, host, false)
+
+	hc     := clone_node(d, host, false)
 	levels := 0
+
 	for x := hc; x != base.NIL_HANDLE; levels += 1 {
 		s := get(d, x).shadow
 		if s == base.NIL_HANDLE { break }
 		x = get(d, s).first_child
 	}
+
 	testing.expect_value(t, levels, N / 5)
 }
 
@@ -458,8 +485,8 @@ deep_clone_is_iterative :: proc(t: ^testing.T) {
 element_names_static_or_copied :: proc(t: ^testing.T) {
 	d := document_create()
 	defer document_destroy(d)
-	li := create_element(d, "LI")
-	odd := create_element(d, "x-Item")
+	li   := create_element(d, "LI")
+	odd  := create_element(d, "x-Item")
 	long := create_element(d, "blockquotes")
 	testing.expect_value(t, get(d, li).name, "li")
 	testing.expect(t, (.Name_Static in get(d, li).flags) && raw_data(get(d, li).name) == raw_data(static_name("li")), "li is the program's string")
@@ -468,7 +495,7 @@ element_names_static_or_copied :: proc(t: ^testing.T) {
 	append_child(d, li, odd)
 	copy := clone_node(d, li, true)
 	testing.expect(t, raw_data(get(d, copy).name) == raw_data(get(d, li).name), "a clone shares the static name")
-	set_name(get(d, li), "Svg")   // (an XML element keeps its case: a copy)
+	set_name(get(d, li), "Svg") // (an XML element keeps its case: a copy)
 	testing.expect(t, get(d, li).name == "Svg" && !(.Name_Static in get(d, li).flags), "renamed to a copy")
 	set_name(get(d, odd), "span")
 	testing.expect(t, .Name_Static in get(d, odd).flags, "renamed to a static name")
@@ -486,7 +513,7 @@ namespaced_attributes_beside_plain_ones :: proc(t: ^testing.T) {
 	defer document_destroy(d)
 	heard: collections.Array(string)
 	defer collections.destroy(&heard)
-	hooks_set(d, Hooks{user = &heard, attribute = proc(user: rawptr, d: ^Document, el: base.Handle, name: string, change: Attr_Change) { collections.append((^collections.Array(string))(user), name) }})
+	hooks_set(d, Hooks { user = &heard, attribute = proc(user: rawptr, d: ^Document, el: base.Handle, name: string, change: Attr_Change) { collections.append((^collections.Array(string))(user), name) } })
 	el := create_element(d, "div")
 	append_child(d, d.root, el)
 	ns := attr_ns_of(d, "https://example.com/attributes")
@@ -503,11 +530,11 @@ namespaced_attributes_beside_plain_ones :: proc(t: ^testing.T) {
 	testing.expect_value(t, v, "color: green")
 	v, _ = get_attribute_ns(d, el, ns, "style")
 	testing.expect_value(t, v, "color: blue")
-	v, _ = get_attribute_exact(d, el, "style")   // getAttribute: the first of that name
+	v, _ = get_attribute_exact(d, el, "style") // getAttribute: the first of that name
 	testing.expect_value(t, v, "color: blue")
 	testing.expect_value(t, find_by_id(d, "plain"), el)
 	testing.expect_value(t, find_by_id(d, "namespaced"), base.NIL_HANDLE)
-	testing.expect_value(t, heard.count, 2)   // id and the plain style only
+	testing.expect_value(t, heard.count, 2) // id and the plain style only
 	testing.expect_value(t, heard.data[0], "id")
 	testing.expect_value(t, heard.data[1], "style")
 
@@ -559,8 +586,10 @@ node_layout_compact_and_sparse_listeners :: proc(t: ^testing.T) {
 	testing.expect_value(t, err3, Error.None)
 
 	// Grow compact attrs across multiple capacities, remove entries, and clone.
-	names := [10]string{"a0", "a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8", "a9"}
+	names := [10]string {"a0", "a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8", "a9"}
+
 	for name in names { set_attribute(d, a, name, name) }
+
 	testing.expect_value(t, len(get(d, a).attrs), len(names))
 	testing.expect(t, get(d, a).attrs_cap >= u32(len(names)))
 	remove_attribute(d, a, "a4")

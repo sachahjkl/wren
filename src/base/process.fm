@@ -23,8 +23,8 @@ process_memory :: proc() -> Process_Memory {
 // open kernel handles and, on Windows, the GDI and USER objects. Zero for a field the system cannot report (handles are
 // the /proc/self/fd entries on Linux; GDI / USER are Windows-only).
 Process_Counters :: struct {
-	resident, private:        i64,
-	handles, gdi, user:       i64,
+	resident, private:  i64,
+	handles, gdi, user: i64,
 }
 
 process_counters :: proc() -> Process_Counters {
@@ -36,7 +36,7 @@ process_counters :: proc() -> Process_Counters {
 // the private committed pages outside the heaps by kind (read-write / executable). Windows only for now (zero elsewhere).
 Memory_Split :: struct {
 	heap_allocated, heap_committed: i64,
-	vm_rw, vm_exec:                 i64,
+	vm_rw, vm_exec: i64,
 }
 
 memory_split :: proc() -> Memory_Split {

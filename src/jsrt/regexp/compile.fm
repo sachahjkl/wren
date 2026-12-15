@@ -16,16 +16,16 @@ uni :: #import "../unicode"
 #import "std:os"
 
 Compiler :: struct {
-	code:        collections.Array(u8),
-	ranges:      collections.Array(uni.Char_Range), // range table: Range/Range_Not operands index into this
-	flags:       Flags,
-	allocator:   Allocator,
-	reverse:     bool, // true while compiling the body of a lookbehind: emit atoms in reverse
+	code:      collections.Array(u8),
+	ranges:    collections.Array(uni.Char_Range), // range table: Range/Range_Not operands index into this
+	flags:     Flags,
+	allocator: Allocator,
+	reverse:   bool, // true while compiling the body of a lookbehind: emit atoms in reverse
 	// Named-group tables (borrowed from the parser) for resolving \k<name> during compilation.
 	group_names:   []string,
 	group_indices: []int,
-	err:         string,
-	err_pos:     int,
+	err:     string,
+	err_pos: int,
 }
 
 compile :: proc(pattern: string, flags: Flags, allocator: Allocator = context.allocator) -> (re: Regexp, err: Error) {
@@ -34,20 +34,20 @@ compile :: proc(pattern: string, flags: Flags, allocator: Allocator = context.al
 	tree := memory.growing_arena_make(os.page_allocator())
 	defer memory.destroy(&tree)
 	tree_allocator := memory.allocator(&tree)
-	p := Parser{src = pattern, flags = flags, allocator = tree_allocator}
+	p := Parser {src = pattern, flags = flags, allocator = tree_allocator}
 	root: ^Node
 	; {
-		_ctx_0 := context; _ctx_0.allocator = tree_allocator; context = _ctx_0   // (the tree's dynamic arrays)
+		_ctx_0 := context; _ctx_0.allocator = tree_allocator; context = _ctx_0 // (the tree's dynamic arrays)
 		root = parse_pattern(&p)
 	}
 	if p.err != "" {
-		return {}, Error{message = p.err, pos = p.err_pos}
+		return {}, Error {message = p.err, pos = p.err_pos}
 	}
 
-	c := Compiler{flags = flags, allocator = allocator}
-	c.code = collections.array_make(u8, 0, allocator)
+	c       := Compiler {flags = flags, allocator = allocator}
+	c.code   = collections.array_make(u8, 0, allocator)
 	c.ranges = collections.array_make(uni.Char_Range, 0, allocator)
-	c.group_names = collections.to_slice(&p.group_names)
+	c.group_names   = collections.to_slice(&p.group_names)
 	c.group_indices = collections.to_slice(&p.group_indices)
 
 	// Whole-match capture is group 0.
@@ -60,20 +60,23 @@ compile :: proc(pattern: string, flags: Flags, allocator: Allocator = context.al
 
 	if c.err != "" {
 		for &r in collections.to_slice(&c.ranges) { uni.cr_destroy(&r) }
+
 		collections.destroy(&c.ranges)
 		collections.destroy(&c.code)
-		return {}, Error{message = c.err, pos = c.err_pos}
+		return {}, Error {message = c.err, pos = c.err_pos}
 	}
 
-	re.bytecode = c.code
-	re.flags = flags
+	re.bytecode      = c.code
+	re.flags         = flags
 	re.capture_count = p.total_captures + 1
-	re.allocator = allocator
-	re.ranges = c.ranges
+	re.allocator     = allocator
+	re.ranges        = c.ranges
 	// The named-group tables, out of the tree's arena.
-	re.group_names = collections.array_make(string, p.group_names.count, allocator)
+	re.group_names   = collections.array_make(string, p.group_names.count, allocator)
 	re.group_indices = collections.array_make(int, p.group_indices.count, allocator)
+
 	for name in collections.to_slice(&p.group_names) { collections.append(&re.group_names, (strings.clone(name, allocator) or_else "")) }
+
 	collections.append_slice(&re.group_indices, collections.to_slice(&p.group_indices))
 	return
 }
@@ -92,7 +95,7 @@ compile_node :: proc(c: ^Compiler, n: ^Node) {
 	case .Char:
 		compile_char(c, n.ch)
 	case .Any:
-		emit_op(c, .Dot_All in c.flags ? .Any_All : .Any)
+		emit_op(c, .Dot_All in c.flags ? .Any_All: .Any)
 	case .Class:
 		compile_class(c, n.class)
 	case .Concat:
@@ -108,9 +111,9 @@ compile_node :: proc(c: ^Compiler, n: ^Node) {
 	case .Quant:
 		compile_quant(c, n)
 	case .Assert_Start:
-		emit_op(c, .Multiline in c.flags ? .Line_Start_M : .Line_Start)
+		emit_op(c, .Multiline in c.flags ? .Line_Start_M: .Line_Start)
 	case .Assert_End:
-		emit_op(c, .Multiline in c.flags ? .Line_End_M : .Line_End)
+		emit_op(c, .Multiline in c.flags ? .Line_End_M: .Line_End)
 	case .Word_Boundary:
 		emit_op(c, .Word_Boundary)
 	case .Not_Word_Boundary:
@@ -146,6 +149,7 @@ compile_alt :: proc(c: ^Compiler, n: ^Node) {
 	//     Split_Next L1 ; <a> ; Goto END ; L1: Split_Next L2 ; <b> ; Goto END ; L2: <c> ; END:
 	end_jumps := collections.array_make(int, 0, c.allocator)
 	defer collections.destroy(&end_jumps)
+
 	for child, i in collections.to_slice(&n.children) {
 		last := i == n.children.count - 1
 		if !last {
@@ -160,6 +164,7 @@ compile_alt :: proc(c: ^Compiler, n: ^Node) {
 			compile_node(c, child)
 		}
 	}
+
 	for at in collections.to_slice(&end_jumps) {
 		patch_jump_to_here(c, at)
 	}
@@ -185,10 +190,10 @@ compile_group :: proc(c: ^Compiler, n: ^Node) {
 
 @(private)
 compile_lookaround :: proc(c: ^Compiler, n: ^Node, behind: bool) {
-	emit_op(c, behind ? .Lookbehind : .Lookahead)
-	emit_u8(c, n.neg ? 1 : 0)
-	len_at := emit_jump_placeholder(c)
-	start := c.code.count
+	emit_op(c, behind ? .Lookbehind: .Lookahead)
+	emit_u8(c, n.neg ?1: 0)
+	len_at      := emit_jump_placeholder(c)
+	start       := c.code.count
 	old_reverse := c.reverse
 	if behind { c.reverse = true }
 	compile_node(c, n.children.data[0])
@@ -201,13 +206,14 @@ compile_lookaround :: proc(c: ^Compiler, n: ^Node, behind: bool) {
 
 @(private)
 compile_back_ref :: proc(c: ^Compiler, idx: int) {
-	emit_op(c, .Ignore_Case in c.flags ? .Back_Ref_Fold : .Back_Ref)
+	emit_op(c, .Ignore_Case in c.flags ? .Back_Ref_Fold: .Back_Ref)
 	emit_u16(c, u16(idx))
 }
 
 @(private)
 resolve_named :: proc(c: ^Compiler, name: string) -> int {
 	for n, i in c.group_names { if n == name { return c.group_indices[i] } }
+
 	return -1
 }
 

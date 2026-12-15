@@ -30,7 +30,7 @@ launch :: proc(ctx: ^Context, name, profile: string, hidden: bool) -> (l: api.La
 		if dpi <= 0 { errln("wren ctl: --dpi is a number (96 = 100 %, 144 = 150 %, 192 = 200 %)"); return l, false }
 	}
 	// --headless: no window at all (no desktop session needed); by default a window that exists and is never shown (UI Automation, the system's drag and hit test need a handle)
-	mode := !hidden ? api.Window_Mode.Visible : flag(&ctx.o, "headless") ? .Headless : .Hidden
+	mode   := !hidden ?api.Window_Mode.Visible: flag(&ctx.o, "headless") ? .Headless: .Hidden
 	r, err := api.launch({exe = ctx.exe, name = name, profile = profile, window = mode, dpi = dpi, prefs = collections.array_to_slice(&ctx.o.prefs)})
 	if err != "" {
 		errln(fmt.temp("wren ctl: cannot start {} ({})", ctx.exe, err))
@@ -58,21 +58,21 @@ finish_launched :: proc(ctx: ^Context, l: ^api.Launched) -> int {
 
 @(private)
 set_size :: proc(ctx: ^Context, w, h: int) -> int {
-	if _, e := api.set_window(&ctx.s, {size = [2]int{w, h}}); e != .None { return failed(ctx, e) }
+	if _, e := api.set_window(&ctx.s, { size = [2]int { w, h } }); e != .None { return failed(ctx, e) }
 	save_initial(ctx)
 	return 0
 }
 
 cmd_run :: proc(ctx: ^Context, args: []string) -> int {
 	timing := flag(&ctx.o, "timing")
-	t0 := time.monotonic_now()
+	t0     := time.monotonic_now()
 	lap :: proc(from: ^time.Monotonic_Instant) -> f64 { now := time.monotonic_now(); d := time.duration_milliseconds(time.monotonic_diff(from^, now)); from^ = now; return d }
-	name := fmt.temp("run{}-{}", api.this_pid(), time.instant_to_unix_nanoseconds(time.instant_now()) / 1_000_000 % RUN_NAME_MS_MODULO)
+	name  := fmt.temp("run{}-{}", api.this_pid(), time.instant_to_unix_nanoseconds(time.instant_now()) / 1_000_000 % RUN_NAME_MS_MODULO)
 	l, ok := launch(ctx, name, opt(&ctx.o, "profile"), !flag(&ctx.o, "visible"))
 	if !ok { return EXIT_FAILED }
 	code := 0
 	defer { fc := finish_launched(ctx, &l); if code == 0 { code = fc }; if timing { errln(fmt.temp("close {:.0f} ms", lap(&t0))) } }
-	startup := ctx.s.timeout_ms > 0 ? ctx.s.timeout_ms : api.START_WAIT_MS
+	startup := ctx.s.timeout_ms > 0 ?ctx.s.timeout_ms: api.START_WAIT_MS
 	if !connect_or_say(ctx, &l, startup) { code = EXIT_NO_SERVER; return code }
 	if timing { errln(fmt.temp("start {:.0f} ms", lap(&t0))) }
 	if s := opt(&ctx.o, "size"); s != "" {
@@ -87,10 +87,10 @@ cmd_run :: proc(ctx: ^Context, args: []string) -> int {
 		if timing { errln(fmt.temp("load {:.0f} ms", lap(&t0))) }
 	}
 	if js := opt(&ctx.o, "eval"); js != "" {
-		if c := cmd_eval(ctx, {js}); c != 0 { code = c; return code }
+		if c := cmd_eval(ctx, { js }); c != 0 { code = c; return code }
 	}
 	if shot := opt(&ctx.o, "shot"); shot != "" {
-		if c := cmd_shot(ctx, {shot}); c != 0 { code = c; return code }
+		if c := cmd_shot(ctx, { shot }); c != 0 { code = c; return code }
 		if timing { errln(fmt.temp("shot {:.0f} ms", lap(&t0))) }
 	}
 	return code
@@ -104,7 +104,7 @@ save_initial :: proc(ctx: ^Context) { _, _ = api.checkpoint_save(&ctx.s, "initia
 // A session
 
 @(private)
-state_file :: proc(name: string) -> string { return (strings.concatenate([]string{api.sessions_dir(), ("\\" #if target.OS == .Windows else "/"), name, ".json"}, context.temp_allocator) or_else "") }
+state_file :: proc(name: string) -> string { return (strings.concatenate([]string { api.sessions_dir(), ("\\" #if target.OS == .Windows else "/"), name, ".json" }, context.temp_allocator) or_else "") }
 
 cmd_start :: proc(ctx: ^Context, args: []string) -> int {
 	name := opt(&ctx.o, "name")
@@ -113,7 +113,7 @@ cmd_start :: proc(ctx: ^Context, args: []string) -> int {
 	if !remote.valid_name(name) { return usage("start", "--name: letters, digits, '-', '_' and '.'") }
 	l, ok := launch(ctx, name, opt(&ctx.o, "profile"), !flag(&ctx.o, "visible"))
 	if !ok { return EXIT_FAILED }
-	if !connect_or_say(ctx, &l, ctx.s.timeout_ms > 0 ? ctx.s.timeout_ms : api.START_WAIT_MS) {
+	if !connect_or_say(ctx, &l, ctx.s.timeout_ms > 0 ?ctx.s.timeout_ms: api.START_WAIT_MS) {
 		api.process_kill(&l.process)
 		api.process_release(&l.process)
 		api.channel_forget(name)
@@ -122,8 +122,8 @@ cmd_start :: proc(ctx: ^Context, args: []string) -> int {
 	_ = os.make_directory_all(api.sessions_dir())
 	// (who the process is, now that it is held: `stop` ends nothing it cannot tell again by this)
 	who, _ := api.identity_of(&l.process)
-	state := fmt.temp(`{{"name":{},"pid":{},"created":{},"image":{},"profile":{},"temp":{}}}`, base.json_quote(name), l.pid, who.created, base.json_quote(who.image), base.json_quote(l.profile), l.temp)
-	_ = os.write_entire_file(state_file(name), transmute([]byte)state)
+	state  := fmt.temp(`{{"name":{},"pid":{},"created":{},"image":{},"profile":{},"temp":{}}}`, base.json_quote(name), l.pid, who.created, base.json_quote(who.image), base.json_quote(l.profile), l.temp)
+	_       = os.write_entire_file(state_file(name), transmute([]byte) state)
 	if s := opt(&ctx.o, "size"); s != "" {
 		w, h, good := parse_size(s)
 		if good { _ = set_size(ctx, w, h) }
@@ -139,18 +139,18 @@ cmd_start :: proc(ctx: ^Context, args: []string) -> int {
 }
 
 cmd_stop :: proc(ctx: ^Context, args: []string) -> int {
-	name := len(args) > 0 ? args[0] : opt(&ctx.o, "remote")
+	name := len(args) > 0 ?args[0]: opt(&ctx.o, "remote")
 	if name == "" { name, _ = os.lookup_env("WREN_REMOTE", context.temp_allocator) }
 	if name == "" { return usage("stop", "usage: stop <name>   (the name `wren ctl start` printed)") }
 	data, err := os.read_entire_file(state_file(name), context.temp_allocator)
 	if err != .None { errln(fmt.temp("wren ctl: no session {:q} was started by wren ctl start", name)); return EXIT_FAILED }
-	v, _ := json.parse(data, {}, context.temp_allocator)
-	st, _ := v.(json.Object)
-	pid, _ := remote.param_int(st, "pid")
-	created, _ := remote.param_int(st, "created")   // (FILETIME ticks fit an i64 until the year 30828)
-	image, _ := remote.param_string(st, "image")
+	v, _       := json.parse(data, {}, context.temp_allocator)
+	st, _      := v.(json.Object)
+	pid, _     := remote.param_int(st, "pid")
+	created, _ := remote.param_int(st, "created") // (FILETIME ticks fit an i64 until the year 30828)
+	image, _   := remote.param_string(st, "image")
 	profile, _ := remote.param_string(st, "profile")
-	temp, _ := remote.param_bool(st, "temp")
+	temp, _    := remote.param_bool(st, "temp")
 	// A throwaway profile holds nothing to keep: the process is ended at once, below, whatever its thread is doing. Another is
 	// asked to close, since it saves what it keeps.
 	if !temp && api.connect(&ctx.s.conn, name, STOP_CONNECT_MS) {
@@ -165,7 +165,7 @@ cmd_stop :: proc(ctx: ^Context, args: []string) -> int {
 		p := p
 		defer api.process_release(&p)
 		now, readable := api.identity_of(&p)
-		if !readable || !api.same_process({created = u64(created), image = image}, now) {
+		if !readable || !api.same_process({ created = u64(created), image = image }, now) {
 			errln(fmt.temp("wren ctl: process {} is not the Wren that {:q} started (it ended, and the number is another program's now): left alone", pid, name))
 		} else if temp {
 			api.process_kill(&p)
@@ -192,12 +192,13 @@ STOP_CONNECT_MS :: 500
 
 @(private)
 parse_float :: proc(s: string) -> (f64, bool) {
-	v := 0.0
-	n := 0
-	frac := 0.0
-	scale := 0.1
+	v        := 0.0
+	n        := 0
+	frac     := 0.0
+	scale    := 0.1
 	seen_dot := false
-	for c in transmute([]byte)s {
+
+	for c in transmute([]byte) s {
 		switch {
 		case c >= '0' && c <= '9':
 			if seen_dot { frac += f64(c - '0') * scale; scale /= 10 } else { v = v * 10 + f64(c - '0') }
@@ -206,5 +207,6 @@ parse_float :: proc(s: string) -> (f64, bool) {
 		case: return 0, false
 		}
 	}
+
 	return v + frac, n > 0
 }

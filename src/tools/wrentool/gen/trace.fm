@@ -23,14 +23,14 @@ run_trace :: proc(args: []string) -> int {
 	command: []string
 	out := tooling.flag(f, "-Out", TRACE_OUT)
 	switch args[0] {
-	case "start":  command = {wpr, "-start", TRACE_PROFILE, "-filemode"}
+	case "start": command = {wpr, "-start", TRACE_PROFILE, "-filemode"}
 	case "stop":
-		_ = os.make_directory_all(filepath.parent(out))
+		_       = os.make_directory_all(filepath.parent(out))
 		command = {wpr, "-stop", out, "Wren"}
 	case "cancel": command = {wpr, "-cancel"}
 	case: _ = os.write_standard_error(fmt.to_string("wrentool trace: no {} (start, stop, cancel)\n", args[0])); return EXIT_USAGE
 	}
-	if code := tooling.run({command = command}, COMMAND_LIMIT); code != 0 {
+	if code := tooling.run({ command = command }, COMMAND_LIMIT); code != 0 {
 		_ = os.write_standard_error(fmt.to_string("{} failed (exit code {}). Recording needs an elevated prompt; another recording may be running (wrentool trace cancel).\n", wpr, code))
 		return 1
 	}
@@ -44,6 +44,6 @@ run_trace :: proc(args: []string) -> int {
 @(private = "file")
 wpr_program :: proc() -> string {
 	programs, _ := os.lookup_env("ProgramFiles(x86)", context.temp_allocator)
-	wpt := fmt.temp("{}/{}/wpr.exe", programs, WPT_FOLDER)
-	return os.exists(wpt) ? wpt : "wpr.exe"
+	wpt         := fmt.temp("{}/{}/wpr.exe", programs, WPT_FOLDER)
+	return os.exists(wpt) ?wpt: "wpr.exe"
 }

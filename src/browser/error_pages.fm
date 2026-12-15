@@ -14,33 +14,33 @@ fmt :: #import "std:format"
 
 Error_Kind :: enum u8 {
 	Generic,
-	Dns,            // the host name was not found
-	Refused,        // nothing listens there
+	Dns, // the host name was not found
+	Refused, // nothing listens there
 	Timeout,
-	Connection,     // the connection was lost or the answer was not HTTP
-	Tls,            // the secure connection failed (certificate, protocol)
-	Blocked,        // a policy of the browser stopped it (bad port, mixed content, CSP, credentials in the URL)
-	Redirects,      // too many redirects, or a bad one
-	File_Missing,   // file: not there, or unreadable
+	Connection, // the connection was lost or the answer was not HTTP
+	Tls, // the secure connection failed (certificate, protocol)
+	Blocked, // a policy of the browser stopped it (bad port, mixed content, CSP, credentials in the URL)
+	Redirects, // too many redirects, or a bad one
+	File_Missing, // file: not there, or unreadable
 	Too_Large,
-	Unsupported,    // a scheme or a navigation the browser does not do
-	Content,        // it arrived, but cannot be shown (type, encoding)
+	Unsupported, // a scheme or a navigation the browser does not do
+	Content, // it arrived, but cannot be shown (type, encoding)
 }
 
 Error_Text :: struct {
 	kind:     Error_Kind,
 	headline: string,
-	explain:  string,   // one sentence, may name the host or the file
-	advice:   string,   // what to try
-	detail:   string,   // the technical reason (small type)
+	explain:  string, // one sentence, may name the host or the file
+	advice:   string, // what to try
+	detail:   string, // the technical reason (small type)
 }
 
 // Classifies a failed navigation (pure: error_pages_test.odin). `address` is what the tab shows.
 classify_load_error :: proc(address: string, kind: fetch.Error_Kind, net_code: u32, detail: string) -> Error_Text {
 	u, ok := url.parse_absolute(address, context.temp_allocator)
-	host := ok ? u.host : address
-	file := ok && u.scheme == "file"
-	e := Error_Text{kind = .Generic, detail = detail}
+	host  := ok ?u.host: address
+	file  := ok && u.scheme == "file"
+	e     := Error_Text {kind = .Generic, detail = detail}
 	reach :: "This site can't be reached"
 	#partial switch kind {
 	case .Transport:
@@ -135,7 +135,7 @@ p { font-size: 15px; line-height: 1.55; margin: 0 0 12px; }
 error_page_html :: proc(e: Error_Text, address, title: string) -> string {
 	sb := strings.builder_make(0, context.temp_allocator)
 	fmt.write(&sb, "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>{}</title><style>{}</style></head>", escape_html(title), ERROR_PAGE_CSS)
-	fmt.write(&sb, "<body class=\"{}\"><main><div class=\"icon\">{}</div><h1>{}</h1><p>{}</p>", e.kind == .Tls ? "tls" : "", e.kind == .Tls ? "!" : e.kind == .File_Missing ? "?" : ":(", escape_html(e.headline), escape_html(e.explain))
+	fmt.write(&sb, "<body class=\"{}\"><main><div class=\"icon\">{}</div><h1>{}</h1><p>{}</p>", e.kind == .Tls ?"tls": "", e.kind == .Tls ?"!": e.kind == .File_Missing ?"?": ":(", escape_html(e.headline), escape_html(e.explain))
 	if e.advice != "" { fmt.write(&sb, "<p class=\"advice\">{}</p>", escape_html(e.advice)) }
 	fmt.write(&sb, "<p class=\"where\">{}</p>", escape_html(address))
 	if e.detail != "" { fmt.write(&sb, "<p class=\"detail\">{}</p>", escape_html(e.detail)) }

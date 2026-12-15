@@ -96,14 +96,14 @@ BULLET_ROUND :: HALF
 @(private = "file")
 is_blank :: #force_inline proc(r: rune) -> bool {
 	return r == ' ' || r == '\t' || r == '\n' || r == '\r' || r == NBSP || r == BYTE_ORDER_MARK || r == IDEOGRAPHIC_SPACE ||
-	       (r >= GENERAL_SPACE_FIRST && r <= GENERAL_SPACE_LAST) || (r >= ZERO_WIDTH_FIRST && r <= ZERO_WIDTH_LAST)
+	(r >= GENERAL_SPACE_FIRST && r <= GENERAL_SPACE_LAST) || (r >= ZERO_WIDTH_FIRST && r <= ZERO_WIDTH_LAST)
 }
 
 @(private = "file")
 is_word_space :: #force_inline proc(r: rune) -> bool { return r == ' ' || r == NBSP }
 
 // The advance of a glyph of the font, as layout_host.odin measures it.
-font_advance :: #force_inline proc(f: lay.Font, size: f32) -> f32 { return (f == AHEM_FONT ? 1 : OTHER_ADVANCE_EM) * size }
+font_advance :: #force_inline proc(f: lay.Font, size: f32) -> f32 { return (f == AHEM_FONT ?1: OTHER_ADVANCE_EM) * size }
 
 // Bidi controls and the like: nothing shows, nothing advances (as in every font).
 is_invisible_format :: proc(r: rune) -> bool {
@@ -117,7 +117,7 @@ Cell_Frame :: enum u8 { Upright, Rotated_Cw, Rotated_Ccw }
 
 @(private)
 Cell :: struct {
-	rect:  lay.Rect,   // on the page
+	rect:  lay.Rect, // on the page
 	frame: Cell_Frame,
 }
 
@@ -127,12 +127,12 @@ cell_part :: proc(c: Cell, u0, v0, u1, v1: f32) -> lay.Rect {
 	w, h := c.rect.max.x - c.rect.min.x, c.rect.max.y - c.rect.min.y
 	switch c.frame {
 	case .Upright:
-		return snap_rect(lay.Rect{{c.rect.min.x + u0 * w, c.rect.min.y + v0 * h}, {c.rect.min.x + u1 * w, c.rect.min.y + v1 * h}})
+		return snap_rect(lay.Rect {{c.rect.min.x + u0 * w, c.rect.min.y + v0 * h}, {c.rect.min.x + u1 * w, c.rect.min.y + v1 * h}})
 	case .Rotated_Cw:
-		return snap_rect(lay.Rect{{c.rect.max.x - v1 * w, c.rect.min.y + u0 * h}, {c.rect.max.x - v0 * w, c.rect.min.y + u1 * h}})
+		return snap_rect(lay.Rect {{c.rect.max.x - v1 * w, c.rect.min.y + u0 * h}, {c.rect.max.x - v0 * w, c.rect.min.y + u1 * h}})
 	case .Rotated_Ccw:
 		// (the top of the character to the left, read upwards: sideways-lr)
-		return snap_rect(lay.Rect{{c.rect.min.x + v0 * w, c.rect.max.y - u1 * h}, {c.rect.min.x + v1 * w, c.rect.max.y - u0 * h}})
+		return snap_rect(lay.Rect {{c.rect.min.x + v0 * w, c.rect.max.y - u1 * h}, {c.rect.min.x + v1 * w, c.rect.max.y - u0 * h}})
 	}
 	return {}
 }
@@ -166,8 +166,9 @@ draw_glyph :: proc(rc: ^Raster, c: Cell, fi: ^lay.Font_Info, r: rune, ascent_sha
 		return
 	}
 	bits := pattern_of(r, fi.weight >= BOLD_WEIGHT, fi.italic)
-	for row in 0 ..< PATTERN_ROWS {
-		for col in 0 ..< PATTERN_COLUMNS {
+
+	for row in 0..<PATTERN_ROWS {
+		for col in 0..<PATTERN_COLUMNS {
 			if bits & (u32(1) << uint(row * PATTERN_COLUMNS + col)) == 0 { continue }
 			fill_rect(rc, cell_part(c, f32(col) / PATTERN_COLUMNS, f32(row) / PATTERN_ROWS, f32(col + 1) / PATTERN_COLUMNS, f32(row + 1) / PATTERN_ROWS), color)
 		}
@@ -185,19 +186,20 @@ spacing_after :: proc(rc: ^Raster, cs: ^style.Computed, it: ^lay.Display_Item, r
 // A run written left to right or right to left on a horizontal line (it.level says which).
 @(private)
 draw_run_horizontal :: proc(rc: ^Raster, it: ^lay.Display_Item, cs: ^style.Computed, fi: ^lay.Font_Info, color: css_.Color, shift: lay.Vec2) {
-	rtl := it.level & 1 == 1
-	pen := (rtl ? it.rect.max.x : it.rect.min.x) + shift.x
-	base := snap(it.baseline + shift.y)
+	rtl         := it.level & 1 == 1
+	pen         := (rtl ?it.rect.max.x: it.rect.min.x) + shift.x
+	base        := snap(it.baseline + shift.y)
 	top, bottom := base - fi.ascent, base + fi.descent
-	height := fi.ascent + fi.descent
-	share := height > 0 ? fi.ascent / height : ASCENT_EM
-	adv := font_advance(fi.font, fi.size)
+	height      := fi.ascent + fi.descent
+	share       := height > 0 ?fi.ascent / height: ASCENT_EM
+	adv         := font_advance(fi.font, fi.size)
+
 	for r in it.text {
 		if is_invisible_format(r) { continue }
-		x0 := rtl ? pen - adv : pen
-		draw_glyph(rc, Cell{lay.Rect{{x0, top}, {x0 + adv, bottom}}, .Upright}, fi, r, share, color)
+		x0 := rtl ?pen - adv: pen
+		draw_glyph(rc, Cell {lay.Rect {{x0, top}, {x0 + adv, bottom}}, .Upright}, fi, r, share, color)
 		step := adv + spacing_after(rc, cs, it, r)
-		pen += rtl ? -step : step
+		pen  += rtl ? - step: step
 	}
 }
 
@@ -223,60 +225,65 @@ draw_run_vertical :: proc(rc: ^Raster, it: ^lay.Display_Item, cs: ^style.Compute
 	ccw := cs.writing_mode == .Sideways_Lr
 	// a right-to-left run comes in visual order from its far end, as on a horizontal line
 	reversed := ccw != (it.level & 1 == 1)
-	pen := (reversed ? it.rect.max.y : it.rect.min.y) + shift.y
-	base := snap(it.baseline + shift.x)
+	pen      := (reversed ?it.rect.max.y: it.rect.min.y) + shift.y
+	base     := snap(it.baseline + shift.x)
 	raw_a, raw_d := fi.raw_ascent, fi.raw_descent
-	height := raw_a + raw_d
-	share := height > 0 ? raw_a / height : ASCENT_EM
+	height       := raw_a + raw_d
+	share        := height > 0 ?raw_a / height: ASCENT_EM
 	adv := font_advance(fi.font, fi.size)
 	if cs.text_combine_upright == .All {
 		// an em along the line, what it holds squeezed into it
 		n := f32(max(rune_count(it.text), 1))
 		w := min(adv * n, fi.size)
 		i: f32
+
 		for r in it.text {
 			x0 := base - w * HALF + i * (w / n)
 			y0 := pen + (fi.size - height) * HALF
-			draw_glyph(rc, Cell{lay.Rect{{x0, y0}, {x0 + w / n, y0 + height}}, .Upright}, fi, r, share, color)
+			draw_glyph(rc, Cell {lay.Rect {{x0, y0}, {x0 + w / n, y0 + height}}, .Upright}, fi, r, share, color)
 			i += 1
 		}
+
 		return
 	}
 	// sideways glyphs on a central baseline: the middle of their box on it (as render.odin draws them)
-	turned := fi.vmode == .Central ? base - (raw_a - raw_d) * HALF : base
+	turned := fi.vmode == .Central ?base - (raw_a - raw_d) * HALF: base
+
 	for r in it.text {
 		if is_invisible_format(r) { continue }
 		cell: Cell
 		step: f32
 		if text_upright(cs, r) {
-			step = lay.upright_advance(r, fi.size, height)
-			y0 := reversed ? pen - step : pen
+			step  = lay.upright_advance(r, fi.size, height)
+			y0   := reversed ?pen - step: pen
 			half := adv * HALF
-			cell = Cell{lay.Rect{{base - half, y0}, {base + half, y0 + step}}, .Upright}
+			cell  = Cell {lay.Rect {{base - half, y0}, {base + half, y0 + step}}, .Upright}
 		} else {
 			step = adv
-			y0 := reversed ? pen - step : pen
+			y0  := reversed ?pen - step: pen
 			if ccw {
-				cell = Cell{lay.Rect{{turned - raw_a, y0}, {turned + raw_d, y0 + step}}, .Rotated_Ccw}
+				cell = Cell {lay.Rect {{turned - raw_a, y0}, {turned + raw_d, y0 + step}}, .Rotated_Ccw}
 			} else {
-				cell = Cell{lay.Rect{{turned - raw_d, y0}, {turned + raw_a, y0 + step}}, .Rotated_Cw}
+				cell = Cell {lay.Rect {{turned - raw_d, y0}, {turned + raw_a, y0 + step}}, .Rotated_Cw}
 			}
 		}
 		draw_glyph(rc, cell, fi, r, share, color)
 		step += spacing_after(rc, cs, it, r)
-		pen += reversed ? -step : step
+		pen  += reversed ? - step: step
 	}
 }
 
 @(private = "file")
 rune_count :: proc(s: string) -> int {
 	n := 0
+
 	for _ in s { n += 1 }
+
 	return n
 }
 
 @(private = "file")
-draw_run :: proc(rc: ^Raster, it: ^lay.Display_Item, cs: ^style.Computed, fi: ^lay.Font_Info, color: css_.Color, shift: lay.Vec2 = lay.Vec2{}) {
+draw_run :: proc(rc: ^Raster, it: ^lay.Display_Item, cs: ^style.Computed, fi: ^lay.Font_Info, color: css_.Color, shift: lay.Vec2 = lay.Vec2 {}) {
 	if color.a <= 0 { return }
 	if .Vertical in it.flags {
 		draw_run_vertical(rc, it, cs, fi, color, shift)
@@ -295,10 +302,10 @@ draw_decorations :: proc(rc: ^Raster, it: ^lay.Display_Item, cs: ^style.Computed
 		// `offset`: from the baseline towards the glyphs' bottom
 		if .Vertical in it.flags {
 			x := snap(it.baseline - offset)
-			fill_rect(rc, snap_rect(lay.Rect{{x - t, it.rect.min.y}, {x, it.rect.max.y}}), col)
+			fill_rect(rc, snap_rect(lay.Rect {{x - t, it.rect.min.y}, {x, it.rect.max.y}}), col)
 		} else {
 			y := snap(it.baseline + offset)
-			fill_rect(rc, snap_rect(lay.Rect{{it.rect.min.x, y}, {it.rect.max.x, y + t}}), col)
+			fill_rect(rc, snap_rect(lay.Rect {{it.rect.min.x, y}, {it.rect.max.x, y + t}}), col)
 		}
 	}
 	if .Underline in it.deco { band(rc, it, max(fi.descent * UNDERLINE_DESCENT_FRACTION, 1), t, col) }
@@ -311,13 +318,15 @@ paint_text :: proc(rc: ^Raster, it: ^lay.Display_Item) {
 	cs := it.cs
 	fi := lay.item_font(rc.l, it)
 	if cs == nil || fi == nil || it.text == "" { return }
+
 	for i := len(cs.text_shadow) - 1; i >= 0; i -= 1 {
 		s := cs.text_shadow[i]
 		if s.color.a <= 0 { continue }
 		col := s.color
 		if s.blur > 0 { col.a *= BLURRED_SHADOW_ALPHA }
-		draw_run(rc, it, cs, fi, col, lay.Vec2{s.x, s.y} * rc.l.scale)
+		draw_run(rc, it, cs, fi, col, lay.Vec2 {s.x, s.y} * rc.l.scale)
 	}
+
 	draw_run(rc, it, cs, fi, style.text_fill(cs))
 	if it.deco != {} { draw_decorations(rc, it, cs, fi) }
 }
@@ -334,24 +343,24 @@ paint_marker :: proc(rc: ^Raster, it: ^lay.Display_Item) {
 	}
 	if .Vertical in it.flags {
 		// a bullet: on the line's middle
-		h := it.rect.max.y - it.rect.min.y
-		sq := snap_rect(lay.Rect{{it.baseline - h * HALF, it.rect.min.y}, {it.baseline + h * HALF, it.rect.max.y}})
+		h  := it.rect.max.y - it.rect.min.y
+		sq := snap_rect(lay.Rect {{it.baseline - h * HALF, it.rect.min.y}, {it.baseline + h * HALF, it.rect.max.y}})
 		fill_rect(rc, sq, cs.color)
 		return
 	}
-	s := it.rect.max.x - it.rect.min.x
+	s  := it.rect.max.x - it.rect.min.x
 	cy := it.baseline - fi.x_height * HALF
-	sq := snap_rect(lay.Rect{{it.rect.min.x, cy - s * HALF}, {it.rect.min.x + s, cy + s * HALF}})
+	sq := snap_rect(lay.Rect {{it.rect.min.x, cy - s * HALF}, {it.rect.min.x + s, cy + s * HALF}})
 	#partial switch cs.list_style_type {
 	case .Disc, .Circle:
-		rad := s * BULLET_ROUND
-		shape := Shape{rect = sq, radii = {{rad, rad}, {rad, rad}, {rad, rad}, {rad, rad}}}
+		rad   := s * BULLET_ROUND
+		shape := Shape {rect = sq, radii = {{rad, rad}, {rad, rad}, {rad, rad}, {rad, rad}}}
 		if cs.list_style_type == .Circle {
-			ring := max(1, s * CIRCLE_RING_FRACTION)
-			hr := max(rad - ring, 0)
-			shape.hole = snap_rect(lay.Rect{sq.min + ring, sq.max - ring})
+			ring      := max(1, s * CIRCLE_RING_FRACTION)
+			hr        := max(rad - ring, 0)
+			shape.hole = snap_rect(lay.Rect {sq.min + ring, sq.max - ring})
 			shape.hole_radii = {{hr, hr}, {hr, hr}, {hr, hr}, {hr, hr}}
-			shape.has_hole = true
+			shape.has_hole   = true
 		}
 		p := solid(cs.color)
 		fill(rc, &shape, &p)

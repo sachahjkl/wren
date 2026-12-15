@@ -7,9 +7,9 @@
 // What a page may hold, well past what real pages do: the parser's own bound, not the fuzzer's, is under test.
 HTML_MAX_NODES :: 200_000
 
-HTML_FILES := []Seed_Files{{dir = "examples", suffixes = {".html", ".htm", ".xhtml", ".svg"}}}
+HTML_FILES := []Seed_Files {{dir = "examples", suffixes = {".html", ".htm", ".xhtml", ".svg"}}}
 
-HTML_SEEDS := []string{
+HTML_SEEDS := []string {
 	"",
 	"<!DOCTYPE html><html><head><meta charset=utf-8><title>t</title></head><body><p>a<b>b<i>c</b>d</i></p></body></html>",
 	"<table><tr><td>a<td>b<tr><th>c</table><table><caption>x<col><tbody><tr><td><table><td>nested</table>",
@@ -26,7 +26,7 @@ HTML_SEEDS := []string{
 	"<ruby>a<rb>b<rt>c<rp>(</rp></ruby><dl><dt>a<dd>b<dt>c</dl><ul><li>a<li>b</ul>",
 }
 
-HTML_TOKENS := []string{
+HTML_TOKENS := []string {
 	"<", ">", "</", "/>", "<!--", "-->", "<!DOCTYPE html>", "<![CDATA[", "]]>", "=", "\"", "'", "&", ";", "&#x", "&#",
 	"<html>", "<head>", "<body>", "<p>", "<div>", "<table>", "<tr>", "<td>", "<template>", "<template shadowrootmode=open>",
 	"<svg>", "<math>", "<foreignObject>", "<script>", "</script>", "<style>", "</style>", "<textarea>", "<title>", "<select>",
@@ -43,7 +43,7 @@ Fragment_Context :: struct {
 }
 
 @(private = "file")
-FRAGMENT_CONTEXTS := [12]Fragment_Context{
+FRAGMENT_CONTEXTS := [12]Fragment_Context {
 	{"body", .HTML}, {"template", .HTML}, {"table", .HTML}, {"tr", .HTML}, {"select", .HTML}, {"textarea", .HTML},
 	{"script", .HTML}, {"style", .HTML}, {"html", .HTML}, {"svg", .SVG}, {"foreignObject", .SVG}, {"math", .MathML},
 }
@@ -53,18 +53,18 @@ target_html :: proc(data: []u8) {
 	defer dom.document_destroy(d)
 	_ = html.parse_into(d, d.root, data, HTML_MAX_NODES)
 	// (the context and the mode from the input itself: the same input always takes the same path)
-	pick := len(data) > 0 ? int(data[len(data) - 1]) : 0
-	c := FRAGMENT_CONTEXTS[pick % len(FRAGMENT_CONTEXTS)]
-	modes := [3]dom.Document_Mode{.No_Quirks, .Quirks, .Limited_Quirks}
-	_, _ = html.parse_fragment(d, c.tag, c.ns, modes[pick % len(modes)], data, HTML_MAX_NODES, declarative_shadow = pick % 2 == 0)
+	pick  := len(data) > 0 ?int(data[len(data) - 1]): 0
+	c     := FRAGMENT_CONTEXTS[pick % len(FRAGMENT_CONTEXTS)]
+	modes := [3]dom.Document_Mode {.No_Quirks, .Quirks, .Limited_Quirks}
+	_, _   = html.parse_fragment(d, c.tag, c.ns, modes[pick % len(modes)], data, HTML_MAX_NODES, declarative_shadow = pick % 2 == 0)
 }
 
 // The charsets a Content-Type may name: each takes decode_document through another decoder.
 @(private = "file")
-HEADER_CHARSETS := [14]string{"", "utf-8", "windows-1252", "shift_jis", "euc-jp", "iso-2022-jp", "gb18030", "big5", "euc-kr", "utf-16le", "utf-16be", "x-user-defined", "replacement", "bogus"}
+HEADER_CHARSETS := [14]string {"", "utf-8", "windows-1252", "shift_jis", "euc-jp", "iso-2022-jp", "gb18030", "big5", "euc-kr", "utf-16le", "utf-16be", "x-user-defined", "replacement", "bogus"}
 
 target_html_scan :: proc(data: []u8) {
-	pick := len(data) > 0 ? int(data[0]) : 0
+	pick := len(data) > 0 ?int(data[0]): 0
 	scan(data, len(data), pick % 2 == 0)
 	// (a cut anywhere: the scanner keeps its state between two calls, and a tag split in two is where it can go wrong)
 	scan(data, 1 + pick % 61, pick % 2 == 1)
@@ -75,15 +75,16 @@ target_html_scan :: proc(data: []u8) {
 // The preload scanner fed `data` as a network delivers it: a longer prefix at each call.
 @(private = "file")
 scan :: proc(data: []u8, step: int, scripting: bool) {
-	s := html.Preload_Scanner{scripting = scripting}
+	s := html.Preload_Scanner {scripting = scripting}
 	defer html.scan_destroy(&s)
 	s.on_tag = proc(user: rawptr, t: ^html.Scan_Tag) {
 		_, _ = html.scan_attr(t, "src")
 		_, _ = html.scan_attr(t, "srcset")
-		_ = html.scan_has_attr(t, "async")
+		_    = html.scan_has_attr(t, "async")
 	}
 	if len(data) == 0 { html.scan_feed(&s, data); return }
-	for n := step; ; n += step {
+
+	for n := step;; n += step {
 		html.scan_feed(&s, data[:min(n, len(data))])
 		if n >= len(data) { break }
 	}

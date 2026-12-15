@@ -8,35 +8,35 @@ config :: #import "trame:config"
 Autoplay_Policy :: enum u8 { Allow_Muted, Allow_All, Block }
 
 Settings :: struct {
-	enabled:         bool,
-	player:          Player_Settings,
-	autoplay:        Autoplay_Policy,
-	progressive_max: int,      // bytes of a file played without Media Source Extensions
-	enough_ahead:    Time,     // buffered ahead for HAVE_ENOUGH_DATA
-	future_ahead:    Time,     // buffered ahead for HAVE_FUTURE_DATA
-	gap_tolerance:   Time,     // buffered ranges closer than this are one (a few frames)
+	enabled:  bool,
+	player:   Player_Settings,
+	autoplay: Autoplay_Policy,
+	progressive_max: int, // bytes of a file played without Media Source Extensions
+	enough_ahead:    Time, // buffered ahead for HAVE_ENOUGH_DATA
+	future_ahead:    Time, // buffered ahead for HAVE_FUTURE_DATA
+	gap_tolerance:   Time, // buffered ranges closer than this are one (a few frames)
 	timeupdate_ms:   f64,
 	progress_ms:     f64,
 	mse_enabled:     bool,
-	mse_video_bytes: int,      // per SourceBuffer, before eviction
+	mse_video_bytes: int, // per SourceBuffer, before eviction
 	mse_audio_bytes: int,
-	mse_ahead:       Time,     // what eviction keeps in front of the playback position
-	mse_behind:      Time,     // and behind
-	mse_max_buffers: int,      // SourceBuffer objects per MediaSource
-	hevc:            bool,     // offer HEVC where the system decodes it
-	vp9:             bool,
-	av1:             bool,
-	controls:        bool,     // draw the built-in controls of <video controls>
+	mse_ahead:       Time, // what eviction keeps in front of the playback position
+	mse_behind:      Time, // and behind
+	mse_max_buffers: int, // SourceBuffer objects per MediaSource
+	hevc:     bool, // offer HEVC where the system decodes it
+	vp9:      bool,
+	av1:      bool,
+	controls: bool, // draw the built-in controls of <video controls>
 	controls_hide_ms: f64,
-	managed_low:     Time,     // ManagedMediaSource: buffered-ahead below this starts streaming
-	managed_high:    Time,     // and above this stops it
-	max_video_frame_callbacks: int,   // requestVideoFrameCallback callbacks waiting on one video
-	tracks:          bool,     // expose audioTracks / videoTracks / textTracks and <track>
-	subtitles:       bool,     // render showing text tracks over the video
-	subtitle_lines:  int,      // most cue lines drawn at once (a runaway cue file cannot flood the layer)
+	managed_low:      Time, // ManagedMediaSource: buffered-ahead below this starts streaming
+	managed_high:     Time, // and above this stops it
+	max_video_frame_callbacks: int, // requestVideoFrameCallback callbacks waiting on one video
+	tracks:         bool, // expose audioTracks / videoTracks / textTracks and <track>
+	subtitles:      bool, // render showing text tracks over the video
+	subtitle_lines: int, // most cue lines drawn at once (a runaway cue file cannot flood the layer)
 }
 
-MEDIA_PREFS := [36]config.Def{
+MEDIA_PREFS := [36]config.Def {
 	{name = "media.enabled", kind = .Bool, default = {b = true},
 		description = "Play <video> and <audio>. Off: media elements behave as ones with no supported source."},
 	{name = "media.hardware_decoding", kind = .Bool, default = {b = true},
@@ -125,37 +125,37 @@ settings_from_prefs :: proc(p: ^config.Prefs) -> Settings {
 	apply_h264_prefs(config.string_of(p, "media.h264.backend"), config.string_of(p, "media.h264.openh264_path"))
 	set_software_fallbacks(config.bool_of(p, "media.software.vp9_fallback"), config.bool_of(p, "media.software.av1_fallback"))
 	set_software_preferred(config.bool_of(p, "media.software.prefer_builtin"))
-	return Settings{
+	return Settings {
 		enabled = config.bool_of(p, "media.enabled"),
-		player = Player_Settings{
+		player = Player_Settings {
 			video_queue = int(config.int_of(p, "media.video.queue_frames")),
 			audio_ahead = ms(config.float_of(p, "media.audio.ahead_ms")),
 			start_audio = ms(config.float_of(p, "media.audio.start_ms")),
-			prefer_gpu = config.bool_of(p, "media.hardware_decoding"),
+			prefer_gpu  = config.bool_of(p, "media.hardware_decoding"),
 		},
-		autoplay = policy,
+		autoplay        = policy,
 		progressive_max = int(config.int_of(p, "media.progressive.max_mb")) << 20,
-		enough_ahead = Time(config.float_of(p, "media.ready.enough_seconds") * 1e9),
-		future_ahead = ms(config.float_of(p, "media.ready.future_ms")),
-		gap_tolerance = ms(config.float_of(p, "media.buffered.gap_ms")),
-		timeupdate_ms = config.float_of(p, "media.timeupdate_ms"),
-		progress_ms = config.float_of(p, "media.progress_ms"),
-		mse_enabled = config.bool_of(p, "media.mse.enabled"),
+		enough_ahead    = Time(config.float_of(p, "media.ready.enough_seconds") * 1e9),
+		future_ahead    = ms(config.float_of(p, "media.ready.future_ms")),
+		gap_tolerance   = ms(config.float_of(p, "media.buffered.gap_ms")),
+		timeupdate_ms   = config.float_of(p, "media.timeupdate_ms"),
+		progress_ms     = config.float_of(p, "media.progress_ms"),
+		mse_enabled     = config.bool_of(p, "media.mse.enabled"),
 		mse_video_bytes = int(config.int_of(p, "media.mse.video_buffer_mb")) << 20,
 		mse_audio_bytes = int(config.int_of(p, "media.mse.audio_buffer_mb")) << 20,
-		mse_ahead = Time(config.float_of(p, "media.mse.ahead_seconds") * 1e9),
-		mse_behind = Time(config.float_of(p, "media.mse.behind_seconds") * 1e9),
+		mse_ahead       = Time(config.float_of(p, "media.mse.ahead_seconds") * 1e9),
+		mse_behind      = Time(config.float_of(p, "media.mse.behind_seconds") * 1e9),
 		mse_max_buffers = int(config.int_of(p, "media.mse.max_source_buffers")),
-		hevc = config.bool_of(p, "media.codec.hevc"),
-		vp9 = config.bool_of(p, "media.codec.vp9"),
-		av1 = config.bool_of(p, "media.codec.av1"),
+		hevc     = config.bool_of(p, "media.codec.hevc"),
+		vp9      = config.bool_of(p, "media.codec.vp9"),
+		av1      = config.bool_of(p, "media.codec.av1"),
 		controls = config.bool_of(p, "media.controls.enabled"),
 		controls_hide_ms = config.float_of(p, "media.controls.hide_ms"),
-		managed_low = Time(config.float_of(p, "media.mse.managed.low_seconds") * 1e9),
-		managed_high = Time(config.float_of(p, "media.mse.managed.high_seconds") * 1e9),
+		managed_low      = Time(config.float_of(p, "media.mse.managed.low_seconds") * 1e9),
+		managed_high     = Time(config.float_of(p, "media.mse.managed.high_seconds") * 1e9),
 		max_video_frame_callbacks = int(config.int_of(p, "media.video_frame_callbacks.max")),
-		tracks = config.bool_of(p, "media.tracks.enabled"),
-		subtitles = config.bool_of(p, "media.subtitles.enabled"),
+		tracks         = config.bool_of(p, "media.tracks.enabled"),
+		subtitles      = config.bool_of(p, "media.subtitles.enabled"),
 		subtitle_lines = int(config.int_of(p, "media.subtitles.max_lines")),
 	}
 }

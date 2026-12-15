@@ -31,20 +31,20 @@ Io_Key :: struct {
 	serial:        u64,
 	mutations:     u64,
 	scroll_digest: u64,
-	vp:            Viewport,
+	vp: Viewport,
 	target_serial: u64,
 }
 
 Layout_Observers :: struct {
-	resize:           collections.Array(^Resize_Observer),         // in creation order
-	intersection:     collections.Array(^Intersection_Observer),
-	io_task:          bool,                              // the task that delivers intersection entries is queued
-	ro_target_serial: u64,                               // bumped when a ResizeObserver target is observed or changes box
-	ro_key:           Ro_Key,                            // last state for which ResizeObserver converged
-	ro_has_key:       bool,
-	io_target_serial: u64,                               // bumped when an IntersectionObserver target is observed
-	io_key:           Io_Key,                            // last state for which IntersectionObserver ran
-	io_has_key:       bool,
+	resize:       collections.Array(^Resize_Observer), // in creation order
+	intersection: collections.Array(^Intersection_Observer),
+	io_task:      bool, // the task that delivers intersection entries is queued
+	ro_target_serial: u64, // bumped when a ResizeObserver target is observed or changes box
+	ro_key:     Ro_Key, // last state for which ResizeObserver converged
+	ro_has_key: bool,
+	io_target_serial: u64, // bumped when an IntersectionObserver target is observed
+	io_key:     Io_Key, // last state for which IntersectionObserver ran
+	io_has_key: bool,
 }
 
 // The layout of one stretch of the rendering update, read once: the view (where every space is for the viewport and the
@@ -55,13 +55,13 @@ Obs_Frame :: struct {
 	ok:       bool,
 	l:        ^lay.Layout,
 	vp:       Viewport,
-	view_ptr: ^lay.View,   // non-nil: borrowed cached View (Tab or Js_Layout)
-	view:     lay.View,    // fallback View when view_ptr is nil
+	view_ptr: ^lay.View, // non-nil: borrowed cached View (Tab or Js_Layout)
+	view:     lay.View, // fallback View when view_ptr is nil
 }
 
 @(private)
 obs_view :: #force_inline proc(f: ^Obs_Frame) -> ^lay.View {
-	return f.view_ptr != nil ? f.view_ptr : &f.view
+	return f.view_ptr != nil ?f.view_ptr: &f.view
 }
 
 @(private)
@@ -71,7 +71,7 @@ obs_frame_from :: proc(l: ^lay.Layout, vp: Viewport, p: ^Page = nil) -> (f: Obs_
 	if v := page_layout_view(p, l, vp); v != nil {
 		f.view_ptr = v
 	} else {
-		s := f32(vp.scale)
+		s     := f32(vp.scale)
 		f.view = lay.view_make(l, {f32(vp.width) * s, f32(vp.height) * s}, f32(vp.scroll_y) * s, cull = false)
 	}
 	f.ok = true
@@ -98,8 +98,11 @@ observers_refresh :: proc(p: ^Page) {
 	w := p.web
 	if w == nil { return }
 	w.ro_active, w.io_active = false, false
+
 	for ro in collections.array_to_slice(&w.observers.resize) { if ro.targets.count > 0 { w.ro_active = true; break } }
+
 	for io in collections.array_to_slice(&w.observers.intersection) { if io.targets.count > 0 { w.io_active = true; break } }
+
 	if !w.ro_active { w.ro_pending = false; w.observers.ro_has_key = false }
 	if !w.io_active { w.io_pending = false; w.observers.io_has_key = false }
 }

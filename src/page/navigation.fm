@@ -34,35 +34,35 @@ fmt :: #import "std:format"
 #import "std:collections"
 #import "std:os"
 
-Nav_Type :: enum u8 { Push, Replace, Reload, Traverse }   // NavigationType, in the engine's order
+Nav_Type :: enum u8 { Push, Replace, Reload, Traverse } // NavigationType, in the engine's order
 Nav_Verdict :: enum u8 { Proceed, Canceled, Intercepted }
 
 // What navigation.navigate() / reload() add to the navigation they start: the new entry's Navigation API state.
 Nav_Options :: struct {
-	state:     string,   // valid during the call
-	has_state: bool,
-	source:    base.Handle,   // event.sourceElement (of another document when the link or the form has a target)
-	form:      base.Handle,   // a POST form submission: event.formData
-	submitter: base.Handle,
-	cross_origin: bool,         // started by a document of another origin than the one navigated
+	state:        string, // valid during the call
+	has_state:    bool,
+	source:       base.Handle, // event.sourceElement (of another document when the link or the form has a target)
+	form:         base.Handle, // a POST form submission: event.formData
+	submitter:    base.Handle,
+	cross_origin: bool, // started by a document of another origin than the one navigated
 }
 
 // The navigation whose navigate event is being fired (Navigation_pending reads it).
 Nav_Pending :: struct {
-	type:           Nav_Type,
-	url:            string,
-	dest:           ^History_Entry,   // a traversal's entry, nil otherwise (destination.key "" and index -1)
+	type: Nav_Type,
+	url:  string,
+	dest: ^History_Entry, // a traversal's entry, nil otherwise (destination.key "" and index -1)
 	same_document:  bool,
 	user_initiated: bool,
 	hash_change:    bool,
 	can_intercept:  bool,
 	cancelable:     bool,
-	state:          string,           // the destination's Navigation API state (getState())
-	has_state:      bool,
-	source:         base.Handle,      // event.sourceElement: the link or the submitter (the form without one); NIL: null
-	form:           base.Handle,      // a POST form submission's form: event.formData is made of it and `submitter`
-	submitter:      base.Handle,
-	download:       Maybe(string),    // event.downloadRequest
+	state:     string, // the destination's Navigation API state (getState())
+	has_state: bool,
+	source:    base.Handle, // event.sourceElement: the link or the submitter (the form without one); NIL: null
+	form:      base.Handle, // a POST form submission's form: event.formData is made of it and `submitter`
+	submitter: base.Handle,
+	download:  Maybe(string), // event.downloadRequest
 }
 
 // A form submission about to navigate this document (forms_plan_navigation): `navigate` with its sourceElement and,
@@ -74,8 +74,8 @@ navigation_form :: proc(p: ^Page, s: ^forms.Submission, before_loaded: bool) -> 
 	target, ok := url.parse(s.url, nil, context.temp_allocator)
 	if !ok { return true }
 	// HTML: a submission planned before the document completely loaded, or towards its own URL, replaces the entry
-	pend := Nav_Pending{type = before_loaded || target.href == p.env.location.href ? .Replace : .Push, url = target.href, can_intercept = can_rewrite_url(p.env.location, target), cancelable = true}
-	pend.source = s.submitter != base.NIL_HANDLE ? s.submitter : s.form
+	pend       := Nav_Pending {type = before_loaded || target.href == p.env.location.href ? .Replace: .Push, url = target.href, can_intercept = can_rewrite_url(p.env.location, target), cancelable = true}
+	pend.source = s.submitter != base.NIL_HANDLE ?s.submitter: s.form
 	if s.method == .Post { pend.form, pend.submitter = s.form, s.submitter }
 	if p.web.unloading > 0 { return false }
 	switch navigation_fire(p, &pend) {
@@ -92,8 +92,8 @@ navigation_form :: proc(p: ^Page, s: ^forms.Submission, before_loaded: bool) -> 
 // True when the document took it (canceled, or intercepted: the document stays); the shell reloads otherwise.
 navigation_user_reload :: proc(p: ^Page) -> bool {
 	if p == nil || p.closed || p.web == nil { return false }
-	cur := session_current(p.web.session) if p.web.session != nil else nil
-	pend := Nav_Pending{type = .Reload, url = p.env.location.href, user_initiated = true, can_intercept = true, cancelable = true}
+	cur  := session_current(p.web.session) if p.web.session != nil else nil
+	pend := Nav_Pending {type = .Reload, url = p.env.location.href, user_initiated = true, can_intercept = true, cancelable = true}
 	if cur != nil { pend.state, pend.has_state = (strings.clone(cur.nav_state, context.temp_allocator) or_else ""), cur.has_nav_state }
 	switch navigation_fire(p, &pend) {
 	case .Proceed: return false
@@ -154,13 +154,13 @@ nav_realm :: proc(p: ^Page) -> ^wasm.Instance {
 navigation_fire :: proc(p: ^Page, pend: ^Nav_Pending) -> Nav_Verdict {
 	inst := nav_realm(p)
 	if inst == nil { return .Proceed }
-	w := p.web
+	w    := p.web
 	prev := w.nav_pending
-	w.nav_pending = (^Nav_Pending)(rawptr(pend))   // (the caller's, for the call: put back after it, or gone with the web)
-	argv := [1]u32{0}
+	w.nav_pending = (^Nav_Pending)(rawptr(pend)) // (the caller's, for the call: put back after it, or gone with the web)
+	argv         := [1]u32 {0}
 	res := call_export(p, inst, "wj_nav_fire", argv[:])
 	if !p.closed { w.nav_pending = prev }
-	if p.closed { return .Canceled }   // (a listener closed the document: nothing more to do for it)
+	if p.closed { return .Canceled } // (a listener closed the document: nothing more to do for it)
 	if res != .Ok { return .Proceed }
 	switch argv[0] {
 	case 1: return .Canceled
@@ -174,7 +174,7 @@ navigation_fire :: proc(p: ^Page, pend: ^Nav_Pending) -> Nav_Verdict {
 navigation_committed :: proc(p: ^Page, type: Nav_Type, intercepted: bool) {
 	inst := nav_realm(p)
 	if inst == nil { return }
-	argv := [1]u32{u32(type) << 1 | (intercepted ? 1 : 0)}
+	argv := [1]u32 {u32(type) << 1 | (intercepted ?1: 0)}
 	call_export(p, inst, "wj_nav_commit", argv[:])
 }
 
@@ -183,7 +183,7 @@ navigation_committed :: proc(p: ^Page, type: Nav_Type, intercepted: bool) {
 navigation_detached :: proc(p: ^Page) {
 	inst := nav_realm(p)
 	if inst == nil { return }
-	argv := [1]u32{0}
+	argv := [1]u32 {0}
 	call_export(p, inst, "wj_nav_detach", argv[:])
 }
 
@@ -218,7 +218,7 @@ navigation_commit_url :: proc(p: ^Page, href: string, replace: bool, opts: Nav_O
 // navigate event may cancel it or intercept it. True when the document took it (the shell then does nothing more).
 navigation_link :: proc(p: ^Page, target: url.URL) -> bool {
 	if p == nil || p.web == nil || p.closed { return false }
-	pend := Nav_Pending{type = .Push, url = target.href, user_initiated = true, can_intercept = can_rewrite_url(p.env.location, target), cancelable = true}
+	pend := Nav_Pending {type = .Push, url = target.href, user_initiated = true, can_intercept = can_rewrite_url(p.env.location, target), cancelable = true}
 	switch navigation_fire(p, &pend) {
 	case .Proceed: return false
 	case .Canceled: return true
@@ -241,7 +241,7 @@ navigation_follow_script_link :: proc(p: ^Page, link: base.Handle) {
 	if !uok { return }
 	if dl, is_dl := dom.get_attribute(p.doc, link, "download"); is_dl {
 		if p.web.unloading > 0 { return }
-		pend := Nav_Pending{type = .Push, url = u.href, cancelable = true, can_intercept = can_rewrite_url(p.env.location, u), source = link, download = (strings.clone(dl, context.temp_allocator) or_else "")}
+		pend := Nav_Pending {type = .Push, url = u.href, cancelable = true, can_intercept = can_rewrite_url(p.env.location, u), source = link, download = (strings.clone(dl, context.temp_allocator) or_else "")}
 		if navigation_fire(p, &pend) == .Intercepted {
 			navigation_commit_url(p, u.href, false, {})
 			navigation_committed(p, .Push, true)
@@ -249,29 +249,29 @@ navigation_follow_script_link :: proc(p: ^Page, link: base.Handle) {
 		return
 	}
 	if target, has := dom.get_attribute(p.doc, link, "target"); has && target != "" && !base.ascii_equal_fold(target, "_self") {
-		name := strings.trim_space((strings.clone(target, context.temp_allocator) or_else ""))
+		name   := strings.trim_space((strings.clone(target, context.temp_allocator) or_else ""))
 		rel, _ := dom.get_attribute(p.doc, link, "rel")
-		feat := link_open_features(rel, name)
-		n := frames_find_target(p, name, feat.noopener)
+		feat   := link_open_features(rel, name)
+		n      := frames_find_target(p, name, feat.noopener)
 		if n == nil {
-			auxiliary_open(p, u.href, name, feat)   // _blank, or a name nothing has: a new window (auxiliary.odin)
+			auxiliary_open(p, u.href, name, feat) // _blank, or a name nothing has: a new window (auxiliary.odin)
 			return
 		}
 		if why := frames_navigate_from(p, n, u.href, false, source = link); why != "" { log(p, .Warn, why) }
 		return
 	}
-	location_navigate(p, u, false, opts = Nav_Options{source = link})
+	location_navigate(p, u, false, opts = Nav_Options {source = link})
 }
 
 // location.reload(), history.go(0), navigation.reload(): an intercepted reload keeps the document.
 @(private)
 navigation_reload :: proc(p: ^Page, opts: Nav_Options) {
 	if p.web.unloading > 0 { return }
-	sh := p.web.session
+	sh  := p.web.session
 	cur := session_current(sh)
 	state, has_state := opts.state, opts.has_state
 	if !has_state && cur != nil { state, has_state = (strings.clone(cur.nav_state, context.temp_allocator) or_else ""), cur.has_nav_state }
-	pend := Nav_Pending{type = .Reload, url = p.env.location.href, can_intercept = true, cancelable = true, state = state, has_state = has_state}
+	pend := Nav_Pending {type = .Reload, url = p.env.location.href, can_intercept = true, cancelable = true, state = state, has_state = has_state}
 	switch navigation_fire(p, &pend) {
 	case .Canceled: return
 	case .Intercepted:
@@ -297,15 +297,20 @@ nav_entries :: proc(p: ^Page) -> (list: []^History_Entry, current: int) {
 		return ok && url.same_origin(url.origin_of(u, context.temp_allocator), p.env.origin)
 	}
 	lo, hi := sh.index, sh.index
+
 	for lo > 0 && same(p, sh.entries.data[lo - 1]) { lo -= 1 }
+
 	for hi + 1 < sh.entries.count && same(p, sh.entries.data[hi + 1]) { hi += 1 }
+
 	return collections.array_to_slice(&sh.entries)[lo:hi + 1], sh.index - lo
 }
 
 @(private)
 nav_index_of :: proc(p: ^Page, e: ^History_Entry) -> int {
 	list, _ := nav_entries(p)
+
 	for x, i in list { if x == e { return i } }
+
 	return -1
 }
 
@@ -315,28 +320,32 @@ nav_index_of :: proc(p: ^Page, e: ^History_Entry) -> int {
 // navigation.entries() / currentEntry: "<current index>\n" then one "<key> <id> <same document 0|1> <url>\n" per entry
 // (a URL never holds a space or a line break).
 Navigation_entries :: proc(c: ^Call) -> string {
-	p := c.page
+	p         := c.page
 	list, cur := nav_entries(p)
-	b := strings.builder_make(0, context.temp_allocator)
+	b         := strings.builder_make(0, context.temp_allocator)
 	fmt.write(&b, "{}\n", cur)
-	for e in list { fmt.write(&b, "{} {} {} {}\n", e.id, e.nav_id, e.doc != 0 && e.doc == p.web.id ? 1 : 0, e.url) }
+
+	for e in list { fmt.write(&b, "{} {} {} {}\n", e.id, e.nav_id, e.doc != 0 && e.doc == p.web.id ?1: 0, e.url) }
+
 	return strings.to_string(&b)
 }
 
 // Bumped by every change of the session history: the engine reads the entries again only then.
 Navigation_serial :: proc(c: ^Call) -> i64 {
 	sh := c.page.web.session
-	return sh != nil ? i64(sh.serial) : 0
+	return sh != nil ?i64(sh.serial): 0
 }
 
 // entry.getState(): the state of the entry `key` while it is still `id`; Not_Found when it has none (undefined).
 Navigation_getState :: proc(c: ^Call, key, id: i64) -> (string, Api_Error) {
 	list, _ := nav_entries(c.page)
+
 	for e in list {
 		if e.id != u64(key) { continue }
 		if e.nav_id != u64(id) || !e.has_nav_state { return "", .Not_Found }
 		return e.nav_state, .None
 	}
+
 	return "", .Not_Found
 }
 
@@ -373,7 +382,7 @@ Navigation_navigate :: proc(c: ^Call, target: string, state: Maybe(string), hist
 	// "auto" replaces the entry when it goes to the URL the document already has
 	replace := Nav_History(history) == .Replace || Nav_History(history) == .Auto && u.href == p.env.location.href
 	// (copied out of the guest's memory: the navigate listeners may grow it)
-	location_navigate(p, u, replace, opts = Nav_Options{state = (strings.clone(st, context.temp_allocator) or_else ""), has_state = has_state})
+	location_navigate(p, u, replace, opts = Nav_Options {state = (strings.clone(st, context.temp_allocator) or_else ""), has_state = has_state})
 	return .None
 }
 
@@ -383,7 +392,7 @@ Navigation_reload :: proc(c: ^Call, state: Maybe(string)) -> Api_Error {
 	st, has_state := state.?
 	if has_state && len(st) > p.settings.web.history_max_state_bytes { return fail(c, .Data_Clone, "DataCloneError: the state is over history.max_state_bytes") }
 	if p.web.unloading > 0 { return fail(c, .Invalid_State, NAV_WHILE_UNLOADING) }
-	navigation_reload(p, Nav_Options{state = (strings.clone(st, context.temp_allocator) or_else ""), has_state = has_state})
+	navigation_reload(p, Nav_Options {state = (strings.clone(st, context.temp_allocator) or_else ""), has_state = has_state})
 	return .None
 }
 
@@ -394,6 +403,7 @@ Navigation_traverseTo :: proc(c: ^Call, key: i64) -> Api_Error {
 	p := c.page
 	if p.web.unloading > 0 { return fail(c, .Invalid_State, NAV_WHILE_UNLOADING) }
 	list, _ := nav_entries(p)
+
 	for e in list {
 		if e.id != u64(key) { continue }
 		delta, ok := joint_delta_to(p, e)
@@ -408,6 +418,7 @@ Navigation_traverseTo :: proc(c: ^Call, key: i64) -> Api_Error {
 		if delta != 0 { request_navigation(p, .Traverse, "", delta) }
 		return .None
 	}
+
 	return fail(c, .Invalid_State, "InvalidStateError: no entry of navigation.entries() has this key")
 }
 

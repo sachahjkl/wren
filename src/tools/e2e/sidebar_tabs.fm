@@ -9,7 +9,7 @@ fmt :: #import "std:format"
 #import "wb:e2e"
 #import "std:collections"
 
-@(private = "file") SIDEBAR_SIZE :: [2]int{1100, 700}
+@(private = "file") SIDEBAR_SIZE :: [2]int {1100, 700}
 @(private = "file") SOUND_FILE :: "examples/site/devtools/assets/tone_opus.webm"
 
 // A page of its own per title (file: pages; a top-level data: address is refused).
@@ -22,10 +22,12 @@ page_titled :: proc(dir, title: string, body: string = "") -> string {
 @(private = "file")
 order :: proc(s: ^e2e.Session) -> string {
 	b := strings.builder_make(0, context.temp_allocator)
+
 	for x, i in e2e.targets(s).tabs {
 		if i > 0 { strings.builder_write_byte(&b, ' ') }
-		fmt.write(&b, x.pinned ? "[{}]" : "{}", x.title)
+		fmt.write(&b, x.pinned ?"[{}]": "{}", x.title)
 	}
+
 	return strings.to_string(&b)
 }
 
@@ -45,12 +47,14 @@ with_five_tabs :: proc(t: ^testing.T, dir: string, loc := #caller_location) -> ^
 	s := e2e.start(t, {size = SIDEBAR_SIZE, prefs = {"appearance.animations=on"}, url = page_titled(dir, "Alpha")}, loc)
 	// (set as the user does: one given on the command line would stay above what the test sets later)
 	e2e.pref_set(s, "browser.tabs.position", "left")
-	for n in ([]string{"Bravo", "Charlie", "Delta", "Echo"}) {
-		id := e2e.new_tab(s, page_titled(dir, n))
+
+	for n in ([]string { "Bravo", "Charlie", "Delta", "Echo" }) {
+		id   := e2e.new_tab(s, page_titled(dir, n))
 		s.tab = id
 		e2e.wait_load(s)
 		s.tab = 0
 	}
+
 	settled(s)
 	return s
 }
@@ -58,7 +62,7 @@ with_five_tabs :: proc(t: ^testing.T, dir: string, loc := #caller_location) -> ^
 @(test)
 sidebar_sound :: proc(t: ^testing.T) {
 	dir := e2e.temp_folder(t)
-	s := with_five_tabs(t, dir)
+	s   := with_five_tabs(t, dir)
 	// (a file: page reads only files under its own folder)
 	tone, err := os.read_entire_file(fmt.temp("{}/{}", e2e.repo_root(), SOUND_FILE), context.temp_allocator)
 	testing.expect(t, err == .None, "the sound file is there")
@@ -73,7 +77,7 @@ sidebar_sound :: proc(t: ^testing.T) {
 	e2e.run_command(s, "tab.mute")
 	sound = e2e.tab_titled(s, "Sound")
 	testing.expect(t, sound.muted && !sound.audible && sound.playing, "muted: the speaker is crossed out, the page still plays")
-	testing.expect_value(t, e2e.eval(s, `String(document.querySelector("audio").muted)`), "false")   // the page is not told (its element is not muted)
+	testing.expect_value(t, e2e.eval(s, `String(document.querySelector("audio").muted)`), "false") // the page is not told (its element is not muted)
 	e2e.shot(s, "son, onglet muet.png")
 	e2e.pref_set(s, "browser.tabs.sidebar_collapsed", "true")
 	settled(s)
@@ -91,23 +95,25 @@ sidebar_sound :: proc(t: ^testing.T) {
 // Saved in the profile: the pinned tabs come back without the session, the groups with it.
 @(test)
 sidebar_persist :: proc(t: ^testing.T) {
-	dir := e2e.temp_folder(t)
+	dir     := e2e.temp_folder(t)
 	profile := e2e.temp_profile(t)
-	prefs := []string{"browser.tabs.position=left"}
-	s := e2e.start(t, {size = SIDEBAR_SIZE, profile = profile, prefs = prefs, url = page_titled(dir, "One")})
-	s.tab = e2e.new_tab(s, page_titled(dir, "Two"))
+	prefs   := []string {"browser.tabs.position=left"}
+	s       := e2e.start(t, {size = SIDEBAR_SIZE, profile = profile, prefs = prefs, url = page_titled(dir, "One")})
+	s.tab    = e2e.new_tab(s, page_titled(dir, "Two"))
 	e2e.wait_load(s)
 	s.tab = 0
 	select_tab(s, "One")
 	e2e.run_command(s, "tab.pin")
 
-	s = e2e.restart(s, {size = SIDEBAR_SIZE, profile = profile, prefs = prefs, url = page_titled(dir, "Three")})
+	s  = e2e.restart(s, {size = SIDEBAR_SIZE, profile = profile, prefs = prefs, url = page_titled(dir, "Three")})
 	o := order(s)
 	testing.expectf(t, strings.has_prefix(o, "[One] "), "the pinned tab came back without the session: {}", o)
 	e2e.pref_set(s, "browser.session.restore", "true")
+
 	for x in e2e.targets(s).tabs {
 		if !x.pinned { e2e.activate_tab(s, x.id); e2e.wait_frames(s); break }
 	}
+
 	e2e.run_command(s, "tab.group_new")
 	e2e.run_command(s, "tab.group_color.purple")
 

@@ -25,22 +25,22 @@ licence :: #import "trame:licence"
 // the menu and the palette). The updates and the installation are the settings' (about:settings: the System page's
 // Updates line, the Installation page): this page links to them and says nothing of their state.
 
-WREN_URL     :: "about:wren"
+WREN_URL :: "about:wren"
 LICENSES_URL :: "about:licenses"
-FROMENT_URL  :: "https://froment.software"
+FROMENT_URL :: "https://froment.software"
 
 FROMENT_LOGO_PNG :: #load("../../assets/brand/froment-software-128.png")
 
 is_wren_address :: proc(a: string) -> bool {
 	return a == WREN_URL || a == LICENSES_URL || strings.has_prefix(a, WREN_URL + "?") || strings.has_prefix(a, WREN_URL + "#") ||
-		strings.has_prefix(a, LICENSES_URL + "#")
+	strings.has_prefix(a, LICENSES_URL + "#")
 }
 
 // Everything the page shows that comes from the running program (so tests can build it without an App).
 Wren_Page :: struct {
 	palette:     ui.Palette,
 	state:       licence.Status,
-	checking:    bool,             // the store has not answered yet (its first read is under way)
+	checking:    bool, // the store has not answered yet (its first read is under way)
 	support_url: string,
 	profile_dir: string,
 }
@@ -58,11 +58,11 @@ build_date_text :: proc() -> string {
 odin_version_text :: proc() -> string { return strings.trim_space(ODIN_VERSION_FILE) }
 
 // The channel in words: "release", or "development" (blueprint logo).
-channel_name :: proc() -> string { return IS_DEV_BUILD ? "development" : "release" }
+channel_name :: proc() -> string { return IS_DEV_BUILD ?"development": "release" }
 
 png_url :: proc(png: []byte) -> string {
 	enc, _ := base64.base64_encode(png, true, context.temp_allocator)
-	return (strings.concatenate([]string{"data:image/png;base64,", enc}, context.temp_allocator) or_else "")
+	return (strings.concatenate([]string {"data:image/png;base64,", enc}, context.temp_allocator) or_else "")
 }
 
 @(private = "file")
@@ -108,17 +108,17 @@ theme_css :: proc(p: ui.Palette) -> string {
 		out, _ := strings.replace_all(s, token, with, context.temp_allocator)
 		return out
 	}
-	out := r(s, "$ACCENT_TEXT$", hex_of(p.accent_text))   // (before $ACCENT$: the longer token first)
-	out = r(out, "$ACCENT$", hex_of(p.accent))
-	out = r(out, "$BG$", hex_of(p.bg | 0xff))
-	out = r(out, "$PANEL2$", hex_of(p.panel2))
-	out = r(out, "$PANEL$", hex_of(p.panel))
-	out = r(out, "$TEXT$", hex_of(p.text))
-	out = r(out, "$WEAK$", hex_of(p.weak))
-	out = r(out, "$BORDER$", hex_of(p.border))
-	out = r(out, "$BAD$", hex_of(p.bad))
-	out = r(out, "$GOOD$", hex_of(p.good))
-	out = r(out, "$SCHEME$", p.dark ? "dark" : "light")
+	out := r(s, "$ACCENT_TEXT$", hex_of(p.accent_text)) // (before $ACCENT$: the longer token first)
+	out  = r(out, "$ACCENT$", hex_of(p.accent))
+	out  = r(out, "$BG$", hex_of(p.bg | 0xff))
+	out  = r(out, "$PANEL2$", hex_of(p.panel2))
+	out  = r(out, "$PANEL$", hex_of(p.panel))
+	out  = r(out, "$TEXT$", hex_of(p.text))
+	out  = r(out, "$WEAK$", hex_of(p.weak))
+	out  = r(out, "$BORDER$", hex_of(p.border))
+	out  = r(out, "$BAD$", hex_of(p.bad))
+	out  = r(out, "$GOOD$", hex_of(p.good))
+	out  = r(out, "$SCHEME$", p.dark ?"dark": "light")
 	return out
 }
 
@@ -168,7 +168,7 @@ build_section :: proc(sb: ^strings.Builder, d: Wren_Page) {
 	strings.builder_write_string(sb, "<h2>Build</h2>\n<table>\n")
 	row(sb, "Version", APP_VERSION_SHOWN)
 	row(sb, "Channel", channel_name())
-	row(sb, "Commit", APP_COMMIT_DATE != "" ? fmt.temp("{} ({})", app_commit(), APP_COMMIT_DATE) : app_commit())
+	row(sb, "Commit", APP_COMMIT_DATE != "" ?fmt.temp("{} ({})", app_commit(), APP_COMMIT_DATE): app_commit())
 	row(sb, "Build", build_description())
 	row(sb, "Built", build_date_text())
 	row(sb, "trame", ui.VERSION)
@@ -244,6 +244,7 @@ third_party_table :: proc(sb: ^strings.Builder, with_text_links: bool) {
 	strings.builder_write_string(sb, "<table>\n<tr><th>Component</th><th>Version</th><th>License</th>")
 	if with_text_links { strings.builder_write_string(sb, "<th>Text</th>") }
 	strings.builder_write_string(sb, "</tr>\n")
+
 	for tp in third_party_list() {
 		strings.builder_write_string(sb, "<tr><td>")
 		if tp.url != "" {
@@ -262,15 +263,18 @@ third_party_table :: proc(sb: ^strings.Builder, with_text_links: bool) {
 		strings.builder_write_string(sb, "</td>")
 		if with_text_links {
 			strings.builder_write_string(sb, "<td>")
+
 			for lt in license_texts() {
 				if !strings.contains(lt.of, tp.name) && !strings.contains(tp.name, lt.of) { continue }
 				fmt.write(sb, "<a href=\"{}#{}\">{}</a> ", LICENSES_URL, lt.id, escape_html(lt.title))
 				break
 			}
+
 			strings.builder_write_string(sb, "</td>")
 		}
 		strings.builder_write_string(sb, "</tr>\n")
 	}
+
 	strings.builder_write_string(sb, "</table>\n")
 }
 
@@ -278,7 +282,7 @@ wren_page_html :: proc(d: Wren_Page) -> string {
 	sb := strings.builder_make(0, context.temp_allocator)
 	page_head(&sb, "About Wren", d.palette)
 	// the name, the version, and the maker's signature as the last, small line of the header
-	fmt.write(&sb, "<div class=\"id\"><img class=\"mark\" src=\"{}\" width=\"96\" height=\"96\" alt=\"\"><div class=\"text\"><h1>{}</h1><p>Version {}{}</p>", app_logo_url(), APP_NAME, APP_VERSION_SHOWN, IS_DEV_BUILD ? " (development build)" : "")
+	fmt.write(&sb, "<div class=\"id\"><img class=\"mark\" src=\"{}\" width=\"96\" height=\"96\" alt=\"\"><div class=\"text\"><h1>{}</h1><p>Version {}{}</p>", app_logo_url(), APP_NAME, APP_VERSION_SHOWN, IS_DEV_BUILD ?" (development build)": "")
 	fmt.write(&sb, "<p class=\"sig\">by<img src=\"{}\" width=\"16\" height=\"16\" alt=\"\"><a href=\"{}\">Froment Software</a></p></div></div>\n", png_url(FROMENT_LOGO_PNG), FROMENT_URL)
 	strings.builder_write_string(&sb, "<p class=\"beta\"><b>Wren is a beta under development.</b> Every version is free; a license only supports development.</p>\n")
 	licence_section(&sb, d)
@@ -301,6 +305,7 @@ licenses_page_html :: proc(d: Wren_Page) -> string {
 	third_party_table(&sb, true)
 	strings.builder_write_string(&sb, "<p class=\"weak\" style=\"margin-top: 10px\">Rust libraries of the image decoders (resvg, image-webp, rav1d…): each one's license is listed in <a href=\"#rust-crates\">the text below</a>. The public suffix list is published under the MPL-2.0 by <a href=\"https://publicsuffix.org\">publicsuffix.org</a>.</p>\n")
 	strings.builder_write_string(&sb, "<h2>Texts</h2>\n<div class=\"text\">\n")
+
 	for lt in license_texts() {
 		fmt.write(&sb, "<h3 id=\"{}\">{}</h3>\n", lt.id, escape_html(lt.title))
 		if lt.note != "" { fmt.write(&sb, "<p class=\"weak\" style=\"margin: 0\">{}</p>\n", escape_html(lt.note)) }
@@ -308,6 +313,7 @@ licenses_page_html :: proc(d: Wren_Page) -> string {
 		esc(&sb, strings.trim_space(lt.text))
 		strings.builder_write_string(&sb, "</pre>\n")
 	}
+
 	strings.builder_write_string(&sb, "</div>\n</div>\n</body>\n</html>\n")
 	return strings.to_string(&sb)
 }
@@ -316,7 +322,7 @@ licenses_page_html :: proc(d: Wren_Page) -> string {
 // Showing it
 
 wren_page_data :: proc(app: ^App) -> Wren_Page {
-	return Wren_Page{
+	return Wren_Page {
 		palette = chrome_palette(app), state = app.licence.status, checking = !app.licence.read,
 		support_url = license_support_url(app), profile_dir = app.profile_dir,
 	}
@@ -331,16 +337,16 @@ show_wren_page :: proc(app: ^App, t: ^Tab, address: string) {
 	nav_show_page(app, t, shown)
 	layout_reset(&t.layout)
 	t.scroll_target = base.NIL_HANDLE
-	t.scroll = 0
+	t.scroll        = 0
 	console_reset(t)
-	d := wren_page_data(app)
-	html := strings.has_prefix(shown, LICENSES_URL) ? licenses_page_html(d) : wren_page_html(d)
-	page.load_html(t.page, transmute([]byte)html)
+	d    := wren_page_data(app)
+	html := strings.has_prefix(shown, LICENSES_URL) ?licenses_page_html(d): wren_page_html(d)
+	page.load_html(t.page, transmute([]byte) html)
 	if shown != address {
 		page.session_replace(&t.session, shown)
 		sync_history(app, t)
 	}
 	memory.free(t.url, context.allocator); t.url = (strings.clone(shown, context.allocator) or_else "")
-	memory.free(t.title, context.allocator); t.title = (strings.clone(strings.has_prefix(shown, LICENSES_URL) ? "Licenses" : "About Wren", context.allocator) or_else "")
+	memory.free(t.title, context.allocator); t.title = (strings.clone(strings.has_prefix(shown, LICENSES_URL) ?"Licenses": "About Wren", context.allocator) or_else "")
 	set_status(t, shown)
 }

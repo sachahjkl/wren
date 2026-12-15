@@ -11,6 +11,6 @@ main_stack_ensure :: proc() {
 	lim: linux.RLimit
 	if i64(intrinsics.syscall(uintptr(97), uintptr(i64(i32(linux.RLimit_Resource.STACK))), uintptr(&lim))) < 0 { return }
 	if lim.cur == max(u64) || lim.cur >= WANT { return }
-	lim.cur = lim.max == max(u64) ? WANT : min(WANT, lim.max)
-	_ = linux.setrlimit(.STACK, &lim)
+	lim.cur = lim.max == max(u64) ?WANT: min(WANT, lim.max)
+	_       = linux.setrlimit(.STACK, &lim)
 }

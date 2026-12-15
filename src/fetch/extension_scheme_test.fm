@@ -24,27 +24,27 @@ env_at :: proc(href: string) -> Environment {
 @(private = "file")
 test_registry :: proc(reg: ^extensions.Registry) {
 	extensions.registry_init(reg, extensions.settings_default(), "", "en-US")
-	im := (memory.new(extensions.Image, base.process_allocator()) or_else nil)
+	im     := (memory.new(extensions.Image, base.process_allocator()) or_else nil)
 	im.refs = 1
-	_ = base.arena_init_growing(&im.arena)
-	a := base.arena_allocator(&im.arena)
-	im.ok = true
-	im.id = (strings.clone(EXT_ID, a) or_else "")
+	_       = base.arena_init_growing(&im.arena)
+	a      := base.arena_allocator(&im.arena)
+	im.ok   = true
+	im.id   = (strings.clone(EXT_ID, a) or_else "")
 	im.base_url = (strings.clone("chrome-extension://" + EXT_ID + "/", a) or_else "")
-	im.files = collections.map_make(string, extensions.File_Entry, 4, a)
-	collections.set(&im.files, "popup.html", extensions.File_Entry{size = 1})
-	collections.set(&im.files, "img/logo.png", extensions.File_Entry{size = 1})
-	war := (memory.make_slice(extensions.Web_Resource, 1, a) or_else nil)
-	res := (memory.make_slice(string, 1, a) or_else nil)
-	res[0] = "img/*"
-	pats := (memory.make_slice(extensions.Pattern, 1, a) or_else nil)
+	im.files    = collections.map_make(string, extensions.File_Entry, 4, a)
+	collections.set(&im.files, "popup.html", extensions.File_Entry {size = 1})
+	collections.set(&im.files, "img/logo.png", extensions.File_Entry {size = 1})
+	war       := (memory.make_slice(extensions.Web_Resource, 1, a) or_else nil)
+	res       := (memory.make_slice(string, 1, a) or_else nil)
+	res[0]     = "img/*"
+	pats      := (memory.make_slice(extensions.Pattern, 1, a) or_else nil)
 	pats[0], _ = extensions.pattern_parse("https://allowed.example/*")
-	war[0] = {resources = res, matches = pats}
+	war[0]     = {resources = res, matches = pats}
 	im.manifest.web_accessible = war
-	e := (memory.new(extensions.Extension, context.allocator) or_else nil)
-	e.id = (strings.clone(EXT_ID, context.allocator) or_else "")
+	e        := (memory.new(extensions.Extension, context.allocator) or_else nil)
+	e.id      = (strings.clone(EXT_ID, context.allocator) or_else "")
 	e.enabled = true
-	e.image = im
+	e.image   = im
 	collections.append(&reg.list, e)
 }
 
@@ -88,13 +88,13 @@ test_extension_same_error :: proc(t: ^testing.T) {
 		e, _ := extension_resolve(reg, u, env)
 		return e != nil
 	}
-	refused := resolve(&reg, "chrome-extension://" + EXT_ID + "/popup.html", &page)
+	refused     := resolve(&reg, "chrome-extension://" + EXT_ID + "/popup.html", &page)
 	absent_file := resolve(&reg, "chrome-extension://" + EXT_ID + "/nothing.html", &page)
-	absent_ext := resolve(&reg, "chrome-extension://" + OTHER_ID + "/popup.html", &page)
-	traversal := resolve(&reg, "chrome-extension://" + EXT_ID + "/img/%2e%2e/%2e%2e/popup.html", &page)
+	absent_ext  := resolve(&reg, "chrome-extension://" + OTHER_ID + "/popup.html", &page)
+	traversal   := resolve(&reg, "chrome-extension://" + EXT_ID + "/img/%2e%2e/%2e%2e/popup.html", &page)
 	testing.expect(t, !refused && !absent_file && !absent_ext && !traversal)
 	testing.expect(t, resolve(&reg, "chrome-extension://" + EXT_ID + "/popup.html", nil))
-	testing.expect(t, resolve(&reg, "chrome-extension://" + EXT_ID + "/img/../popup.html", nil))   // (normalised inside the package)
+	testing.expect(t, resolve(&reg, "chrome-extension://" + EXT_ID + "/img/../popup.html", nil)) // (normalised inside the package)
 	// disabled: as absent
 	reg.list.data[0].enabled = false
 	testing.expect(t, !resolve(&reg, "chrome-extension://" + EXT_ID + "/popup.html", nil))

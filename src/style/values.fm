@@ -15,17 +15,17 @@ CSS_INT_CLAMP :: 2_000_000_000
 // Per-element context while specified values become computed values.
 Cx :: struct {
 	settings: ^Settings,
-	lc:       css.Length_Context,   // em / rem / viewport bases; font_size follows the element's own font-size once it is known
-	parent:   ^Computed,            // nil for the root
-	initial:  ^Computed,            // initial values (for `unset` / `initial`)
+	lc:       css.Length_Context, // em / rem / viewport bases; font_size follows the element's own font-size once it is known
+	parent:   ^Computed, // nil for the root
+	initial:  ^Computed, // initial values (for `unset` / `initial`)
 	c:        ^Computed,
-	alloc:    Allocator,    // owns everything the computed style points to
+	alloc:    Allocator, // owns everything the computed style points to
 	cenv:     css.Color_Env,
-	explicit: Prop_Set,             // color-valued properties that were given a concrete color
-	owned:    Groups,               // the groups of `c` copied for it (cx_take): the others are shared, not to be written
+	explicit: Prop_Set, // color-valued properties that were given a concrete color
+	owned:    Groups, // the groups of `c` copied for it (cx_take): the others are shared, not to be written
 }
 
-Len_Flag :: enum u8 { Auto, None, Normal, Percent, Negative, Intrinsic, Anchor, Anchor_Size }   // Anchor: anchor() and anchor-size(); Anchor_Size: the latter
+Len_Flag :: enum u8 { Auto, None, Normal, Percent, Negative, Intrinsic, Anchor, Anchor_Size } // Anchor: anchor() and anchor-size(); Anchor_Size: the latter
 Len_Flags :: bit_set[Len_Flag; u8]
 
 ////////////////////////////////
@@ -34,13 +34,15 @@ Len_Flags :: bit_set[Len_Flag; u8]
 @(private)
 names_equal :: proc(ident, enum_name: string) -> bool {
 	if len(ident) != len(enum_name) { return false }
-	for i in 0 ..< len(ident) {
+
+	for i in 0..<len(ident) {
 		a, b := ident[i], enum_name[i]
 		if a >= 'A' && a <= 'Z' { a += 32 }
 		if b >= 'A' && b <= 'Z' { b += 32 }
 		if b == '_' { b = '-' }
 		if a != b { return false }
 	}
+
 	return true
 }
 
@@ -90,7 +92,7 @@ calc_has_unit :: proc(n: ^css.Calc, u: css.Unit) -> bool {
 calc_resolve_units :: proc(n: ^css.Calc, lc: css.Length_Context) {
 	if n == nil { return }
 	if n.op == .Dimension && n.unit != .Px && n.unit != .Percent {
-		n.num = css.resolve_unit(n.num, n.unit, lc)
+		n.num  = css.resolve_unit(n.num, n.unit, lc)
 		n.unit = .Px
 	}
 	calc_resolve_units(n.a, lc); calc_resolve_units(n.b, lc); calc_resolve_units(n.c, lc)
@@ -108,20 +110,20 @@ parse_length :: proc(cx: ^Cx, input: []css.Value, flags: Len_Flags) -> (Length, 
 			if t.num == 0 { return px(0), true }
 		case .Dimension:
 			if t.num < 0 && .Negative not_in flags { return {}, false }
-			du := css.token_dim_unit(t)   // (classified by the tokenizer: no lower-casing per element)
+			du := css.token_dim_unit(t) // (classified by the tokenizer: no lower-casing per element)
 			if p, ok := css.dim_unit_to_px(t.num, du); ok { return px(f32(p)), true }
 			if u, ok := css.dim_unit_relative(du); ok { return px(f32(css.resolve_unit(t.num, u, cx.lc))), true }
 		case .Percentage:
-			if .Percent in flags && (t.num >= 0 || .Negative in flags) { return Length{kind = .Percent, v = f32(t.num)}, true }
+			if .Percent in flags && (t.num >= 0 || .Negative in flags) { return Length { kind = .Percent, v = f32(t.num) }, true }
 		case .Ident:
 			id := base.ascii_lower(t.text)
 			switch id {
-			case "auto": if .Auto in flags { return Length{kind = .Auto}, true }
-			case "none": if .None in flags { return Length{kind = .None}, true }
-			case "normal": if .Normal in flags { return Length{kind = .Normal}, true }
-			case "min-content": if .Intrinsic in flags { return Length{kind = .Min_Content}, true }
-			case "max-content": if .Intrinsic in flags { return Length{kind = .Max_Content}, true }
-			case "fit-content": if .Intrinsic in flags { return Length{kind = .Fit_Content}, true }
+			case "auto": if .Auto in flags { return Length { kind = .Auto }, true }
+			case "none": if .None in flags { return Length { kind = .None }, true }
+			case "normal": if .Normal in flags { return Length { kind = .Normal }, true }
+			case "min-content": if .Intrinsic in flags { return Length { kind = .Min_Content }, true }
+			case "max-content": if .Intrinsic in flags { return Length { kind = .Max_Content }, true }
+			case "fit-content": if .Intrinsic in flags { return Length { kind = .Fit_Content }, true }
 			}
 		}
 	case .Function:
@@ -131,7 +133,7 @@ parse_length :: proc(cx: ^Cx, input: []css.Value, flags: Len_Flags) -> (Length, 
 		#partial switch css.calc_type(tree) {
 		case .Length, .Length_Percent:
 		case .Percent: if .Percent not_in flags { return {}, false }
-		case: return {}, false   // a number, an angle, a time, or types that do not combine
+		case: return {}, false // a number, an angle, a time, or types that do not combine
 		}
 		calc_resolve_units(tree, cx.lc)
 		if !calc_has_percent(tree) || .Percent not_in flags {
@@ -140,7 +142,7 @@ parse_length :: proc(cx: ^Cx, input: []css.Value, flags: Len_Flags) -> (Length, 
 			if r < 0 && .Negative not_in flags { r = 0 }
 			return px(f32(r)), true
 		}
-		return Length{kind = .Calc, calc = tree}, true
+		return Length {kind = .Calc, calc = tree}, true
 	case .Block:
 	}
 	return {}, false
@@ -149,12 +151,14 @@ parse_length :: proc(cx: ^Cx, input: []css.Value, flags: Len_Flags) -> (Length, 
 // Splits a value list at whitespace into its top-level items (each item is one component value).
 split_items :: proc(input: []css.Value, allocator: Allocator = context.temp_allocator) -> []css.Value {
 	out := collections.array_make(css.Value, 0, allocator)
+
 	for v in input { if !css.is_ws_value(v) { collections.array_append(&out, v) } }
+
 	return collections.array_to_slice(&out)
 }
 
 parse_color :: proc(cx: ^Cx, vs: []css.Value) -> (css.Color, bool) {
-	cx.cenv.current, cx.cenv.has_current = cx.c.color, true   // currentcolor inside color-mix(), relative colors
+	cx.cenv.current, cx.cenv.has_current = cx.c.color, true // currentcolor inside color-mix(), relative colors
 	cv, ok := css.parse_color(vs, &cx.cenv)
 	if !ok { return {}, false }
 	if cv.kind == .Current_Color { return cx.c.color, true }
@@ -167,55 +171,57 @@ parse_color :: proc(cx: ^Cx, vs: []css.Value) -> (css.Color, bool) {
 // The initial values; `inh` holds the inherited ones (they follow the preferences: one group per configuration).
 initial_computed :: proc(s: ^Settings, inh: ^Inherited_Group) -> Computed {
 	c: Computed
-	mem.zero_slice(([^]u8)(&c)[:size_of(Computed)])   // padding bytes included: computed styles are compared as raw memory
+	mem.zero_slice(([^]u8)(&c)[:size_of(Computed)]) // padding bytes included: computed styles are compared as raw memory
 	mem.zero_slice(([^]u8)(inh)[:size_of(Inherited_Group)])
 	groups_initial(&c, inh)
 	c.display = .Inline
-	c.z_auto = true
+	c.z_auto  = true
 	c.width, c.height = auto_length, auto_length
+
 	for side in Side {
-		c.margin[side] = px(0)
-		c.padding[side] = px(0)
+		c.margin[side]       = px(0)
+		c.padding[side]      = px(0)
 		c.border_width[side] = 3
 		c.border_color[side] = s.colors[.Light][.Canvas_Text]
 	}
+
 	c.opacity = 1
 	// the initial color is CanvasText, of the element's own scheme (see scheme_settle)
-	c.color_pair = Scheme_Color{s.colors[.Light][.Canvas_Text], s.colors[.Dark][.Canvas_Text]}
-	c.color = c.color_pair.light
-	c.font_size = s.default_font_size
-	c.font_size_src = {keyword = 3}   // medium
-	c.font_weight = 400
-	c.line_height = Line_Height{kind = .Normal}
+	c.color_pair    = Scheme_Color {s.colors[.Light][.Canvas_Text], s.colors[.Dark][.Canvas_Text]}
+	c.color         = c.color_pair.light
+	c.font_size     = s.default_font_size
+	c.font_size_src = {keyword = 3} // medium
+	c.font_weight   = 400
+	c.line_height   = Line_Height {kind = .Normal}
 	c.text_decoration_color = c.color
 	c.text_indent = px(0)
 	c.tab_size, c.tab_spaces = 8, true
-	c.pointer_events = true
-	c.background_color = {0, 0, 0, 0}
-	c.outline_width = 3
-	c.outline_color = c.color
+	c.pointer_events         = true
+	c.background_color       = {0, 0, 0, 0}
+	c.outline_width   = 3
+	c.outline_color   = c.color
 	c.list_style_type = .Disc
-	c.list_style = List_Marker_Style{style = .Disc}
+	c.list_style      = List_Marker_Style {style = .Disc}
 	c.border_collapse = false
-	c.font_stretch = 100
-	c.text_underline_offset = auto_length
+	c.font_stretch    = 100
+	c.text_underline_offset       = auto_length
 	c.text_decoration_skip_spaces = {.Start, .End}
-	c.text_emphasis_color = Auto_Color{auto = true}
-	c.text_emphasis_position = {auto = true}
+	c.text_emphasis_color         = Auto_Color {auto = true}
+	c.text_emphasis_position      = {auto = true}
 	c.text_emphasis_skip = {.Spaces, .Punctuation}
-	c.text_stroke_color = Auto_Color{auto = true}
-	c.caret_color = Auto_Color{auto = true}
-	c.accent_color = Auto_Color{auto = true}
-	c.text_fill_color = Auto_Color{auto = true}
-	c.svg_fill = Svg_Paint{kind = .Color, color = {0, 0, 0, 1}}   // SVG's initial fill: black
-	c.svg_stroke = Svg_Paint{kind = .None}                       // SVG's initial stroke: none
-	c.stroke_width = 1
-	c.fill_opacity = 1
+	c.text_stroke_color  = Auto_Color {auto = true}
+	c.caret_color        = Auto_Color {auto = true}
+	c.accent_color       = Auto_Color {auto = true}
+	c.text_fill_color    = Auto_Color {auto = true}
+	c.svg_fill       = Svg_Paint {kind = .Color, color = {0, 0, 0, 1}} // SVG's initial fill: black
+	c.svg_stroke     = Svg_Paint {kind = .None} // SVG's initial stroke: none
+	c.stroke_width   = 1
+	c.fill_opacity   = 1
 	c.stroke_opacity = 1
 	c.stroke_dashoffset = px(0)
-	c.stroke_linecap = .Butt
-	c.stroke_linejoin = .Miter
-	c.scrollbar_color = Scrollbar_Colors{auto = true}
+	c.stroke_linecap    = .Butt
+	c.stroke_linejoin   = .Miter
+	c.scrollbar_color   = Scrollbar_Colors {auto = true}
 	c.column_rule_width = COLUMN_RULE_MEDIUM_PX
 	c.orphans, c.widows = ORPHANS_WIDOWS_INITIAL, ORPHANS_WIDOWS_INITIAL
 	return c
@@ -226,82 +232,83 @@ initial_computed :: proc(s: ^Settings, inh: ^Inherited_Group) -> Computed {
 @(private)
 initial_groups_fill :: proc(c: ^Computed) {
 	for side in Side { c.inset[side] = auto_length }
-	c.max_width = Length{kind = .None}
-	c.max_height = Length{kind = .None}
-	c.flex_shrink = 1
-	c.flex_basis = auto_length
-	c.align_self = .Auto
+
+	c.max_width    = Length {kind = .None}
+	c.max_height   = Length {kind = .None}
+	c.flex_shrink  = 1
+	c.flex_basis   = auto_length
+	c.align_self   = .Auto
 	c.justify_self = .Auto
-	c.row_gap, c.column_gap = Length{kind = .Normal}, Length{kind = .Normal}
-	c.content = Content{kind = .Normal}
+	c.row_gap, c.column_gap = Length {kind = .Normal}, Length {kind = .Normal}
+	c.content = Content {kind = .Normal}
 	c.text_decoration_thickness = auto_length
-	c.column_width = auto_length
-	c.background_position = {Length{kind = .Percent, v = 0}, Length{kind = .Percent, v = 0}}
-	c.transform_origin = {Length{kind = .Percent, v = 50}, Length{kind = .Percent, v = 50}}
-	c.perspective_origin = {Length{kind = .Percent, v = 50}, Length{kind = .Percent, v = 50}}
-	c.object_position = {Length{kind = .Percent, v = 50}, Length{kind = .Percent, v = 50}}
+	c.column_width        = auto_length
+	c.background_position = {Length {kind = .Percent, v = 0}, Length {kind = .Percent, v = 0}}
+	c.transform_origin    = {Length {kind = .Percent, v = 50}, Length {kind = .Percent, v = 50}}
+	c.perspective_origin  = {Length {kind = .Percent, v = 50}, Length {kind = .Percent, v = 50}}
+	c.object_position     = {Length {kind = .Percent, v = 50}, Length {kind = .Percent, v = 50}}
 	c.text_decoration_inset = {px(0), px(0)}
-	c.position_visibility = {.Anchor_Visible}
-	c.transform_box = .View_Box
+	c.position_visibility   = {.Anchor_Visible}
+	c.transform_box         = .View_Box
 	// the list-valued properties keep their initial value as a one-element list, so that a missing list is never an
 	// ambiguous "empty": these are shared, read-only, process-wide constants
-	c.transition_property = INITIAL_TRANSITION_PROPERTY[:]
-	c.transition_duration = ZERO_TIMES[:]
-	c.transition_delay = ZERO_TIMES[:]
-	c.transition_timing = EASE_LIST[:]
-	c.transition_behavior = FALSE_LIST[:]
-	c.animation_name = NONE_NAMES[:]
-	c.animation_duration = AUTO_DURATION[:]
-	c.animation_delay = ZERO_TIMES[:]
-	c.animation_timing = EASE_LIST[:]
-	c.animation_iterations = ONE_LIST[:]
-	c.animation_direction = NORMAL_DIRECTION[:]
-	c.animation_fill_mode = NO_FILL[:]
-	c.animation_play_state = RUNNING[:]
-	c.animation_composition = REPLACE[:]
-	c.animation_timeline = AUTO_TIMELINE[:]
-	c.animation_range_start = NORMAL_RANGE[:]
-	c.animation_range_end = NORMAL_RANGE[:]
-	c.scroll_timeline_name = NONE_NAMES[:]
-	c.scroll_timeline_axis = BLOCK_AXIS[:]
-	c.view_timeline_name = NONE_NAMES[:]
-	c.view_timeline_axis = BLOCK_AXIS[:]
-	c.view_timeline_inset = AUTO_INSETS[:]
-	c.background_images = NO_IMAGES[:]
-	c.background_repeats = REPEATS[:]
-	c.background_positions = ORIGIN_POSITIONS[:]
-	c.background_sizes = AUTO_SIZES[:]
-	c.background_origins = PADDING_BOX[:]
-	c.background_clips = BORDER_BOX[:]
+	c.transition_property    = INITIAL_TRANSITION_PROPERTY[:]
+	c.transition_duration    = ZERO_TIMES[:]
+	c.transition_delay       = ZERO_TIMES[:]
+	c.transition_timing      = EASE_LIST[:]
+	c.transition_behavior    = FALSE_LIST[:]
+	c.animation_name         = NONE_NAMES[:]
+	c.animation_duration     = AUTO_DURATION[:]
+	c.animation_delay        = ZERO_TIMES[:]
+	c.animation_timing       = EASE_LIST[:]
+	c.animation_iterations   = ONE_LIST[:]
+	c.animation_direction    = NORMAL_DIRECTION[:]
+	c.animation_fill_mode    = NO_FILL[:]
+	c.animation_play_state   = RUNNING[:]
+	c.animation_composition  = REPLACE[:]
+	c.animation_timeline     = AUTO_TIMELINE[:]
+	c.animation_range_start  = NORMAL_RANGE[:]
+	c.animation_range_end    = NORMAL_RANGE[:]
+	c.scroll_timeline_name   = NONE_NAMES[:]
+	c.scroll_timeline_axis   = BLOCK_AXIS[:]
+	c.view_timeline_name     = NONE_NAMES[:]
+	c.view_timeline_axis     = BLOCK_AXIS[:]
+	c.view_timeline_inset    = AUTO_INSETS[:]
+	c.background_images      = NO_IMAGES[:]
+	c.background_repeats     = REPEATS[:]
+	c.background_positions   = ORIGIN_POSITIONS[:]
+	c.background_sizes       = AUTO_SIZES[:]
+	c.background_origins     = PADDING_BOX[:]
+	c.background_clips       = BORDER_BOX[:]
 	c.background_attachments = SCROLL[:]
-	c.grid_auto_columns = AUTO_TRACKS[:]
-	c.grid_auto_rows = AUTO_TRACKS[:]
+	c.grid_auto_columns      = AUTO_TRACKS[:]
+	c.grid_auto_rows         = AUTO_TRACKS[:]
 	masks_initial(c)
 }
 
-@(private) INITIAL_TRANSITION_PROPERTY := [1]Transition_Prop{{kind = .All}}
-@(private) ZERO_TIMES := [1]f32{0}
-@(private) AUTO_DURATION := [1]f32{ANIM_DURATION_AUTO}
-@(private) AUTO_TIMELINE := [1]Anim_Timeline{{kind = .Auto}}
-@(private) NORMAL_RANGE := [1]Anim_Range{{}}
-@(private) BLOCK_AXIS := [1]Timeline_Axis{.Block}
-@(private) AUTO_INSETS := [1]View_Inset{AUTO_INSET}
-@(private) EASE_LIST := [1]Easing{EASE}
-@(private) FALSE_LIST := [1]bool{false}
-@(private) NONE_NAMES := [1]string{""}
-@(private) ONE_LIST := [1]f32{1}
-@(private) NORMAL_DIRECTION := [1]Anim_Direction{.Normal}
-@(private) NO_FILL := [1]Fill_Mode{.None}
-@(private) RUNNING := [1]Play_State{.Running}
-@(private) REPLACE := [1]Composition{.Replace}
-@(private) NO_IMAGES := [1]Image{{}}
-@(private) REPEATS := [1][2]Repeat{{.Repeat, .Repeat}}
-@(private) ORIGIN_POSITIONS := [1][2]Length{{{kind = .Percent, v = 0}, {kind = .Percent, v = 0}}}
-@(private) AUTO_SIZES := [1]Bg_Size{{}}
-@(private) PADDING_BOX := [1]Box_Area{.Padding_Box}
-@(private) BORDER_BOX := [1]Box_Area{.Border_Box}
-@(private) SCROLL := [1]Bg_Attachment{.Scroll}
-@(private) AUTO_TRACKS := [1]Grid_Track{{kind = .Breadth, min = {kind = .Auto}, max = {kind = .Auto}}}
+@(private) INITIAL_TRANSITION_PROPERTY := [1]Transition_Prop {{kind = .All}}
+@(private) ZERO_TIMES := [1]f32 {0}
+@(private) AUTO_DURATION := [1]f32 {ANIM_DURATION_AUTO}
+@(private) AUTO_TIMELINE := [1]Anim_Timeline {{kind = .Auto}}
+@(private) NORMAL_RANGE := [1]Anim_Range {{}}
+@(private) BLOCK_AXIS := [1]Timeline_Axis {.Block}
+@(private) AUTO_INSETS := [1]View_Inset {AUTO_INSET}
+@(private) EASE_LIST := [1]Easing {EASE}
+@(private) FALSE_LIST := [1]bool {false}
+@(private) NONE_NAMES := [1]string {""}
+@(private) ONE_LIST := [1]f32 {1}
+@(private) NORMAL_DIRECTION := [1]Anim_Direction {.Normal}
+@(private) NO_FILL := [1]Fill_Mode {.None}
+@(private) RUNNING := [1]Play_State {.Running}
+@(private) REPLACE := [1]Composition {.Replace}
+@(private) NO_IMAGES := [1]Image {{}}
+@(private) REPEATS := [1][2]Repeat {{.Repeat, .Repeat}}
+@(private) ORIGIN_POSITIONS := [1][2]Length {{{kind = .Percent, v = 0}, {kind = .Percent, v = 0}}}
+@(private) AUTO_SIZES := [1]Bg_Size {{}}
+@(private) PADDING_BOX := [1]Box_Area {.Padding_Box}
+@(private) BORDER_BOX := [1]Box_Area {.Border_Box}
+@(private) SCROLL := [1]Bg_Attachment {.Scroll}
+@(private) AUTO_TRACKS := [1]Grid_Track {{kind = .Breadth, min = {kind = .Auto}, max = {kind = .Auto}}}
 
 ////////////////////////////////
 // Applying one longhand
@@ -311,15 +318,15 @@ initial_groups_fill :: proc(c: ^Computed) {
 apply_paint :: proc(cx: ^Cx, vs: []css.Value, dst: ^Svg_Paint) -> bool {
 	if id, ok := ident_raw(vs); ok {
 		switch base.ascii_lower(id) {
-		case "none": dst^ = Svg_Paint{kind = .None}; return true
-		case "currentcolor": dst^ = Svg_Paint{kind = .Current_Color}; return true
+		case "none": dst^ = Svg_Paint {kind = .None}; return true
+		case "currentcolor": dst^ = Svg_Paint {kind = .Current_Color}; return true
 		}
 	}
 	cv, ok := css.parse_color(vs, &cx.cenv)
 	if !ok { return false }
-	if cv.kind == .Current_Color { dst^ = Svg_Paint{kind = .Current_Color}; return true }
+	if cv.kind == .Current_Color { dst^ = Svg_Paint { kind = .Current_Color }; return true }
 	if cv.kind != .Rgba { return false }
-	dst^ = Svg_Paint{kind = .Color, color = cv.rgba}
+	dst^ = Svg_Paint {kind = .Color, color = cv.rgba}
 	return true
 }
 
@@ -349,8 +356,9 @@ parse_svg_length :: proc(cx: ^Cx, vs: []css.Value, flags: Len_Flags) -> (Length,
 parse_dasharray :: proc(cx: ^Cx, vs: []css.Value) -> ([]Length, bool) {
 	items := split_items(vs)
 	if len(items) == 0 { return nil, false }
-	out := collections.array_make(Length, len(items), context.temp_allocator)
+	out        := collections.array_make(Length, len(items), context.temp_allocator)
 	expect_val := true
+
 	for item in items {
 		if item.kind == .Token && item.tok.kind == .Comma {
 			if expect_val { return nil, false }
@@ -362,6 +370,7 @@ parse_dasharray :: proc(cx: ^Cx, vs: []css.Value) -> ([]Length, bool) {
 		collections.array_append(&out, l)
 		expect_val = false
 	}
+
 	if expect_val || out.count == 0 { return nil, false }
 	res := (mem.make_slice(Length, out.count, cx.alloc) or_else nil)
 	copy(res, collections.array_to_slice(&out))
@@ -369,7 +378,7 @@ parse_dasharray :: proc(cx: ^Cx, vs: []css.Value) -> ([]Length, bool) {
 }
 
 @(private)
-ABSOLUTE_SIZES := [8]struct { name: string, factor: f32 }{
+ABSOLUTE_SIZES := [8]struct { name: string, factor: f32 } {
 	{"xx-small", 3.0 / 5}, {"x-small", 3.0 / 4}, {"small", 8.0 / 9}, {"medium", 1}, {"large", 6.0 / 5},
 	{"x-large", 3.0 / 2}, {"xx-large", 2}, {"xxx-large", 3},
 }
@@ -378,13 +387,13 @@ ABSOLUTE_SIZES := [8]struct { name: string, factor: f32 }{
 // monospace default), measured in Edge: not the factors of the table above (small is 13 px, not 14.2). Other defaults
 // use the factors, as Chromium does outside its tables.
 @(private)
-KEYWORD_SIZES_16 := [8]f32{9, 10, 13, 16, 18, 24, 32, 48}
+KEYWORD_SIZES_16 := [8]f32 {9, 10, 13, 16, 18, 24, 32, 48}
 @(private)
-KEYWORD_SIZES_13 := [8]f32{9, 10, 12, 13, 16, 20, 26, 39}
+KEYWORD_SIZES_13 := [8]f32 {9, 10, 12, 13, 16, 20, 26, 39}
 
 @(private)
 keyword_font_size :: proc(s: ^Settings, i: int, mono: bool) -> f32 {
-	medium := mono ? s.monospace_font_size : s.default_font_size
+	medium := mono ?s.monospace_font_size: s.default_font_size
 	if medium == 16 { return KEYWORD_SIZES_16[i] }
 	if medium == 13 { return KEYWORD_SIZES_13[i] }
 	return ABSOLUTE_SIZES[i].factor * medium
@@ -416,25 +425,26 @@ generic_family_adjust :: proc(cx: ^Cx) {
 	if p == nil { return }
 	mono := is_generic_monospace(c.font_family)
 	if mono == is_generic_monospace(p.font_family) { return }
-	cx_own(cx, .Inherited)   // (a family other than the parent's was declared: owned already)
+	cx_own(cx, .Inherited) // (a family other than the parent's was declared: owned already)
 	src := c.font_size_src
 	if src.keyword >= 0 && int(src.keyword) < len(ABSOLUTE_SIZES) {
 		c.font_size = keyword_font_size(s, int(src.keyword), mono)
 	} else if !src.absolute && s.default_font_size > 0 && s.monospace_font_size > 0 {
 		k := s.monospace_font_size / s.default_font_size
-		c.font_size = mono ? c.font_size * k : c.font_size / k
+		c.font_size = mono ?c.font_size * k: c.font_size / k
 	} else {
 		return
 	}
-	c.font_size = max(c.font_size, s.minimum_font_size)
+	c.font_size     = max(c.font_size, s.minimum_font_size)
 	cx.lc.font_size = f64(c.font_size)
-	cx.lc.x_height = f64(c.font_size) * 0.5
-	cx.lc.ch = f64(c.font_size) * 0.5
+	cx.lc.x_height  = f64(c.font_size) * 0.5
+	cx.lc.ch        = f64(c.font_size) * 0.5
 }
 
 @(private)
 parse_font_family :: proc(cx: ^Cx, input: []css.Value) -> ([]string, bool) {
 	out := collections.array_make(string, 0, cx.alloc)
+
 	for part in css.split_commas(css.trim_values(input), context.temp_allocator) {
 		items := css.trim_values(part)
 		if len(items) == 0 { return nil, false }
@@ -442,9 +452,10 @@ parse_font_family :: proc(cx: ^Cx, input: []css.Value) -> ([]string, bool) {
 			collections.array_append(&out, (strings.clone(items[0].tok.text, cx.alloc) or_else ""))
 			continue
 		}
-		sb := strings.builder_make(0, context.temp_allocator)
+		sb      := strings.builder_make(0, context.temp_allocator)
 		generic := false
-		n := 0
+		n       := 0
+
 		for it in items {
 			if css.is_ws_value(it) { continue }
 			if it.kind != .Token || it.tok.kind != .Ident { return nil, false }
@@ -452,13 +463,15 @@ parse_font_family :: proc(cx: ^Cx, input: []css.Value) -> ([]string, bool) {
 			strings.builder_write_string(&sb, it.tok.text)
 			n += 1
 		}
+
 		name := strings.to_string(&sb)
 		switch base.ascii_lower(name) {
 		case "serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui", "ui-sans-serif", "ui-serif", "ui-monospace", "ui-rounded", "emoji", "math", "fangsong":
 			generic = true
 		}
-		collections.array_append(&out, generic ? base.ascii_lower_clone(name, cx.alloc) : (strings.clone(name, cx.alloc) or_else ""))
+		collections.array_append(&out, generic ?base.ascii_lower_clone(name, cx.alloc): (strings.clone(name, cx.alloc) or_else ""))
 	}
+
 	if out.count == 0 { return nil, false }
 	return collections.array_to_slice(&out), true
 }
@@ -468,11 +481,13 @@ parse_shadows :: proc(cx: ^Cx, input: []css.Value, text: bool = false) -> ([]Sha
 	vs := css.trim_values(input)
 	if id, ok := ident_raw(vs); ok && base.ascii_equal_fold(id, "none") { return nil, true }
 	out := collections.array_make(Shadow, 0, cx.alloc)
+
 	for part in css.split_commas(vs, context.temp_allocator) {
-		s := Shadow{color = cx.c.color}
+		s    := Shadow {color = cx.c.color}
 		nums := 0
 		lens: [4]f32
 		colored, lengths_ended := false, false
+
 		for it in split_items(part) {
 			if it.kind == .Token && it.tok.kind == .Ident && base.ascii_equal_fold(it.tok.text, "inset") {
 				if text { return nil, false }
@@ -480,9 +495,9 @@ parse_shadows :: proc(cx: ^Cx, input: []css.Value, text: bool = false) -> ([]Sha
 				if nums > 0 { lengths_ended = true }
 				continue
 			}
-			one := [1]css.Value{it}
-			if l, ok := parse_length(cx, one[:], {.Negative}); ok && l.kind == .Px {
-				if nums >= (text ? 3 : 4) || lengths_ended || (nums == 2 && l.v < 0 && !is_calc_function(it)) { return nil, false }
+			one := [1]css.Value {it}
+			if l, ok := parse_length(cx, one[:], { .Negative }); ok && l.kind == .Px {
+				if nums >= (text ?3: 4) || lengths_ended || (nums == 2 && l.v < 0 && !is_calc_function(it)) { return nil, false }
 				lens[nums] = l.v; nums += 1
 				continue
 			}
@@ -494,10 +509,12 @@ parse_shadows :: proc(cx: ^Cx, input: []css.Value, text: bool = false) -> ([]Sha
 			}
 			return nil, false
 		}
+
 		if nums < 2 { return nil, false }
 		s.x, s.y, s.blur, s.spread = lens[0], lens[1], max(lens[2], 0), lens[3]
 		collections.array_append(&out, s)
 	}
+
 	return collections.array_to_slice(&out), true
 }
 
@@ -515,12 +532,12 @@ apply_prop :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> bool {
 	s := cx.settings
 	switch p {
 	case .Font_Size:
-		parent_fs := cx.parent != nil ? cx.parent.font_size : s.default_font_size
-		parent_src := cx.parent != nil ? cx.parent.font_size_src : Font_Size_Src{keyword = 3}
+		parent_fs  := cx.parent != nil ?cx.parent.font_size: s.default_font_size
+		parent_src := cx.parent != nil ?cx.parent.font_size_src: Font_Size_Src {keyword = 3}
 		size: f32
-		src := Font_Size_Src{keyword = -1, absolute = parent_src.absolute}
+		src := Font_Size_Src {keyword = -1, absolute = parent_src.absolute}
 		if id, ok := ident_raw(vs); ok {
-			lid := base.ascii_lower(id)
+			lid  := base.ascii_lower(id)
 			mono := is_generic_monospace(c.font_family)
 			switch lid {
 			// (relative, as em: no longer a keyword size, as in Chromium)
@@ -528,31 +545,33 @@ apply_prop :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> bool {
 			case "smaller": size = parent_fs / 1.2
 			case:
 				found := false
+
 				for a, i in ABSOLUTE_SIZES {
-					if a.name == lid { src = {keyword = i8(i)}; size = keyword_font_size(s, i, mono); found = true }
+					if a.name == lid { src = { keyword = i8(i) }; size = keyword_font_size(s, i, mono); found = true }
 				}
+
 				if !found { return false }
 			}
 		} else {
 			// em, ex, ch and percentages follow the parent (absolute or not); other units are absolute
 			src.absolute = !font_size_relative(vs) || parent_src.absolute
-			saved := cx.lc
+			saved       := cx.lc
 			cx.lc.font_size = f64(parent_fs)
-			l, ok2 := parse_length(cx, vs, {.Percent})
+			l, ok2         := parse_length(cx, vs, {.Percent})
 			cx.lc = saved
 			if !ok2 { return false }
 			#partial switch l.kind {
 			case .Px: size = l.v
 			case .Percent: size = parent_fs * l.v / 100
-			case .Calc: size = f32(css.eval_calc(l.calc, css.Length_Context{percent_base = f64(parent_fs)}))
+			case .Calc: size = f32(css.eval_calc(l.calc, css.Length_Context {percent_base = f64(parent_fs)}))
 			case: return false
 			}
 		}
-		c.font_size = max(size, s.minimum_font_size)
+		c.font_size     = max(size, s.minimum_font_size)
 		c.font_size_src = src
 		cx.lc.font_size = f64(c.font_size)
-		cx.lc.x_height = f64(c.font_size) * 0.5
-		cx.lc.ch = f64(c.font_size) * 0.5
+		cx.lc.x_height  = f64(c.font_size) * 0.5
+		cx.lc.ch        = f64(c.font_size) * 0.5
 	case .Color_Scheme:
 		v, ok := parse_color_scheme(vs)
 		if !ok { return false }
@@ -594,12 +613,12 @@ apply_prop :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> bool {
 		c.font_family = fam
 	case .Font_Weight:
 		if id, ok := ident_raw(vs); ok {
-			parent_w := cx.parent != nil ? int(cx.parent.font_weight) : 400
+			parent_w := cx.parent != nil ?int(cx.parent.font_weight): 400
 			switch base.ascii_lower(id) {
 			case "normal": c.font_weight = 400
 			case "bold": c.font_weight = 700
-			case "bolder": c.font_weight = parent_w < 350 ? 400 : (parent_w < 550 ? 700 : 900)
-			case "lighter": c.font_weight = parent_w >= 750 ? 700 : (parent_w >= 550 ? 400 : 100)
+			case "bolder": c.font_weight = parent_w < 350 ?400: (parent_w < 550 ?700: 900)
+			case "lighter": c.font_weight = parent_w >= 750 ?700: (parent_w >= 550 ?400: 100)
 			case: return false
 			}
 		} else {
@@ -611,20 +630,20 @@ apply_prop :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> bool {
 	case .Line_Height:
 		if id, ok := ident_raw(vs); ok {
 			if !base.ascii_equal_fold(id, "normal") { return false }
-			c.line_height = Line_Height{kind = .Normal}
+			c.line_height = Line_Height {kind = .Normal}
 			return true
 		}
-		if n, ok := css.parse_number(vs); ok {   // a number, also calc(1.75 / 1.25)
+		if n, ok := css.parse_number(vs); ok { // a number, also calc(1.75 / 1.25)
 			if n < 0 { return false }
-			c.line_height = Line_Height{kind = .Number, v = f32(n)}
+			c.line_height = Line_Height {kind = .Number, v = f32(n)}
 			return true
 		}
 		l, ok := parse_length(cx, vs, {.Percent})
 		if !ok { return false }
 		#partial switch l.kind {
-		case .Px: c.line_height = Line_Height{kind = .Length, v = l.v}
-		case .Percent: c.line_height = Line_Height{kind = .Length, v = c.font_size * l.v / 100}
-		case .Calc: c.line_height = Line_Height{kind = .Length, v = f32(css.eval_calc(l.calc, css.Length_Context{percent_base = f64(c.font_size)}))}
+		case .Px: c.line_height = Line_Height {kind = .Length, v = l.v}
+		case .Percent: c.line_height = Line_Height {kind = .Length, v = c.font_size * l.v / 100}
+		case .Calc: c.line_height = Line_Height {kind = .Length, v = f32(css.eval_calc(l.calc, css.Length_Context {percent_base = f64(c.font_size)}))}
 		case: return false
 		}
 	case .Letter_Spacing, .Word_Spacing:
@@ -643,12 +662,12 @@ apply_prop :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> bool {
 			case "-webkit-right": c.text_align = .Legacy_Right; return true
 			case "justify-all": c.text_align = .Justify; return true
 			case "match-parent": c.text_align = .Start; return true
-			// the UA's th (HTML §15.3.8): centered only when its parent's text-align is the initial value, else that
-			// value inherited (a table with text-align: left has left-aligned header cells)
+				// the UA's th (HTML §15.3.8): centered only when its parent's text-align is the initial value, else that
+				// value inherited (a table with text-align: left has left-aligned header cells)
 			case "-internal-th-center":
-				c.text_align = (cx.parent == nil || cx.parent.text_align == .Start) ? .Center : cx.parent.text_align
+				c.text_align = (cx.parent == nil || cx.parent.text_align == .Start) ? .Center: cx.parent.text_align
 				return true
-			case "legacy-center", "legacy-left", "legacy-right": return false   // (internal names, not CSS keywords)
+			case "legacy-center", "legacy-left", "legacy-right": return false // (internal names, not CSS keywords)
 			}
 		}
 		return set_enum(vs, &c.text_align)
@@ -656,6 +675,7 @@ apply_prop :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> bool {
 		if id, ok := ident_raw(vs); ok && base.ascii_equal_fold(id, "none") { c.text_decoration = {}; return true }
 		set: Decorations
 		items := split_items(vs)
+
 		for it in items {
 			if it.kind != .Token || it.tok.kind != .Ident { return false }
 			switch base.ascii_lower(it.tok.text) {
@@ -671,10 +691,11 @@ apply_prop :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> bool {
 			case "spelling-error", "grammar-error":
 				// (alone: the line of an error is not one of a set)
 				if len(items) != 1 { return false }
-				set = base.ascii_equal_fold(it.tok.text, "spelling-error") ? {.Spelling_Error} : {.Grammar_Error}
+				set = base.ascii_equal_fold(it.tok.text, "spelling-error") ? {.Spelling_Error}: {.Grammar_Error}
 			case: return false
 			}
 		}
+
 		c.text_decoration = set
 	case .Text_Decoration_Color:
 		col, ok := parse_color(cx, vs)
@@ -697,7 +718,7 @@ apply_prop :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> bool {
 	case .Word_Break: return set_enum(vs, &c.word_break)
 	case .Overflow_Wrap: return set_enum(vs, &c.overflow_wrap)
 	case .Tab_Size:
-		if n, ok := number_in(vs, 0, 1e6); ok { c.tab_size, c.tab_spaces = n, true; return true }   // layout multiplies by the advance of a space
+		if n, ok := number_in(vs, 0, 1e6); ok { c.tab_size, c.tab_spaces = n, true; return true } // layout multiplies by the advance of a space
 		l, ok := parse_length(cx, vs, {})
 		if !ok || l.kind != .Px { return false }
 		c.tab_size, c.tab_spaces = l.v, false
@@ -739,8 +760,8 @@ apply_prop :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> bool {
 	case .Float:
 		if id, ok := ident_raw(vs); ok {
 			switch base.ascii_lower(id) {
-			case "inline-start": c.float = c.direction == .Ltr ? .Left : .Right; return true
-			case "inline-end": c.float = c.direction == .Ltr ? .Right : .Left; return true
+			case "inline-start": c.float = c.direction == .Ltr ? .Left: .Right; return true
+			case "inline-end": c.float = c.direction == .Ltr ? .Right: .Left; return true
 			}
 		}
 		return set_enum(vs, &c.float)
@@ -756,7 +777,7 @@ apply_prop :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> bool {
 		c.z_auto, c.z_index = false, i32(clamp(n, -CSS_INT_CLAMP, CSS_INT_CLAMP))
 	case .Box_Sizing: return set_enum(vs, &c.box_sizing)
 	case .Width, .Height, .Min_Width, .Min_Height, .Max_Width, .Max_Height:
-		flags := Len_Flags{.Percent, .Intrinsic, .Anchor_Size}
+		flags := Len_Flags {.Percent, .Intrinsic, .Anchor_Size}
 		#partial switch p {
 		case .Width, .Height: flags += {.Auto}
 		case .Min_Width, .Min_Height: flags += {.Auto}
@@ -794,16 +815,16 @@ apply_prop :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> bool {
 	case .Border_Top_Left_Radius, .Border_Top_Right_Radius, .Border_Bottom_Right_Radius, .Border_Bottom_Left_Radius:
 		items := split_items(vs)
 		if len(items) < 1 || len(items) > 2 { return false }
-		one := [1]css.Value{items[0]}
+		one   := [1]css.Value {items[0]}
 		h, ok := parse_length(cx, one[:], {.Percent})
 		if !ok { return false }
 		v := h
 		if len(items) == 2 {
-			two := [1]css.Value{items[1]}
+			two  := [1]css.Value {items[1]}
 			v, ok = parse_length(cx, two[:], {.Percent})
 			if !ok { return false }
 		}
-		c.radius[Corner(int(p) - int(Prop.Border_Top_Left_Radius))] = Corner_Radius{h, v}
+		c.radius[Corner(int(p) - int(Prop.Border_Top_Left_Radius))] = Corner_Radius {h, v}
 	case .Overflow_X, .Overflow_Y:
 		o: Overflow
 		if id, ok := ident_raw(vs); ok && base.ascii_equal_fold(id, "overlay") { o = .Auto } else if !set_enum(vs, &o) { return false }
@@ -830,23 +851,24 @@ apply_prop :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> bool {
 			case "text-bottom": k = .Text_Bottom
 			case: return false
 			}
-			c.vertical_align = Vertical_Align{kind = k}
+			c.vertical_align = Vertical_Align {kind = k}
 			return true
 		}
 		l, ok := parse_length(cx, vs, {.Percent, .Negative})
 		if !ok { return false }
-		c.vertical_align = Vertical_Align{kind = .Length, amount = l}
+		c.vertical_align = Vertical_Align {kind = .Length, amount = l}
 	case .Aspect_Ratio:
-		items := split_items(vs)
-		ratio := f32(0)
+		items      := split_items(vs)
+		ratio      := f32(0)
 		have, auto := false, false
 		i := 0
+
 		for i < len(items) {
 			it := items[i]
 			if it.kind == .Token && it.tok.kind == .Ident {
 				if !base.ascii_equal_fold(it.tok.text, "auto") || auto { return false }
 				auto = true
-				i += 1
+				i   += 1
 				continue
 			}
 			if it.kind == .Token && it.tok.kind == .Number && it.tok.num > 0 {
@@ -855,7 +877,7 @@ apply_prop :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> bool {
 				if i + 2 < len(items) && items[i + 1].kind == .Token && items[i + 1].tok.kind == .Delim && items[i + 1].tok.text == "/" {
 					if items[i + 2].kind != .Token || items[i + 2].tok.kind != .Number || items[i + 2].tok.num <= 0 { return false }
 					den = f32(items[i + 2].tok.num)
-					i += 2
+					i  += 2
 				}
 				ratio, have = num / den, true
 				i += 1
@@ -863,10 +885,11 @@ apply_prop :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> bool {
 			}
 			return false
 		}
+
 		if !have && len(items) != 1 { return false }
 		// within 1e-6..1e6: a width divided by a subnormal ratio is infinite (and NaN further on)
 		if have { ratio = clamp(ratio, 1e-6, 1e6) }
-		c.aspect_ratio = ratio
+		c.aspect_ratio      = ratio
 		c.aspect_ratio_auto = auto && have
 	case .Object_Fit: return set_enum(vs, &c.object_fit)
 	case .Image_Rendering:
@@ -887,7 +910,7 @@ apply_prop :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> bool {
 		if !ok { return false }
 		if p == .Flex_Grow { c.flex_grow = n } else { c.flex_shrink = n }
 	case .Flex_Basis:
-		if id, ok := ident_raw(vs); ok && base.ascii_equal_fold(id, "content") { c.flex_basis = Length{kind = .Max_Content}; return true }
+		if id, ok := ident_raw(vs); ok && base.ascii_equal_fold(id, "content") { c.flex_basis = Length { kind = .Max_Content }; return true }
 		l, ok := parse_length(cx, vs, {.Auto, .Percent, .Intrinsic})
 		if !ok { return false }
 		c.flex_basis = l
@@ -902,9 +925,9 @@ apply_prop :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> bool {
 			case: if !set_enum(vs, &a) { return false }
 			}
 		} else {
-			items := split_items(vs)   // `first baseline`, `safe center`
+			items := split_items(vs) // `first baseline`, `safe center`
 			if len(items) != 2 || items[1].kind != .Token { return false }
-			one := [1]css.Value{items[1]}
+			one := [1]css.Value {items[1]}
 			if !set_enum(one[:], &a) { return false }
 		}
 		#partial switch p {
@@ -927,44 +950,52 @@ apply_prop :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> bool {
 		c.background_color = col
 	case .Background_Image:
 		parts := css.split_commas(css.trim_values(vs), context.temp_allocator)
-		list := (mem.make_slice(Image, len(parts), cx.alloc) or_else nil)
+		list  := (mem.make_slice(Image, len(parts), cx.alloc) or_else nil)
+
 		for part, i in parts {
 			img, ok := parse_image(cx, part)
 			if !ok { return false }
 			list[i] = img
 		}
+
 		c.background_images = list
-		c.background_image = list[0]
+		c.background_image  = list[0]
 	case .Background_Repeat:
 		parts := css.split_commas(css.trim_values(vs), context.temp_allocator)
-		list := (mem.make_slice([2]Repeat, len(parts), cx.alloc) or_else nil)
+		list  := (mem.make_slice([2]Repeat, len(parts), cx.alloc) or_else nil)
+
 		for part, i in parts {
 			r, ok := parse_bg_repeat(part)
 			if !ok { return false }
 			list[i] = r
 		}
+
 		c.background_repeats = list
-		c.background_repeat = list[0]
+		c.background_repeat  = list[0]
 	case .Background_Position:
 		parts := css.split_commas(css.trim_values(vs), context.temp_allocator)
-		list := (mem.make_slice([2]Length, len(parts), cx.alloc) or_else nil)
+		list  := (mem.make_slice([2]Length, len(parts), cx.alloc) or_else nil)
+
 		for part, i in parts {
 			pos, ok := parse_position(cx, part)
 			if !ok { return false }
 			list[i] = pos
 		}
+
 		c.background_positions = list
-		c.background_position = list[0]
+		c.background_position  = list[0]
 	case .Background_Size:
 		parts := css.split_commas(css.trim_values(vs), context.temp_allocator)
-		list := (mem.make_slice(Bg_Size, len(parts), cx.alloc) or_else nil)
+		list  := (mem.make_slice(Bg_Size, len(parts), cx.alloc) or_else nil)
+
 		for part, i in parts {
 			sz, ok := parse_bg_size(cx, part)
 			if !ok { return false }
 			list[i] = sz
 		}
+
 		c.background_sizes = list
-		c.background_size = list[0]
+		c.background_size  = list[0]
 	case .Box_Shadow:
 		sh, ok := parse_shadows(cx, vs)
 		if !ok { return false }
@@ -972,10 +1003,10 @@ apply_prop :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> bool {
 	case .List_Style_Type:
 		st, ok := parse_list_marker_style(cx, vs)
 		if !ok { return false }
-		c.list_style = st
+		c.list_style      = st
 		c.list_style_type = legacy_list_style(st.style)
 	case .List_Style_Position: return set_enum(vs, &c.list_style_position)
-	case .Cursor: return parse_cursor(cx, vs, c)   // cursor.odin
+	case .Cursor: return parse_cursor(cx, vs, c) // cursor.odin
 	case .Pointer_Events:
 		id, ok := ident_raw(vs)
 		if !ok { return false }
@@ -1025,24 +1056,24 @@ apply_prop :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> bool {
 		}
 		c.border_spacing = {a.v, b.v}
 	case .Font_Feature_Settings, .Font_Variation_Settings, .Font_Kerning, .Font_Variant_Ligatures, .Font_Variant_Numeric,
-	     .Font_Variant_East_Asian, .Font_Variant_Position, .Font_Optical_Sizing, .Text_Rendering, .Unicode_Bidi:
+		.Font_Variant_East_Asian, .Font_Variant_Position, .Font_Optical_Sizing, .Text_Rendering, .Unicode_Bidi:
 		return apply_font_feature_prop(cx, p, vs)
 	case .Font_Stretch, .Font_Variant_Caps, .Text_Decoration_Style, .Text_Decoration_Thickness, .Text_Underline_Offset,
-	     .White_Space_Collapse, .Text_Wrap_Mode, .Text_Wrap_Style, .Hyphens,
-	     .Background_Origin, .Background_Clip, .Background_Attachment,
-	     .Transform, .Transform_Origin, .Transform_Box, .Transform_Style, .Translate, .Rotate, .Scale, .Perspective,
-	     .Perspective_Origin, .Backface_Visibility,
-	     .Transition_Property, .Transition_Duration, .Transition_Timing_Function, .Transition_Delay, .Transition_Behavior,
-	     .Animation_Name, .Animation_Duration, .Animation_Timing_Function, .Animation_Delay, .Animation_Iteration_Count,
-	     .Animation_Direction, .Animation_Fill_Mode, .Animation_Play_State, .Animation_Composition,
-	     .Counter_Reset, .Counter_Increment, .Counter_Set, .Quotes,
-	     .Object_Position, .Filter, .Backdrop_Filter, .Clip_Path, .Clip, .Isolation, .Mix_Blend_Mode,
-	     .Will_Change, .Contain, .Content_Visibility, .Scroll_Behavior, .Overflow_Anchor, .Overscroll_Behavior_X, .Overscroll_Behavior_Y, .Touch_Action,
-	     .Caret_Color, .Accent_Color, .Appearance, .Resize, .Table_Layout, .Column_Count, .Column_Width,
-	     .Column_Span, .Column_Fill, .Column_Rule_Width, .Column_Rule_Style, .Column_Rule_Color, .Break_Before, .Break_After,
-	     .Break_Inside, .Orphans, .Widows, .Writing_Mode, .Text_Orientation, .Text_Combine_Upright,
-	     .Grid_Template_Columns, .Grid_Template_Rows, .Grid_Template_Areas, .Grid_Auto_Columns, .Grid_Auto_Rows,
-	     .Grid_Auto_Flow, .Grid_Row_Start, .Grid_Row_End, .Grid_Column_Start, .Grid_Column_End, .Justify_Items, .Justify_Self:
+		.White_Space_Collapse, .Text_Wrap_Mode, .Text_Wrap_Style, .Hyphens,
+		.Background_Origin, .Background_Clip, .Background_Attachment,
+		.Transform, .Transform_Origin, .Transform_Box, .Transform_Style, .Translate, .Rotate, .Scale, .Perspective,
+		.Perspective_Origin, .Backface_Visibility,
+		.Transition_Property, .Transition_Duration, .Transition_Timing_Function, .Transition_Delay, .Transition_Behavior,
+		.Animation_Name, .Animation_Duration, .Animation_Timing_Function, .Animation_Delay, .Animation_Iteration_Count,
+		.Animation_Direction, .Animation_Fill_Mode, .Animation_Play_State, .Animation_Composition,
+		.Counter_Reset, .Counter_Increment, .Counter_Set, .Quotes,
+		.Object_Position, .Filter, .Backdrop_Filter, .Clip_Path, .Clip, .Isolation, .Mix_Blend_Mode,
+		.Will_Change, .Contain, .Content_Visibility, .Scroll_Behavior, .Overflow_Anchor, .Overscroll_Behavior_X, .Overscroll_Behavior_Y, .Touch_Action,
+		.Caret_Color, .Accent_Color, .Appearance, .Resize, .Table_Layout, .Column_Count, .Column_Width,
+		.Column_Span, .Column_Fill, .Column_Rule_Width, .Column_Rule_Style, .Column_Rule_Color, .Break_Before, .Break_After,
+		.Break_Inside, .Orphans, .Widows, .Writing_Mode, .Text_Orientation, .Text_Combine_Upright,
+		.Grid_Template_Columns, .Grid_Template_Rows, .Grid_Template_Areas, .Grid_Auto_Columns, .Grid_Auto_Rows,
+		.Grid_Auto_Flow, .Grid_Row_Start, .Grid_Row_End, .Grid_Column_Start, .Grid_Column_End, .Justify_Items, .Justify_Self:
 		return apply_prop_more(cx, p, vs)
 	case .Animation_Timeline, .Animation_Range_Start, .Animation_Range_End, .Scroll_Timeline_Name, .Scroll_Timeline_Axis, .View_Timeline_Name, .View_Timeline_Axis, .View_Timeline_Inset, .Timeline_Scope:
 		return apply_timeline_prop(cx, p, vs)
@@ -1051,7 +1082,7 @@ apply_prop :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> bool {
 	case .Mask_Image, .Mask_Mode, .Mask_Repeat, .Mask_Position, .Mask_Size, .Mask_Origin, .Mask_Clip, .Mask_Composite, .Text_Fill_Color:
 		return apply_mask_prop(cx, p, vs)
 	case .Text_Underline_Position, .Text_Decoration_Skip_Ink, .Text_Decoration_Skip_Spaces, .Text_Decoration_Inset, .Text_Emphasis_Style, .Text_Emphasis_Color,
-	     .Text_Emphasis_Position, .Text_Emphasis_Skip, .Text_Stroke_Width, .Text_Stroke_Color:
+		.Text_Emphasis_Position, .Text_Emphasis_Skip, .Text_Stroke_Width, .Text_Stroke_Color:
 		return apply_text_decor_prop(cx, p, vs)
 	case .Anchor_Name, .Anchor_Scope, .Position_Anchor, .Position_Area, .Position_Try_Fallbacks, .Position_Try_Order, .Position_Visibility:
 		return apply_anchor_prop(cx, p, vs)
@@ -1070,6 +1101,6 @@ parse_line_width :: proc(cx: ^Cx, vs: []css.Value) -> (f32, bool) {
 	}
 	l, ok := parse_length(cx, vs, {})
 	if !ok || l.kind != .Px { return 0, false }
-	if l.v > 0 && l.v < 1 { return 1, true }   // like other engines: a visible border is at least one pixel
+	if l.v > 0 && l.v < 1 { return 1, true } // like other engines: a visible border is at least one pixel
 	return math.floor(l.v), true
 }

@@ -10,23 +10,23 @@ config :: #import "trame:config"
 // browser.search.*, browser.tabs.*).
 
 Interaction_Settings :: struct {
-	sel_bg, sel_fg, sel_inactive_bg: string,   // "" = the system's colors (owned)
-	word_eats_space:      bool,
-	drag_threshold_px:    f32,
-	autoscroll_speed:     f32,
-	autoscroll_max:       f32,
-	find_bg, find_active_bg: string,           // owned
-	find_case_sensitive:  bool,
-	find_max_matches:     int,
-	ctx_shift_forces:     bool,
-	zoom_min, zoom_max:   f32,
-	zoom_levels:          collections.Array(f32),
-	search_engine:        string,              // the default engine's id (search_engines.odin); owned
-	closed_tabs_max:      int,
-	source_colors:        bool,
+	sel_bg, sel_fg, sel_inactive_bg: string, // "" = the system's colors (owned)
+	word_eats_space:   bool,
+	drag_threshold_px: f32,
+	autoscroll_speed:  f32,
+	autoscroll_max:    f32,
+	find_bg, find_active_bg: string, // owned
+	find_case_sensitive:     bool,
+	find_max_matches:        int,
+	ctx_shift_forces:        bool,
+	zoom_min, zoom_max:      f32,
+	zoom_levels:     collections.Array(f32),
+	search_engine:   string, // the default engine's id (search_engines.odin); owned
+	closed_tabs_max: int,
+	source_colors:   bool,
 }
 
-INTERACTION_PREFS := [18]config.Def{
+INTERACTION_PREFS := [18]config.Def {
 	{name = "browser.selection.background", kind = .String, default = {s = ""},
 		description = "Background of selected text when the page has no ::selection style: a #rrggbb or #rrggbbaa color, empty for the system's highlight color (Windows: the accent color)."},
 	{name = "browser.selection.foreground", kind = .String, default = {s = ""},
@@ -68,38 +68,44 @@ INTERACTION_PREFS := [18]config.Def{
 register_interaction_prefs :: proc(p: ^config.Prefs) { config.register(p, INTERACTION_PREFS[:]) }
 
 interaction_settings_from_prefs :: proc(p: ^config.Prefs) -> Interaction_Settings {
-	s := Interaction_Settings{
+	s := Interaction_Settings {
 		sel_bg = (strings.clone(config.string_of(p, "browser.selection.background"), context.allocator) or_else ""),
 		sel_fg = (strings.clone(config.string_of(p, "browser.selection.foreground"), context.allocator) or_else ""),
-		sel_inactive_bg = (strings.clone(config.string_of(p, "browser.selection.inactive_background"), context.allocator) or_else ""),
-		word_eats_space = config.bool_of(p, "browser.selection.word_eats_space"),
+		sel_inactive_bg   = (strings.clone(config.string_of(p, "browser.selection.inactive_background"), context.allocator) or_else ""),
+		word_eats_space   = config.bool_of(p, "browser.selection.word_eats_space"),
 		drag_threshold_px = f32(config.float_of(p, "browser.selection.drag_threshold_px")),
-		autoscroll_speed = f32(config.float_of(p, "browser.selection.autoscroll_speed")),
-		autoscroll_max = f32(config.float_of(p, "browser.selection.autoscroll_max_px_s")),
-		find_bg = (strings.clone(config.string_of(p, "browser.find.highlight"), context.allocator) or_else ""),
+		autoscroll_speed  = f32(config.float_of(p, "browser.selection.autoscroll_speed")),
+		autoscroll_max    = f32(config.float_of(p, "browser.selection.autoscroll_max_px_s")),
+		find_bg        = (strings.clone(config.string_of(p, "browser.find.highlight"), context.allocator) or_else ""),
 		find_active_bg = (strings.clone(config.string_of(p, "browser.find.active_highlight"), context.allocator) or_else ""),
 		find_case_sensitive = config.bool_of(p, "browser.find.case_sensitive"),
-		find_max_matches = int(config.int_of(p, "browser.find.max_matches")),
-		ctx_shift_forces = config.bool_of(p, "browser.contextmenu.shift_forces_native"),
-		zoom_min = f32(config.float_of(p, "browser.zoom.min_percent")) / 100,
-		zoom_max = f32(config.float_of(p, "browser.zoom.max_percent")) / 100,
-		search_engine = (strings.clone(config.string_of(p, "browser.search.engine"), context.allocator) or_else ""),
+		find_max_matches    = int(config.int_of(p, "browser.find.max_matches")),
+		ctx_shift_forces    = config.bool_of(p, "browser.contextmenu.shift_forces_native"),
+		zoom_min        = f32(config.float_of(p, "browser.zoom.min_percent")) / 100,
+		zoom_max        = f32(config.float_of(p, "browser.zoom.max_percent")) / 100,
+		search_engine   = (strings.clone(config.string_of(p, "browser.search.engine"), context.allocator) or_else ""),
 		closed_tabs_max = int(config.int_of(p, "browser.tabs.closed_max")),
-		source_colors = config.bool_of(p, "browser.view_source.colors"),
+		source_colors   = config.bool_of(p, "browser.view_source.colors"),
 	}
 	rest := config.string_of(p, "browser.zoom.levels")
+
 	for part in strings.split_iterator(&rest, ",") {
 		v := parse_percent(strings.trim_space(part))
 		if v > 0 { collections.append(&s.zoom_levels, clamp(v / 100, s.zoom_min, s.zoom_max)) }
 	}
+
 	if s.zoom_levels.count == 0 { collections.append(&s.zoom_levels, 1) }
+
 	// sorted, without duplicates
-	for i in 1 ..< s.zoom_levels.count {
+	for i in 1..<s.zoom_levels.count {
 		x := s.zoom_levels.data[i]
 		j := i - 1
+
 		for j >= 0 && s.zoom_levels.data[j] > x { s.zoom_levels.data[j + 1] = s.zoom_levels.data[j]; j -= 1 }
+
 		s.zoom_levels.data[j + 1] = x
 	}
+
 	return s
 }
 
@@ -115,8 +121,9 @@ interaction_settings_destroy :: proc(s: ^Interaction_Settings) {
 parse_percent :: proc(s: string) -> f32 {
 	v: f32
 	frac: f32 = 0
-	seen := false
-	for c in transmute([]u8)s {
+	seen     := false
+
+	for c in transmute([]u8) s {
 		switch {
 		case c >= '0' && c <= '9':
 			seen = true
@@ -126,5 +133,6 @@ parse_percent :: proc(s: string) -> f32 {
 		case: return 0
 		}
 	}
-	return seen ? v : 0
+
+	return seen ?v: 0
 }

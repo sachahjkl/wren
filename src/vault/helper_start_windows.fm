@@ -13,7 +13,7 @@ win :: #import "std:sys/windows"
 // terminal titled "wren-vault" opened beside the Vault's dialogs). Its stderr goes to NUL, as os.process_start's would.
 @(private)
 helper_start :: proc(path: string, stdin, stdout: os.File) -> (p: os.Process, err: os.Error) {
-	nul_wide := [4]u16{'N', 'U', 'L', 0}
+	nul_wide        := [4]u16 {'N', 'U', 'L', 0}
 	null_h, null_ok := win.file_open(win.LPCWSTR(&nul_wide[0]), win.GENERIC_WRITE, win.FILE_SHARE_READ | win.FILE_SHARE_WRITE, win.OPEN_EXISTING, win.FILE_ATTRIBUTE_NORMAL)
 	if null_ok { _ = win.handle_set_inheritable(null_h, true) }
 	defer if null_ok { _ = win.file_close(null_h) }
@@ -32,16 +32,16 @@ helper_start :: proc(path: string, stdin, stdout: os.File) -> (p: os.Process, er
 	defer if out_own { _ = win.file_close(out_h) }
 
 	program := (strings.replace_all(path, "/", `\`, context.temp_allocator) or_else path)
-	line := (strings.concatenate([]string{`"`, program, `"`}, context.temp_allocator) or_else "")
+	line    := (strings.concatenate([]string {`"`, program, `"`}, context.temp_allocator) or_else "")
 	command := tkbase.utf8_to_wstring(line)
 	if command == nil { return {}, .IO_Error }
 
-	si := win.Startup_Info_W{
+	si := win.Startup_Info_W {
 		cb         = u32(size_of(win.Startup_Info_W)),
 		flags      = win.STARTF_USESTDHANDLES,
 		std_input  = in_h,
 		std_output = out_h,
-		std_error  = null_ok ? null_h : nil,
+		std_error  = null_ok ?null_h: nil,
 	}
 	pi: win.Process_Information
 	if !win.process_create(nil, command, true,

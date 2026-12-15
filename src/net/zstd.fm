@@ -38,15 +38,15 @@ Zstd_Bounded_Allocator :: struct {
 @(private = "file")
 zstd_bounded_proc :: proc(
 	allocator_data: rawptr,
-	mode:           memory.Allocator_Mode,
-	size:           int,
-	alignment:      int,
-	old_memory:     rawptr,
-	old_size:       int,
+	mode: memory.Allocator_Mode,
+	size: int,
+	alignment: int,
+	old_memory: rawptr,
+	old_size: int,
 	loc := #caller_location,
 ) -> (data: []u8, err: memory.Allocator_Error) {
-	b := (^Zstd_Bounded_Allocator)(allocator_data)
-	cb := transmute(memory.Allocator_Proc)b.backing.procedure
+	b  := (^Zstd_Bounded_Allocator)(allocator_data)
+	cb := transmute(memory.Allocator_Proc) b.backing.procedure
 	switch mode {
 	case .Allocate, .Allocate_Non_Zeroed:
 		if size > b.limit || b.live > b.limit - size {
@@ -87,14 +87,15 @@ ensure_accept_encoding :: proc(headers: string, allocator: Allocator = context.t
 	if trimmed == "" {
 		return strings.clone("Accept-Encoding: " + DEFAULT_ACCEPT_ENCODING, allocator) or_else ""
 	}
-	return strings.concatenate([]string{trimmed, "\r\nAccept-Encoding: ", DEFAULT_ACCEPT_ENCODING}, allocator) or_else ""
+	return strings.concatenate([]string {trimmed, "\r\nAccept-Encoding: ", DEFAULT_ACCEPT_ENCODING}, allocator) or_else ""
 }
 
 // True when `header_block` has a single `Content-Encoding` header whose trimmed value is `zstd` (ASCII case-insensitive).
 // Multiple codings or unknown values return false so they pass through untouched, matching `native/net/src/decode.rs`.
 content_encoding_is_zstd :: proc(header_block: string) -> bool {
 	found := false
-	rest := header_block
+	rest  := header_block
+
 	for len(rest) > 0 {
 		line := rest
 		if nl := strings.index_byte(rest, '\n'); nl >= 0 {
@@ -103,7 +104,7 @@ content_encoding_is_zstd :: proc(header_block: string) -> bool {
 		} else {
 			rest = ""
 		}
-		line = strings.trim_right(line, "\r")
+		line   = strings.trim_right(line, "\r")
 		colon := strings.index_byte(line, ':')
 		if colon <= 0 { continue }
 		name := strings.trim_space(line[:colon])
@@ -112,20 +113,22 @@ content_encoding_is_zstd :: proc(header_block: string) -> bool {
 		if found || !base.ascii_equal_fold(val, "zstd") { return false }
 		found = true
 	}
+
 	return found
 }
 
 // Returns a copy of `header_block` without `Content-Encoding` and `Content-Length` headers, matching what WinHTTP and
 // `native/net` deliver after transparent body decompression.
 strip_content_encoding_headers :: proc(header_block: string, allocator: Allocator = context.temp_allocator) -> string {
-	sb := strings.builder_make(len(header_block), allocator)
+	sb   := strings.builder_make(len(header_block), allocator)
 	rest := header_block
+
 	for len(rest) > 0 {
-		line := rest
+		line   := rest
 		has_nl := false
 		if nl := strings.index_byte(rest, '\n'); nl >= 0 {
-			line = rest[:nl]
-			rest = rest[nl + 1:]
+			line   = rest[:nl]
+			rest   = rest[nl + 1:]
 			has_nl = true
 		} else {
 			rest = ""
@@ -140,6 +143,7 @@ strip_content_encoding_headers :: proc(header_block: string, allocator: Allocato
 		strings.builder_write_string(&sb, line)
 		if has_nl { strings.builder_write_byte(&sb, '\n') }
 	}
+
 	return strings.to_string(&sb)
 }
 
@@ -156,11 +160,11 @@ decode_zstd_body :: proc(raw: []u8, max_bytes: int, allocator: Allocator = conte
 			alloc_limit = max_bytes * 3 + ZSTD_DECODE_SCRATCH_BYTES
 		}
 	}
-	bounded := Zstd_Bounded_Allocator{
+	bounded := Zstd_Bounded_Allocator {
 		backing = allocator,
 		limit   = alloc_limit,
 	}
-	bounded_alloc := Allocator{
+	bounded_alloc := Allocator {
 		procedure = rawptr(zstd_bounded_proc),
 		data      = &bounded,
 	}
@@ -181,6 +185,7 @@ decode_zstd_body :: proc(raw: []u8, max_bytes: int, allocator: Allocator = conte
 @(private = "file")
 header_block_has_name :: proc(header_block, target: string) -> bool {
 	rest := header_block
+
 	for len(rest) > 0 {
 		line := rest
 		if nl := strings.index_byte(rest, '\n'); nl >= 0 {
@@ -189,10 +194,11 @@ header_block_has_name :: proc(header_block, target: string) -> bool {
 		} else {
 			rest = ""
 		}
-		line = strings.trim_right(line, "\r")
+		line   = strings.trim_right(line, "\r")
 		colon := strings.index_byte(line, ':')
 		if colon <= 0 { continue }
 		if base.ascii_equal_fold(strings.trim_space(line[:colon]), target) { return true }
 	}
+
 	return false
 }

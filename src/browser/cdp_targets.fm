@@ -38,12 +38,14 @@ cdp_list_json :: proc(app: ^App) -> string {
 	b := strings.builder_make(0, context.temp_allocator)
 	strings.builder_write_byte(&b, '[')
 	first := true
+
 	for t in tabs_all(app) {
-		if t.view != nil { continue }   // only top-level tabs are targets
+		if t.view != nil { continue } // only top-level tabs are targets
 		if !first { strings.builder_write_byte(&b, ',') }
 		first = false
 		cdp_target_entry(&b, app, t)
 	}
+
 	strings.builder_write_byte(&b, ']')
 	return strings.to_string(&b)
 }
@@ -87,8 +89,8 @@ cdp_attach :: proc(app: ^App, cl: ^Cdp_Client, id_text: string, params: json_obj
 @(private)
 cdp_target_info :: proc(app: ^App, cl: ^Cdp_Client, id_text: string, params: json_obj) {
 	target, _ := remote.param_string(params, "targetId")
-	n, _ := strconv.parse_u64(target)
-	t := tab_by_id(app, n)
+	n, _      := strconv.parse_u64(target)
+	t         := tab_by_id(app, n)
 	if t == nil { t = current_tab(app) }
 	if t == nil { cdp_send_error(cl, id_text, -32000, "no target", false); return }
 	cdp_send_result(cl, id_text, fmt.temp(`{{"targetInfo":{}}}`, cdp_target_info_object(t)))
@@ -105,12 +107,14 @@ cdp_targets_result :: proc(app: ^App, wren_result: json_obj) -> string {
 	b := strings.builder_make(0, context.temp_allocator)
 	strings.builder_write_string(&b, `{"targetInfos":[`)
 	first := true
+
 	for t in tabs_all(app) {
 		if t.view != nil { continue }
 		if !first { strings.builder_write_byte(&b, ',') }
 		first = false
 		strings.builder_write_string(&b, cdp_target_info_object(t))
 	}
+
 	strings.builder_write_string(&b, "]}")
 	return strings.to_string(&b)
 }
@@ -121,7 +125,7 @@ cdp_targets_result :: proc(app: ^App, wren_result: json_obj) -> string {
 // Called for each CDP / BiDi subscriber when a Wren event fires (remote_shell.odin remote_event). `name` is the Wren
 // event name, `params` its JSON.
 cdp_on_wren_event :: proc(conn: u64, name, params_json: string) {
-	c := &the_cdp
+	c  := &the_cdp
 	cl := (collections.get(&c.clients, conn & ~CDP_CONN_TAG) or_else {})
 	if cl == nil || !cl.upgraded { return }
 	params: json_obj
@@ -140,7 +144,7 @@ cdp_on_wren_event :: proc(conn: u64, name, params_json: string) {
 	case "Runtime.consoleAPICalled":
 		kind, _ := remote.param_string(params, "type")
 		text, _ := remote.param_string(params, "text")
-		cdp_emit(cl, "Runtime.consoleAPICalled", fmt.temp(`{{"type":{},"args":[{{"type":"string","value":{}}}],"executionContextId":1,"timestamp":0}}`, base.json_quote(kind == "" ? "log" : kind), base.json_quote(text)))
+		cdp_emit(cl, "Runtime.consoleAPICalled", fmt.temp(`{{"type":{},"args":[{{"type":"string","value":{}}}],"executionContextId":1,"timestamp":0}}`, base.json_quote(kind == "" ?"log": kind), base.json_quote(text)))
 	}
 }
 
@@ -148,7 +152,7 @@ cdp_on_wren_event :: proc(conn: u64, name, params_json: string) {
 @(private)
 cdp_emit :: proc(cl: ^Cdp_Client, method, params: string) {
 	b := strings.builder_make(0, context.temp_allocator)
-	fmt.write(&b, `{{"method":{},"params":{}}}`, base.json_quote(method), params == "" ? "{}" : params)
+	fmt.write(&b, `{{"method":{},"params":{}}}`, base.json_quote(method), params == "" ?"{}": params)
 	cdp_frame_text(cl, strings.to_string(&b))
 }
 
@@ -157,13 +161,13 @@ cdp_emit :: proc(cl: ^Cdp_Client, method, params: string) {
 
 @(private)
 cdp_write_active_port :: proc(app: ^App) {
-	path := (strings.concatenate([]string{app.profile_dir, "/DevToolsActivePort"}, context.temp_allocator) or_else "")
+	path := (strings.concatenate([]string {app.profile_dir, "/DevToolsActivePort"}, context.temp_allocator) or_else "")
 	body := fmt.temp("{}\n/devtools/browser\n", the_cdp.port)
-	host.profile_write(&app.writer, path, body)   // (a failure is told in the log and a toast, and tried again)
+	host.profile_write(&app.writer, path, body) // (a failure is told in the log and a toast, and tried again)
 }
 
 @(private)
 cdp_remove_active_port :: proc(app: ^App) {
-	path := (strings.concatenate([]string{app.profile_dir, "/DevToolsActivePort"}, context.temp_allocator) or_else "")
+	path := (strings.concatenate([]string {app.profile_dir, "/DevToolsActivePort"}, context.temp_allocator) or_else "")
 	host.profile_remove(&app.writer, path)
 }

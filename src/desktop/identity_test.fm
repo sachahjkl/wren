@@ -13,7 +13,7 @@ fmt :: #import "std:format"
 // The entry an installed Wren has on users' machines: the same text, so that it is still recognised and removed.
 @(test)
 desktop_entry_is_wrens :: proc(t: ^testing.T) {
-	o := tk.Integration_Options{identity = identity("Wren", "Web browser", dev = false, allocator = context.temp_allocator), exe = "/home/u/bin/wren", register_browser = true, file_types = {".html", ".htm", "svg", ".webp"}}
+	o := tk.Integration_Options {identity = identity("Wren", "Web browser", dev = false, allocator = context.temp_allocator), exe = "/home/u/bin/wren", register_browser = true, file_types = {".html", ".htm", "svg", ".webp"}}
 	want := `[Desktop Entry]
 Type=Application
 Version=1.0
@@ -49,12 +49,13 @@ Exec=/home/u/bin/wren --private
 @(test)
 identity_of_each_channel :: proc(t: ^testing.T) {
 	release := identity("Wren", "", dev = false, allocator = context.temp_allocator)
-	dev := identity("Wren", "", dev = true, allocator = context.temp_allocator)
+	dev     := identity("Wren", "", dev = true, allocator = context.temp_allocator)
 	testing.expect_value(t, release.name, "Wren")
 	testing.expect_value(t, release.key, "Wren")
 	testing.expect_value(t, release.aumid, "FromentSoftware.Wren")
+
 	// the marks installed copies carry: both channels keep them
-	for id in ([]tk.Identity{release, dev}) {
+	for id in ([]tk.Identity { release, dev }) {
 		testing.expect_value(t, id.vendor, "Froment Software")
 		testing.expect_value(t, id.vendor_key, VENDOR_KEY)
 		testing.expect_value(t, id.entry_marker, "X-Wren-Integration")
@@ -62,14 +63,16 @@ identity_of_each_channel :: proc(t: ^testing.T) {
 		testing.expect_value(t, id.manifest_name, "wren_install.txt")
 		testing.expect_value(t, id.env_prefix, "WREN_DESKTOP_")
 	}
+
 	testing.expect_value(t, (strings.join(release.url_schemes, " ", context.temp_allocator) or_else ""), (strings.join(link_scheme_names(LINK_PREFIX), " ", context.temp_allocator) or_else ""))
 	testing.expect_value(t, dev.name, "Wren Dev")
 	testing.expect_value(t, dev.key, "WrenDev")
 	testing.expect_value(t, dev.slug, "wren-dev")
 	testing.expect_value(t, (strings.join(dev.url_schemes, " ", context.temp_allocator) or_else ""), (strings.join(link_scheme_names(DEV_LINK_PREFIX), " ", context.temp_allocator) or_else ""))
+
 	// both pass the toolkit's checks: install goes as far as the executable, which does not exist (nothing is written)
-	for id in ([]tk.Identity{release, dev}) {
-		o := tk.Integration_Options{identity = id, exe = "/no/such/wren"}
+	for id in ([]tk.Identity { release, dev }) {
+		o := tk.Integration_Options {identity = id, exe = "/no/such/wren"}
 		testing.expectf(t, tk.install(&o).error == .No_Executable, "{} is a valid identity", id.name)
 	}
 }
@@ -80,23 +83,28 @@ nixos_libraries_follow_the_flake :: proc(t: ^testing.T) {
 	data, err := os.read_entire_file("flake.nix", context.temp_allocator)
 	if err != .None { data, err = os.read_entire_file("../../flake.nix", context.temp_allocator) }
 	if !testing.expect(t, err == .None, "flake.nix is readable") { return }
-	text := string(data)
+	text  := string(data)
 	start := strings.index_string(text, "runtimeLibs = with pkgs; [")
 	if !testing.expect(t, start >= 0, "flake.nix has runtimeLibs") { return }
-	body := text[start + len("runtimeLibs = with pkgs; ["):]
-	body = body[:strings.index_byte(body, ']')]
+	body  := text[start + len("runtimeLibs = with pkgs; ["):]
+	body   = body[:strings.index_byte(body, ']')]
 	flake := collections.array_make(string, 0, context.temp_allocator)
+
 	for line in (strings.split_lines(body, context.temp_allocator) or_else nil) {
 		name := strings.trim_space(line)
 		if name != "" && name[0] != '#' { collections.append(&flake, name) }
 	}
-	ours := NIXOS_LIBRARIES[2:]   // (glibc and libgcc_s: the package has them from stdenv)
+
+	ours := NIXOS_LIBRARIES[2:] // (glibc and libgcc_s: the package has them from stdenv)
 	testing.expect_value(t, NIXOS_LIBRARIES[0], "glibc")
 	testing.expect_value(t, NIXOS_LIBRARIES[1], "stdenv.cc.cc")
 	testing.expectf(t, flake.count == len(ours), "flake.nix runtimeLibs {}, NIXOS_LIBRARIES {}", fmt.temp("[len={}]", len(collections.to_slice(&flake))), fmt.temp("[len={}]", len(ours)))
+
 	for name in collections.to_slice(&flake) {
 		found := false
+
 		for o in ours { if o == name { found = true } }
+
 		testing.expectf(t, found, "{} is in flake.nix runtimeLibs and not in NIXOS_LIBRARIES", name)
 	}
 }

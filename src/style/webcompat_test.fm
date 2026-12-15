@@ -15,7 +15,7 @@ fmt :: #import "std:format"
 @(private = "file")
 open_doc :: proc(src: string, set: ^Settings = nil) -> ^Fixture {
 	d := fixture_load(src, {set = set})
-	d.eng.restyle_needed = false   // (the page clears it after its full pass)
+	d.eng.restyle_needed = false // (the page clears it after its full pass)
 	return d
 }
 
@@ -123,7 +123,7 @@ env_substitution :: proc(t: ^testing.T) {
 	testing.expect_value(t, pad(d, "a", .Left), 16)
 	testing.expect_value(t, pad(d, "b", .Left), 16)
 	testing.expect_value(t, pad(d, "b", .Right), 0)
-	testing.expect_value(t, pad(d, "c", .Left), 0)   // valid until computed: it wins over the 40px
+	testing.expect_value(t, pad(d, "c", .Left), 0) // valid until computed: it wins over the 40px
 	testing.expect_value(t, pad(d, "d", .Left), 20)
 	testing.expect_value(t, pad(d, "d", .Right), 10)
 	testing.expect_value(t, pad(d, "e", .Left), 24)
@@ -133,8 +133,8 @@ env_substitution :: proc(t: ^testing.T) {
 	testing.expect_value(t, pad(d, "g", .Right), 16)
 	testing.expect_value(t, pad(d, "h", .Left), 33)
 	testing.expect_value(t, pad(d, "h", .Right), 55)
-	testing.expect_value(t, pad(d, "i", .Left), 0)    // an unknown name without fallback: invalid at computed-value time
-	testing.expect_value(t, pad(d, "i", .Right), 99)  // indices to a variable that takes none: the fallback
+	testing.expect_value(t, pad(d, "i", .Left), 0) // an unknown name without fallback: invalid at computed-value time
+	testing.expect_value(t, pad(d, "i", .Right), 99) // indices to a variable that takes none: the fallback
 	e, ok := custom_get(el(d, "e").custom, "--e")
 	testing.expect(t, ok && e == "0px", "env() in a custom property is substituted")
 }
@@ -248,9 +248,9 @@ container_restyle_given_up :: proc(t: ^testing.T) {
 	collections.map_set(&sizes, dom.find_by_id(d.doc, "b"), {500, 40})
 	engine_set_container_sizes(d.eng, sizes)
 	serial := d.st.serial
-	_, ok := restyle_containers(d.eng, d.doc, d.st)
+	_, ok  := restyle_containers(d.eng, d.doc, d.st)
 	testing.expect(t, !ok, "a counter is reached")
-	testing.expect_value(t, el(d, "t").padding[.Left].v, 2)   // (the first was restyled)
+	testing.expect_value(t, el(d, "t").padding[.Left].v, 2) // (the first was restyled)
 	testing.expect(t, d.st.serial != serial, "the serial moved")
 }
 
@@ -299,7 +299,8 @@ container_queries :: proc(t: ^testing.T) {
 	// what a full pass makes of the same sizes: every element equal to the partially restyled one
 	full := compute_styles(d.eng, d.doc, {})
 	defer styled_destroy(full)
-	for id in ([4]string{"w", "t", "s", "t2"}) {
+
+	for id in ([4]string { "w", "t", "s", "t2" }) {
 		h := dom.find_by_id(d.doc, id)
 		testing.expectf(t, computed_equal(style_of(d.st, h), style_of(full, h)), "{}: the partial restyle equals a full pass", id)
 	}
@@ -331,7 +332,7 @@ container_restyle_leaves_the_rest :: proc(t: ^testing.T) {
 	sizes := collections.map_make(base.Handle, [2]f32, 0, context.temp_allocator)
 	collections.map_set(&sizes, dom.find_by_id(d.doc, "w"), {300, 40})
 	testing.expect(t, engine_set_container_sizes(d.eng, sizes), "the container has a size")
-	serial := d.st.serial
+	serial      := d.st.serial
 	changed, ok := restyle_containers(d.eng, d.doc, d.st)
 	testing.expect(t, ok && changed, "restyled in place")
 	testing.expect(t, d.st.serial != serial, "the pass has a new serial: layout sees the change")
@@ -348,9 +349,9 @@ container_size_that_flips_nothing_restyles_nothing :: proc(t: ^testing.T) {
 		<div class=wrap id=w><p class=t id=t></p><div class=wrap id=in><p class=t id=u></p></div></div>`)
 	defer fixture_unload(d)
 	w, inner := dom.find_by_id(d.doc, "w"), dom.find_by_id(d.doc, "in")
-	sizes := collections.map_make(base.Handle, [2]f32, 0, context.temp_allocator)
-	collections.map_set(&sizes, w, [2]f32{100, 40})
-	collections.map_set(&sizes, inner, [2]f32{80, 40})
+	sizes    := collections.map_make(base.Handle, [2]f32, 0, context.temp_allocator)
+	collections.map_set(&sizes, w, [2]f32 {100, 40})
+	collections.map_set(&sizes, inner, [2]f32 {80, 40})
 	testing.expect(t, engine_set_container_sizes(d.eng, sizes), "first sizes")
 	_, ok := restyle_containers(d.eng, d.doc, d.st)
 	testing.expect(t, ok && d.eng.container_pending.count == 0, "a first size below the query")
@@ -371,7 +372,8 @@ container_size_that_flips_nothing_restyles_nothing :: proc(t: ^testing.T) {
 	testing.expect(t, el(d, "u").padding[.Left].v == 0, "the nearest container of the other is 80 wide")
 	full := compute_styles(d.eng, d.doc, {})
 	defer styled_destroy(full)
-	for id in ([4]string{"w", "t", "in", "u"}) {
+
+	for id in ([4]string { "w", "t", "in", "u" }) {
 		h := dom.find_by_id(d.doc, id)
 		testing.expectf(t, computed_equal(style_of(d.st, h), style_of(full, h)), "{}: the same as a full pass", id)
 	}
@@ -380,10 +382,10 @@ container_size_that_flips_nothing_restyles_nothing :: proc(t: ^testing.T) {
 @(test)
 container_not_of_an_unknown_size :: proc(t: ^testing.T) {
 	// not (...) of a size not known is unknown too: the first size makes it true, the element must see it. A style() beside a size feature: it is the size that moves.
-	for src in ([2]string{
-		`<style>.wrap { container-type: inline-size } @container not (min-width: 400px) { .t { padding-left: 2px } }</style><div class=wrap id=w><p class=t id=t></p></div>`,
-		`<style>.wrap { container-type: inline-size; --x: 1 } @container (max-width: 400px) and style(--x: 1) { .t { padding-left: 2px } }</style><div class=wrap id=w><p class=t id=t></p></div>`,
-	}) {
+	for src in ([2]string {
+			`<style>.wrap { container-type: inline-size } @container not (min-width: 400px) { .t { padding-left: 2px } }</style><div class=wrap id=w><p class=t id=t></p></div>`,
+			`<style>.wrap { container-type: inline-size; --x: 1 } @container (max-width: 400px) and style(--x: 1) { .t { padding-left: 2px } }</style><div class=wrap id=w><p class=t id=t></p></div>`,
+		}) {
 		d := open_doc(src)
 		defer fixture_unload(d)
 		sizes := collections.map_make(base.Handle, [2]f32, 0, context.temp_allocator)
@@ -419,14 +421,14 @@ container_conditions_go_with_their_sheet :: proc(t: ^testing.T) {
 @(test)
 container_units_restyle_at_any_size :: proc(t: ^testing.T) {
 	// a cq unit follows the size, in a sheet as in a style attribute: no condition says when
-	for src in ([2]string{
-		`<style>.wrap { container-type: inline-size } .t { font-size: 10cqw }</style><div class=wrap id=w><p class=t id=t></p></div>`,
-		`<style>.wrap { container-type: inline-size } @container (min-width: 4000px) { .x { top: 0 } }</style><div class=wrap id=w><p style="font-size: 10cqw" id=t></p></div>`,
-	}) {
+	for src in ([2]string {
+			`<style>.wrap { container-type: inline-size } .t { font-size: 10cqw }</style><div class=wrap id=w><p class=t id=t></p></div>`,
+			`<style>.wrap { container-type: inline-size } @container (min-width: 4000px) { .x { top: 0 } }</style><div class=wrap id=w><p style="font-size: 10cqw" id=t></p></div>`,
+		}) {
 		d := open_doc(src)
 		defer fixture_unload(d)
 		sizes := collections.map_make(base.Handle, [2]f32, 0, context.temp_allocator)
-		w := dom.find_by_id(d.doc, "w")
+		w     := dom.find_by_id(d.doc, "w")
 		collections.map_set(&sizes, w, {200, 40})
 		testing.expect(t, engine_set_container_sizes(d.eng, sizes), "a size")
 		restyle_containers(d.eng, d.doc, d.st)

@@ -18,16 +18,16 @@ Zip_Stream :: struct {
 	decompress: bool,
 	inflater:   flate.Inflater,
 	deflater:   flate.Deflater,
-	out:        collections.Array(u8),    // the output of the last call
+	out:        collections.Array(u8), // the output of the last call
 }
 
 @(private)
-zip_vt := Object_VTable{name = "Compressor", destroy = proc(p: ^Page, data: rawptr) {
-	zs := (^Zip_Stream)(data)
-	if zs.decompress { flate.inflater_destroy(&zs.inflater) } else { flate.deflater_destroy(&zs.deflater) }
-	collections.array_destroy(&zs.out)
-	memory.free_ptr(zs, context.allocator)
-}}
+zip_vt := Object_VTable { name = "Compressor", destroy = proc(p: ^Page, data: rawptr) {
+		zs := (^Zip_Stream)(data)
+		if zs.decompress { flate.inflater_destroy(&zs.inflater) } else { flate.deflater_destroy(&zs.deflater) }
+		collections.array_destroy(&zs.out)
+		memory.free_ptr(zs, context.allocator)
+	}}
 
 lookup_Compressor :: proc(c: ^Call, h: u64) -> ^Zip_Stream { return (^Zip_Stream)(object_data(c.page, h, &zip_vt)) }
 

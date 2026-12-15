@@ -20,11 +20,11 @@
 Media_Query_List :: struct {
 	page:    ^Page,
 	self:    u64,
-	media:   string,               // owned: the query as serialized for mql.media
+	media:   string, // owned: the query as serialized for mql.media
 	arena:   base.Arena,
 	list:    css.Media_Query_List, // in `arena`
-	invalid: bool,                 // did not parse: "not all"
-	matches: bool,                 // the result last reported
+	invalid: bool, // did not parse: "not all"
+	matches: bool, // the result last reported
 }
 
 @(private)
@@ -34,10 +34,10 @@ Media_Page :: struct {
 	has_env: bool,
 }
 
-@(private, thread_local)   // (the thread's: an App's pages run on the thread of its loop)
+@(private, thread_local) // (the thread's: an App's pages run on the thread of its loop)
 media_pages: collections.Map(^Page, ^Media_Page)
 
-mql_vt := Object_VTable{
+mql_vt := Object_VTable {
 	name = "MediaQueryList",
 	destroy = proc(p: ^Page, data: rawptr) {
 		m := (^Media_Query_List)(data)
@@ -51,6 +51,7 @@ mql_vt := Object_VTable{
 }
 
 mql_get :: proc(p: ^Page, h: u64) -> ^Media_Query_List { return (^Media_Query_List)(object_data(p, h, &mql_vt)) }
+
 lookup_MediaQueryList :: proc(c: ^Call, h: u64) -> ^Media_Query_List { return mql_get(c.page, h) }
 
 @(private)
@@ -64,7 +65,7 @@ media_page :: proc(p: ^Page) -> ^Media_Page {
 			collections.array_destroy(&mp.lists)
 			memory.free_ptr(mp, context.allocator)
 			collections.map_remove(&media_pages, pg)
-			if media_pages.count == 0 { collections.map_destroy(&media_pages); media_pages = nil }   // made again by the next page
+			if media_pages.count == 0 { collections.map_destroy(&media_pages); media_pages = nil } // made again by the next page
 		}
 	}
 	// runs before page_cleanup destroys the objects (registered after it): the destructor tolerates the missing entry
@@ -75,7 +76,7 @@ media_page :: proc(p: ^Page) -> ^Media_Page {
 // The environment a page is styled and its media queries are answered in, for a viewport of this size and scale.
 page_media_env :: proc(e: ^style.Engine, viewport_w, viewport_h, dppx: f64) -> css.Media_Env {
 	env := style.media_env_from(&e.settings, viewport_w, viewport_h, dppx)
-	env.scripting = e.settings.scripting   // (scripting: enabled) / (scripting: none)
+	env.scripting = e.settings.scripting // (scripting: enabled) / (scripting: none)
 	return env
 }
 
@@ -85,11 +86,11 @@ page_media_env :: proc(e: ^style.Engine, viewport_w, viewport_h, dppx: f64) -> c
 @(private)
 media_env :: proc(p: ^Page) -> css.Media_Env {
 	if mp, ok := collections.map_get(&media_pages, p); ok && mp.has_env { return mp.env }
-	if p.engine == nil { return css.Media_Env{type = .Screen, dppx = 1, color_bits = 24} }
+	if p.engine == nil { return css.Media_Env { type = .Screen, dppx = 1, color_bits = 24 } }
 	if p.styled == nil && p.worker == nil {
 		if s := js_dom_state(p); s.layout.has {
 			vp := s.layout.embedder.viewport(s.layout.embedder.user, p)
-			if vp.width > 0 { return page_media_env(p.engine, vp.width, vp.height, vp.scale > 0 ? vp.scale : 1) }
+			if vp.width > 0 { return page_media_env(p.engine, vp.width, vp.height, vp.scale > 0 ?vp.scale: 1) }
 		}
 	}
 	return p.engine.env
@@ -108,28 +109,31 @@ media_queries_update :: proc(p: ^Page, env: css.Media_Env) {
 	if mp.has_env && mp.env == env { return }
 	mp.env, mp.has_env = env, true
 	changed := false
+
 	for h in collections.array_to_slice(&mp.lists) {
 		m := mql_get(p, h)
 		if m != nil && mql_eval(m, env) != m.matches { changed = true; break }
 	}
+
 	if !changed { return }
 	post_page_task(p, proc(pg: ^Page, data: rawptr) {
-		if pg == nil { return }
-		mp, ok := collections.map_get(&media_pages, pg)
-		if !ok { return }
-		// the lists in creation order, each one reporting its new result
-		lists := (memory.make_slice(u64, mp.lists.count, context.temp_allocator) or_else nil)
-		copy(lists, collections.array_to_slice(&mp.lists))
-		for h in lists {
-			m := mql_get(pg, h)
-			if m == nil { continue }
-			now := mql_eval(m, mp.env)
-			if now == m.matches { continue }
-			m.matches = now
-			object_dispatch(pg, h, dom.Event{type = "change", code = now ? 1 : 0, data = m.media})
-			if pg.closed { return }
-		}
-	}, nil)
+			if pg == nil { return }
+			mp, ok := collections.map_get(&media_pages, pg)
+			if !ok { return }
+			// the lists in creation order, each one reporting its new result
+			lists := (memory.make_slice(u64, mp.lists.count, context.temp_allocator) or_else nil)
+			copy(lists, collections.array_to_slice(&mp.lists))
+
+			for h in lists {
+				m := mql_get(pg, h)
+				if m == nil { continue }
+				now := mql_eval(m, mp.env)
+				if now == m.matches { continue }
+				m.matches = now
+				object_dispatch(pg, h, dom.Event {type = "change", code = now ?1: 0, data = m.media})
+				if pg.closed { return }
+			}
+		}, nil)
 }
 
 // What mql.media shows: each query of the list trimmed, its white space collapsed (none after "(" or before ")" and
@@ -137,17 +141,20 @@ media_queries_update :: proc(p: ^Page, env: css.Media_Env) {
 // serialization, which would need the parsed form written back).
 @(private)
 media_text :: proc(query: string, list: css.Media_Query_List) -> string {
-	parts := collections.array_make(string, 0, context.temp_allocator)
+	parts        := collections.array_make(string, 0, context.temp_allocator)
 	depth, start := 0, 0
-	for i in 0 ..< len(query) {
+
+	for i in 0..<len(query) {
 		switch query[i] {
 		case '(': depth += 1
 		case ')': depth = max(depth - 1, 0)
 		case ',': if depth == 0 { collections.array_append(&parts, query[start:i]); start = i + 1 }
 		}
 	}
+
 	collections.array_append(&parts, query[start:])
 	b := strings.builder_make(0, context.allocator)
+
 	for part, k in collections.array_to_slice(&parts) {
 		if k > 0 { strings.builder_write_string(&b, ", ") }
 		// the parser's mark of an invalid query: "not all" with no condition
@@ -156,35 +163,37 @@ media_text :: proc(query: string, list: css.Media_Query_List) -> string {
 			continue
 		}
 		space := false
+
 		for r in strings.trim_space(part) {
 			if r == ' ' || r == '\t' || r == '\n' || r == '\r' || r == '\f' { space = true; continue }
-			last := strings.builder_len(&b) > 0 ? b.buffer[b.length - 1] : ' '
+			last := strings.builder_len(&b) > 0 ?b.buffer[b.length - 1]: ' '
 			if space && last != '(' && last != ' ' && r != ')' && r != ':' { strings.builder_write_byte(&b, ' ') }
 			space = false
-			strings.builder_write_rune(&b, rune(r >= 'A' && r <= 'Z' ? r + 32 : r))
+			strings.builder_write_rune(&b, rune(r >= 'A' && r <= 'Z' ?r + 32: r))
 			if r == ':' { space = true }
 		}
 	}
+
 	return strings.to_string(&b)
 }
 
 MediaQueryList_create :: proc(c: ^Call, query: string) -> u64 {
-	p := c.page
-	m := (memory.new(Media_Query_List, context.allocator) or_else nil)
+	p     := c.page
+	m     := (memory.new(Media_Query_List, context.allocator) or_else nil)
 	m.page = p
 	alloc := base.arena_allocator(&m.arena)
-	opt := p.engine != nil ? style.parse_options(&p.engine.settings) : css.Parse_Options{}
-	vals := css.parse_component_values(query, opt, alloc)
+	opt   := p.engine != nil ?style.parse_options(&p.engine.settings): css.Parse_Options {}
+	vals  := css.parse_component_values(query, opt, alloc)
 	if strings.trim_space(query) == "" {
-		m.list = nil   // an empty list matches everything
+		m.list = nil // an empty list matches everything
 	} else {
-		m.list = css.parse_media_query_list(vals, alloc)
+		m.list    = css.parse_media_query_list(vals, alloc)
 		m.invalid = len(m.list) == 0
 	}
-	m.media = m.invalid ? (strings.clone("not all", context.allocator) or_else "") : media_text(query, m.list)
+	m.media   = m.invalid ? (strings.clone("not all", context.allocator) or_else ""): media_text(query, m.list)
 	m.matches = mql_eval(m, media_env(p))
-	m.self = object_create(p, &mql_vt, m, c.owner)
-	mp := media_page(p)
+	m.self    = object_create(p, &mql_vt, m, c.owner)
+	mp       := media_page(p)
 	collections.array_append(&mp.lists, m.self)
 	return m.self
 }
@@ -199,12 +208,12 @@ MediaQueryList_matches :: proc(c: ^Call, list: Api_MediaQueryList) -> bool {
 // The screen of the page: the primary monitor (the page does not know which monitor shows its tab), in CSS pixels.
 // Without one the system can name (screen_other.odin), the screen is the page's viewport, the whole of it available.
 Screen_get :: proc(c: ^Call, field: Api_ScreenField) -> i32 {
-	env := media_env(c.page)
+	env  := media_env(c.page)
 	dppx := env.dppx
 	if dppx <= 0 { dppx = 1 }
 	screen, work, ok := primary_screen()
 	if !ok {
-		w, h := i32(f64(env.width) * dppx), i32(f64(env.height) * dppx)
+		w, h        := i32(f64(env.width) * dppx), i32(f64(env.height) * dppx)
 		screen, work = {0, 0, w, h}, {0, 0, w, h}
 	}
 	switch field {
@@ -216,7 +225,7 @@ Screen_get :: proc(c: ^Call, field: Api_ScreenField) -> i32 {
 	case .Avail_Top: return i32(f64(work[1]) / dppx)
 	case .Color_Depth:
 		bits := media_env(c.page).color_bits
-		return i32(bits > 0 ? bits : 24)
+		return i32(bits > 0 ?bits: 24)
 	}
 	return 0
 }

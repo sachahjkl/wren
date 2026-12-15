@@ -20,16 +20,16 @@ Site_Kinds :: bit_set[Site_Kind]
 
 // One storage key's data. A size is bytes on the disk when the data is there, else what is held in memory.
 Site_Data :: struct {
-	key:          string,   // temporary
-	local_bytes:  i64,
-	local_keys:   int,      // -1: not read yet (only its file's size is known)
-	session_bytes: i64,
-	session_keys: int,
-	idb_bytes:    i64,
-	idb_dbs:      int,      // -1: not loaded (only its file's size is known)
-	opfs_bytes:   i64,      // its origin private file system (counted in idb_bytes too: "Clear site data" removes both)
-	cache_bytes:  i64,      // its Cache API caches (counted in idb_bytes too, removed with it, as its service workers)
-	service_workers: int,   // its service worker registrations
+	key:         string, // temporary
+	local_bytes: i64,
+	local_keys:  int, // -1: not read yet (only its file's size is known)
+	session_bytes:   i64,
+	session_keys:    int,
+	idb_bytes:       i64,
+	idb_dbs:         int, // -1: not loaded (only its file's size is known)
+	opfs_bytes:      i64, // its origin private file system (counted in idb_bytes too: "Clear site data" removes both)
+	cache_bytes:     i64, // its Cache API caches (counted in idb_bytes too, removed with it, as its service workers)
+	service_workers: int, // its service worker registrations
 }
 
 // The key a file name stands for (the inverse of the escaping of area_path and idb.origin_key_path: _XX for each byte outside
@@ -38,7 +38,7 @@ Site_Data :: struct {
 key_of_file :: proc(name, ext: string) -> (key: string, ok: bool) {
 	if !strings.has_suffix(name, ext) { return "", false }
 	stem := name[:len(name) - len(ext)]
-	b := collections.array_make(byte, len(stem), context.temp_allocator)
+	b    := collections.array_make(byte, len(stem), context.temp_allocator)
 	hex :: proc(c: u8) -> int {
 		switch {
 		case c >= '0' && c <= '9': return int(c - '0')
@@ -47,6 +47,7 @@ key_of_file :: proc(name, ext: string) -> (key: string, ok: bool) {
 		}
 		return -1
 	}
+
 	for i := 0; i < len(stem); i += 1 {
 		if stem[i] == '_' {
 			if i + 2 >= len(stem) { return "", false }
@@ -58,6 +59,7 @@ key_of_file :: proc(name, ext: string) -> (key: string, ok: bool) {
 			collections.array_append(&b, stem[i])
 		}
 	}
+
 	return string(collections.array_to_slice(&b)), true
 }
 
@@ -66,7 +68,7 @@ storage_sites :: proc(m: ^Storage_Manager, allocator: Allocator = context.temp_a
 	out := collections.map_make(string, ^Site_Data, 0, context.temp_allocator)
 	get :: proc(out: ^collections.Map(string, ^Site_Data), key: string) -> ^Site_Data {
 		if s, ok := collections.map_get(out, key); ok { return s }
-		s := (memory.new(Site_Data, context.temp_allocator) or_else nil)
+		s    := (memory.new(Site_Data, context.temp_allocator) or_else nil)
 		s.key = (strings.clone(key, context.temp_allocator) or_else "")
 		s.local_keys, s.idb_dbs = -1, -1
 		collections.map_set(out, s.key, s)
@@ -79,26 +81,29 @@ storage_sites :: proc(m: ^Storage_Manager, allocator: Allocator = context.temp_a
 				if k, ok := key_of_file(f.name, ".wls"); ok { s := get(&out, k); s.local_bytes = f.size }
 			}
 		}
-		if files, err := os.read_directory((strings.concatenate([]string{m.dir, "/idb"}, context.temp_allocator) or_else ""), context.temp_allocator); err == .None {
+		if files, err := os.read_directory((strings.concatenate([]string { m.dir, "/idb" }, context.temp_allocator) or_else ""), context.temp_allocator); err == .None {
 			for f in files {
 				if k, ok := key_of_file(f.name, ".widb"); ok { s := get(&out, k); s.idb_bytes = f.size }
 			}
 		}
 		// the origin private file systems (counted with IndexedDB: "Clear site data" removes both)
-		opfs_root := (strings.concatenate([]string{m.dir, "/opfs"}, context.temp_allocator) or_else "")
+		opfs_root := (strings.concatenate([]string {m.dir, "/opfs"}, context.temp_allocator) or_else "")
 		if dirs, err := os.read_directory(opfs_root, context.temp_allocator); err == .None {
 			for d in dirs {
 				if d.type != .Directory { continue }
 				if k, ok := key_of_file(d.name, ""); ok {
-					if bytes := fs_dir_bytes((strings.concatenate([]string{opfs_root, "/", d.name}, context.temp_allocator) or_else "")); bytes > 0 { s := get(&out, k); s.opfs_bytes = bytes }
+					if bytes := fs_dir_bytes((strings.concatenate([]string { opfs_root, "/", d.name }, context.temp_allocator) or_else "")); bytes > 0 { s := get(&out, k); s.opfs_bytes = bytes }
 				}
 			}
 		}
+
 		// the Cache API's caches (cache_store.odin)
 		for k in cache_keys(m.dir) { if bytes := cache_usage(m.dir, k); bytes > 0 { s := get(&out, k); s.cache_bytes = bytes } }
 	}
+
 	// the service worker registrations (service_worker.odin), per storage key
 	for r in collections.array_to_slice(&the_pages.sw_registry.regs) { if !r.uninstalling { s := get(&out, r.origin); s.service_workers += 1 } }
+
 	for _me0 in m.areas.entries { if _me0.state != .Occupied do continue; a := _me0.value;
 		if a.state != .Loaded { continue }
 		s := get(&out, a.origin)
@@ -106,27 +111,30 @@ storage_sites :: proc(m: ^Storage_Manager, allocator: Allocator = context.temp_a
 		case .Local:
 			s.local_keys = a.items.count
 			// Loaded memory is authoritative over a stale disk file whose async clear or write is still in flight.
-			s.local_bytes = a.items.count == 0 ? 0 : max(s.local_bytes, i64(a.used) * 2)
+			s.local_bytes = a.items.count == 0 ?0: max(s.local_bytes, i64(a.used) * 2)
 		case .Session:
-			s.session_keys += a.items.count
+			s.session_keys  += a.items.count
 			s.session_bytes += i64(a.used) * 2
 		}
 	}
+
 	if m.idb != nil {
 		for _me1 in out.entries { if _me1.state != .Occupied do continue; k := _me1.key; s := _me1.value;
 			if bytes, dbs, loaded := idb.manager_usage(&m.idb.m, k); loaded {
-				s.idb_dbs = dbs
+				s.idb_dbs   = dbs
 				s.idb_bytes = max(s.idb_bytes, bytes)
 			}
 		}
+
 		for k in idb.manager_loaded_keys(&m.idb.m, context.temp_allocator) {
 			if _, ok := collections.map_get(&out, k); !ok { _ = get(&out, k) }
 			s := (collections.map_get(&out, k) or_else {})
-			bytes, dbs, _ := idb.manager_usage(&m.idb.m, k)
+			bytes, dbs, _         := idb.manager_usage(&m.idb.m, k)
 			s.idb_dbs, s.idb_bytes = dbs, max(s.idb_bytes, bytes)
 		}
 	}
 	list := collections.array_make(Site_Data, out.count, allocator)
+
 	for _me2 in out.entries { if _me2.state != .Occupied do continue; s := _me2.value;
 		s.idb_bytes += s.opfs_bytes + s.cache_bytes
 		// (an area that was cleared leaves an empty file: nothing to list)
@@ -135,6 +143,7 @@ storage_sites :: proc(m: ^Storage_Manager, allocator: Allocator = context.temp_a
 		if s.local_bytes == 0 && s.local_keys <= 0 && s.session_bytes == 0 && s.session_keys == 0 && s.idb_bytes - extra <= 8 && s.idb_dbs <= 0 && extra == 0 && s.service_workers == 0 { continue }
 		collections.array_append(&list, s^)
 	}
+
 	slice.sort_by(collections.array_to_slice(&list), proc(a, b: Site_Data) -> bool { return a.key < b.key })
 	return collections.array_to_slice(&list)
 }
@@ -145,12 +154,12 @@ storage_clear_site :: proc(m: ^Storage_Manager, key: string, kinds: Site_Kinds) 
 	if .Local in kinds {
 		if a, ok := collections.map_get(&m.areas, key); ok && a.kind == .Local {
 			area_clear(a)
-			a.state = .Loaded   // authoritative empty: discards any in-flight storage_prefetch and hides stale disk bytes
+			a.state = .Loaded // authoritative empty: discards any in-flight storage_prefetch and hides stale disk bytes
 			a.dirty = false
-			area_write(m, a)   // an empty snapshot: ordered with the writes in flight, never overtaken by an older one
+			area_write(m, a) // an empty snapshot: ordered with the writes in flight, never overtaken by an older one
 		} else if m.dir != "" {
 			// an empty area in memory, written empty: a page that comes back reads it there, not the file being written
-			e := area_new(m, key, key, .Local)
+			e      := area_new(m, key, key, .Local)
 			e.state = .Loaded
 			area_write(m, e)
 		}
@@ -160,9 +169,9 @@ storage_clear_site :: proc(m: ^Storage_Manager, key: string, kinds: Site_Kinds) 
 	}
 	if .Indexed_Db in kinds {
 		idb_clear_origin(m, key)
-		opfs_clear(m.dir, key)   // the origin private file system goes with it (fs_store.odin)
-		cache_clear_key(m.dir, key)   // and the Cache API's caches (cache_store.odin)
-		sw_clear_key(key)   // and its service workers (service_worker.odin)
+		opfs_clear(m.dir, key) // the origin private file system goes with it (fs_store.odin)
+		cache_clear_key(m.dir, key) // and the Cache API's caches (cache_store.odin)
+		sw_clear_key(key) // and its service workers (service_worker.odin)
 		// the storage access decisions about its site (as a frame's or as a tab's: storage_access.odin)
 		storage_access_forget(storage_key_site(key))
 	}

@@ -9,5 +9,5 @@
 writer_thread_signals :: proc() {
 	// rt_sigprocmask(SIG_BLOCK=0, &mask, NULL, 8) with SIGPIPE (13) bit set
 	mask := u64(1) << (13 - 1)
-	_ = intrinsics.syscall(uintptr(14), 0, uintptr(&mask), 0, 8)
+	_     = intrinsics.syscall(uintptr(14), 0, uintptr(&mask), 0, 8)
 }

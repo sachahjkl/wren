@@ -12,12 +12,12 @@ test_pages :: proc(t: ^testing.T) -> ^Pages {
 	s := (memory.new(Pages, context.allocator) or_else nil)
 	bind(s)
 	testing.cleanup(t, proc(p: rawptr) {
-		s := (^Pages)(p)
-		bind(s)
-		pages_shutdown()
-		bind(nil)
-		memory.free_ptr(s, context.allocator)
-	}, s)
+			s := (^Pages)(p)
+			bind(s)
+			pages_shutdown()
+			bind(nil)
+			memory.free_ptr(s, context.allocator)
+		}, s)
 	return s
 }
 

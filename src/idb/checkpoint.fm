@@ -26,12 +26,12 @@ endian :: #import "std:bytes"
 // journal alone says everything. A section has the same length whatever the offsets of the values it names (fixed-width
 // fields), which a compaction relies on.
 
-CK_MAGIC       :: "WIDX"
-CK_FORMAT      :: 1
-CK_HEADER      :: 32
+CK_MAGIC :: "WIDX"
+CK_FORMAT :: 1
+CK_HEADER :: 32
 CK_BLOCK_BYTES :: 256 << 10
-CK_COPY_BUF_BYTES :: 1 << 20   // the buffer that copies parts of the old file into the new one
-CK_READ_BUF_BYTES :: 1 << 20   // the first capacity of the buffer a section is read into
+CK_COPY_BUF_BYTES :: 1 << 20 // the buffer that copies parts of the old file into the new one
+CK_READ_BUF_BYTES :: 1 << 20 // the first capacity of the buffer a section is read into
 
 // A store's records in the checkpoint file (offset from the start of the file).
 Section :: struct { off, len: i64, count: int }
@@ -44,14 +44,14 @@ Ck_Part :: struct {
 }
 
 Ck_Store :: struct {
-	db:       string,
-	store:    u32,
-	rev:      u32,
-	section:  Section,   // where it will be in the new file
+	db:      string,
+	store:   u32,
+	rev:     u32,
+	section: Section, // where it will be in the new file
 }
 
 Ck_Plan :: struct {
-	schema:      []byte,   // the schema as ops (what a compaction writes at the start of the new journal)
+	schema:      []byte, // the schema as ops (what a compaction writes at the start of the new journal)
 	head:        []byte,
 	parts:       collections.Array(Ck_Part),
 	journal_len: i64,
@@ -68,7 +68,7 @@ Ck_Entry :: struct {
 
 Ck_Dir :: struct {
 	journal_len: i64,
-	schema:      []byte,   // ops
+	schema:      []byte, // ops
 	next_ids:    collections.Array(Ck_Next),
 	entries:     collections.Array(Ck_Entry),
 	file_size:   i64,
@@ -117,11 +117,13 @@ sec_add :: proc(sw: ^Sec_Writer, key: []byte, vlen: u32, voff: i64, ikeys: []Ind
 	collections.append_slice(&sw.blk, t[:])
 	put32(&sw.blk, u32(len(ikeys)))
 	collections.append_slice(&sw.blk, key)
+
 	for k in ikeys {
 		put32(&sw.blk, k.index)
 		put32(&sw.blk, u32(len(k.key)))
 		collections.append_slice(&sw.blk, k.key)
 	}
+
 	sw.nrec += 1
 	if sw.blk.count >= CK_BLOCK_BYTES { sec_flush(sw) }
 }
@@ -143,12 +145,14 @@ ck_encode_store :: proc(d: ^Data, s: ^Store, allocator: Allocator) -> []byte {
 	sw: Sec_Writer
 	sec_writer_init(&sw, allocator, 4096 + s.records.count * 40)
 	it := ordered_first(&s.records)
+
 	for pos_valid(&s.records, it) {
 		_, v := pos_entry(&s.records, it)
-		r := (^Record)(v)
+		r    := (^Record)(v)
 		sec_add(&sw, r.key, r.vlen, r.voff, collections.to_slice(&r.ikeys))
 		pos_next(&s.records, &it)
 	}
+
 	return sec_finish(&sw)
 }
 
@@ -157,72 +161,91 @@ ck_encode_store :: proc(d: ^Data, s: ^Store, allocator: Allocator) -> []byte {
 checkpoint_plan :: proc(d: ^Data, journal_len: i64, allocator: Allocator) -> (plan: Ck_Plan) {
 	_ctx_0 := context; _ctx_0.allocator = allocator; context = _ctx_0
 	plan.journal_len = journal_len
-	plan.parts = collections.array_make(Ck_Part, 0, context.allocator)
-	plan.stores = collections.array_make(Ck_Store, 0, context.allocator)
+	plan.parts       = collections.array_make(Ck_Part, 0, context.allocator)
+	plan.stores      = collections.array_make(Ck_Store, 0, context.allocator)
 	schema: Writer
 	schema.data = collections.array_make(byte, 0, context.temp_allocator)
+
 	for db in collections.to_slice(&d.dbs) {
-		op_encode(&schema, Op{kind = .Db_Version, db = db.name, version = db.version})
+		op_encode(&schema, Op {kind = .Db_Version, db = db.name, version = db.version})
+
 		for s in collections.to_slice(&db.stores) {
-			op_encode(&schema, Op{kind = .Store_Create, db = db.name, store = s.id, name = s.name, key_path = s.key_path, flags = 1 if s.auto_increment else 0})
+			op_encode(&schema, Op { kind = .Store_Create, db = db.name, store = s.id, name = s.name, key_path = s.key_path, flags = 1 if s.auto_increment else 0 })
+
 			for ix in collections.to_slice(&s.indexes) {
 				f: u8 = (1 if ix.unique else 0) | (2 if ix.multi else 0)
-				op_encode(&schema, Op{kind = .Index_Create, db = db.name, store = s.id, index = ix.id, name = ix.name, key_path = ix.key_path, flags = f})
+				op_encode(&schema, Op {kind = .Index_Create, db = db.name, store = s.id, index = ix.id, name = ix.name, key_path = ix.key_path, flags = f})
 			}
-			op_encode(&schema, Op{kind = .Key_Gen, db = db.name, store = s.id, gen = s.gen})
+
+			op_encode(&schema, Op {kind = .Key_Gen, db = db.name, store = s.id, gen = s.gen})
 		}
 	}
+
 	plan.schema = (memory.make_slice(byte, schema.data.count, context.allocator) or_else nil)
 	copy(plan.schema, collections.to_slice(&schema.data))
 	dir: Writer
 	dir.data = collections.array_make(byte, 0, context.temp_allocator)
 	w_bytes(&dir, collections.to_slice(&schema.data))
 	w_uv(&dir, u64(d.dbs.count))
+
 	for db in collections.to_slice(&d.dbs) { w_str(&dir, db.name); w_uv(&dir, u64(db.next_store_id)); w_uv(&dir, u64(db.next_index_id)) }
+
 	n := 0
+
 	for db in collections.to_slice(&d.dbs) { n += db.stores.count }
+
 	w_uv(&dir, u64(n))
 	rel: i64
+
 	for db in collections.to_slice(&d.dbs) {
 		for s in collections.to_slice(&db.stores) {
 			part: Ck_Part
-			sec := Section{count = s.records.count}
+			sec := Section {count = s.records.count}
 			if s.resident {
 				part.data = ck_encode_store(d, s, allocator)
-				part.len = i64(len(part.data))
+				part.len  = i64(len(part.data))
 			} else {
 				part.from, part.len = s.section.off, s.section.len
 				sec.count = s.section.count
 			}
-			sec.off, sec.len = rel, part.len   // (relative to the end of the directory until the head is made)
+			sec.off, sec.len = rel, part.len // (relative to the end of the directory until the head is made)
 			w_str(&dir, db.name); w_uv(&dir, u64(s.id))
 			w_uv(&dir, u64(sec.off)); w_uv(&dir, u64(sec.len)); w_uv(&dir, u64(sec.count)); w_uv(&dir, u64(max(s.bytes, 0)))
 			collections.append(&plan.parts, part)
-			collections.append(&plan.stores, Ck_Store{db = db.name, store = s.id, rev = s.rev, section = sec})
+			collections.append(&plan.stores, Ck_Store {db = db.name, store = s.id, rev = s.rev, section = sec})
 			rel += part.len
 		}
 	}
+
 	base := i64(CK_HEADER + dir.data.count)
+
 	for &c in collections.to_slice(&plan.stores) { c.section.off += base }
+
 	plan.total = base + rel
-	plan.head = (memory.make_slice(byte, int(CK_HEADER + dir.data.count), context.allocator) or_else nil)
+	plan.head  = (memory.make_slice(byte, int(CK_HEADER + dir.data.count), context.allocator) or_else nil)
 	copy(plan.head, CK_MAGIC)
 	endian.put_u32(plan.head[4:], CK_FORMAT, .Little)
 	endian.put_u64(plan.head[8:], u64(journal_len), .Little)
 	endian.put_u32(plan.head[16:], u32(dir.data.count), .Little)
 	endian.put_u32(plan.head[20:], hash.crc32(collections.to_slice(&dir.data)), .Little)
 	copy(plan.head[CK_HEADER:], collections.to_slice(&dir.data))
+
 	// (the store names in the plan are the database's: they live as long as the data does; copies for a job on another thread)
 	for &c in collections.to_slice(&plan.stores) { c.db = (strings.clone(c.db, allocator) or_else "") }
+
 	return
 }
 
 ck_plan_destroy :: proc(plan: ^Ck_Plan, allocator: Allocator) {
 	memory.free(plan.head, allocator)
 	memory.free(plan.schema, allocator)
+
 	for p in collections.to_slice(&plan.parts) { memory.free(p.data, allocator) }
+
 	collections.destroy(&plan.parts)
+
 	for c in collections.to_slice(&plan.stores) { memory.free(c.db, allocator) }
+
 	collections.destroy(&plan.stores)
 	plan^ = {}
 }
@@ -241,7 +264,8 @@ ck_write :: proc(plan: ^Ck_Plan, old_path: string, path: string, flush: bool, re
 	buf: []byte
 	defer memory.free(buf, context.allocator)
 	old: File
-	defer file_close(&old)   // (closed before the rename: a file that is open cannot be replaced)
+	defer file_close(&old) // (closed before the rename: a file that is open cannot be replaced)
+
 	for p in collections.to_slice(&plan.parts) {
 		if !good { break }
 		if p.data != nil || p.len == 0 {
@@ -255,13 +279,15 @@ ck_write :: proc(plan: ^Ck_Plan, old_path: string, path: string, flush: bool, re
 			old, ok2 = file_open(old_path, false, false)
 			if !ok2 { good = false; break }
 		}
+
 		for done := i64(0); done < p.len && good; {
-			n := int(min(i64(len(buf)), p.len - done))
-			good = file_read_at(old, p.from + done, buf[:n]) && file_write_at(f, off, buf[:n])
+			n    := int(min(i64(len(buf)), p.len - done))
+			good  = file_read_at(old, p.from + done, buf[:n]) && file_write_at(f, off, buf[:n])
 			done += i64(n)
-			off += i64(n)
+			off  += i64(n)
 		}
 	}
+
 	if good && flush { good = file_sync(f) }
 	file_close(&f)
 	file_close(&old)
@@ -282,36 +308,39 @@ ck_read_directory :: proc(f: File, journal_size: i64, allocator: Allocator) -> (
 	if !file_read_at(f, 0, head[:]) { return }
 	if string(head[:4]) != CK_MAGIC { return }
 	if v, _ := endian.get_u32(head[4:], .Little); v != CK_FORMAT { return }
-	jl, _ := endian.get_u64(head[8:], .Little)
-	dl, _ := endian.get_u32(head[16:], .Little)
+	jl, _   := endian.get_u64(head[8:], .Little)
+	dl, _   := endian.get_u32(head[16:], .Little)
 	dcrc, _ := endian.get_u32(head[20:], .Little)
 	// (compared as unsigned: a 64-bit length with the top bit set is negative as an i64 and passed these tests)
 	if i64(dl) > size - CK_HEADER || journal_size < 0 || jl > u64(journal_size) || jl < HEADER_SIZE { return }
 	raw := (memory.make_slice(byte, int(dl), context.temp_allocator) or_else nil)
 	if !file_read_at(f, CK_HEADER, raw) { return }
 	if hash.crc32(raw) != dcrc { return }
-	r := Reader{data = raw}
+	r := Reader {data = raw}
 	dir.journal_len = i64(jl)
-	dir.file_size = size
-	schema := r_bytes(&r)
-	dir.schema = (memory.make_slice(byte, len(schema), allocator) or_else nil)
+	dir.file_size   = size
+	schema         := r_bytes(&r)
+	dir.schema      = (memory.make_slice(byte, len(schema), allocator) or_else nil)
 	copy(dir.schema, schema)
 	nd_u := r_uv(&r)
 	if r.bad || nd_u > u64(len(raw)) { memory.free(dir.schema, allocator); return }
 	nd := int(nd_u)
 	dir.next_ids = collections.array_make(Ck_Next, int(nd), allocator)
-	for _ in 0 ..< nd {
+
+	for _ in 0..<nd {
 		name := r_str(&r)
-		collections.append(&dir.next_ids, Ck_Next{db = (strings.clone(name, allocator) or_else ""), store = u32(r_uv(&r)), index = u32(r_uv(&r))})
+		collections.append(&dir.next_ids, Ck_Next {db = (strings.clone(name, allocator) or_else ""), store = u32(r_uv(&r)), index = u32(r_uv(&r))})
 	}
+
 	ns_u := r_uv(&r)
 	if r.bad || ns_u > u64(len(raw)) { ck_dir_destroy(&dir, allocator); return }
-	ns := int(ns_u)
+	ns         := int(ns_u)
 	dir.entries = collections.array_make(Ck_Entry, int(ns), allocator)
-	base := i64(CK_HEADER) + i64(dl)
-	for _ in 0 ..< ns {
+	base       := i64(CK_HEADER) + i64(dl)
+
+	for _ in 0..<ns {
 		name := r_str(&r)
-		e := Ck_Entry{db = (strings.clone(name, allocator) or_else ""), store = u32(r_uv(&r))}
+		e    := Ck_Entry {db = (strings.clone(name, allocator) or_else ""), store = u32(r_uv(&r))}
 		// (every number is checked as unsigned against the file before it is turned into a signed offset or length that sums can overflow)
 		rel, length, count, bytes := r_uv(&r), r_uv(&r), r_uv(&r), r_uv(&r)
 		avail := u64(size - base)
@@ -321,43 +350,52 @@ ck_read_directory :: proc(f: File, journal_size: i64, allocator: Allocator) -> (
 		e.section.off, e.section.len, e.section.count, e.bytes = base + i64(rel), i64(length), int(count), i64(bytes)
 		collections.append(&dir.entries, e)
 	}
+
 	if r.bad { ck_dir_destroy(&dir, allocator); return }
 	return dir, true
 }
 
 ck_dir_destroy :: proc(d: ^Ck_Dir, allocator: Allocator) {
 	memory.free(d.schema, allocator)
+
 	for n in collections.to_slice(&d.next_ids) { memory.free(n.db, allocator) }
+
 	collections.destroy(&d.next_ids)
+
 	for e in collections.to_slice(&d.entries) { memory.free(e.db, allocator) }
+
 	collections.destroy(&d.entries)
 	d^ = {}
 }
 
 // Builds the schema of `d` from a directory: the databases, stores (not in memory, with their sections) and indexes.
 ck_apply_directory :: proc(d: ^Data, dir: ^Ck_Dir) -> bool {
-	r := Reader{data = dir.schema}
+	r := Reader {data = dir.schema}
+
 	for r.pos < len(dir.schema) {
 		op, ok := op_decode(&r, d.allocator)
 		if !ok { return false }
 		apply(d, op, nil)
 		memory.free(op.ikeys, d.allocator)
 	}
+
 	for n in collections.to_slice(&dir.next_ids) {
 		if db := find_db(d, n.db); db != nil {
 			db.next_store_id = max(db.next_store_id, n.store)
 			db.next_index_id = max(db.next_index_id, n.index)
 		}
 	}
+
 	for e in collections.to_slice(&dir.entries) {
 		db := find_db(d, e.db)
 		if db == nil { return false }
 		s := find_store(db, e.store)
 		if s == nil { return false }
 		s.resident, s.has_section, s.section = false, true, e.section
-		s.bytes = e.bytes
+		s.bytes  = e.bytes
 		d.bytes += e.bytes
 	}
+
 	return true
 }
 
@@ -384,46 +422,52 @@ ck_read_section :: proc(src: Ck_Src, sec: Section, user: rawptr, visit: proc(use
 	defer collections.destroy(&buf)
 	ikeys := collections.array_make(Index_Key, 8, allocator)
 	defer collections.destroy(&ikeys)
-	pos := sec.off
-	end := sec.off + sec.len
+	pos  := sec.off
+	end  := sec.off + sec.len
 	seen := 0
+
 	for pos < end {
 		if end - pos < 12 { return false }
 		hdr: [12]byte
 		if !src_read(src, pos, hdr[:]) { return false }
 		plen, _ := endian.get_u32(hdr[0:], .Little)
-		crc, _ := endian.get_u32(hdr[4:], .Little)
+		crc, _  := endian.get_u32(hdr[4:], .Little)
 		nrec, _ := endian.get_u32(hdr[8:], .Little)
 		if i64(plen) > end - pos - 12 { return false }
 		_ = collections.resize(&buf, int(plen))
 		if !src_read(src, pos + 12, collections.to_slice(&buf)) { return false }
 		if hash.crc32(collections.to_slice(&buf)) != crc { return false }
 		p := 0
-		for _ in 0 ..< int(nrec) {
+
+		for _ in 0..<int(nrec) {
 			if buf.count - p < 20 { return false }
 			klen, _ := endian.get_u32(collections.to_slice(&buf)[p:], .Little)
 			vlen, _ := endian.get_u32(collections.to_slice(&buf)[p + 4:], .Little)
 			voff, _ := endian.get_u64(collections.to_slice(&buf)[p + 8:], .Little)
-			nik, _ := endian.get_u32(collections.to_slice(&buf)[p + 16:], .Little)
-			p += 20
+			nik, _  := endian.get_u32(collections.to_slice(&buf)[p + 16:], .Little)
+			p       += 20
 			if int(klen) > buf.count - p { return false }
 			key := collections.to_slice(&buf)[p:][:klen]
-			p += int(klen)
+			p   += int(klen)
 			collections.clear(&ikeys)
-			for _ in 0 ..< int(nik) {
+
+			for _ in 0..<int(nik) {
 				if buf.count - p < 8 { return false }
 				idx, _ := endian.get_u32(collections.to_slice(&buf)[p:], .Little)
-				kl, _ := endian.get_u32(collections.to_slice(&buf)[p + 4:], .Little)
-				p += 8
+				kl, _  := endian.get_u32(collections.to_slice(&buf)[p + 4:], .Little)
+				p      += 8
 				if int(kl) > buf.count - p { return false }
-				collections.append(&ikeys, Index_Key{idx, collections.to_slice(&buf)[p:][:kl]})
+				collections.append(&ikeys, Index_Key {idx, collections.to_slice(&buf)[p:][:kl]})
 				p += int(kl)
 			}
+
 			if !visit(user, key, vlen, i64(voff), collections.to_slice(&ikeys)) { return true }
 			seen += 1
 		}
+
 		pos += 12 + i64(plen)
 	}
+
 	return seen == sec.count
 }
 
@@ -438,23 +482,24 @@ ck_load_store :: proc(d: ^Data, s: ^Store, f: File) -> bool {
 		bytes: i64,
 		gen:   u8,
 	}
-	ctx := Ctx{d = d, s = s, gen = d.replay_gen}
+	ctx     := Ctx {d = d, s = s, gen = d.replay_gen}
 	ctx.keys = collections.array_make([]byte, s.section.count, context.temp_allocator)
 	ctx.vals = collections.array_make(rawptr, s.section.count, context.temp_allocator)
 	visit :: proc(user: rawptr, key: []byte, vlen: u32, voff: i64, ikeys: []Index_Key) -> bool {
-		c := (^Ctx)(user)
-		a := c.d.allocator
-		r := (memory.new(Record, a) or_else nil)
+		c    := (^Ctx)(user)
+		a    := c.d.allocator
+		r    := (memory.new(Record, a) or_else nil)
 		r.key = (memory.make_slice(byte, len(key), a) or_else nil)
 		copy(r.key, key)
 		r.vlen, r.voff, r.gen = vlen, voff, c.gen
 		if len(ikeys) > 0 {
 			r.ikeys = collections.array_make(Index_Key, len(ikeys), a)
+
 			for k in ikeys {
-				if find_index(c.s, k.index) == nil { continue }   // (an index that is gone)
+				if find_index(c.s, k.index) == nil { continue } // (an index that is gone)
 				kk := (memory.make_slice(byte, len(k.key), a) or_else nil)
 				copy(kk, k.key)
-				collections.append(&r.ikeys, Index_Key{k.index, kk})
+				collections.append(&r.ikeys, Index_Key {k.index, kk})
 			}
 		}
 		collections.append(&c.keys, r.key)
@@ -462,37 +507,48 @@ ck_load_store :: proc(d: ^Data, s: ^Store, f: File) -> bool {
 		c.bytes += record_cost(r)
 		return true
 	}
-	if !ck_read_section(Ck_Src{f = f}, s.section, &ctx, visit, context.temp_allocator) {
+	if !ck_read_section(Ck_Src { f = f }, s.section, &ctx, visit, context.temp_allocator) {
 		for v in collections.to_slice(&ctx.vals) { record_free(d, (^Record)(v)) }
+
 		return false
 	}
+
 	// strictly increasing keys, as written: anything else is a damaged file
-	for i in 1 ..< ctx.keys.count {
+	for i in 1..<ctx.keys.count {
 		if bytes_compare(ctx.keys.data[i - 1], ctx.keys.data[i]) >= 0 {
 			for v in collections.to_slice(&ctx.vals) { record_free(d, (^Record)(v)) }
+
 			return false
 		}
 	}
+
 	ordered_clear(&s.records)
 	ordered_bulk_load(&s.records, collections.to_slice(&ctx.keys), collections.to_slice(&ctx.vals))
 	s.bytes = ctx.bytes
 	// the index entries: one list per index, sorted
 	Entry :: struct { key: []byte, rec: rawptr }
+
 	for ix in collections.to_slice(&s.indexes) {
 		list := collections.array_make(Entry, ctx.vals.count, context.temp_allocator)
+
 		for v in collections.to_slice(&ctx.vals) {
 			r := (^Record)(v)
+
 			for k in collections.to_slice(&r.ikeys) {
-				if k.index == ix.id { collections.append(&list, Entry{composite_key(k.key, r.key, d.allocator), v}) }
+				if k.index == ix.id { collections.append(&list, Entry { composite_key(k.key, r.key, d.allocator), v }) }
 			}
 		}
+
 		slice.sort_by(collections.to_slice(&list), proc(a, b: Entry) -> bool { return bytes_compare(a.key, b.key) < 0 })
 		ks := (memory.make_slice([]byte, list.count, context.temp_allocator) or_else nil)
 		vs := (memory.make_slice(rawptr, list.count, context.temp_allocator) or_else nil)
+
 		for e, i in collections.to_slice(&list) { ks[i], vs[i] = e.key, e.rec }
+
 		ordered_clear(&ix.entries)
 		ordered_bulk_load(&ix.entries, ks, vs, take = true)
 	}
+
 	s.resident = true
 	return true
 }

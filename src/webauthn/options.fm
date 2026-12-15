@@ -30,9 +30,10 @@ p_fail :: proc(p: ^Opt_Parser, e: Error, msg: string) {
 
 @(private)
 json_depth_ok :: proc(s: string) -> bool {
-	depth := 0
+	depth       := 0
 	in_str, esc := false, false
-	for i in 0 ..< len(s) {
+
+	for i in 0..<len(s) {
 		c := s[i]
 		if in_str {
 			if esc { esc = false } else if c == '\\' { esc = true } else if c == '"' { in_str = false }
@@ -46,6 +47,7 @@ json_depth_ok :: proc(s: string) -> bool {
 		case ']', '}': depth -= 1
 		}
 	}
+
 	return true
 }
 
@@ -72,7 +74,7 @@ member :: proc(o: json.Object, name: string) -> (json.Value, bool) {
 @(private)
 req_member :: proc(p: ^Opt_Parser, o: json.Object, name, dict: string) -> (json.Value, bool) {
 	v, ok := member(o, name)
-	if !ok { p_fail(p, .Type, (strings.concatenate([]string{"TypeError: Failed to read the '", name, "' property from '", dict, "': Required member is undefined."}, p.allocator) or_else "")) }
+	if !ok { p_fail(p, .Type, (strings.concatenate([]string { "TypeError: Failed to read the '", name, "' property from '", dict, "': Required member is undefined." }, p.allocator) or_else "")) }
 	return v, ok
 }
 
@@ -82,9 +84,9 @@ as_string :: proc(p: ^Opt_Parser, v: json.Value, name: string) -> string {
 	case json.String: return x
 	case json.Float: return number_text(p, f64(x))
 	case json.Integer: return number_text(p, f64(x))
-	case json.Boolean: return x ? "true" : "false"
+	case json.Boolean: return x ?"true": "false"
 	}
-	p_fail(p, .Type, (strings.concatenate([]string{"TypeError: '", name, "' is not a string"}, p.allocator) or_else ""))
+	p_fail(p, .Type, (strings.concatenate([]string {"TypeError: '", name, "' is not a string"}, p.allocator) or_else ""))
 	return ""
 }
 
@@ -112,9 +114,9 @@ as_number :: proc(p: ^Opt_Parser, v: json.Value, name: string) -> f64 {
 	#partial switch x in v {
 	case json.Float: return f64(x)
 	case json.Integer: return f64(x)
-	case json.Boolean: return x ? 1 : 0
+	case json.Boolean: return x ?1: 0
 	}
-	p_fail(p, .Type, (strings.concatenate([]string{"TypeError: '", name, "' is not a number"}, p.allocator) or_else ""))
+	p_fail(p, .Type, (strings.concatenate([]string {"TypeError: '", name, "' is not a number"}, p.allocator) or_else ""))
 	return 0
 }
 
@@ -134,15 +136,15 @@ to_ulong :: proc(f: f64) -> u32 { return u32(to_long(f)) }
 @(private)
 as_object :: proc(p: ^Opt_Parser, v: json.Value, name: string) -> json.Object {
 	if o, ok := v.(json.Object); ok { return o }
-	p_fail(p, .Type, (strings.concatenate([]string{"TypeError: '", name, "' is not an object"}, p.allocator) or_else ""))
+	p_fail(p, .Type, (strings.concatenate([]string {"TypeError: '", name, "' is not an object"}, p.allocator) or_else ""))
 	return {}
 }
 
 @(private)
 as_array :: proc(p: ^Opt_Parser, v: json.Value, name: string) -> json.Array {
 	a, ok := v.(json.Array)
-	if !ok { p_fail(p, .Type, (strings.concatenate([]string{"TypeError: '", name, "' is not a sequence"}, p.allocator) or_else "")); return {} }
-	if p.max_list > 0 && json.array_len(&a) > p.max_list { p_fail(p, .Not_Supported, (strings.concatenate([]string{"NotSupportedError: '", name, "' has too many entries (security.webauthn.max_list_entries)"}, p.allocator) or_else "")); return {} }
+	if !ok { p_fail(p, .Type, (strings.concatenate([]string { "TypeError: '", name, "' is not a sequence" }, p.allocator) or_else "")); return {} }
+	if p.max_list > 0 && json.array_len(&a) > p.max_list { p_fail(p, .Not_Supported, (strings.concatenate([]string { "NotSupportedError: '", name, "' has too many entries (security.webauthn.max_list_entries)" }, p.allocator) or_else "")); return {} }
 	return a
 }
 
@@ -151,7 +153,7 @@ as_b64 :: proc(p: ^Opt_Parser, v: json.Value, name: string) -> []byte {
 	s := as_string(p, v, name)
 	if p.status.error != .None { return nil }
 	b, ok := base64url_decode(s, p.allocator)
-	if !ok { p_fail(p, .Encoding, (strings.concatenate([]string{"EncodingError: '", name, "' is not valid base64url"}, p.allocator) or_else "")); return nil }
+	if !ok { p_fail(p, .Encoding, (strings.concatenate([]string { "EncodingError: '", name, "' is not valid base64url" }, p.allocator) or_else "")); return nil }
 	return b
 }
 
@@ -179,14 +181,16 @@ parse_hints :: proc(p: ^Opt_Parser, o: json.Object, out: ^collections.Array(Hint
 		case: continue
 		}
 		dup := false
+
 		for x in collections.to_slice(out) { if x == h { dup = true } }
+
 		if !dup { collections.append(out, h) }
 	}
 }
 
 @(private)
 parse_descriptors :: proc(p: ^Opt_Parser, o: json.Object, name: string, out: ^collections.Array(Descriptor)) {
-	out^ = collections.array_make(Descriptor, 0, p.allocator)
+	out^   = collections.array_make(Descriptor, 0, p.allocator)
 	v, ok := member(o, name)
 	if !ok { return }
 	_ra_0 := as_array(p, v, name); for item in json.array_slice(&_ra_0) {
@@ -194,18 +198,18 @@ parse_descriptors :: proc(p: ^Opt_Parser, o: json.Object, name: string, out: ^co
 		if p.status.error != .None { return }
 		tv, tok := req_member(p, d, "type", "PublicKeyCredentialDescriptor")
 		if !tok { return }
-		type := as_string(p, tv, "type")
+		type    := as_string(p, tv, "type")
 		iv, iok := req_member(p, d, "id", "PublicKeyCredentialDescriptor")
 		if !iok { return }
-		id := as_b64(p, iv, "id")
-		desc := Descriptor{id = id}
+		id   := as_b64(p, iv, "id")
+		desc := Descriptor {id = id}
 		if trv, trok := member(d, "transports"); trok {
 			_ra_1 := as_array(p, trv, "transports"); for t in json.array_slice(&_ra_1) {
-				if tr, known := transport_of(as_string(p, t, "transports")); known { desc.transports += {tr} }
+				if tr, known := transport_of(as_string(p, t, "transports")); known { desc.transports += { tr } }
 			}
 		}
 		if p.status.error != .None { return }
-		if type == "public-key" { collections.append(out, desc) }   // descriptors of unknown credential types are ignored
+		if type == "public-key" { collections.append(out, desc) } // descriptors of unknown credential types are ignored
 	}
 }
 
@@ -229,17 +233,18 @@ parse_extensions :: proc(p: ^Opt_Parser, o: json.Object, kind: Ceremony_Kind, ex
 	if x, has := member(e, "appidExclude"); has && kind == .Create { ext.appid_exclude, ext.has_appid_exclude = as_string(p, x, "appidExclude"), true }
 	if x, has := member(e, "credProps"); has && kind == .Create { ext.cred_props = as_bool(x) }
 	if x, has := member(e, "prf"); has {
-		po := as_object(p, x, "prf")
+		po     := as_object(p, x, "prf")
 		ext.prf = true
 		if ev, has_eval := member(po, "eval"); has_eval { ext.prf_eval, ext.has_prf_eval = parse_prf_values(p, ev, "prf.eval"), true }
 		if bv, has_by := member(po, "evalByCredential"); has_by {
 			bo := as_object(p, bv, "prf.evalByCredential")
 			if kind == .Create && json.object_len(&bo) > 0 { p_fail(p, .Not_Supported, "NotSupportedError: prf.evalByCredential is not allowed when creating a credential") }
 			ext.prf_by_credential = collections.array_make(Prf_By_Credential, 0, p.allocator)
+
 			for _me0 in json.object_entries(&bo) { if _me0.state != .Occupied do continue; key := _me0.key; val := _me0.value;
 				id, idok := base64url_decode(key, p.allocator)
 				if !idok { p_fail(p, .Syntax, "SyntaxError: a prf.evalByCredential key is not base64url"); return }
-				collections.append(&ext.prf_by_credential, Prf_By_Credential{credential = id, values = parse_prf_values(p, val, "prf.evalByCredential")})
+				collections.append(&ext.prf_by_credential, Prf_By_Credential {credential = id, values = parse_prf_values(p, val, "prf.evalByCredential")})
 			}
 		}
 	}
@@ -251,7 +256,7 @@ parse_extensions :: proc(p: ^Opt_Parser, o: json.Object, kind: Ceremony_Kind, ex
 			case "required": ext.large_blob_support = .Required
 			case "preferred": ext.large_blob_support = .Preferred
 			}
-			if kind == .Create && ext.large_blob_support == .None { ext.large_blob_support = .Preferred }   // unknown value: the default
+			if kind == .Create && ext.large_blob_support == .None { ext.large_blob_support = .Preferred } // unknown value: the default
 		} else if kind == .Create {
 			ext.large_blob_support = .Preferred
 		}
@@ -274,7 +279,7 @@ parse_extensions :: proc(p: ^Opt_Parser, o: json.Object, kind: Ceremony_Kind, ex
 
 // Creation options (§5.1.3 steps 4-12 as far as they concern the options themselves).
 parse_creation_options :: proc(text: string, out: ^Creation_Options, allocator: Allocator, max_list: int = 0) -> Status {
-	p := Opt_Parser{allocator = allocator, max_list = max_list}
+	p := Opt_Parser {allocator = allocator, max_list = max_list}
 	_ctx_0 := context; _ctx_0.allocator = allocator; context = _ctx_0
 	o := parse_root(&p, text)
 	if p.status.error != .None { return p.status }
@@ -295,6 +300,7 @@ parse_creation_options :: proc(text: string, out: ^Creation_Options, allocator: 
 	out.algorithms = collections.array_make(i32, 0, allocator)
 	if v, ok := req_member(&p, o, "pubKeyCredParams", D); ok {
 		params := as_array(&p, v, "pubKeyCredParams")
+
 		for item in json.array_slice(&params) {
 			pp := as_object(&p, item, "pubKeyCredParams")
 			if p.status.error != .None { break }
@@ -304,7 +310,8 @@ parse_creation_options :: proc(text: string, out: ^Creation_Options, allocator: 
 			alg := to_long(as_number(&p, av, "alg"))
 			if as_string(&p, tv, "type") == "public-key" { collections.append(&out.algorithms, alg) }
 		}
-		if p.status.error == .None && json.array_len(&params) == 0 { collections.append_slice(&out.algorithms, []i32{COSE_ES256, COSE_RS256}) }   // step 10
+
+		if p.status.error == .None && json.array_len(&params) == 0 { collections.append_slice(&out.algorithms, []i32 { COSE_ES256, COSE_RS256 }) } // step 10
 		if p.status.error == .None && out.algorithms.count == 0 { p_fail(&p, .Not_Supported, "NotSupportedError: no supported pubKeyCredParams type") }
 	}
 	if v, ok := member(o, "timeout"); ok { out.timeout_ms, out.has_timeout = to_ulong(as_number(&p, v, "timeout")), true }
@@ -320,7 +327,7 @@ parse_creation_options :: proc(text: string, out: ^Creation_Options, allocator: 
 		}
 		require_rk := false
 		if x, has := member(s, "requireResidentKey"); has { require_rk = as_bool(x) }
-		out.resident_key = require_rk ? .Required : .Discouraged
+		out.resident_key = require_rk ? .Required: .Discouraged
 		if x, has := member(s, "residentKey"); has {
 			if r, known := requirement_of(as_string(&p, x, "residentKey")); known { out.resident_key = r }
 		}
@@ -354,7 +361,7 @@ parse_creation_options :: proc(text: string, out: ^Creation_Options, allocator: 
 
 // Request options (§5.1.4.1 steps as far as they concern the options).
 parse_request_options :: proc(text: string, out: ^Request_Options, allocator: Allocator, max_list: int = 0) -> Status {
-	p := Opt_Parser{allocator = allocator, max_list = max_list}
+	p := Opt_Parser {allocator = allocator, max_list = max_list}
 	_ctx_0 := context; _ctx_0.allocator = allocator; context = _ctx_0
 	o := parse_root(&p, text)
 	if p.status.error != .None { return p.status }
@@ -378,9 +385,12 @@ parse_request_options :: proc(text: string, out: ^Request_Options, allocator: Al
 	}
 	if e.prf_by_credential.count > 0 {
 		if out.allow.count == 0 { return fail(.Not_Supported, "NotSupportedError: prf.evalByCredential needs allowCredentials") }
+
 		for pc in collections.to_slice(&e.prf_by_credential) {
 			found := false
+
 			for d in collections.to_slice(&out.allow) { if string(d.id) == string(pc.credential) { found = true; break } }
+
 			if !found { return fail(.Syntax, "SyntaxError: a prf.evalByCredential key is not in allowCredentials") }
 		}
 	}

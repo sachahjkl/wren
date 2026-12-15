@@ -17,7 +17,7 @@
 // Reads the appearance once (before the settings are derived) and starts watching it.
 appearance_init :: proc(app: ^App) {
 	style.set_os_appearance(read_os_appearance())
-	touch_devices_apply(app)   // touch_shell.odin: the pointing devices pages are told about, before the settings too
+	touch_devices_apply(app) // touch_shell.odin: the pointing devices pages are told about, before the settings too
 	appearance_watch_start(app)
 }
 
@@ -36,5 +36,5 @@ appearance_post :: proc(app: ^App) {
 appearance_changed :: proc(data: rawptr) {
 	app := (^App)(data)
 	if !style.set_os_appearance(read_os_appearance()) { return }
-	if !shell_defer_pref(app, .Page) { page_settings_apply(app) }   // derives page settings again (`system` colors) and restyles every page (auto color scheme); nothing of the network
+	if !shell_defer_pref(app, .Page) { page_settings_apply(app) } // derives page settings again (`system` colors) and restyles every page (auto color scheme); nothing of the network
 }

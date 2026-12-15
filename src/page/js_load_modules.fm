@@ -30,44 +30,44 @@ fmt :: #import "std:format"
 Module_Entry_State :: enum u8 { Fetching, Fetched, Prepared, Failed }
 
 Module_Entry :: struct {
-	page:      ^Page,
-	key:       string,              // owned: its name (the requested URL, or the inline name)
-	response_url: string,           // owned: where a redirect led ("": the key itself); a CSS module's URLs resolve against it
-	type:      Api_ModuleType,
-	state:     Module_Entry_State,
-	source:    collections.Array(byte),
-	deps:      collections.Array(string),     // owned: the keys of what it imports
-	task:      base.Handle,
-	cors:      Cors_Setting,
-	error:     string,              // owned
-	rethrow:   bool,                // it does not compile (or an import cannot be resolved): the engine keeps the error
-	compiling: bool,                // its bytecode is being made on another thread (js_load_compile.odin)
+	page: ^Page,
+	key:  string, // owned: its name (the requested URL, or the inline name)
+	response_url: string, // owned: where a redirect led ("": the key itself); a CSS module's URLs resolve against it
+	type:         Api_ModuleType,
+	state:        Module_Entry_State,
+	source:       collections.Array(byte),
+	deps:         collections.Array(string), // owned: the keys of what it imports
+	task:         base.Handle,
+	cors:         Cors_Setting,
+	error:        string, // owned
+	rethrow:      bool, // it does not compile (or an import cannot be resolved): the engine keeps the error
+	compiling:    bool, // its bytecode is being made on another thread (js_load_compile.odin)
 }
 
 Module_Graph_State :: enum u8 { Pending, Ready, Failed }
 
 Module_Graph :: struct {
-	root:      string,              // owned: the key of its root module
-	state:     Module_Graph_State,
-	script:    ^Page_Script,        // the module script that waits for it (nil for import())
-	import_id: i32,                 // import(): the engine's id of the promise
-	is_import: bool,
-	worker_root: bool,              // the graph of a module worker's script (js_worker_module_start)
-	error:     string,              // owned: why it failed; with `rethrow`, the module whose error is to be rethrown
-	rethrow:   bool,                // failed because of a module's error to rethrow (reported / rejected with it)
+	root:        string, // owned: the key of its root module
+	state:       Module_Graph_State,
+	script:      ^Page_Script, // the module script that waits for it (nil for import())
+	import_id:   i32, // import(): the engine's id of the promise
+	is_import:   bool,
+	worker_root: bool, // the graph of a module worker's script (js_worker_module_start)
+	error:       string, // owned: why it failed; with `rethrow`, the module whose error is to be rethrown
+	rethrow:     bool, // failed because of a module's error to rethrow (reported / rejected with it)
 }
 
-Import_Map_Entry :: struct { key: string, value: string, null: bool }   // owned strings
+Import_Map_Entry :: struct { key: string, value: string, null: bool } // owned strings
 
 Import_Map_Scope :: struct { prefix: string, imports: collections.Array(Import_Map_Entry) }
 
 Module_State :: struct {
 	entries:   collections.Map(string, ^Module_Entry),
 	graphs:    collections.Array(^Module_Graph),
-	imports:   collections.Array(Import_Map_Entry),   // sorted: longest keys first
-	scopes:    collections.Array(Import_Map_Scope),   // sorted: longest prefixes first
+	imports:   collections.Array(Import_Map_Entry), // sorted: longest keys first
+	scopes:    collections.Array(Import_Map_Scope), // sorted: longest prefixes first
 	inline_n:  int,
-	preparing: ^Module_Entry,               // the module wj_module_prepare is compiling (Module_request)
+	preparing: ^Module_Entry, // the module wj_module_prepare is compiling (Module_request)
 	checking:  bool,
 }
 
@@ -87,15 +87,22 @@ modules_free :: proc(p: ^Page, ms: ^Module_State) {
 			fetch.cancel(p.loader, e.task)
 		}
 		memory.free_string(e.key, context.allocator); memory.free_string(e.response_url, context.allocator); collections.array_destroy(&e.source); memory.free_string(e.error, context.allocator)
+
 		for d in collections.array_to_slice(&e.deps) { memory.free_string(d, context.allocator) }
+
 		collections.array_destroy(&e.deps)
 		memory.free_ptr(e, context.allocator)
 	}
+
 	collections.map_destroy(&ms.entries)
+
 	for g in collections.array_to_slice(&ms.graphs) { graph_free(g) }
+
 	collections.array_destroy(&ms.graphs)
 	import_map_entries_free(&ms.imports)
+
 	for &sc in collections.array_to_slice(&ms.scopes) { memory.free_string(sc.prefix, context.allocator); import_map_entries_free(&sc.imports) }
+
 	collections.array_destroy(&ms.scopes)
 	memory.free_ptr(ms, context.allocator)
 }
@@ -110,6 +117,7 @@ graph_free :: proc(g: ^Module_Graph) {
 @(private)
 import_map_entries_free :: proc(l: ^collections.Array(Import_Map_Entry)) {
 	for e in collections.array_to_slice(l) { memory.free_string(e.key, context.allocator); memory.free_string(e.value, context.allocator) }
+
 	collections.array_destroy(l)
 }
 
@@ -136,28 +144,28 @@ module_fetch :: proc(p: ^Page, key: string, type: Api_ModuleType, cors: Cors_Set
 		log(p, .Error, fmt.temp("module {}: this page has {} modules already (javascript.modules.max_count)", key, ms.entries.count))
 		return nil
 	}
-	e := (memory.new(Module_Entry, context.allocator) or_else nil)
-	e.page = p
-	e.key = (strings.clone(key, context.allocator) or_else "")
-	e.type = type
-	e.cors = cors
+	e      := (memory.new(Module_Entry, context.allocator) or_else nil)
+	e.page  = p
+	e.key   = (strings.clone(key, context.allocator) or_else "")
+	e.type  = type
+	e.cors  = cors
 	e.state = .Fetching
 	collections.map_set(&ms.entries, e.key, e)
-	cred := cors == .Use_Credentials ? fetch.Credentials.Include : fetch.Credentials.Same_Origin
+	cred := cors == .Use_Credentials ?fetch.Credentials.Include: fetch.Credentials.Same_Origin
 	if p.worker != nil {
 		// a worker's requests run on the interface thread (worker.odin): a record of the realm, relayed
-		h, f := base.pool_insert(&p.fetches, Fetch{page = p, instance = max(u32), module = e})
-		f.self = h
-		options := FETCH_OPTION_MODULE_SCRIPT | (type == .Json ? FETCH_OPTION_JSON_MODULE : 0) | (type == .Css ? FETCH_OPTION_CSS_MODULE : 0) | (cors == .Use_Credentials ? 2 << 2 : 0)
+		h, f    := base.pool_insert(&p.fetches, Fetch {page = p, instance = max(u32), module = e})
+		f.self   = h
+		options := FETCH_OPTION_MODULE_SCRIPT | (type == .Json ?FETCH_OPTION_JSON_MODULE: 0) | (type == .Css ?FETCH_OPTION_CSS_MODULE: 0) | (cors == .Use_Credentials ?2 << 2: 0)
 		worker_fetch_start(p, f, e.key, "GET", "", nil, options)
 		e.task = h
 		return e
 	}
 	e.task = fetch.start(p.loader, {
-		request = {url = e.key, mode = .Cors, credentials = cred, destination = .Script, initiator = &p.env,
-			script = module_script_type(type)},
-		on_event = module_fetch_event, user = e, scope = p.scope, collect = true,
-	})
+			request = {url = e.key, mode = .Cors, credentials = cred, destination = .Script, initiator = &p.env,
+				script = module_script_type(type)},
+			on_event = module_fetch_event, user = e, scope = p.scope, collect = true,
+		})
 	return e
 }
 
@@ -213,13 +221,13 @@ module_script_type :: proc(t: Api_ModuleType) -> fetch.Script_Type {
 
 // A worker realm: the request of a module of its graph finished (worker.odin's worker_fetch_event).
 module_worker_fetched :: proc(p: ^Page, f: ^Fetch) {
-	e := f.module
+	e       := f.module
 	f.module = nil
-	h := f.self
-	e.task = base.NIL_HANDLE
-	why := ""
+	h       := f.self
+	e.task   = base.NIL_HANDLE
+	why     := ""
 	if f.state == 3 {
-		why = f.error != "" ? (strings.clone(f.error, context.temp_allocator) or_else "") : "network error"
+		why = f.error != "" ? (strings.clone(f.error, context.temp_allocator) or_else ""): "network error"
 	} else if f.status < 200 || f.status >= 300 {
 		why = fmt.temp("HTTP {}", f.status)
 	}
@@ -235,7 +243,7 @@ module_worker_release :: proc(p: ^Page, h: base.Handle) {
 	f := base.pool_get(&p.fetches, h)
 	if f == nil { return }
 	fetch_abort(p, f)
-	p.held -= f.body.count
+	p.held     -= f.body.count
 	removed, _ := base.pool_remove(&p.fetches, h)
 	free_fetch(&removed)
 }
@@ -243,16 +251,16 @@ module_worker_release :: proc(p: ^Page, h: base.Handle) {
 // A module worker's script arrived (js_workers.odin): the root of the realm's graph, whose imports are fetched next;
 // it runs once the graph is complete (worker_root_settled).
 js_worker_module_start :: proc(p: ^Page, root_url: string, source: []byte) {
-	ms := modules_of(p)
-	e := (memory.new(Module_Entry, context.allocator) or_else nil)
-	e.page = p
-	e.key = (strings.clone(root_url, context.allocator) or_else "")
-	e.cors = .Anonymous
+	ms     := modules_of(p)
+	e      := (memory.new(Module_Entry, context.allocator) or_else nil)
+	e.page  = p
+	e.key   = (strings.clone(root_url, context.allocator) or_else "")
+	e.cors  = .Anonymous
 	e.state = .Fetched
 	collections.append_slice(&e.source, source)
 	collections.map_set(&ms.entries, e.key, e)
 	module_prepare(p, e)
-	g := (memory.new(Module_Graph, context.allocator) or_else nil)
+	g     := (memory.new(Module_Graph, context.allocator) or_else nil)
 	g.root = (strings.clone(root_url, context.allocator) or_else "")
 	g.worker_root = true
 	collections.array_append(&ms.graphs, g)
@@ -280,23 +288,23 @@ module_prepare :: proc(p: ^Page, e: ^Module_Entry) {
 	r := js_realm(p)
 	if r == nil { e.state = .Failed; return }
 	ms := modules_of(p)
-	g := Guest_Strings{inst = r.inst}
+	g  := Guest_Strings {inst = r.inst}
 	defer guest_strings_free(&g)
 	kp, kl, ok := guest_string(&g, e.key)
 	if !ok { e.state = .Failed; return }
-	saved := ms.preparing
+	saved       := ms.preparing
 	ms.preparing = e
-	res := wasm.Call_Result.Ok
-	status := i32(3)   // 3: not done yet (no bytecode in the cache, or it cannot be read)
+	res         := wasm.Call_Result.Ok
+	status      := i32(3) // 3: not done yet (no bytecode in the cache, or it cannot be read)
 	// a module compiled before is read from the bytecode cache, as a classic script is (js_run): the same source, URL and engine
 	cacheable := p.worker == nil && e.type == .JavaScript && js.cacheable(e.source.count)
 	key: js.Key
 	if cacheable {
-		key = js.key_of(js_version(), transmute(i32)js.Eval_Flags{.Module}, e.key, collections.array_to_slice(&e.source))
+		key = js.key_of(js_version(), transmute(i32) js.Eval_Flags {.Module}, e.key, collections.array_to_slice(&e.source))
 		if code := js.lookup(key, context.temp_allocator); code != nil {
 			if cp := js.guest_copy(r.inst, code, false); cp != 0 {
-				argv := [4]u32{cp, u32(len(code)), kp, kl}
-				res = js_call(p, r.inst, "wj_module_prepare_bytecode", argv[:])
+				argv  := [4]u32 {cp, u32(len(code)), kp, kl}
+				res    = js_call(p, r.inst, "wj_module_prepare_bytecode", argv[:])
 				status = i32(argv[0])
 				js.guest_free(r.inst, cp)
 			}
@@ -306,25 +314,25 @@ module_prepare :: proc(p: ^Page, e: ^Module_Entry) {
 		src := js.guest_copy(r.inst, collections.array_to_slice(&e.source))
 		if src == 0 { ms.preparing = saved; e.state = .Failed; return }
 		defer js.guest_free(r.inst, src)
-		kind := u32(e.type) | (cacheable ? 1 << 8 : 0)   // bit 8: the compiled module goes to the cache (Engine_storeBytecode)
+		kind := u32(e.type) | (cacheable ?1 << 8: 0) // bit 8: the compiled module goes to the cache (Engine_storeBytecode)
 		if cacheable { r.pending_key, r.has_pending_key = key, true }
-		argv := [5]u32{src, u32(e.source.count), kp, kl, kind}
-		res = js_call(p, r.inst, "wj_module_prepare", argv[:])
+		argv  := [5]u32 {src, u32(e.source.count), kp, kl, kind}
+		res    = js_call(p, r.inst, "wj_module_prepare", argv[:])
 		status = i32(argv[0])
 		r.has_pending_key = false
 	}
 	ms.preparing = saved
 	if p.closed { return }
-	e.state = res == .Ok && status == 0 ? .Prepared : .Failed
+	e.state   = res == .Ok && status == 0 ? .Prepared: .Failed
 	e.rethrow = res == .Ok && status == 2
 	if e.state == .Failed && e.error == "" { e.error = (strings.clone("it does not compile, or an import cannot be resolved", context.allocator) or_else "") }
 }
 
 // The engine compiled a module that imports `specifier`.
 Module_request :: proc(c: ^Call, module_url: string, specifier: string, type: Api_ModuleType) -> Api_Error {
-	p := c.page
+	p  := c.page
 	ms := modules_of(p)
-	e := ms.preparing
+	e  := ms.preparing
 	if e == nil || e.key != module_url {
 		e = (collections.map_get(&ms.entries, module_url) or_else {})
 		if e == nil { return fail(c, .Not_Found, "no such module") }
@@ -338,7 +346,7 @@ Module_request :: proc(c: ^Call, module_url: string, specifier: string, type: Ap
 }
 
 Module_source :: proc(c: ^Call, u: string) -> (string, Api_Error) {
-	ms := c.page.scripts != nil ? c.page.scripts.modules : nil
+	ms := c.page.scripts != nil ?c.page.scripts.modules: nil
 	if ms == nil { return "", .Not_Found }
 	e := (collections.map_get(&ms.entries, u) or_else {})
 	if e == nil || (e.state != .Fetched && e.state != .Prepared) { return "", .Not_Found }
@@ -356,20 +364,20 @@ Module_resolve :: proc(c: ^Call, specifier: string, base_url: string) -> (string
 
 // The graph of a module script: `src` (external) or the inline `source`.
 module_graph_for_script :: proc(p: ^Page, sc: ^Page_Script, src: string, source: []byte) -> ^Module_Graph {
-	ms := modules_of(p)
-	g := (memory.new(Module_Graph, context.allocator) or_else nil)
+	ms      := modules_of(p)
+	g       := (memory.new(Module_Graph, context.allocator) or_else nil)
 	g.script = sc
-	cors := sc.cors == .No_Cors ? Cors_Setting.Anonymous : sc.cors
+	cors    := sc.cors == .No_Cors ?Cors_Setting.Anonymous: sc.cors
 	if src != "" {
 		g.root = (strings.clone(src, context.allocator) or_else "")
 		if module_type_clash(p, src, .JavaScript) || module_fetch(p, src, .JavaScript, cors) == nil { g.state = .Failed }
 	} else {
 		ms.inline_n += 1
-		g.root = fmt.to_string("{}#inline-module-{}", url_without_fragment(p.env.location.href), ms.inline_n, allocator = context.allocator)
-		e := (memory.new(Module_Entry, context.allocator) or_else nil)
-		e.page = p
-		e.key = (strings.clone(g.root, context.allocator) or_else "")
-		e.cors = cors
+		g.root       = fmt.to_string("{}#inline-module-{}", url_without_fragment(p.env.location.href), ms.inline_n, allocator = context.allocator)
+		e      := (memory.new(Module_Entry, context.allocator) or_else nil)
+		e.page  = p
+		e.key   = (strings.clone(g.root, context.allocator) or_else "")
+		e.cors  = cors
 		e.state = .Fetched
 		collections.append_slice(&e.source, source)
 		collections.map_set(&ms.entries, e.key, e)
@@ -388,19 +396,21 @@ url_without_fragment :: proc(href: string) -> string {
 
 // Starts a module's download before its script element is reached (the preload scanner).
 module_preload :: proc(p: ^Page, u: string, cors: Cors_Setting) {
-	module_fetch(p, u, .JavaScript, cors == .No_Cors ? .Anonymous : cors)
+	module_fetch(p, u, .JavaScript, cors == .No_Cors ? .Anonymous: cors)
 }
 
 module_graph_settled :: proc(g: ^Module_Graph) -> bool { return g.state != .Pending }
+
 module_graph_failed :: proc(g: ^Module_Graph) -> bool { return g.state == .Failed }
 
 // Where a graph stands: every module reachable from its root compiled, or one failed.
 @(private)
 graph_state :: proc(ms: ^Module_State, root: string) -> (Module_Graph_State, string) {
-	seen := collections.map_make(string, bool, 16, context.temp_allocator)
+	seen  := collections.map_make(string, bool, 16, context.temp_allocator)
 	stack := collections.array_make(string, 0, context.temp_allocator)
 	collections.array_append(&stack, root)
 	pending := false
+
 	for stack.count > 0 {
 		k := (collections.array_pop(&stack) or_else {})
 		if (collections.map_get(&seen, k) or_else {}) { continue }
@@ -413,7 +423,8 @@ graph_state :: proc(ms: ^Module_State, root: string) -> (Module_Graph_State, str
 		case .Prepared: for d in collections.array_to_slice(&e.deps) { collections.array_append(&stack, d) }
 		}
 	}
-	return pending ? .Pending : .Ready, ""
+
+	return pending ? .Pending: .Ready, ""
 }
 
 // Settles the graphs that are complete or failed: their scripts may run, their import() promises settle.
@@ -421,8 +432,9 @@ graph_state :: proc(ms: ^Module_State, root: string) -> (Module_Graph_State, str
 modules_check :: proc(p: ^Page) {
 	ms := modules_of(p)
 	if ms.checking { return }
-	ms.checking = true
+	ms.checking     = true
 	settled_script := false
+
 	for i := 0; i < ms.graphs.count; {
 		g := ms.graphs.data[i]
 		if g.state == .Pending {
@@ -432,9 +444,9 @@ modules_check :: proc(p: ^Page) {
 				memory.free_string(g.error, context.allocator)
 				if e != nil && e.rethrow {
 					g.rethrow = true
-					g.error = (strings.clone(which, context.allocator) or_else "")
+					g.error   = (strings.clone(which, context.allocator) or_else "")
 				} else {
-					g.error = fmt.to_string("Failed to fetch module {}{}{}", which, e != nil && e.error != "" ? ": " : "", e != nil ? e.error : "", allocator = context.allocator)
+					g.error = fmt.to_string("Failed to fetch module {}{}{}", which, e != nil && e.error != "" ?": ": "", e != nil ?e.error: "", allocator = context.allocator)
 				}
 			}
 			g.state = st
@@ -447,12 +459,13 @@ modules_check :: proc(p: ^Page) {
 		}
 		if g.worker_root {
 			collections.ordered_remove(&ms.graphs, i)
-			worker_root_settled(p, g)   // (a worker's realm is closed by its thread, never from a task)
+			worker_root_settled(p, g) // (a worker's realm is closed by its thread, never from a task)
 			continue
 		}
 		if g.script != nil { settled_script = true }
 		i += 1
 	}
+
 	ms.checking = false
 	if settled_script { scripts_pump(p) }
 }
@@ -462,13 +475,13 @@ module_graph_run :: proc(p: ^Page, g: ^Module_Graph) {
 	if g == nil || (g.state != .Ready && !g.rethrow) { return }
 	r := js_realm(p)
 	if r == nil { return }
-	gs := Guest_Strings{inst = r.inst}
+	gs := Guest_Strings {inst = r.inst}
 	defer guest_strings_free(&gs)
-	up, ul, ok := guest_string(&gs, g.rethrow ? g.error : g.root)
+	up, ul, ok := guest_string(&gs, g.rethrow ?g.error: g.root)
 	if !ok { return }
-	argv := [2]u32{up, ul}
+	argv := [2]u32 {up, ul}
 	// a module of the graph does not compile: its error is reported, nothing runs
-	js_call(p, r.inst, g.rethrow ? "wj_module_report" : "wj_module_run", argv[:])
+	js_call(p, r.inst, g.rethrow ?"wj_module_report": "wj_module_run", argv[:])
 	if !p.closed { js_after_task(p, r, g.root) }
 }
 
@@ -483,8 +496,8 @@ Module_import :: proc(c: ^Call, id: i32, specifier: string, base_url: string, ty
 	if _, abs := url.parse_absolute(b, context.temp_allocator); !abs { b = document_base_url(p) }
 	resolved, msg, ok := module_resolve(p, specifier, b)
 	if !ok { return fail(c, .Type, msg) }
-	ms := modules_of(p)
-	g := (memory.new(Module_Graph, context.allocator) or_else nil)
+	ms    := modules_of(p)
+	g     := (memory.new(Module_Graph, context.allocator) or_else nil)
 	g.root = (strings.clone(resolved, context.allocator) or_else "")
 	g.is_import = true
 	g.import_id = id
@@ -506,22 +519,22 @@ Import_Done :: struct { id: i32, outcome: u32, url, msg: string }
 @(private)
 import_settle :: proc(p: ^Page, g: ^Module_Graph) {
 	t := (memory.new(Import_Done, context.allocator) or_else nil)
-	t^ = Import_Done{id = g.import_id, outcome = g.state == .Ready ? 1 : (g.rethrow ? 2 : 0), url = (strings.clone(g.root, context.allocator) or_else ""), msg = (strings.clone(g.error, context.allocator) or_else "")}
+	t^ = Import_Done {id = g.import_id, outcome = g.state == .Ready ?1: (g.rethrow ?2: 0), url = (strings.clone(g.root, context.allocator) or_else ""), msg = (strings.clone(g.error, context.allocator) or_else "")}
 	graph_free(g)
 	post_page_task(p, proc(pg: ^Page, data: rawptr) {
-		t := (^Import_Done)(data)
-		defer { memory.free_string(t.url, context.allocator); memory.free_string(t.msg, context.allocator); memory.free_ptr(t, context.allocator) }
-		if pg == nil || pg.closed { return }
-		r := js_realm(pg)
-		if r == nil { return }
-		gs := Guest_Strings{inst = r.inst}
-		defer guest_strings_free(&gs)
-		up, ul, ok1 := guest_string(&gs, t.url)
-		mp, ml, ok2 := guest_string(&gs, t.msg)
-		if !ok1 || !ok2 { return }
-		argv := [6]u32{u32(t.id), up, ul, t.outcome, mp, ml}
-		js_call(pg, r.inst, "wj_module_import_done", argv[:])
-	}, t)
+			t := (^Import_Done)(data)
+			defer { memory.free_string(t.url, context.allocator); memory.free_string(t.msg, context.allocator); memory.free_ptr(t, context.allocator) }
+			if pg == nil || pg.closed { return }
+			r := js_realm(pg)
+			if r == nil { return }
+			gs := Guest_Strings {inst = r.inst}
+			defer guest_strings_free(&gs)
+			up, ul, ok1 := guest_string(&gs, t.url)
+			mp, ml, ok2 := guest_string(&gs, t.msg)
+			if !ok1 || !ok2 { return }
+			argv := [6]u32 {u32(t.id), up, ul, t.outcome, mp, ml}
+			js_call(pg, r.inst, "wj_module_import_done", argv[:])
+		}, t)
 }
 
 ////////////////////////////////
@@ -541,7 +554,7 @@ module_resolve :: proc(p: ^Page, specifier: string, base_url: string) -> (resolv
 	b, okb := url.parse_absolute(base_url, context.temp_allocator)
 	if !okb { return "", fmt.temp("Failed to resolve module specifier {:q}: invalid base {:q}", specifier, base_url), false }
 	as_url, has_url := url_like(specifier, &b)
-	normalized := has_url ? as_url.href : specifier
+	normalized      := has_url ?as_url.href: specifier
 	if p.settings.js_load.import_maps {
 		for &sc in collections.array_to_slice(&ms.scopes) {
 			if sc.prefix == b.href || (strings.has_suffix(sc.prefix, "/") && strings.has_prefix(b.href, sc.prefix)) {
@@ -550,6 +563,7 @@ module_resolve :: proc(p: ^Page, specifier: string, base_url: string) -> (resolv
 				}
 			}
 		}
+
 		if r, m, found, good := imports_match(collections.array_to_slice(&ms.imports), normalized, as_url, has_url); found { return r, m, good }
 	}
 	if has_url { return as_url.href, "", true }
@@ -575,7 +589,7 @@ imports_match :: proc(entries: []Import_Map_Entry, normalized: string, as_url: u
 		}
 		if strings.has_suffix(e.key, "/") && strings.has_prefix(normalized, e.key) && (!has_url || as_url.special) {
 			if e.null { return "", fmt.temp("Failed to resolve module specifier {:q}: blocked by a null entry of the import map", normalized), true, false }
-			after := normalized[len(e.key):]
+			after  := normalized[len(e.key):]
 			v, okv := url.parse_absolute(e.value, context.temp_allocator)
 			if !okv { return "", "invalid import map address", true, false }
 			r, okr := url.parse(after, &v, context.temp_allocator)
@@ -585,13 +599,14 @@ imports_match :: proc(entries: []Import_Map_Entry, normalized: string, as_url: u
 			return r.href, "", true, true
 		}
 	}
+
 	return "", "", false, false
 }
 
 // Registers an import map (<script type=importmap>): merged with the page's (entries already there win).
 import_map_register :: proc(p: ^Page, text: string, base_url: string) {
 	if !p.settings.js_load.import_maps { return }
-	ms := modules_of(p)
+	ms     := modules_of(p)
 	b, okb := url.parse_absolute(base_url, context.temp_allocator)
 	if !okb { return }
 	v, err := json.parse(transmute([]u8)(text), {}, context.temp_allocator)
@@ -607,18 +622,22 @@ import_map_register :: proc(p: ^Page, text: string, base_url: string) {
 	if scopes, has := json.object_get(&root, "scopes"); has {
 		obj, ok := scopes.(json.Object)
 		if !ok { log(p, .Error, "import map: \"scopes\" must be an object"); return }
+
 		for _me0 in json.object_entries(&obj) { if _me0.state != .Occupied do continue; prefix := _me0.key; m := _me0.value;
 			pu, okp := url.parse(prefix, &b, context.temp_allocator)
 			mo, okm := m.(json.Object)
 			if !okp || !okm { log(p, .Warn, fmt.temp("import map: scope {:q} ignored", prefix)); continue }
 			idx := -1
+
 			for sc, i in collections.array_to_slice(&ms.scopes) { if sc.prefix == pu.href { idx = i; break } }
+
 			if idx < 0 {
-				collections.array_append(&ms.scopes, Import_Map_Scope{prefix = (strings.clone(pu.href, context.allocator) or_else "")})
+				collections.array_append(&ms.scopes, Import_Map_Scope {prefix = (strings.clone(pu.href, context.allocator) or_else "")})
 				idx = ms.scopes.count - 1
 			}
 			specifier_map_merge(p, &ms.scopes.data[idx].imports, mo, &b)
 		}
+
 		slice.sort_by(collections.array_to_slice(&ms.scopes), proc(a, b: Import_Map_Scope) -> bool { return a.prefix > b.prefix })
 	}
 	modules_check(p)
@@ -628,14 +647,17 @@ import_map_register :: proc(p: ^Page, text: string, base_url: string) {
 @(private)
 specifier_map_merge :: proc(p: ^Page, into: ^collections.Array(Import_Map_Entry), obj: json.Object, base_url: ^url.URL) {
 	ob := obj
+
 	for _me0 in json.object_entries(&ob) { if _me0.state != .Occupied do continue; key := _me0.key; value := _me0.value;
 		if key == "" { continue }
 		k := key
 		if ku, ok := url_like(key, base_url); ok { k = ku.href }
 		exists := false
+
 		for e in collections.array_to_slice(into) { if e.key == k { exists = true; break } }
+
 		if exists { continue }
-		entry := Import_Map_Entry{key = (strings.clone(k, context.allocator) or_else "")}
+		entry     := Import_Map_Entry {key = (strings.clone(k, context.allocator) or_else "")}
 		s, is_str := value.(json.String)
 		au: url.URL
 		okau := false
@@ -648,6 +670,7 @@ specifier_map_merge :: proc(p: ^Page, into: ^collections.Array(Import_Map_Entry)
 		}
 		collections.array_append(into, entry)
 	}
+
 	// longest keys first ("descending order of code units": a longer prefix is tried before a shorter one)
 	slice.sort_by(collections.array_to_slice(into), proc(a, b: Import_Map_Entry) -> bool { return a.key > b.key })
 }

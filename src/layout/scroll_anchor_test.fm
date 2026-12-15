@@ -7,10 +7,10 @@
 
 // CSS Scroll Anchoring (scroll_anchor.odin): the anchor chosen, and how far it moves when content above it changes size.
 
-@(private = "file") SA_SCROLLED :: 1010   // device px: 10 px into the second block
+@(private = "file") SA_SCROLLED :: 1010 // device px: 10 px into the second block
 @(private = "file") SA_OTHER_SCALE :: 1.5
 @(private = "file") SA_BODY :: `<body style="margin:0"><div id=top style="height:1000px"></div>` +
-	`<div id=p style="height:2000px"><div id=abs style="position:absolute;top:1015px;height:5px"></div><div id=c style="height:10px;margin-top:20px"></div></div>`
+`<div id=p style="height:2000px"><div id=abs style="position:absolute;top:1015px;height:5px"></div><div id=c style="height:10px;margin-top:20px"></div></div>`
 @(private = "file") SA_PAGE :: `<!doctype html>` + SA_BODY
 
 // The document restyled after a mutation, then laid out again (what the page does before a frame).

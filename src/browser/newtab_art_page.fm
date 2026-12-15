@@ -26,23 +26,23 @@ i18n :: #import "trame:i18n"
 
 // about:home with this query shows the next painting without leaving the tab (the "another painting" button links here).
 ART_NEXT_URL :: "about:home?art=next"
-ART_ON_URL :: "about:home?art=on"     // the start page's card: turn the art start page on
-ART_OFF_URL :: "about:home?art=off"   // the art page's link: back to the plain start page
+ART_ON_URL :: "about:home?art=on" // the start page's card: turn the art start page on
+ART_OFF_URL :: "about:home?art=off" // the art page's link: back to the plain start page
 
 // Chooses what a new tab shows: the art page when the option is on, else the plain start page. Called by show_home.
 // Returns true when it handled the tab (loaded the art page).
 art_newtab_maybe :: proc(app: ^App, t: ^Tab, want_next: bool) -> bool {
 	if !app.art.cfg.enabled { return false }
-	art_seen_new_tab(app)   // first art new tab of the session: starts the background task; marks activity
-	_ = want_next   // the recent-pick ring already avoids repeating the last ones, so "another painting" differs on its own
+	art_seen_new_tab(app) // first art new tab of the session: starts the background task; marks activity
+	_ = want_next // the recent-pick ring already avoids repeating the last ones, so "another painting" differs on its own
 	// pick a painting suited to the window's orientation
 	landscape := art_window_landscape(app)
-	it := art_pick(landscape)
-	if it == nil && !app.art.cfg.offline_fallback { return false }   // nothing ready and no fallback: the plain start page
+	it        := art_pick(landscape)
+	if it == nil && !app.art.cfg.offline_fallback { return false } // nothing ready and no fallback: the plain start page
 	html := art_page_html(app, it, landscape)
 	art_show_page(app, t, html, it)
-	t.art_empty = it == nil   // no painting yet: art_fill_waiting replaces this page when the first one is ready
-	if it != nil { art_consume() }   // this painting is shown: let the window refill with a fresh one
+	t.art_empty = it == nil // no painting yet: art_fill_waiting replaces this page when the first one is ready
+	if it != nil { art_consume() } // this painting is shown: let the window refill with a fresh one
 	return true
 }
 
@@ -51,7 +51,7 @@ art_fill_waiting :: proc(app: ^App) {
 	for t in tabs_all(app) {
 		if !t.art_empty || t.kind != .Web || t.url != HOME_URL || t.page == nil { continue }
 		t.art_empty = false
-		cur := app.active
+		cur        := app.active
 		if w, _ := window_of_tab(app, t); w != nil { window_activate(app, w) }
 		_ = art_newtab_maybe(app, t, false)
 		if cur != nil && cur != app.active { window_activate(app, cur) }
@@ -75,7 +75,7 @@ art_empty_failed :: proc(app: ^App) {
 home_query :: proc(app: ^App, t: ^Tab, target: string, acts: bool) {
 	if acts {
 		switch {
-		case strings.contains(target, "art=on"):  set_pref_bool(app, "browser.newtab.art.enabled", true)
+		case strings.contains(target, "art=on"): set_pref_bool(app, "browser.newtab.art.enabled", true)
 		case strings.contains(target, "art=off"): set_pref_bool(app, "browser.newtab.art.enabled", false)
 		}
 	}
@@ -89,9 +89,9 @@ art_show_page :: proc(app: ^App, t: ^Tab, html: string, it: ^Art_Item) {
 	if it != nil { art_page_reads(t.page, it) }
 	layout_reset(&t.layout)
 	t.scroll_target = base.NIL_HANDLE
-	t.scroll = 0
+	t.scroll        = 0
 	console_reset(t)
-	page.load_html(t.page, transmute([]byte)html)
+	page.load_html(t.page, transmute([]byte) html)
 	memory.free(t.url, context.allocator); t.url = (strings.clone(HOME_URL, context.allocator) or_else "")
 	memory.free(t.title, context.allocator); t.title = (strings.clone(i18n.tr("New tab"), context.allocator) or_else "")
 	set_status(t, HOME_URL)
@@ -101,8 +101,8 @@ art_show_page :: proc(app: ^App, t: ^Tab, html: string, it: ^Art_Item) {
 // area; falls back to landscape when it is unknown (a fresh window before its first frame).
 @(private = "file")
 art_window_landscape :: proc(app: ^App) -> bool {
-	w := active_window(app)
-	r := w.page_rect
+	w  := active_window(app)
+	r  := w.page_rect
 	ww := r.max.x - r.min.x
 	hh := r.max.y - r.min.y
 	if ww <= 0 || hh <= 0 { return true }
@@ -161,8 +161,8 @@ ART_STYLE :: `
 
 // The whole art page. `it` nil = the fallback gradient with no painting.
 art_page_html :: proc(app: ^App, it: ^Art_Item, landscape: bool) -> string {
-	sb := strings.builder_make(0, context.temp_allocator)
-	fit := art_fit_mode(it, landscape)
+	sb       := strings.builder_make(0, context.temp_allocator)
+	fit      := art_fit_mode(it, landscape)
 	style, _ := strings.replace_all(ART_STYLE, "$FIT$", fit, context.temp_allocator)
 	strings.builder_write_string(&sb, "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>")
 	strings.builder_write_string(&sb, i18n.tr("New tab"))
@@ -197,17 +197,17 @@ art_page_html :: proc(app: ^App, it: ^Art_Item, landscape: bool) -> string {
 	strings.builder_write_string(&sb, "<div class=\"art-caption\">\n")
 	if app.art.cfg.show_caption {
 		strings.builder_write_string(&sb, "<div class=\"art-text\">\n")
-		title := it != nil && it.title != "" ? it.title : (it == nil && app.art.fails == 0 ? i18n.tr("Loading a painting\u2026") : i18n.tr("A painting"))
+		title := it != nil && it.title != "" ?it.title: (it == nil && app.art.fails == 0 ?i18n.tr("Loading a painting\u2026"): i18n.tr("A painting"))
 		fmt.write(&sb, "<p class=\"art-title\">{}</p>\n", base.escaped(title, {.Quote, .Apos}))
 		art_write_meta(&sb, it)
-		if it != nil && it.license != "" { fmt.write(&sb, "<p class=\"art-license\">{}</p>\n", base.escaped(it.license, {.Quote, .Apos})) }
+		if it != nil && it.license != "" { fmt.write(&sb, "<p class=\"art-license\">{}</p>\n", base.escaped(it.license, { .Quote, .Apos })) }
 		strings.builder_write_string(&sb, "</div>\n")
 	} else {
 		strings.builder_write_string(&sb, "<div class=\"art-text\"></div>\n")
 	}
 	strings.builder_write_string(&sb, "<div class=\"art-actions\">\n")
 	fmt.write(&sb, "<a class=\"art-btn\" href=\"{}\">{}</a>\n", ART_NEXT_URL, i18n.tr("Another painting"))
-	if it != nil && it.record != "" { fmt.write(&sb, "<a class=\"art-btn\" href=\"{}\">{}</a>\n", base.escaped(it.record, {.Quote, .Apos}), i18n.tr("Open the record")) }
+	if it != nil && it.record != "" { fmt.write(&sb, "<a class=\"art-btn\" href=\"{}\">{}</a>\n", base.escaped(it.record, { .Quote, .Apos }), i18n.tr("Open the record")) }
 	// back to the plain start page (the same switch as browser.newtab.art.enabled)
 	strings.builder_write_string(&sb, "<span class=\"art-sep\"></span>\n")
 	fmt.write(&sb, "<a class=\"art-btn\" href=\"{}\">{}</a>\n", ART_OFF_URL, i18n.tr("Plain start page"))
@@ -234,7 +234,7 @@ art_shortcut :: proc(sb: ^strings.Builder, href, icon, label: string) {
 art_fit_mode :: proc(it: ^Art_Item, landscape: bool) -> string {
 	if it == nil { return "cover" }
 	it_landscape := it.width >= it.height
-	return it_landscape == landscape ? "cover" : "contain"
+	return it_landscape == landscape ?"cover": "contain"
 }
 
 @(private = "file")
@@ -245,9 +245,9 @@ art_write_meta :: proc(sb: ^strings.Builder, it: ^Art_Item) {
 	}
 	strings.builder_write_string(sb, "<p class=\"art-meta\">")
 	parts := collections.array_make(string, 0, context.temp_allocator)
-	if it.artist != "" { collections.append(&parts, base.escaped(it.artist, {.Quote, .Apos})) }
-	if it.date != "" { collections.append(&parts, base.escaped(it.date, {.Quote, .Apos})) }
-	if it.museum != "" { collections.append(&parts, base.escaped(it.museum, {.Quote, .Apos})) }
+	if it.artist != "" { collections.append(&parts, base.escaped(it.artist, { .Quote, .Apos })) }
+	if it.date != "" { collections.append(&parts, base.escaped(it.date, { .Quote, .Apos })) }
+	if it.museum != "" { collections.append(&parts, base.escaped(it.museum, { .Quote, .Apos })) }
 	strings.builder_write_string(sb, (strings.join(collections.to_slice(&parts), " &middot; ", context.temp_allocator) or_else ""))
 	strings.builder_write_string(sb, "</p>\n")
 }

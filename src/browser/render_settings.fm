@@ -15,13 +15,13 @@ config :: #import "trame:config"
 
 @(private)
 Render_Settings :: struct {
-	space: render.Blend_Space,     // what a renderer made apart (a test's) starts with: the App's follows standard_watch
-	text:  render.Text_Rendering,
-	dither: bool,
+	space:        render.Blend_Space, // what a renderer made apart (a test's) starts with: the App's follows standard_watch
+	text:         render.Text_Rendering,
+	dither:       bool,
 	resize_slack: int,
 }
 
-RENDER_PREFS := [2]config.Def{
+RENDER_PREFS := [2]config.Def {
 	{name = "render.gradients.dither", kind = .Bool, default = {b = true},
 		description = "Add noise of one 8-bit level to CSS gradients so that slow color ramps show no bands (as Chromium's Skia does). Off: exact colors, possible banding."},
 	{name = "render.swap_chain.resize_slack_px", kind = .Int, default = {i = render.DEFAULT_RESIZE_SLACK}, bounded = true, min = 0, max = 2048, value_kind = .Length,
@@ -42,15 +42,15 @@ render_settings_from_prefs :: proc(p: ^config.Prefs) -> Render_Settings {
 	case "power": curve = .Power
 	case "none": curve = .None
 	}
-	return Render_Settings{
-		space = config.string_of(p, "appearance.text.blend_space") == "linear" ? .Linear : .Srgb,
+	return Render_Settings {
+		space = config.string_of(p, "appearance.text.blend_space") == "linear" ? .Linear: .Srgb,
 		text = {
-			curve = curve,
-			gamma = f32(config.float_of(p, "appearance.text.gamma")),
+			curve    = curve,
+			gamma    = f32(config.float_of(p, "appearance.text.gamma")),
 			contrast = f32(config.float_of(p, "appearance.text.contrast")),
 			coverage_exponent = f32(config.float_of(p, "appearance.text.coverage_exponent")),
 		},
-		dither = config.bool_of(p, "render.gradients.dither"),
+		dither       = config.bool_of(p, "render.gradients.dither"),
 		resize_slack = int(config.int_of(p, "render.swap_chain.resize_slack_px")),
 	}
 }
@@ -61,13 +61,13 @@ render_settings_from_prefs :: proc(p: ^config.Prefs) -> Render_Settings {
 @(private)
 render_settings_init :: proc(app: ^App) {
 	config.bind(&app.prefs, "render.", &app.render_settings, render_settings_from_prefs, on_change = proc(user: rawptr, name: string, p: ^config.Prefs) {
-		a := (^App)(user)
-		render_settings_apply(a, a.render_settings)
-		request_frames(a, 2)
-	}, user = app)
+			a := (^App)(user)
+			render_settings_apply(a, a.render_settings)
+			request_frames(a, 2)
+		}, user = app)
 	config.bind(&app.prefs, "render.compositor.", &app.compositor_settings, compositor_settings_from_prefs, on_change = proc(user: rawptr, name: string, p: ^config.Prefs) {
-		request_frames((^App)(user), 2)
-	}, user = app)
+			request_frames((^App)(user), 2)
+		}, user = app)
 	render_settings_apply(app, app.render_settings)
 }
 

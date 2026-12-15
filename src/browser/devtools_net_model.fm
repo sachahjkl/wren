@@ -30,85 +30,85 @@ NET_LOG_MIN_ENTRIES :: 100
 
 Net_Type :: enum u8 { Doc, JS, CSS, Img, Media, Font, XHR, WS, Wasm, Other }
 
-NET_TYPE_NAMES := [Net_Type]string{.Doc = "Doc", .JS = "JS", .CSS = "CSS", .Img = "Img", .Media = "Media", .Font = "Font", .XHR = "Fetch/XHR", .WS = "WS", .Wasm = "Wasm", .Other = "Other"}
-NET_TYPE_LONG := [Net_Type]string{.Doc = "Document", .JS = "Script", .CSS = "Stylesheet", .Img = "Image", .Media = "Media", .Font = "Font", .XHR = "Fetch/XHR", .WS = "WebSocket", .Wasm = "WebAssembly", .Other = "Other"}
-NET_TYPE_ICONS := [Net_Type]Dt_Icon{.Doc = .File_Doc, .JS = .File_Script, .CSS = .File_Css, .Img = .File_Image, .Media = .File_Media, .Font = .File_Font, .XHR = .File_Fetch, .WS = .File_Socket, .Wasm = .File_Wasm, .Other = .File_Other}
+NET_TYPE_NAMES := [Net_Type]string {.Doc = "Doc", .JS = "JS", .CSS = "CSS", .Img = "Img", .Media = "Media", .Font = "Font", .XHR = "Fetch/XHR", .WS = "WS", .Wasm = "Wasm", .Other = "Other"}
+NET_TYPE_LONG  := [Net_Type]string {.Doc = "Document", .JS = "Script", .CSS = "Stylesheet", .Img = "Image", .Media = "Media", .Font = "Font", .XHR = "Fetch/XHR", .WS = "WebSocket", .Wasm = "WebAssembly", .Other = "Other"}
+NET_TYPE_ICONS := [Net_Type]Dt_Icon {.Doc = .File_Doc, .JS = .File_Script, .CSS = .File_Css, .Img = .File_Image, .Media = .File_Media, .Font = .File_Font, .XHR = .File_Fetch, .WS = .File_Socket, .Wasm = .File_Wasm, .Other = .File_Other}
 
 Net_Entry :: struct {
-	id:      u64,
-	seq:     int,               // order of arrival, from 1
-	method:  string,            // owned
-	url:     string,            // owned: the URL the request has now (the final one once it answered)
-	dest:    fetch.Destination,
-	mode:    fetch.Mode,
-	type:    Net_Type,
-	status:  int,               // 0 until it answers
-	status_text: string,        // owned
-	mime:    string,            // owned
-	cache:   fetch.Cache_Outcome,
-	bytes:   int,               // body bytes received (after decoding)
-	transfer: int,              // what went over the wire as far as known: Content-Length, else the bytes
-	start_ms: f64,              // when the request began (the loop's clock)
-	ms:      f32,               // how long it took (< 0: still going)
+	id:     u64,
+	seq:    int, // order of arrival, from 1
+	method: string, // owned
+	url:    string, // owned: the URL the request has now (the final one once it answered)
+	dest:   fetch.Destination,
+	mode:   fetch.Mode,
+	type:   Net_Type,
+	status: int, // 0 until it answers
+	status_text: string, // owned
+	mime:        string, // owned
+	cache:       fetch.Cache_Outcome,
+	bytes:       int, // body bytes received (after decoding)
+	transfer:    int, // what went over the wire as far as known: Content-Length, else the bytes
+	start_ms:    f64, // when the request began (the loop's clock)
+	ms:      f32, // how long it took (< 0: still going)
 	failed:  bool,
-	blocked: bool,              // stopped by the user ("Block request URL")
-	error:   string,            // owned: why it failed
-	req_headers, res_headers: string,   // owned: "Name: value" lines
-	req_body: []byte,           // owned
-	protocol, remote: string,   // owned
-	timing:  net.Timing,
+	blocked: bool, // stopped by the user ("Block request URL")
+	error:   string, // owned: why it failed
+	req_headers, res_headers: string, // owned: "Name: value" lines
+	req_body:         []byte, // owned
+	protocol, remote: string, // owned
+	timing:     net.Timing,
 	has_timing: bool,
-	initiator: string,          // owned: the URL of the document that asked
+	initiator:  string, // owned: the URL of the document that asked
 	navigate, parser: bool,
-	redirects: collections.Array(string), // owned: "301 http://a/ -> http://b/"
-	body:    collections.Array(byte),     // kept body (up to the limits)
-	body_total: int,            // bytes the body had
-	body_cut: bool,             // `body` is not all of it
-	time_text: string,          // (cached label)
+	redirects:        collections.Array(string), // owned: "301 http://a/ -> http://b/"
+	body:       collections.Array(byte), // kept body (up to the limits)
+	body_total: int, // bytes the body had
+	body_cut:   bool, // `body` is not all of it
+	time_text:  string, // (cached label)
 	// a WebSocket or an event stream: its messages, in order
 	is_ws, is_sse: bool,
-	msgs:    collections.Array(Net_Msg),
-	msgs_total: int,            // all the messages there were (`msgs` keeps the first and last ones within a limit)
-	msgs_bytes: i64,            // the text the messages hold
-	ws_state: Net_Ws_State,
-	ws_code:  int,              // the close code (1005: none was sent)
-	ws_reason, ws_sub: string,  // owned: the close reason, the subprotocol chosen
+	msgs:       collections.Array(Net_Msg),
+	msgs_total: int, // all the messages there were (`msgs` keeps the first and last ones within a limit)
+	msgs_bytes: i64, // the text the messages hold
+	ws_state:   Net_Ws_State,
+	ws_code:    int, // the close code (1005: none was sent)
+	ws_reason, ws_sub: string, // owned: the close reason, the subprotocol chosen
 	ws_clean: bool,
-	sse:     ^fetch.Sse_Parser, // the stream's parser (an event stream)
+	sse:      ^fetch.Sse_Parser, // the stream's parser (an event stream)
 }
 
 Net_Ws_State :: enum u8 { Connecting, Open, Closed, Failed }
 
 // One message of a socket or an event of a stream.
 Net_Msg :: struct {
-	at:      f32,               // ms since the request began
-	clock:   i64,               // time of day, ms (what the panel prints)
-	out:     bool,              // sent by the page
+	at:      f32, // ms since the request began
+	clock:   i64, // time of day, ms (what the panel prints)
+	out:     bool, // sent by the page
 	binary:  bool,
-	control: bool,              // a close frame
-	size:    int,               // bytes (of the whole message, which `text` may only start)
-	text:    string,            // owned: the text, or the first bytes as hex for a binary message
-	name:    string,            // owned: an event stream's event name, or a control frame's text
-	id:      string,            // owned: an event stream's last event id
+	control: bool, // a close frame
+	size:    int, // bytes (of the whole message, which `text` may only start)
+	text:    string, // owned: the text, or the first bytes as hex for a binary message
+	name:    string, // owned: an event stream's event name, or a control frame's text
+	id:      string, // owned: an event stream's last event id
 }
 
-NET_MSG_KEEP :: 20000           // messages kept per socket or stream (the oldest go first)
-NET_MSG_TEXT :: 1 << 16         // bytes of one message's text kept
+NET_MSG_KEEP :: 20000 // messages kept per socket or stream (the oldest go first)
+NET_MSG_TEXT :: 1 << 16 // bytes of one message's text kept
 
 Net_Log :: struct {
-	entries:  collections.Array(Net_Entry),
-	nav:      uintptr,           // the navigation these are the requests of
-	bytes:    i64,               // transferred in all
-	body_bytes: i64,             // kept in the bodies of the entries
-	next_seq: int,
-	t0_ms:    f64,               // the loop's clock when the first request of the navigation began
-	t0_cycles: u64,              // ... the window thread's processor time then (base.thread_cycles)
-	t0_guest_ns: i64,            // ... and its time in the engine
-	version:  u64,               // bumped whenever an entry changed (what the view's rows depend on)
-	pending:  int,               // requests that have not ended (the status bar's count)
-	profile:  string,            // owned: the network speed of this tab (a profile's id); "" = the default (the preference)
-	link:     net.Throttle_Link, // what the requests of this tab go through when it is throttled
-	link_id:  string,            // owned: the profile `link` was made for
+	entries:     collections.Array(Net_Entry),
+	nav:         uintptr, // the navigation these are the requests of
+	bytes:       i64, // transferred in all
+	body_bytes:  i64, // kept in the bodies of the entries
+	next_seq:    int,
+	t0_ms:       f64, // the loop's clock when the first request of the navigation began
+	t0_cycles:   u64, // ... the window thread's processor time then (base.thread_cycles)
+	t0_guest_ns: i64, // ... and its time in the engine
+	version:     u64, // bumped whenever an entry changed (what the view's rows depend on)
+	pending:     int, // requests that have not ended (the status bar's count)
+	profile:     string, // owned: the network speed of this tab (a profile's id); "" = the default (the preference)
+	link:        net.Throttle_Link, // what the requests of this tab go through when it is throttled
+	link_id:     string, // owned: the profile `link` was made for
 	// The Network panel showed this tab: its requests keep their headers, request bodies and redirects from then on. Until
 	// then a tab keeps what its row and the status bar show (thousands of requests of a tab nobody inspects cost no headers).
 	detailed: bool,
@@ -121,7 +121,7 @@ Net_Ref :: struct {
 	seq: int,
 }
 
-NETWORK_PREFS := [15]config.Def{
+NETWORK_PREFS := [15]config.Def {
 	{name = "browser.devtools.network.max_entries", kind = .Int, default = {i = 10000}, bounded = true, min = 100, max = 1000000,
 		description = "The most requests the Network tab keeps per tab; the oldest go first."},
 	{name = "browser.devtools.network.max_body_kb", kind = .Int, default = {i = 8192}, bounded = true, min = 0, max = 2097152, value_kind = .Size, unit = .Kibibyte,
@@ -158,39 +158,39 @@ network_register_prefs :: proc(p: ^config.Prefs) { config.register(p, NETWORK_PR
 
 Net_Prefs :: struct {
 	max_entries:   int,
-	max_body:      int,     // bytes of one body
-	max_total:     i64,     // bytes of all the bodies of a tab
+	max_body:      int, // bytes of one body
+	max_total:     i64, // bytes of all the bodies of a tab
 	keep_media:    bool,
 	preserve:      bool,
 	disable_cache: bool,
 	waterfall:     bool,
-	profile:       string,  // owned: the id of the speed profile the tabs start from
-	profiles:      string,  // owned: browser.devtools.network.profiles
-	columns:       string,  // owned: browser.devtools.network.columns
-	sort:          string,  // owned: browser.devtools.network.sort
-	types:         u32,     // browser.devtools.network.types
-	split:         f32,     // browser.devtools.network.split
-	detail_fold:   string,  // owned: browser.devtools.network.detail_fold
-	detail_tab:    string,  // owned: browser.devtools.network.detail_tab
+	profile:       string, // owned: the id of the speed profile the tabs start from
+	profiles:      string, // owned: browser.devtools.network.profiles
+	columns:       string, // owned: browser.devtools.network.columns
+	sort:        string, // owned: browser.devtools.network.sort
+	types:       u32, // browser.devtools.network.types
+	split:       f32, // browser.devtools.network.split
+	detail_fold: string, // owned: browser.devtools.network.detail_fold
+	detail_tab:  string, // owned: browser.devtools.network.detail_tab
 }
 
 devtools_net_settings_from_prefs :: proc(p: ^config.Prefs) -> Net_Prefs {
 	return {
-		max_entries = int(config.int_of(p, "browser.devtools.network.max_entries")),
-		max_body = int(config.int_of(p, "browser.devtools.network.max_body_kb")) * BYTES_PER_KIB,
-		max_total = config.int_of(p, "browser.devtools.network.max_body_mb") * BYTES_PER_MIB,
-		keep_media = config.bool_of(p, "browser.devtools.network.keep_media"),
-		preserve = config.bool_of(p, "browser.devtools.network.preserve"),
+		max_entries   = int(config.int_of(p, "browser.devtools.network.max_entries")),
+		max_body      = int(config.int_of(p, "browser.devtools.network.max_body_kb")) * BYTES_PER_KIB,
+		max_total     = config.int_of(p, "browser.devtools.network.max_body_mb") * BYTES_PER_MIB,
+		keep_media    = config.bool_of(p, "browser.devtools.network.keep_media"),
+		preserve      = config.bool_of(p, "browser.devtools.network.preserve"),
 		disable_cache = config.bool_of(p, "browser.devtools.network.disable_cache"),
-		waterfall = config.bool_of(p, "browser.devtools.network.waterfall"),
-		profile = (strings.clone(config.string_of(p, "browser.devtools.network.throttle"), context.allocator) or_else ""),
-		profiles = (strings.clone(config.string_of(p, "browser.devtools.network.profiles"), context.allocator) or_else ""),
-		columns = (strings.clone(config.string_of(p, "browser.devtools.network.columns"), context.allocator) or_else ""),
-		sort = (strings.clone(config.string_of(p, "browser.devtools.network.sort"), context.allocator) or_else ""),
-		types = u32(config.int_of(p, "browser.devtools.network.types")),
-		split = f32(config.float_of(p, "browser.devtools.network.split")),
+		waterfall     = config.bool_of(p, "browser.devtools.network.waterfall"),
+		profile       = (strings.clone(config.string_of(p, "browser.devtools.network.throttle"), context.allocator) or_else ""),
+		profiles      = (strings.clone(config.string_of(p, "browser.devtools.network.profiles"), context.allocator) or_else ""),
+		columns       = (strings.clone(config.string_of(p, "browser.devtools.network.columns"), context.allocator) or_else ""),
+		sort        = (strings.clone(config.string_of(p, "browser.devtools.network.sort"), context.allocator) or_else ""),
+		types       = u32(config.int_of(p, "browser.devtools.network.types")),
+		split       = f32(config.float_of(p, "browser.devtools.network.split")),
 		detail_fold = (strings.clone(config.string_of(p, NET_DETAIL_FOLD_PREF), context.allocator) or_else ""),
-		detail_tab = (strings.clone(config.string_of(p, "browser.devtools.network.detail_tab"), context.allocator) or_else ""),
+		detail_tab  = (strings.clone(config.string_of(p, "browser.devtools.network.detail_tab"), context.allocator) or_else ""),
 	}
 }
 
@@ -207,8 +207,8 @@ devtools_net_settings_destroy :: proc(s: ^Net_Prefs) {
 // The loader passes on pieces of bodies only while the panel is open and keeps are allowed.
 network_sync_observer :: proc(app: ^App) {
 	shown := devtools_any_visible(app)
-	app.loader.observer.body_limit = shown && app.net_prefs.max_body > 0 ? app.net_prefs.max_body : 0
-	app.loader.observer.no_cache = shown && app.net_prefs.disable_cache
+	app.loader.observer.body_limit = shown && app.net_prefs.max_body > 0 ?app.net_prefs.max_body: 0
+	app.loader.observer.no_cache   = shown && app.net_prefs.disable_cache
 }
 
 ////////////////////////////////
@@ -217,10 +217,14 @@ network_sync_observer :: proc(app: ^App) {
 net_free_entry :: proc(e: ^Net_Entry) {
 	memory.free(e.method, context.allocator); memory.free(e.url, context.allocator); memory.free(e.mime, context.allocator); memory.free(e.error, context.allocator); memory.free(e.status_text, context.allocator)
 	memory.free(e.req_headers, context.allocator); memory.free(e.res_headers, context.allocator); memory.free(e.req_body, context.allocator); memory.free(e.protocol, context.allocator); memory.free(e.remote, context.allocator); memory.free(e.initiator, context.allocator)
+
 	for r in collections.to_slice(&e.redirects) { memory.free(r, context.allocator) }
+
 	collections.destroy(&e.redirects)
 	collections.destroy(&e.body)
+
 	for m in collections.to_slice(&e.msgs) { memory.free(m.text, context.allocator); memory.free(m.name, context.allocator); memory.free(m.id, context.allocator) }
+
 	collections.destroy(&e.msgs)
 	memory.free(e.ws_reason, context.allocator); memory.free(e.ws_sub, context.allocator)
 	if e.sse != nil { fetch.sse_parser_destroy(e.sse); memory.free(e.sse, context.allocator) }
@@ -229,6 +233,7 @@ net_free_entry :: proc(e: ^Net_Entry) {
 
 net_clear :: proc(l: ^Net_Log) {
 	for &e in collections.to_slice(&l.entries) { net_free_entry(&e) }
+
 	collections.clear(&l.entries)
 	l.bytes, l.body_bytes, l.next_seq, l.t0_ms, l.pending = 0, 0, 0, 0, 0
 	l.version += 1
@@ -241,20 +246,24 @@ net_log_destroy :: proc(l: ^Net_Log) {
 	l^ = {}
 }
 
-
 // The tab a scope belongs to, and the scope of its navigation (the child of the tab's scope on the way up). A tab's scope is
 // a child of the process's (tab_new): the walk goes up to that level, then one look at the tabs.
 tab_of_scope :: proc(app: ^App, s: ^base.Scope) -> (t: ^Tab, nav: uintptr) {
 	below: ^base.Scope
 	sc := s
+
 	for sc != nil && sc.parent != app.process { below, sc = sc, sc.parent }
+
 	if sc == nil { return nil, 0 }
-	for _me0 in app.tab_ids.entries { if _me0.state != .Occupied do continue; x := _me0.value; if x.scope == sc { return x, below != nil ? uintptr(below.id) : 0 } }
+
+	for _me0 in app.tab_ids.entries { if _me0.state != .Occupied do continue; x := _me0.value; if x.scope == sc { return x, below != nil ?uintptr(below.id): 0 } }
+
 	return nil, 0
 }
 
 net_entry_of :: proc(l: ^Net_Log, id: u64) -> ^Net_Entry {
 	for i := l.entries.count - 1; i >= 0; i -= 1 { if l.entries.data[i].id == id { return &l.entries.data[i] } }
+
 	return nil
 }
 
@@ -278,11 +287,13 @@ net_trim :: proc(app: ^App, l: ^Net_Log) {
 	limit := max(app.net_prefs.max_entries, NET_LOG_MIN_ENTRIES)
 	if l.entries.count <= limit + max(limit / 8, 16) { return }
 	drop := l.entries.count - limit
+
 	for &e in collections.to_slice(&l.entries)[:drop] {
 		if e.ms < 0 { l.pending = max(l.pending - 1, 0) }
 		l.body_bytes -= i64(e.body.count)
 		net_free_entry(&e)
 	}
+
 	collections.remove_range(&l.entries, 0, drop)
 }
 
@@ -290,11 +301,12 @@ net_trim :: proc(app: ^App, l: ^Net_Log) {
 @(private = "file")
 net_enforce_total :: proc(app: ^App, l: ^Net_Log) {
 	if l.body_bytes <= app.net_prefs.max_total { return }
+
 	for &e in collections.to_slice(&l.entries) {
 		if e.body.count == 0 { continue }
 		l.body_bytes -= i64(e.body.count)
 		collections.destroy(&e.body)
-		e.body = nil
+		e.body     = nil
 		e.body_cut = true
 		if l.body_bytes <= app.net_prefs.max_total * 3 / 4 { break }
 	}
@@ -302,11 +314,11 @@ net_enforce_total :: proc(app: ^App, l: ^Net_Log) {
 
 // fetch.Observer.event: every step of every request, socket and event stream.
 net_observe :: proc(user: rawptr, ev: ^fetch.Observed) {
-	app := (^App)(user)
+	app    := (^App)(user)
 	now_ms := f64(host.now_ns(&app.loop)) / 1e6
 	touched: ^Tab
 	count_before, pending_before := -1, -1
-	shown := false   // what the status bar or the tools' tab badges show changed (an answer's status, a failure)
+	shown := false // what the status bar or the tools' tab badges show changed (an answer's status, a failure)
 	#partial switch ev.kind {
 	case .Started, .Ws_Started:
 		t, nav := tab_of_scope(app, ev.scope)
@@ -319,14 +331,14 @@ net_observe :: proc(user: rawptr, ev: ^fetch.Observed) {
 		net_trim(app, &t.net)
 		if t.net.entries.count == 0 {
 			t.net.t0_ms, t.net.t0_cycles = now_ms, base.thread_cycles()
-			t.net.t0_guest_ns, _ = wasm.guest_time()
+			t.net.t0_guest_ns, _         = wasm.guest_time()
 		}
 		t.net.next_seq += 1
-		t.net.pending += 1
-		collections.append(&t.net.entries, Net_Entry{
-			id = ev.id, seq = t.net.next_seq, method = (strings.clone(ev.method, context.allocator) or_else ""), url = (strings.clone(ev.url, context.allocator) or_else ""), dest = ev.destination, mode = ev.mode,
-			start_ms = now_ms, ms = -1, navigate = ev.navigate, parser = ev.parser, initiator = (strings.clone(ev.initiator_url, context.allocator) or_else ""),
-		})
+		t.net.pending  += 1
+		collections.append(&t.net.entries, Net_Entry {
+				id = ev.id, seq = t.net.next_seq, method = (strings.clone(ev.method, context.allocator) or_else ""), url = (strings.clone(ev.url, context.allocator) or_else ""), dest = ev.destination, mode = ev.mode,
+				start_ms = now_ms, ms = -1, navigate = ev.navigate, parser = ev.parser, initiator = (strings.clone(ev.initiator_url, context.allocator) or_else ""),
+			})
 		e := &t.net.entries.data[t.net.entries.count - 1]
 		if (app.net_owner.entries == nil) { app.net_owner = collections.map_make(u64, Net_Ref, 0, context.allocator) }
 		collections.set(&app.net_owner, ev.id, {t.id, e.seq})
@@ -346,7 +358,7 @@ net_observe :: proc(user: rawptr, ev: ^fetch.Observed) {
 		touched = t
 		count_before, pending_before = t.net.entries.count, t.net.pending
 		was_pending := e.ms < 0
-		detailed := t.net.detailed
+		detailed    := t.net.detailed
 		#partial switch ev.kind {
 		case .Request:
 			if detailed {
@@ -373,7 +385,7 @@ net_observe :: proc(user: rawptr, ev: ^fetch.Observed) {
 			e.transfer = content_length_of(ev.headers)
 			if net_mime_base(ev.mime) == "text/event-stream" && e.sse == nil {
 				e.is_sse = true
-				e.sse = (memory.new(fetch.Sse_Parser, context.allocator) or_else nil)
+				e.sse    = (memory.new(fetch.Sse_Parser, context.allocator) or_else nil)
 				fetch.sse_parser_init(e.sse, 1 << 20)
 			}
 			e.type = net_type_of(e)
@@ -382,7 +394,9 @@ net_observe :: proc(user: rawptr, ev: ^fetch.Observed) {
 				// an event stream keeps its events, not its bytes
 				events := collections.array_make(fetch.Sse_Event, 0, context.temp_allocator)
 				fetch.sse_feed(e.sse, ev.data, &events)
-				for se in collections.to_slice(&events) { net_msg_push(e, now_ms, false, false, false, transmute([]byte)se.data, se.type, se.last_event_id) }
+
+				for se in collections.to_slice(&events) { net_msg_push(e, now_ms, false, false, false, transmute([]byte) se.data, se.type, se.last_event_id) }
+
 				e.body_total += len(ev.data)
 			} else if net_keep_body(app, e) {
 				room := app.net_prefs.max_body - e.body.count
@@ -396,11 +410,11 @@ net_observe :: proc(user: rawptr, ev: ^fetch.Observed) {
 				net_enforce_total(app, &t.net)
 			} else {
 				e.body_total += len(ev.data)
-				e.body_cut = true
+				e.body_cut    = true
 			}
 		case .Done:
 			e.bytes = ev.bytes
-			e.ms = f32(now_ms - e.start_ms)
+			e.ms    = f32(now_ms - e.start_ms)
 			if e.body_total == 0 { e.body_total = ev.bytes }
 			if e.transfer <= 0 { e.transfer = ev.bytes }
 			if ev.has_timing { e.timing, e.has_timing = ev.timing, true }
@@ -412,17 +426,17 @@ net_observe :: proc(user: rawptr, ev: ^fetch.Observed) {
 			e.failed, e.ms = true, f32(now_ms - e.start_ms)
 			if ev.bytes > e.bytes { e.bytes = ev.bytes }
 			memory.free(e.error, context.allocator)
-			e.error = (strings.clone(ev.detail != "" ? ev.detail : "failed", context.allocator) or_else "")
+			e.error   = (strings.clone(ev.detail != "" ?ev.detail: "failed", context.allocator) or_else "")
 			e.blocked = ev.error == .Blocked_Csp || ev.error == .Blocked_Cors || ev.error == .Blocked_Mixed_Content || ev.error == .Blocked_Same_Origin || ev.error == .Blocked_Preflight || ev.error == .Blocked_By_Client
 			if e.is_ws { e.ws_state = .Failed }
 			t.net.bytes += i64(ev.bytes)
 			if was_pending { t.net.pending = max(t.net.pending - 1, 0) }
 			collections.remove(&app.net_owner, ev.id)
 		case .Ws_Response:
-			shown = true
+			shown    = true
 			e.status = ev.status
 			if detailed { memory.free(e.res_headers, context.allocator); e.res_headers = (strings.clone(ev.headers, context.allocator) or_else "") }
-			memory.free(e.status_text, context.allocator); e.status_text = (strings.clone(ev.status == 101 ? "Switching Protocols" : ev.status_text, context.allocator) or_else "")
+			memory.free(e.status_text, context.allocator); e.status_text = (strings.clone(ev.status == 101 ?"Switching Protocols": ev.status_text, context.allocator) or_else "")
 			memory.free(e.ws_sub, context.allocator); e.ws_sub = (strings.clone(ev.protocol, context.allocator) or_else "")
 			if ev.status == 101 { e.ws_state = .Open }
 		case .Ws_Frame:
@@ -430,7 +444,7 @@ net_observe :: proc(user: rawptr, ev: ^fetch.Observed) {
 			name := ev.detail
 			net_msg_push(e, now_ms, ev.outgoing, ev.binary, name != "" && len(data) == 0, data, name, "")
 			t.net.bytes += i64(len(data))
-			e.bytes += len(data)
+			e.bytes     += len(data)
 		case .Ws_Closed:
 			e.ws_state, e.ws_code, e.ws_clean = .Closed, ev.status, ev.clean
 			memory.free(e.ws_reason, context.allocator); e.ws_reason = (strings.clone(ev.detail, context.allocator) or_else "")
@@ -452,26 +466,33 @@ net_observe :: proc(user: rawptr, ev: ^fetch.Observed) {
 
 // A message of a socket, or an event of a stream, into the entry's list.
 net_msg_push :: proc(e: ^Net_Entry, now_ms: f64, out, binary, control: bool, data: []byte, name, id: string) {
-	m := Net_Msg{at = f32(now_ms - e.start_ms), clock = local_time_ms(), out = out, binary = binary, control = control, size = len(data), name = (strings.clone(name, context.allocator) or_else ""), id = (strings.clone(id, context.allocator) or_else "")}
-	n := min(len(data), binary ? 512 : NET_MSG_TEXT)
+	m := Net_Msg {at = f32(now_ms - e.start_ms), clock = local_time_ms(), out = out, binary = binary, control = control, size = len(data), name = (strings.clone(name, context.allocator) or_else ""), id = (strings.clone(id, context.allocator) or_else "")}
+	n := min(len(data), binary ?512: NET_MSG_TEXT)
 	if binary {
 		b := strings.builder_make(0, context.allocator)
-		for byte, i in data[:n] { fmt.write(&b, "{}{:02x}", i > 0 ? " " : "", byte) }
+
+		for byte, i in data[:n] { fmt.write(&b, "{}{:02x}", i > 0 ?" ": "", byte) }
+
 		m.text = strings.to_string(&b)
 	} else {
 		end := n
-		for end > 0 && end < len(data) && (data[end] & 0xC0) == 0x80 { end -= 1 }   // not in the middle of a character
+
+		for end > 0 && end < len(data) && (data[end] & 0xC0) == 0x80 { end -= 1 } // not in the middle of a character
+
 		m.text = (strings.clone(string(data[:end]), context.allocator) or_else "")
 	}
 	e.msgs_bytes += i64(len(m.text))
 	e.msgs_total += 1
 	if e.msgs.count >= NET_MSG_KEEP {
 		drop := NET_MSG_KEEP / 8
+
 		for &d in collections.to_slice(&e.msgs)[:drop] { e.msgs_bytes -= i64(len(d.text)); memory.free(d.text, context.allocator); memory.free(d.name, context.allocator); memory.free(d.id, context.allocator) }
+
 		collections.remove_range(&e.msgs, 0, drop)
 	}
 	collections.append(&e.msgs, m)
 }
+
 @(private = "file")
 net_keep_body :: proc(app: ^App, e: ^Net_Entry) -> bool {
 	if app.net_prefs.max_body <= 0 { return false }
@@ -483,42 +504,48 @@ net_keep_body :: proc(app: ^App, e: ^Net_Entry) -> bool {
 content_length_of :: proc(headers: string) -> int {
 	v := net_header(headers, "content-length")
 	n := 0
-	for c in transmute([]u8)v {
+
+	for c in transmute([]u8) v {
 		if c < '0' || c > '9' { break }
 		n = n * 10 + int(c - '0')
 		if n > 1 << 40 { break }
 	}
+
 	return n
 }
 
 // The value of header `name` (lower case) in a block of "Name: value" lines; "" when absent.
 net_header :: proc(block: string, name: string) -> string {
 	rest := block
+
 	for len(rest) > 0 {
-		end := strings.index_byte(rest, '\n')
-		ln := end < 0 ? rest : rest[:end]
-		rest = end < 0 ? "" : rest[end + 1:]
-		ln = strings.trim_right(ln, "\r")
+		end   := strings.index_byte(rest, '\n')
+		ln    := end < 0 ?rest: rest[:end]
+		rest   = end < 0 ?"": rest[end + 1:]
+		ln     = strings.trim_right(ln, "\r")
 		colon := strings.index_byte(ln, ':')
 		if colon <= 0 || colon != len(name) { continue }
 		if base.ascii_equal_fold(ln[:colon], name) { return strings.trim_space(ln[colon + 1:]) }
 	}
+
 	return ""
 }
 
 // The lines of a header block as (name, value) pairs (memory of the temporary allocator).
 net_header_pairs :: proc(block: string) -> [][2]string {
-	out := collections.array_make([2]string, 16, context.temp_allocator)
+	out  := collections.array_make([2]string, 16, context.temp_allocator)
 	rest := block
+
 	for len(rest) > 0 {
-		end := strings.index_byte(rest, '\n')
-		ln := end < 0 ? rest : rest[:end]
-		rest = end < 0 ? "" : rest[end + 1:]
-		ln = strings.trim_right(ln, "\r")
+		end   := strings.index_byte(rest, '\n')
+		ln    := end < 0 ?rest: rest[:end]
+		rest   = end < 0 ?"": rest[end + 1:]
+		ln     = strings.trim_right(ln, "\r")
 		colon := strings.index_byte(ln, ':')
 		if colon <= 0 { continue }
-		collections.append(&out, [2]string{ln[:colon], strings.trim_space(ln[colon + 1:])})
+		collections.append(&out, [2]string {ln[:colon], strings.trim_space(ln[colon + 1:])})
 	}
+
 	return collections.to_slice(&out)
 }
 
@@ -536,11 +563,11 @@ net_type_of :: proc(e: ^Net_Entry) -> Net_Type {
 	m := net_mime_base(e.mime)
 	switch e.dest {
 	case .Document, .Iframe, .Frame: return .Doc
-	case .Script, .Worker:   return m == "application/wasm" ? .Wasm : .JS
-	case .Style:             return .CSS
-	case .Image:             return .Img
-	case .Font:              return .Font
-	case .Audio, .Video:     return .Media
+	case .Script, .Worker: return m == "application/wasm" ? .Wasm: .JS
+	case .Style: return .CSS
+	case .Image: return .Img
+	case .Font: return .Font
+	case .Audio, .Video: return .Media
 	case .Manifest, .Report: return .Other
 	case .Empty:
 	}
@@ -563,8 +590,8 @@ net_name_of :: proc(url: string) -> string {
 	if strings.has_prefix(url, "data:") { return "data:" }
 	if i := strings.index_string(s, "://"); i >= 0 { s = s[i + 3:] }
 	slash := strings.index_byte(s, '/')
-	if slash < 0 || slash == len(s) - 1 { return slash < 0 ? s : s[:slash] }
-	rest := s[slash + 1:]
+	if slash < 0 || slash == len(s) - 1 { return slash < 0 ?s: s[:slash] }
+	rest    := s[slash + 1:]
 	trimmed := rest
 	if trimmed[len(trimmed) - 1] == '/' { trimmed = trimmed[:len(trimmed) - 1] }
 	if i := strings.last_index_byte(trimmed, '/'); i >= 0 { trimmed = trimmed[i + 1:] }
@@ -598,7 +625,7 @@ net_tone :: proc(e: ^Net_Entry) -> Net_Tone {
 	switch {
 	case e.blocked: return .Blocked
 	case e.failed: return .Failed
-	case e.status == 0: return e.ms < 0 ? .Pending : .Ok
+	case e.status == 0: return e.ms < 0 ? .Pending: .Ok
 	case e.status >= 500: return .Server
 	case e.status >= 400: return .Client
 	case e.status >= 300: return .Redirect
@@ -610,7 +637,7 @@ net_status_text :: proc(e: ^Net_Entry) -> string {
 	switch {
 	case e.blocked: return "(blocked)"
 	case e.failed: return "(failed)"
-	case e.status == 0: return e.ms >= 0 ? "(opaque)" : "(pending)"
+	case e.status == 0: return e.ms >= 0 ?"(opaque)": "(pending)"
 	}
 	return fmt.temp("{}", e.status)
 }
@@ -622,7 +649,7 @@ net_size_text :: proc(e: ^Net_Entry) -> string {
 	case .Hit, .Stale: return "(cache)"
 	case .Revalidated: return "(304)"
 	}
-	return dt_size_text(i64(e.transfer > 0 ? e.transfer : e.bytes))
+	return dt_size_text(i64(e.transfer > 0 ?e.transfer: e.bytes))
 }
 
 ////////////////////////////////
@@ -630,22 +657,22 @@ net_size_text :: proc(e: ^Net_Entry) -> string {
 
 Net_Col :: enum u8 { Name, Method, Status, Type, Protocol, Domain, Initiator, Cache, Size, Time, Waterfall }
 
-NET_COL_NAMES := [Net_Col]string{.Name = "name", .Method = "method", .Status = "status", .Type = "type", .Protocol = "protocol", .Domain = "domain", .Initiator = "initiator", .Cache = "cache", .Size = "size", .Time = "time", .Waterfall = "waterfall"}
-NET_COL_TITLES := [Net_Col]string{.Name = "Name", .Method = "Method", .Status = "Status", .Type = "Type", .Protocol = "Protocol", .Domain = "Domain", .Initiator = "Initiator", .Cache = "Cache", .Size = "Size", .Time = "Time", .Waterfall = "Waterfall"}
+NET_COL_NAMES  := [Net_Col]string {.Name = "name", .Method = "method", .Status = "status", .Type = "type", .Protocol = "protocol", .Domain = "domain", .Initiator = "initiator", .Cache = "cache", .Size = "size", .Time = "time", .Waterfall = "waterfall"}
+NET_COL_TITLES := [Net_Col]string {.Name = "Name", .Method = "Method", .Status = "Status", .Type = "Type", .Protocol = "Protocol", .Domain = "Domain", .Initiator = "Initiator", .Cache = "Cache", .Size = "Size", .Time = "Time", .Waterfall = "Waterfall"}
 
 net_col_less :: proc(a, b: ^Net_Entry, col: Net_Col) -> int {
-	cmp :: proc(x, y: $T) -> int { return x < y ? -1 : (x > y ? 1 : 0) }
+	cmp :: proc(x, y: $T) -> int { return x < y ? - 1: (x > y ?1: 0) }
 	switch col {
-	case .Name:     return cmp((strings.to_lower(net_name_of(a.url), context.temp_allocator) or_else ""), (strings.to_lower(net_name_of(b.url), context.temp_allocator) or_else ""))
-	case .Method:   return cmp(a.method, b.method)
-	case .Status:   return cmp(a.status, b.status)
-	case .Type:     return cmp(int(a.type), int(b.type))
+	case .Name: return cmp((strings.to_lower(net_name_of(a.url), context.temp_allocator) or_else ""), (strings.to_lower(net_name_of(b.url), context.temp_allocator) or_else ""))
+	case .Method: return cmp(a.method, b.method)
+	case .Status: return cmp(a.status, b.status)
+	case .Type: return cmp(int(a.type), int(b.type))
 	case .Protocol: return cmp(a.protocol, b.protocol)
-	case .Domain:   return cmp(net_host_of(a.url), net_host_of(b.url))
+	case .Domain: return cmp(net_host_of(a.url), net_host_of(b.url))
 	case .Initiator: return cmp(a.initiator, b.initiator)
-	case .Cache:    return cmp(int(a.cache), int(b.cache))
-	case .Size:     return cmp(a.transfer > 0 ? a.transfer : a.bytes, b.transfer > 0 ? b.transfer : b.bytes)
-	case .Time:     return cmp(a.ms, b.ms)
+	case .Cache: return cmp(int(a.cache), int(b.cache))
+	case .Size: return cmp(a.transfer > 0 ?a.transfer: a.bytes, b.transfer > 0 ?b.transfer: b.bytes)
+	case .Time: return cmp(a.ms, b.ms)
 	case .Waterfall: return cmp(a.start_ms, b.start_ms)
 	}
 	return 0
@@ -654,14 +681,14 @@ net_col_less :: proc(a, b: ^Net_Entry, col: Net_Col) -> int {
 // Sorts row indices of `entries` by a column (stable: ties keep the order of arrival).
 net_sort :: proc(rows: []int, entries: []Net_Entry, col: Net_Col, descending: bool) {
 	Ctx :: struct { entries: []Net_Entry, col: Net_Col, desc: bool }
-	ctx := Ctx{entries, col, descending}
+	ctx := Ctx {entries, col, descending}
 	_ctx_0 := context; _ctx_0.user_ptr = &ctx; context = _ctx_0
 	slice.stable_sort_by(rows, proc(a, b: int) -> bool {
-		c := (^Ctx)(context.user_ptr)
-		r := net_col_less(&c.entries[a], &c.entries[b], c.col)
-		if r == 0 { return a < b }
-		return c.desc ? r > 0 : r < 0
-	})
+			c := (^Ctx)(context.user_ptr)
+			r := net_col_less(&c.entries[a], &c.entries[b], c.col)
+			if r == 0 { return a < b }
+			return c.desc ?r > 0: r < 0
+		})
 }
 
 ////////////////////////////////
@@ -670,9 +697,11 @@ net_sort :: proc(rows: []int, entries: []Net_Entry, col: Net_Col, descending: bo
 net_shell_quote :: proc(s: string) -> string {
 	b := strings.builder_make(0, context.temp_allocator)
 	strings.builder_write_byte(&b, '\'')
-	for c in transmute([]u8)s {
+
+	for c in transmute([]u8) s {
 		if c == '\'' { strings.builder_write_string(&b, "'\\''") } else { strings.builder_write_byte(&b, c) }
 	}
+
 	strings.builder_write_byte(&b, '\'')
 	return strings.to_string(&b)
 }
@@ -692,17 +721,19 @@ net_curl :: proc(e: ^Net_Entry, windows: bool = false) -> string {
 	q :: proc(s: string, windows: bool) -> string {
 		if !windows { return net_shell_quote(s) }
 		r, _ := strings.replace_all(s, "\"", "\\\"", context.temp_allocator)
-		r, _ = strings.replace_all(r, "%", "%%", context.temp_allocator)
-		return (strings.concatenate([]string{"\"", r, "\""}, context.temp_allocator) or_else "")
+		r, _  = strings.replace_all(r, "%", "%%", context.temp_allocator)
+		return (strings.concatenate([]string {"\"", r, "\""}, context.temp_allocator) or_else "")
 	}
-	nl := windows ? " ^\n  " : " \\\n  "
+	nl := windows ?" ^\n  ": " \\\n  "
 	fmt.write(&b, "curl {}", q(e.url, windows))
 	if e.method != "GET" && e.method != "HEAD" && len(e.req_body) == 0 { fmt.write(&b, " -X {}", e.method) }
 	if e.method == "HEAD" { strings.builder_write_string(&b, " -I") }
+
 	for h in net_header_pairs(e.req_headers) {
 		if net_skip_header(h[0]) { continue }
 		fmt.write(&b, "{}-H {}", nl, q(fmt.temp("{}: {}", h[0], h[1]), windows))
 	}
+
 	if len(e.req_body) > 0 { fmt.write(&b, "{}--data-raw {}", nl, q(string(e.req_body), windows)) }
 	strings.builder_write_string(&b, nl)
 	strings.builder_write_string(&b, "--compressed")
@@ -715,7 +746,8 @@ net_fetch_code :: proc(e: ^Net_Entry) -> string {
 	js :: proc(s: string) -> string {
 		r := strings.builder_make(0, context.temp_allocator)
 		strings.builder_write_byte(&r, '"')
-		for c in transmute([]u8)s {
+
+		for c in transmute([]u8) s {
 			switch c {
 			case '"': strings.builder_write_string(&r, "\\\"")
 			case '\\': strings.builder_write_string(&r, "\\\\")
@@ -725,21 +757,26 @@ net_fetch_code :: proc(e: ^Net_Entry) -> string {
 			case: strings.builder_write_byte(&r, c)
 			}
 		}
+
 		strings.builder_write_byte(&r, '"')
 		return strings.to_string(&r)
 	}
 	fmt.write(&b, "fetch({}, {{\n  \"method\": {}", js(e.url), js(e.method))
 	hs := net_header_pairs(e.req_headers)
-	n := 0
+	n  := 0
+
 	for h in hs { if !net_skip_header(h[0]) { n += 1 } }
+
 	if n > 0 {
 		strings.builder_write_string(&b, ",\n  \"headers\": {")
 		i := 0
+
 		for h in hs {
 			if net_skip_header(h[0]) { continue }
-			fmt.write(&b, "{}\n    {}: {}", i > 0 ? "," : "", js(h[0]), js(h[1]))
+			fmt.write(&b, "{}\n    {}: {}", i > 0 ?",": "", js(h[0]), js(h[1]))
 			i += 1
 		}
+
 		strings.builder_write_string(&b, "\n  }")
 	}
 	if len(e.req_body) > 0 { fmt.write(&b, ",\n  \"body\": {}", js(string(e.req_body))) }
@@ -752,21 +789,25 @@ net_powershell :: proc(e: ^Net_Entry) -> string {
 	b := strings.builder_make(0, context.temp_allocator)
 	ps :: proc(s: string) -> string {
 		r, _ := strings.replace_all(s, "'", "''", context.temp_allocator)
-		return (strings.concatenate([]string{"'", r, "'"}, context.temp_allocator) or_else "")
+		return (strings.concatenate([]string {"'", r, "'"}, context.temp_allocator) or_else "")
 	}
 	fmt.write(&b, "Invoke-WebRequest -UseBasicParsing -Uri {}", ps(e.url))
 	if e.method != "GET" { fmt.write(&b, " `\n  -Method {}", e.method) }
 	hs := net_header_pairs(e.req_headers)
-	n := 0
+	n  := 0
+
 	for h in hs { if !net_skip_header(h[0]) { n += 1 } }
+
 	if n > 0 {
 		strings.builder_write_string(&b, " `\n  -Headers @{")
 		i := 0
+
 		for h in hs {
 			if net_skip_header(h[0]) { continue }
-			fmt.write(&b, "{}\n    {} = {}", i > 0 ? ";" : "", ps(h[0]), ps(h[1]))
+			fmt.write(&b, "{}\n    {} = {}", i > 0 ?";": "", ps(h[0]), ps(h[1]))
 			i += 1
 		}
+
 		strings.builder_write_string(&b, "\n  }")
 	}
 	if len(e.req_body) > 0 { fmt.write(&b, " `\n  -Body {}", ps(string(e.req_body))) }
@@ -778,22 +819,26 @@ net_har :: proc(t: ^Tab) -> string {
 	b := strings.builder_make(0, context.temp_allocator)
 	headers :: proc(b: ^strings.Builder, block: string) {
 		strings.builder_write_string(b, "[")
+
 		for h, i in net_header_pairs(block) {
-			fmt.write(b, "{}{{\"name\":{},\"value\":{}}}", i > 0 ? "," : "", base.json_quote(h[0]), base.json_quote(h[1]))
+			fmt.write(b, "{}{{\"name\":{},\"value\":{}}}", i > 0 ?",": "", base.json_quote(h[0]), base.json_quote(h[1]))
 		}
+
 		strings.builder_write_string(b, "]")
 	}
 	fmt.write(&b, "{{\"log\":{{\"version\":\"1.2\",\"creator\":{{\"name\":\"{}\",\"version\":\"{}\"}},\"pages\":[],\"entries\":[", APP_NAME, APP_VERSION_SHOWN)
+
 	for &e, i in collections.to_slice(&t.net.entries) {
 		if i > 0 { strings.builder_write_string(&b, ",") }
-		fmt.write(&b, "{{\"startedDateTime\":\"1970-01-01T00:00:00.000Z\",\"time\":{:.2f},\"request\":{{\"method\":{},\"url\":{},\"httpVersion\":{},\"headers\":", max(e.ms, 0), base.json_quote(e.method), base.json_quote(e.url), base.json_quote(e.protocol == "" ? "http/1.1" : e.protocol))
+		fmt.write(&b, "{{\"startedDateTime\":\"1970-01-01T00:00:00.000Z\",\"time\":{:.2f},\"request\":{{\"method\":{},\"url\":{},\"httpVersion\":{},\"headers\":", max(e.ms, 0), base.json_quote(e.method), base.json_quote(e.url), base.json_quote(e.protocol == "" ?"http/1.1": e.protocol))
 		headers(&b, e.req_headers)
 		fmt.write(&b, ",\"queryString\":[],\"cookies\":[],\"headersSize\":-1,\"bodySize\":{}}}", len(e.req_body))
-		fmt.write(&b, ",\"response\":{{\"status\":{},\"statusText\":{},\"httpVersion\":{},\"headers\":", e.status, base.json_quote(e.status_text), base.json_quote(e.protocol == "" ? "http/1.1" : e.protocol))
+		fmt.write(&b, ",\"response\":{{\"status\":{},\"statusText\":{},\"httpVersion\":{},\"headers\":", e.status, base.json_quote(e.status_text), base.json_quote(e.protocol == "" ?"http/1.1": e.protocol))
 		headers(&b, e.res_headers)
 		fmt.write(&b, ",\"cookies\":[],\"content\":{{\"size\":{},\"mimeType\":{}}},\"redirectURL\":\"\",\"headersSize\":-1,\"bodySize\":{}}}", e.bytes, base.json_quote(e.mime), e.transfer)
 		strings.builder_write_string(&b, ",\"cache\":{},\"timings\":{\"send\":0,\"wait\":0,\"receive\":0}}")
 	}
+
 	strings.builder_write_string(&b, "]}}")
 	return strings.to_string(&b)
 }
@@ -801,16 +846,18 @@ net_har :: proc(t: ^Tab) -> string {
 // "/path?a=1&b=2" -> the pairs of the query (decoded), for the Headers view.
 net_query_pairs :: proc(href: string) -> [][2]string {
 	out := collections.array_make([2]string, 8, context.temp_allocator)
-	q := strings.index_byte(href, '?')
+	q   := strings.index_byte(href, '?')
 	if q < 0 { return collections.to_slice(&out) }
 	s := href[q + 1:]
 	if h := strings.index_byte(s, '#'); h >= 0 { s = s[:h] }
+
 	for part in (strings.split(s, "&", context.temp_allocator) or_else nil) {
 		if part == "" { continue }
-		eq := strings.index_byte(part, '=')
+		eq   := strings.index_byte(part, '=')
 		k, v := part, ""
 		if eq >= 0 { k, v = part[:eq], part[eq + 1:] }
-		collections.append(&out, [2]string{url.percent_decode(k, plus_as_space = true), url.percent_decode(v, plus_as_space = true)})
+		collections.append(&out, [2]string {url.percent_decode(k, plus_as_space = true), url.percent_decode(v, plus_as_space = true)})
 	}
+
 	return collections.to_slice(&out)
 }

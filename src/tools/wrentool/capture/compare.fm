@@ -48,13 +48,13 @@ COMPARE_NO_SCRIPT_PREFERENCES :: `{"profile":{"default_content_setting_values":{
 COMPARE_NO_HINTS :: "--disable-features=UserAgentClientHint,UserAgentClientHintFullVersionList"
 
 Compare_Run :: struct {
-	out:       string,   // absolute
-	width:     int,
-	height:    int,
-	dark, js:  bool,
-	wait_ms:   int,
+	out:        string, // absolute
+	width:      int,
+	height:     int,
+	dark, js:   bool,
+	wait_ms:    int,
 	user_agent: string,
-	language:  string,
+	language:   string,
 }
 
 Js_Group :: struct { key: string, errors, sites: int }
@@ -63,10 +63,13 @@ run_compare :: proc(args: []string) -> int {
 	f, ok := tooling.parse_flags(args, COMPARE_FLAGS)
 	if !ok { return EXIT_USAGE }
 	urls := collections.array_make(string, 0, context.temp_allocator)
+
 	for u in tooling.flag_list(f, "-Urls") { if u != "" { collections.append(&urls, u) } }
+
 	if list := tooling.flag(f, "-List"); list != "" {
 		data, err := os.read_entire_file(list, context.temp_allocator)
 		if err != .None { _ = os.write_standard_error(fmt.to_string("cannot read {}\n", list)); return EXIT_USAGE }
+
 		for raw in (strings.split_lines(string(data), context.temp_allocator) or_else nil) {
 			line := strings.trim_space(raw)
 			if line != "" && !strings.has_prefix(line, "#") { collections.append(&urls, line) }
@@ -76,16 +79,16 @@ run_compare :: proc(args: []string) -> int {
 	exe := tooling.flag(f, "-Exe", bench.WREN_EXE)
 	if !os.exists(exe) { _ = os.write_standard_error(fmt.to_string("{} is missing (build.bat)\n", exe)); return 1 }
 	if bench.edge_exe() == "" { _ = os.write_standard_error("Microsoft Edge is not installed\n"); return 1 }
-	out, _ := os.absolute_path(tooling.flag(f, "-OutDir", COMPARE_OUT), context.allocator)   // (it outlives the temporary memory each page frees)
-	_ = os.make_directory_all(out)
-	c := Compare_Run{out = out, width = tooling.flag_int(f, "-Width", COMPARE_WIDTH), height = tooling.flag_int(f, "-Height", COMPARE_HEIGHT),
+	out, _ := os.absolute_path(tooling.flag(f, "-OutDir", COMPARE_OUT), context.allocator) // (it outlives the temporary memory each page frees)
+	_       = os.make_directory_all(out)
+	c := Compare_Run {out = out, width = tooling.flag_int(f, "-Width", COMPARE_WIDTH), height = tooling.flag_int(f, "-Height", COMPARE_HEIGHT),
 		dark = tooling.flag_has(f, "-Dark"), js = tooling.flag_has(f, "-Js"), wait_ms = tooling.flag_int(f, "-WaitMs", COMPARE_EDGE_WAIT_MS)}
 	_, has_magick := bench.run_text({"magick", "-version"})
 	if !has_magick { _ = os.write_standard_output("ImageMagick (magick) is not installed: no side-by-side pictures\n") }
 
-	prefs := []string{fmt.temp("style.color_scheme={}", c.dark ? "dark" : "light"), fmt.temp("javascript.enabled={}", c.js)}
+	prefs := []string {fmt.temp("style.color_scheme={}", c.dark ?"dark": "light"), fmt.temp("javascript.enabled={}", c.js)}
 	w: bench.Wren
-	if !bench.start(&w, {exe = exe, window = .Headless, size = {c.width, c.height + COMPARE_CHROME_HEIGHT}, dpi = COMPARE_DPI, prefs = prefs}) { return 1 }
+	if !bench.start(&w, { exe = exe, window = .Headless, size = { c.width, c.height + COMPARE_CHROME_HEIGHT }, dpi = COMPARE_DPI, prefs = prefs }) { return 1 }
 	defer bench.stop(&w)
 	// Edge sends what Wren sends, so that a server which picks its page by browser gives both the same document.
 	c.user_agent, _ = api.pref_get(&w.session, "network.user_agent")
@@ -97,13 +100,14 @@ run_compare :: proc(args: []string) -> int {
 	fmt.write(&summary, "name\turl\tdiff_pct\twren_size\tedge_size\tjs_errors\ttop_js_errors\n")
 	groups := collections.map_make(string, Js_Group, 0, context.allocator)
 	failed := 0
+
 	for url in collections.to_slice(&urls) {
-		name := compare_slug(url)
+		name     := compare_slug(url)
 		wren_png := fmt.temp("{}/{}_wren.png", c.out, name)
 		edge_png := fmt.temp("{}/{}_edge.png", c.out, name)
 		side_png := fmt.temp("{}/{}_side.png", c.out, name)
-		_ = os.remove(wren_png)
-		_ = os.remove(edge_png)
+		_         = os.remove(wren_png)
+		_         = os.remove(edge_png)
 		errors, why := compare_wren_shot(&w, &c, url, wren_png)
 		if why == "" && !compare_edge_shot(&c, url, edge_png) { why = "Edge wrote no capture" }
 		if why != "" {
@@ -118,14 +122,15 @@ run_compare :: proc(args: []string) -> int {
 			_, _ = bench.run_text({"magick", wren_png, edge_png, "-background", COMPARE_BACKGROUND, "+smush", COMPARE_GAP, side_png})
 		}
 		top := compare_js_groups(errors, &groups)
-		_ = os.write_standard_output(fmt.to_string("{:<60} diff {:.1f} %  {}{}\n", url, share, sizes, c.js ? fmt.temp("  js errors {}  {}", len(errors), top) : ""))
+		_    = os.write_standard_output(fmt.to_string("{:<60} diff {:.1f} %  {}{}\n", url, share, sizes, c.js ?fmt.temp("  js errors {}  {}", len(errors), top): ""))
 		fmt.write(&summary, "{}\t{}\t{:.1f}\t{}\t{}\t{}\n", name, url, share, strings.trim_space(sizes), len(errors), top)
 		memory.free_all(context.temp_allocator)
 	}
+
 	_ = os.write_entire_file(fmt.temp("{}/{}", c.out, COMPARE_SUMMARY), transmute([]u8)(strings.to_string(&summary)))
 	if c.js { compare_print_groups(groups) }
 	_ = os.write_standard_output(fmt.to_string("\n{}/{}\n", c.out, COMPARE_SUMMARY))
-	return failed > 0 ? 1 : 0
+	return failed > 0 ?1: 0
 }
 
 // A file name for a page: its address without the scheme, anything but letters, digits and ._- as _.
@@ -133,20 +138,24 @@ compare_slug :: proc(url: string) -> string {
 	s := url
 	if i := strings.index_string(s, "://"); i >= 0 { s = s[i + 3:] }
 	b := strings.builder_make(0, context.temp_allocator)
-	for r in s { strings.builder_write_rune(&b, rune(('a' <= r && r <= 'z') || ('A' <= r && r <= 'Z') || ('0' <= r && r <= '9') || r == '.' || r == '_' || r == '-' ? r : '_')) }
+
+	for r in s { strings.builder_write_rune(&b, rune(('a' <= r && r <= 'z') || ('A' <= r && r <= 'Z') || ('0' <= r && r <= '9') || r == '.' || r == '_' || r == '-' ?r: '_')) }
+
 	name := strings.trim(strings.to_string(&b), "_")
-	return len(name) > COMPARE_NAME_MAX ? name[:COMPARE_NAME_MAX] : name
+	return len(name) > COMPARE_NAME_MAX ?name[:COMPARE_NAME_MAX]: name
 }
 
 // The page in Wren, its page area to `dest`. With -Js the errors its script wrote on the console. why "": it worked.
 compare_wren_shot :: proc(w: ^bench.Wren, c: ^Compare_Run, url, dest: string) -> (errors: []api.Console_Line, why: string) {
 	if c.js { _, _ = api.console(&w.session, clear = true) }
 	if e := api.navigate(&w.session, url, .Stable, COMPARE_NAV_DEADLINE); e != .None && e != .Timeout { return nil, api.last_failure().message }
-	if _, e := api.screenshot(&w.session, dest, {target = .Page}); e != .None { return nil, api.last_failure().message }
+	if _, e := api.screenshot(&w.session, dest, { target = .Page }); e != .None { return nil, api.last_failure().message }
 	if !c.js { return nil, "" }
 	lines, _ := api.console(&w.session)
-	kept := collections.array_make(api.Console_Line, 0, context.temp_allocator)
+	kept     := collections.array_make(api.Console_Line, 0, context.temp_allocator)
+
 	for l in lines { if l.level == "error" { collections.append(&kept, l) } }
+
 	return collections.to_slice(&kept), ""
 }
 
@@ -159,7 +168,7 @@ compare_edge_shot :: proc(c: ^Compare_Run, url, dest: string) -> bool {
 	collections.append_slice(&cmd, bench.EDGE_ARGS)
 	language, _, _ := strings.partition(c.language, ",")
 	// (with its scroll bars: classic ones, which take room, as Wren's do by default: layout.scrollbar.overlay)
-	collections.append_slice(&cmd, []string{fmt.temp("--user-data-dir={}", profile), "--force-device-scale-factor=1", fmt.temp("--window-size={},{}", c.width, c.height), fmt.temp("--lang={}", language), fmt.temp("--accept-lang={}", c.language)})
+	collections.append_slice(&cmd, []string {fmt.temp("--user-data-dir={}", profile), "--force-device-scale-factor=1", fmt.temp("--window-size={},{}", c.width, c.height), fmt.temp("--lang={}", language), fmt.temp("--accept-lang={}", c.language)})
 	// (observed with this Edge: no option follows Windows' dark theme, preferredColorScheme=1 gives the light one)
 	if !c.dark { collections.append(&cmd, "--blink-settings=preferredColorScheme=1") }
 	passes := 1
@@ -168,19 +177,22 @@ compare_edge_shot :: proc(c: ^Compare_Run, url, dest: string) -> bool {
 	} else {
 		_ = os.make_directory_all(fmt.temp("{}/Default", profile))
 		_ = os.write_entire_file(fmt.temp("{}/Default/Preferences", profile), transmute([]u8)(COMPARE_NO_SCRIPT_PREFERENCES))
-		collections.append_slice(&cmd, []string{fmt.temp("--user-agent={}", c.user_agent), COMPARE_NO_HINTS})
+		collections.append_slice(&cmd, []string {fmt.temp("--user-agent={}", c.user_agent), COMPARE_NO_HINTS})
 		passes = 2
 	}
-	for pass in 0 ..< passes {
-		target := pass == passes - 1 ? dest : fmt.temp("{}/warmup.png", profile)
-		for _ in 0 ..< COMPARE_EDGE_ATTEMPTS {
+
+	for pass in 0..<passes {
+		target := pass == passes - 1 ?dest: fmt.temp("{}/warmup.png", profile)
+
+		for _ in 0..<COMPARE_EDGE_ATTEMPTS {
 			full := collections.array_make(string, 0, context.temp_allocator)
 			collections.append_slice(&full, collections.to_slice(&cmd))
-			collections.append_slice(&full, []string{fmt.temp("--screenshot={}", target), url})
+			collections.append_slice(&full, []string {fmt.temp("--screenshot={}", target), url})
 			_, _ = bench.run_text(collections.to_slice(&full), COMPARE_EDGE_LIMIT)
 			if os.exists(target) { break }
 		}
 	}
+
 	return os.exists(dest)
 }
 
@@ -199,37 +211,48 @@ compare_diff :: proc(wren_png, edge_png: string) -> (share: f64, sizes: string, 
 compare_cropped :: proc(p: api.Image, w, h: int) -> []u8 {
 	if p.width == w && p.height == h { return p.rgba }
 	out := (memory.make_slice(u8, w * h * 4, context.temp_allocator) or_else nil)
-	for y in 0 ..< h { copy(out[y * w * 4:(y + 1) * w * 4], p.rgba[y * p.width * 4:][:w * 4]) }
+
+	for y in 0..<h { copy(out[y * w * 4:(y + 1) * w * 4], p.rgba[y * p.width * 4:][:w * 4]) }
+
 	return out
 }
 
 // The errors of a page by their first words, added to `all`; the most frequent of this page as text.
 compare_js_groups :: proc(errors: []api.Console_Line, all: ^collections.Map(string, Js_Group)) -> string {
 	mine := collections.map_make(string, int, 0, context.temp_allocator)
+
 	for e in errors {
 		words := (strings.fields(e.text, context.temp_allocator) or_else nil)
-		key := (strings.join(words[:min(len(words), COMPARE_GROUP_WORDS)], " ", context.temp_allocator) or_else "")
+		key   := (strings.join(words[:min(len(words), COMPARE_GROUP_WORDS)], " ", context.temp_allocator) or_else "")
 		_mk_0 := (key); _ = collections.set(&mine, _mk_0, (collections.get(&mine, _mk_0) or_else {}) + (1))
 	}
+
 	list := collections.array_make(Js_Group, 0, context.temp_allocator)
+
 	for _me0 in mine.entries { if _me0.state != .Occupied do continue; key := _me0.key; n := _me0.value;
-		collections.append(&list, Js_Group{key = key, errors = n})
+		collections.append(&list, Js_Group {key = key, errors = n})
 		g, known := collections.get(all, key)
 		if !known { g.key = (strings.clone(key, context.allocator) or_else "") }
 		g.errors += n
-		g.sites += 1
+		g.sites  += 1
 		collections.set(all, g.key, g)
 	}
+
 	slice.sort_by(collections.to_slice(&list), proc(a, b: Js_Group) -> bool { return a.errors > b.errors })
 	top := collections.array_make(string, 0, context.temp_allocator)
+
 	for g in collections.to_slice(&list)[:min(list.count, COMPARE_GROUPS_SHOWN)] { collections.append(&top, fmt.temp("{} ({})", g.key, g.errors)) }
+
 	return (strings.join(collections.to_slice(&top), ", ", context.temp_allocator) or_else "")
 }
 
 compare_print_groups :: proc(all: collections.Map(string, Js_Group)) {
 	list := collections.array_make(Js_Group, 0, context.temp_allocator)
+
 	for _me0 in all.entries { if _me0.state != .Occupied do continue; g := _me0.value; collections.append(&list, g) }
-	slice.sort_by(collections.to_slice(&list), proc(a, b: Js_Group) -> bool { return a.sites != b.sites ? a.sites > b.sites : a.errors > b.errors })
+
+	slice.sort_by(collections.to_slice(&list), proc(a, b: Js_Group) -> bool { return a.sites != b.sites ?a.sites > b.sites: a.errors > b.errors })
 	_ = os.write_standard_output("\nwhat the JavaScript errors say (sites, errors)\n")
+
 	for g in collections.to_slice(&list) { _ = os.write_standard_output(fmt.to_string("{} sites, {} errors  {}\n", g.sites, g.errors, g.key)) }
 }

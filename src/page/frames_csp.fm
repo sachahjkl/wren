@@ -34,21 +34,25 @@ frame_required_csp :: proc(n: ^Navigable, value: string, has: bool) -> string {
 	l: csp.Policy_List
 	defer csp.list_destroy(&l)
 	csp.parse_header(&l, own, .Enforce)
-	origin := n.parent != nil ? n.parent.env.origin : url.Origin{opaque = true}
-	return policies_subsume(&l, inherited, origin) ? own : inherited
+	origin := n.parent != nil ?n.parent.env.origin: url.Origin {opaque = true}
+	return policies_subsume(&l, inherited, origin) ?own: inherited
 }
 
 required_csp_valid :: proc(value: string) -> bool {
 	t := strings.trim_space(value)
 	if t == "" { return false }
-	for i in 0 ..< len(t) {
+
+	for i in 0..<len(t) {
 		if c := t[i]; c < ' ' || c > '~' || c == ',' { return false }
 	}
+
 	pol := csp.parse_policy(t, .Enforce)
 	defer csp.policy_destroy(&pol)
+
 	for d in collections.array_to_slice(&pol.directives) {
 		if d.name == "report-uri" || d.name == "report-to" { return false }
 	}
+
 	return pol.directives.count > 0
 }
 
@@ -66,8 +70,10 @@ required_csp_verdict :: proc(n: ^Navigable, final: url.URL, headers: http.Header
 	}
 	own: csp.Policy_List
 	defer csp.list_destroy(&own)
+
 	for v in http.get_all(headers, "content-security-policy") { csp.parse_header(&own, v, .Enforce) }
-	return policies_subsume(&own, n.required_csp, url.origin_of(final, context.temp_allocator)) ? .Allowed : .Refused
+
+	return policies_subsume(&own, n.required_csp, url.origin_of(final, context.temp_allocator)) ? .Allowed: .Refused
 }
 
 // Whether the enforced policies of `l` are as strict as `required` at least (`self`: the origin they protect).
@@ -91,14 +97,17 @@ frame_enforce_required_csp :: proc(n: ^Navigable, c: ^Page) {
 @(private)
 csp_sandbox_apply :: proc(p: ^Page) {
 	sb: Sandbox
+
 	for &pol in collections.array_to_slice(&p.env.policies.policies) {
 		if pol.disposition != .Enforce { continue }
+
 		for d in collections.array_to_slice(&pol.directives) {
 			if d.name == "sandbox" { sb = sandbox_combine(sb, sandbox_parse(d.raw)) }
 		}
 	}
+
 	if !sb.active { return }
-	f := frames_of(p)
+	f        := frames_of(p)
 	f.sandbox = sandbox_combine(f.sandbox, sb)
 	if .Same_Origin not_in f.sandbox.allow {
 		env_set_origin(&p.env, url.new_opaque_origin())

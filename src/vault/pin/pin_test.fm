@@ -19,10 +19,10 @@ the_built_in_pin_is_a_pin :: proc(t: ^testing.T) {
 @(test)
 a_pin_reads_back_what_it_writes :: proc(t: ^testing.T) {
 	p: Pin
-	p.version = "1.2.3"
+	p.version   = "1.2.3"
 	p.assets[0] = {platform = update.PLATFORM_WINDOWS_X64, size = 14_680_064, sha256 = SHA_A}
 	p.assets[1] = {platform = update.PLATFORM_LINUX_X64, size = 13_107_200, sha256 = SHA_B}
-	text := text_of(p, context.temp_allocator)
+	text       := text_of(p, context.temp_allocator)
 	q, problem := parse(text)
 	testing.expect_value(t, problem, "")
 	testing.expect_value(t, q.version, "1.2.3")
@@ -46,16 +46,17 @@ a_pin_without_platforms_has_no_asset :: proc(t: ^testing.T) {
 
 @(test)
 what_is_not_a_pin_is_refused :: proc(t: ^testing.T) {
-	bad := []string{
-		"",                                                     // no version
-		"version 0.5",                                          // not X.Y.Z
-		"version 0.5.0\nversion 0.6.0",                         // two versions
-		"version 0.5.0\nmacos-arm64 2000000 " + SHA_A,          // no such platform
-		"version 0.5.0\nlinux-x64 12 " + SHA_A,                 // too small to be a program
-		"version 0.5.0\nlinux-x64 2000000 ABC",                 // not a SHA-256
-		"version 0.5.0\nlinux-x64 2000000 " + SHA_A + "\nlinux-x64 2000000 " + SHA_B,   // twice
+	bad := []string {
+		"", // no version
+		"version 0.5", // not X.Y.Z
+		"version 0.5.0\nversion 0.6.0", // two versions
+		"version 0.5.0\nmacos-arm64 2000000 " + SHA_A, // no such platform
+		"version 0.5.0\nlinux-x64 12 " + SHA_A, // too small to be a program
+		"version 0.5.0\nlinux-x64 2000000 ABC", // not a SHA-256
+		"version 0.5.0\nlinux-x64 2000000 " + SHA_A + "\nlinux-x64 2000000 " + SHA_B, // twice
 		"version 0.5.0\nsomething else",
 	}
+
 	for text in bad {
 		_, problem := parse(text)
 		testing.expectf(t, problem != "", "refused: {:q}", text)
@@ -71,5 +72,5 @@ the_asset_names_are_the_toolkits :: proc(t: ^testing.T) {
 	m := manifest_of("0.5.0", {platform = update.PLATFORM_LINUX_X64, size = 3, sha256 = SHA_A})
 	defer update.manifest_destroy(&m)
 	testing.expect(t, strings.has_suffix(m.file, "-linux-x64"))
-	testing.expect_value(t, update.check_binary(m, []byte{1, 2}), update.Error.Size_Mismatch)
+	testing.expect_value(t, update.check_binary(m, []byte {1, 2}), update.Error.Size_Mismatch)
 }

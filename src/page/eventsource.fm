@@ -30,11 +30,11 @@ Eventsource_Settings :: struct {
 	min_retry_ms:     int,
 	max_retry_ms:     int,
 	backoff_factor:   f64,
-	max_attempts:     int,   // 0 = unlimited
+	max_attempts:     int, // 0 = unlimited
 	max_event_bytes:  int,
 }
 
-EVENTSOURCE_PREFS := [6]config.Def{
+EVENTSOURCE_PREFS := [6]config.Def {
 	{name = "eventsource.default_retry_ms", kind = .Int, default = {i = 3000}, bounded = true, min = 0, max = 3_600_000, value_kind = .Duration,
 		description = "Reconnection time of an EventSource until the server sends a retry: field."},
 	{name = "eventsource.min_retry_ms", kind = .Int, default = {i = 250}, bounded = true, min = 0, max = 3_600_000, value_kind = .Duration,
@@ -50,39 +50,39 @@ EVENTSOURCE_PREFS := [6]config.Def{
 }
 
 eventsource_settings_from_prefs :: proc(p: ^config.Prefs) -> Eventsource_Settings {
-	s := Eventsource_Settings{
+	s := Eventsource_Settings {
 		default_retry_ms = int(config.int_of(p, "eventsource.default_retry_ms")),
-		min_retry_ms = int(config.int_of(p, "eventsource.min_retry_ms")),
-		max_retry_ms = int(config.int_of(p, "eventsource.max_retry_ms")),
-		backoff_factor = config.float_of(p, "eventsource.backoff_factor"),
-		max_attempts = int(config.int_of(p, "eventsource.max_reconnect_attempts")),
-		max_event_bytes = int(config.int_of(p, "eventsource.max_event_bytes")),
+		min_retry_ms     = int(config.int_of(p, "eventsource.min_retry_ms")),
+		max_retry_ms     = int(config.int_of(p, "eventsource.max_retry_ms")),
+		backoff_factor   = config.float_of(p, "eventsource.backoff_factor"),
+		max_attempts     = int(config.int_of(p, "eventsource.max_reconnect_attempts")),
+		max_event_bytes  = int(config.int_of(p, "eventsource.max_event_bytes")),
 	}
 	s.max_retry_ms = max(s.max_retry_ms, s.min_retry_ms)
 	return s
 }
 
 ES_CONNECTING :: 0
-ES_OPEN       :: 1
-ES_CLOSED     :: 2
+ES_OPEN :: 1
+ES_CLOSED :: 2
 
 Event_Source :: struct {
-	page:             ^Page,
-	self:             u64,
-	owner:            u32,
-	href:             string,   // owned
+	page:  ^Page,
+	self:  u64,
+	owner: u32,
+	href:  string, // owned
 	with_credentials: bool,
-	state:            i32,
-	task:             base.Handle,
-	relayed:          base.Handle,   // in a worker: its request (a Fetch of the realm), through the interface thread
-	timer:            base.Handle,
-	parser:           fetch.Sse_Parser,
-	origin:           string,   // owned: serialized origin of the response URL
-	reconnect_ms:     int,
-	attempts:         int,
+	state:        i32,
+	task:         base.Handle,
+	relayed:      base.Handle, // in a worker: its request (a Fetch of the realm), through the interface thread
+	timer:        base.Handle,
+	parser:       fetch.Sse_Parser,
+	origin:       string, // owned: serialized origin of the response URL
+	reconnect_ms: int,
+	attempts:     int,
 }
 
-eventsource_vt := Object_VTable{name = "EventSource", destroy = eventsource_destroy}
+eventsource_vt := Object_VTable {name = "EventSource", destroy = eventsource_destroy}
 
 @(private)
 eventsource_destroy :: proc(p: ^Page, data: rawptr) {
@@ -105,7 +105,7 @@ eventsource_create :: proc(p: ^Page, owner: u32, input: string, with_credentials
 	es.page, es.owner = p, owner
 	es.href = (strings.clone(u.href, context.allocator) or_else "")
 	es.with_credentials = with_credentials
-	es.reconnect_ms = p.settings.eventsource.default_retry_ms
+	es.reconnect_ms     = p.settings.eventsource.default_retry_ms
 	fetch.sse_parser_init(&es.parser, p.settings.eventsource.max_event_bytes)
 	es.self = object_create(p, &eventsource_vt, es, owner)
 	eventsource_connect(es)
@@ -137,45 +137,47 @@ eventsource_alive :: proc(p: ^Page, self: u64, es: ^Event_Source) -> bool { retu
 
 @(private)
 eventsource_connect :: proc(es: ^Event_Source) {
-	p := es.page
+	p       := es.page
 	headers := collections.array_make(fetch.Header_Pair, 0, context.temp_allocator)
-	collections.array_append(&headers, fetch.Header_Pair{"Accept", "text/event-stream"})
+	collections.array_append(&headers, fetch.Header_Pair {"Accept", "text/event-stream"})
 	// The cache mode is no-store. Our stack has no HTTP cache, so the header only matters to intermediaries; it is not
 	// CORS-safelisted, and the specification adds it below the CORS check: sent same-origin only, so that a
 	// cross-origin stream does not need a preflight the server never expected.
 	if t, ok := url.parse_absolute(es.href, context.temp_allocator); ok && url.same_origin(url.origin_of(t, context.temp_allocator), p.env.origin) {
-		collections.array_append(&headers, fetch.Header_Pair{"Cache-Control", "no-store"})
+		collections.array_append(&headers, fetch.Header_Pair {"Cache-Control", "no-store"})
 	}
-	if es.parser.last_event_id != "" { collections.array_append(&headers, fetch.Header_Pair{"Last-Event-ID", es.parser.last_event_id}) }
+	if es.parser.last_event_id != "" { collections.array_append(&headers, fetch.Header_Pair { "Last-Event-ID", es.parser.last_event_id }) }
 	if p.worker != nil {
 		// (the request goes through the interface thread, where the loader lives: worker_fetch_event comes back here)
 		lines := strings.builder_make(0, context.temp_allocator)
+
 		for h in collections.array_to_slice(&headers) { fmt.write(&lines, "{}: {}\n", h.name, h.value) }
-		h, f := base.pool_insert(&p.fetches, Fetch{page = p, instance = es.owner, event_source = es})
-		f.self = h
+
+		h, f      := base.pool_insert(&p.fetches, Fetch {page = p, instance = es.owner, event_source = es})
+		f.self     = h
 		es.relayed = h
-		worker_fetch_start(p, f, es.href, "GET", strings.to_string(&lines), nil, es.with_credentials ? 2 << 2 : 0)
+		worker_fetch_start(p, f, es.href, "GET", strings.to_string(&lines), nil, es.with_credentials ?2 << 2: 0)
 		return
 	}
 	es.task = fetch.start(p.loader, {
-		request = {
-			url = es.href, headers = collections.array_to_slice(&headers), mode = .Cors, credentials = es.with_credentials ? .Include : .Same_Origin,
-			destination = .Empty, initiator = &p.env, guard = .None, max_body = max(int),   // a stream has no length
-		},
-		on_event = eventsource_fetch_event, user = es, scope = p.scope, collect = false,
-	})
+			request = {
+				url = es.href, headers = collections.array_to_slice(&headers), mode = .Cors, credentials = es.with_credentials ? .Include: .Same_Origin,
+				destination = .Empty, initiator = &p.env, guard = .None, max_body = max(int), // a stream has no length
+			},
+			on_event = eventsource_fetch_event, user = es, scope = p.scope, collect = false,
+		})
 }
 
 @(private)
 eventsource_fire :: proc(p: ^Page, self: u64, type: string, data: string = "", last_id: string = "") {
-	object_dispatch(p, self, dom.Event{type = type, data = data, text = last_id})
+	object_dispatch(p, self, dom.Event {type = type, data = data, text = last_id})
 }
 
 // "Fail the connection": CLOSED, then "error". No reconnection.
 @(private)
 eventsource_fail :: proc(es: ^Event_Source, why: string) {
 	p, self := es.page, es.self
-	if why != "" { log(p, .Error, (strings.concatenate([]string{"EventSource ", es.href, ": ", why}, context.temp_allocator) or_else "")) }
+	if why != "" { log(p, .Error, (strings.concatenate([]string { "EventSource ", es.href, ": ", why }, context.temp_allocator) or_else "")) }
 	es.state = ES_CLOSED
 	eventsource_stop(es)
 	eventsource_fire(p, self, "error")
@@ -186,22 +188,22 @@ eventsource_fail :: proc(es: ^Event_Source, why: string) {
 eventsource_reestablish :: proc(es: ^Event_Source) {
 	if es.state == ES_CLOSED { return }
 	p, self := es.page, es.self
-	s := &p.settings.eventsource
+	s       := &p.settings.eventsource
 	es.state = ES_CONNECTING
 	es.attempts += 1
 	if s.max_attempts > 0 && es.attempts > s.max_attempts {
 		eventsource_fail(es, "too many reconnection attempts")
 		return
 	}
-	delay := f64(es.reconnect_ms) * math.pow(s.backoff_factor, f64(es.attempts - 1))
-	delay = clamp(delay, f64(s.min_retry_ms), f64(s.max_retry_ms))
+	delay   := f64(es.reconnect_ms) * math.pow(s.backoff_factor, f64(es.attempts - 1))
+	delay    = clamp(delay, f64(s.min_retry_ms), f64(s.max_retry_ms))
 	es.timer = host.set_timer(p.loop, delay, 0, eventsource_timer, es, p.scope)
 	eventsource_fire(p, self, "error")
 }
 
 @(private)
 eventsource_timer :: proc(data: rawptr) {
-	es := (^Event_Source)(data)
+	es      := (^Event_Source)(data)
 	es.timer = base.NIL_HANDLE
 	if es.state == ES_CONNECTING && !es.page.closed { eventsource_connect(es) }
 }
@@ -209,12 +211,12 @@ eventsource_timer :: proc(data: rawptr) {
 @(private)
 eventsource_fetch_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
 	es := (^Event_Source)(user)
-	u := Fetch_Update{kind = ev.kind, data = ev.data, error = ev.error, detail = ev.detail}
+	u  := Fetch_Update {kind = ev.kind, data = ev.data, error = ev.error, detail = ev.detail}
 	event_stream := false
 	if ev.kind == .Response {
 		r := ev.response
 		u.status, u.url = r.status, r.url
-		event_stream = r.has_mime && http.mime_essence(r.mime) == "text/event-stream"
+		event_stream    = r.has_mime && http.mime_essence(r.mime) == "text/event-stream"
 	}
 	eventsource_update(es, u, event_stream)
 }
@@ -226,9 +228,10 @@ eventsource_relay_event :: proc(f: ^Fetch, u: Fetch_Update) {
 	if u.kind == .Response {
 		pairs := collections.array_make(fetch.Header_Pair, 0, context.temp_allocator)
 		parse_header_lines(u.headers, &pairs)
+
 		for h in collections.array_to_slice(&pairs) {
 			if !base.ascii_equal_fold(h.name, "content-type") { continue }
-			essence := strings.trim_space((strings.split(h.value, ";", context.temp_allocator) or_else nil)[0])
+			essence     := strings.trim_space((strings.split(h.value, ";", context.temp_allocator) or_else nil)[0])
 			event_stream = base.ascii_equal_fold(essence, "text/event-stream")
 		}
 	}
@@ -245,7 +248,7 @@ eventsource_update :: proc(es: ^Event_Source, ev: Fetch_Update, event_stream: bo
 	switch ev.kind {
 	case .Response:
 		if ev.status != 200 {
-			eventsource_fail(es, (strings.concatenate([]string{"the response status is ", status_text(ev.status), ", not 200"}, context.temp_allocator) or_else ""))
+			eventsource_fail(es, (strings.concatenate([]string {"the response status is ", status_text(ev.status), ", not 200"}, context.temp_allocator) or_else ""))
 			return
 		}
 		if !event_stream {
@@ -259,22 +262,24 @@ eventsource_update :: proc(es: ^Event_Source, ev: Fetch_Update, event_stream: bo
 			es.origin = (strings.clone("null", context.allocator) or_else "")
 		}
 		fetch.sse_reset_stream(&es.parser)
-		es.state = ES_OPEN
+		es.state    = ES_OPEN
 		es.attempts = 0
 		eventsource_fire(p, self, "open")
 
 	case .Data:
 		if es.state != ES_OPEN { return }
 		events := collections.array_make(fetch.Sse_Event, 0, context.temp_allocator)
-		ok := fetch.sse_feed(&es.parser, ev.data, &events)
+		ok     := fetch.sse_feed(&es.parser, ev.data, &events)
 		if es.parser.retry_changed {
 			es.parser.retry_changed = false
-			es.reconnect_ms = es.parser.retry_ms
+			es.reconnect_ms         = es.parser.retry_ms
 		}
+
 		for e in collections.array_to_slice(&events) {
 			eventsource_fire(p, self, e.type, e.data, e.last_event_id)
-			if !eventsource_alive(p, self, es) || es.state != ES_OPEN { return }   // released or closed by a listener
+			if !eventsource_alive(p, self, es) || es.state != ES_OPEN { return } // released or closed by a listener
 		}
+
 		if !ok { eventsource_fail(es, "an event exceeds eventsource.max_event_bytes") }
 
 	case .Done:
@@ -287,9 +292,9 @@ eventsource_update :: proc(es: ^Event_Source, ev: Fetch_Update, event_stream: bo
 		fetch.sse_end(&es.parser)
 		#partial switch ev.error {
 		case .Transport, .Body_Too_Large:
-			eventsource_reestablish(es)   // the network, not a policy: worth another try
+			eventsource_reestablish(es) // the network, not a policy: worth another try
 		case:
-			eventsource_fail(es, ev.detail)   // refused by policy: retrying is futile
+			eventsource_fail(es, ev.detail) // refused by policy: retrying is futile
 		}
 	}
 }

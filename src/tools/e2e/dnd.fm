@@ -17,18 +17,18 @@ fmt :: #import "std:format"
 @(private = "file") DND_PAGE :: "examples/dnd/dnd.html"
 @(private = "file") DROP_NAME :: "dnd_e2e_drop.txt"
 @(private = "file") DROP_BYTES :: "dropped bytes"
-@(private = "file") DND_SIZE :: [2]int{1000, 700}
+@(private = "file") DND_SIZE :: [2]int {1000, 700}
 // Where things are in the page (dnd.html's fixed layout), in its CSS pixels.
-@(private = "file") DRAGGABLE :: e2e.Point{50, 30}
-@(private = "file") ZONE :: e2e.Point{100, 150}
-@(private = "file") PLAIN :: e2e.Point{100, 100}
-@(private = "file") OUTSIDE :: e2e.Point{-300, 30}
-@(private = "file") TEXT_START :: e2e.Point{360, 212}
-@(private = "file") TEXT_OUTSIDE :: e2e.Point{-300, 212}
-@(private = "file") FIELD_SELECTION :: e2e.Point{362, 112}
-@(private = "file") SECOND_FIELD :: e2e.Point{450, 162}
-@(private = "file") FILE_INPUT :: e2e.Point{450, 265}
-@(private = "file") NOWHERE :: e2e.Point{100, 300}
+@(private = "file") DRAGGABLE :: e2e.Point {50, 30}
+@(private = "file") ZONE :: e2e.Point {100, 150}
+@(private = "file") PLAIN :: e2e.Point {100, 100}
+@(private = "file") OUTSIDE :: e2e.Point {-300, 30}
+@(private = "file") TEXT_START :: e2e.Point {360, 212}
+@(private = "file") TEXT_OUTSIDE :: e2e.Point {-300, 212}
+@(private = "file") FIELD_SELECTION :: e2e.Point {362, 112}
+@(private = "file") SECOND_FIELD :: e2e.Point {450, 162}
+@(private = "file") FILE_INPUT :: e2e.Point {450, 265}
+@(private = "file") NOWHERE :: e2e.Point {100, 300}
 @(private = "file") SCROLLED :: 200
 // A pixel of rounding either way, in the system's drag picture.
 @(private = "file") IMAGE_ROUNDING :: 1.0
@@ -41,8 +41,8 @@ fmt :: #import "std:format"
 near_image :: proc(got: string, css: [4]f64, dpr: f64) -> bool {
 	head := got
 	if sp := strings.index_byte(head, ' '); sp >= 0 { head = head[:sp] }
-	at := strings.index_byte(head, '@')
-	x := strings.index_byte(head, 'x')
+	at    := strings.index_byte(head, '@')
+	x     := strings.index_byte(head, 'x')
 	comma := strings.index_byte(head, ',')
 	if at < 0 || x < 0 || comma < 0 { return false }
 	v: [4]f64
@@ -51,11 +51,14 @@ near_image :: proc(got: string, css: [4]f64, dpr: f64) -> bool {
 	v[1], ok[1] = strconv.parse_f64(head[x + 1:at])
 	v[2], ok[2] = strconv.parse_f64(head[at + 1:comma])
 	v[3], ok[3] = strconv.parse_f64(head[comma + 1:])
-	for i in 0 ..< 4 { if !ok[i] || math.absolute(v[i] - css[i] * dpr) > IMAGE_ROUNDING { return false } }
+
+	for i in 0..<4 { if !ok[i] || math.absolute(v[i] - css[i] * dpr) > IMAGE_ROUNDING { return false } }
+
 	return true
 }
 
 @(private = "file") log_of :: proc(s: ^e2e.Session) -> string { return e2e.eval(s, "log.join(' | ')") }
+
 @(private = "file") log_clear :: proc(s: ^e2e.Session) { e2e.eval(s, "log.length = 0; 'ok'") }
 
 // The drag out of the window and back, over the zone (the system's drag goes through the window's own drop target, never the real mouse).
@@ -70,7 +73,7 @@ wait_drag_end :: proc(s: ^e2e.Session) { e2e.wait_js(s, "log.some(l => l.startsW
 
 @(test)
 dnd_end_to_end :: proc(t: ^testing.T) {
-	dir := e2e.temp_folder(t)
+	dir  := e2e.temp_folder(t)
 	file := fmt.temp("{}/{}", dir, DROP_NAME)
 	e2e.write_text(file, DROP_BYTES)
 	s := e2e.start(t, {size = DND_SIZE, url = e2e.file_url(fmt.temp("{}/{}", e2e.repo_root(), DND_PAGE))})
@@ -92,7 +95,7 @@ dnd_end_to_end :: proc(t: ^testing.T) {
 
 	e2e.eval(s, fmt.temp("log.length = 0; scrollTo(0, {}); 'ok'", SCROLLED))
 	e2e.wait_js(s, fmt.temp("Math.round(scrollY) == {}", SCROLLED))
-	e2e.wait_frames(s)   // (what is hit is what the last frame laid out)
+	e2e.wait_frames(s) // (what is hit is what the last frame laid out)
 	e2e.click_at(s, PLAIN)
 	l = log_of(s)
 	testing.expectf(t, strings.contains(l, "mousedown@plain cy=100 py=300"), "a click in a scrolled page: clientY in the viewport, pageY with the scroll: {}", l)
@@ -143,7 +146,7 @@ dnd_end_to_end :: proc(t: ^testing.T) {
 	drag_out_and_back(s, TEXT_START, TEXT_OUTSIDE)
 	wait_drag_end(s)
 	st = e2e.stats(s)
-	l = log_of(s)
+	l  = log_of(s)
 	testing.expectf(t, selection_picture_ok(st.drag_picture, dpr) && st.drag_image != "", "a selection of the document dragged: a picture of its text for the system: {} / {}", st.drag_image, st.drag_picture)
 	testing.expectf(t, strings.contains(l, "drop@zone files=0 text=select this text"), "... and its text dropped on the zone: {}", l)
 	e2e.eval(s, "getSelection().removeAllRanges(); 'ok'")
@@ -154,7 +157,7 @@ dnd_end_to_end :: proc(t: ^testing.T) {
 	e2e.drag(s, FIELD_SELECTION, SECOND_FIELD, {steps = 6})
 	wait_drag_end(s)
 	vals := e2e.eval(s, "in1.value + '|' + in2.value")
-	l = log_of(s)
+	l     = log_of(s)
 	testing.expectf(t, vals == " world|hello", "a field selection dragged to another field moves the text: {} / {}", vals, l)
 	testing.expectf(t, strings.contains(l, "beforeinput@in1 deleteByDrag") && strings.contains(l, "input@in2 insertFromDrop") && strings.contains(l, "dragend@in1 effect=move"), "... with deleteByDrag, insertFromDrop and dragend move: {}", l)
 
@@ -163,12 +166,12 @@ dnd_end_to_end :: proc(t: ^testing.T) {
 	e2e.drop(s, FILE_INPUT, {files = {file}})
 	e2e.wait_js(s, "log.some(l => l.startsWith('change@fin'))")
 	fin := e2e.eval(s, "fin.files.length + ' ' + (fin.files[0] && fin.files[0].name) + ' ' + location.pathname.endsWith('dnd.html')")
-	l = log_of(s)
+	l    = log_of(s)
 	testing.expect_value(t, fin, fmt.temp("1 {} true", DROP_NAME))
 	testing.expectf(t, strings.contains(l, "input@fin") && strings.contains(l, "change@fin"), "... with input and change: {}", l)
 	net0 := e2e.stats(s).prefs_net_applied
 	e2e.pref_set(s, "browser.tabs.sidebar_width", "300")
-	testing.expect_value(t, e2e.stats(s).prefs_net_applied, net0)   // writing browser.tabs.sidebar_width configures nothing of the network again
+	testing.expect_value(t, e2e.stats(s).prefs_net_applied, net0) // writing browser.tabs.sidebar_width configures nothing of the network again
 
 	e2e.drop(s, NOWHERE, {files = {file}})
 	e2e.wait_until(s, proc(s: ^e2e.Session) -> bool { return strings.has_suffix(e2e.location(s), DROP_NAME) }, "a file dropped where nothing takes it opens")

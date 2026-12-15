@@ -29,7 +29,7 @@ blocker_journal_publication :: proc(t: ^testing.T) {
 	testing.expect(t, v.data.ids[0] == 3 && journal_entry(d, d.log_menu).rule == "Tracker")
 	d.log_pause = true
 	blocker.journal_add(j, {url = "next"})
-	d.log_type, d.log_outcome = int(adblock.Resource.Script)+1, int(blocker.Outcome.Blocked)+1
+	d.log_type, d.log_outcome = int(adblock.Resource.Script) + 1, int(blocker.Outcome.Blocked) + 1
 	log_model(app, "EXAMPLE")
 	host.blocking_settle(&app.blocking)
 	testing.expect(t, len(v.data.rows) == 1 && v.data.ids[0] == 2)
@@ -61,7 +61,9 @@ blocker_journal_publication :: proc(t: ^testing.T) {
 	log_model(app, "")
 	host.blocking_settle(&app.blocking)
 	testing.expect(t, len(v.data.rows) == 1 && v.data.ids[0] == 5 && v.data.rows[0].text == "fresh")
-	for i in 0 ..< 12 { blocker.journal_add(j, {url = "loop", time = i64(i)}) }
+
+	for i in 0..<12 { blocker.journal_add(j, { url = "loop", time = i64(i) }) }
+
 	log_model(app, "LOOP")
 	host.blocking_settle(&app.blocking)
 	testing.expect(t, len(v.data.rows) == 5 && v.data.ids[0] == 17 && v.data.ids[4] == 13)
@@ -69,7 +71,7 @@ blocker_journal_publication :: proc(t: ^testing.T) {
 
 @(test)
 blocker_journal_shutdown :: proc(t: ^testing.T) {
-	app := test_app(t)
+	app  := test_app(t)
 	d, j := &app.dash, &app.bl.b.journal
 	blocker.journal_init(j, 8)
 	defer blocker.journal_destroy(j)
@@ -88,7 +90,7 @@ blocker_journal_shutdown :: proc(t: ^testing.T) {
 
 @(test)
 blocker_journal_shutdown_after_post :: proc(t: ^testing.T) {
-	app := test_app(t)
+	app  := test_app(t)
 	d, j := &app.dash, &app.bl.b.journal
 	blocker.journal_init(j, 8)
 	defer blocker.journal_destroy(j)
@@ -125,24 +127,28 @@ blocker_journal_follow_head :: proc(t: ^testing.T) {
 	app_pools_init(app, 1)
 	defer app_pools_end(app)
 	app.bl.started = true
-	app.dash.tab = int(Dash_Tab.Journal)
+	app.dash.tab   = int(Dash_Tab.Journal)
 	j, v := &app.bl.b.journal, &app.dash.log_view
 	blocker.journal_init(j, 100)
 	defer blocker.journal_destroy(j)
 	defer dash_destroy()
-	for i in 0 ..< 100 { blocker.journal_add(j, {url = "request", time = i64(i)}) }
+
+	for i in 0..<100 { blocker.journal_add(j, { url = "request", time = i64(i) }) }
+
 	log_model(app, "")
 	host.blocking_settle(&app.blocking)
-	s := session.start(t, {user = app, size = {1400, 480}, no_renderer = true, build = proc(s: ^session.Session) {
-		blocker_page((^App)(s.user), nil)
-	}})
+	s := session.start(t, { user = app, size = { 1400, 480 }, no_renderer = true, build = proc(s: ^session.Session) {
+				blocker_page((^App)(s.user), nil)
+			}})
 	session.frames(s, 4)
 	testing.expect_value(t, v.first_visible_sequence, u64(100))
 	session.wheel(s, {400, 300}, {0, 3})
 	session.frames(s, 6)
 	anchor := v.first_visible_sequence
 	testing.expect(t, v.paused && anchor > 0 && anchor < 100)
-	for _ in 0 ..< 12 { blocker.journal_add(j, {url = "new"}) }
+
+	for _ in 0..<12 { blocker.journal_add(j, { url = "new" }) }
+
 	session.frames(s, 1)
 	host.blocking_settle(&app.blocking)
 	session.frames(s, 4)

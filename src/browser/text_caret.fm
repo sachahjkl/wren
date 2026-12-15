@@ -18,7 +18,7 @@ lay :: #import "wb:layout"
 // Byte offset of a Text item's text in its inline item's text (0 when it has no inline item: an ellipsis).
 text_item_offset :: proc(l: ^Layout, it: ^lay.Display_Item) -> int {
 	if it.kind != .Text || it.item < 0 || int(it.item) >= l.inline_items.count { return 0 }
-	src := l.inline_items.data[it.item].text
+	src  := l.inline_items.data[it.item].text
 	a, b := uintptr(raw_data(it.text)), uintptr(raw_data(src))
 	if a < b || a > b + uintptr(len(src)) { return 0 }
 	return int(a - b)
@@ -51,10 +51,12 @@ text_item_clusters :: proc(l: ^Layout, it: ^lay.Display_Item, allocator: Allocat
 	sh, ok := text_item_shaped(l, it)
 	if !ok { return nil }
 	out := (memory.make_slice(font.Cluster, len(sh.clusters), allocator) or_else nil)
+
 	for c, i in sh.clusters {
-		out[i] = c
+		out[i]     = c
 		out[i].x0 += it.rect.min.x
 		out[i].x1 += it.rect.min.x
 	}
+
 	return out
 }

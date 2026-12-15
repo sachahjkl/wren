@@ -5,8 +5,8 @@
 #import "std:collections"
 #import "std:os"
 
-FOCUS_DELEGATE_MAX_DEPTH :: 64   // shadow hosts delegatesFocus goes through
-FOCUS_SCOPE_MAX_DEPTH :: 256     // focus navigation scopes expanded one inside the other
+FOCUS_DELEGATE_MAX_DEPTH :: 64 // shadow hosts delegatesFocus goes through
+FOCUS_SCOPE_MAX_DEPTH :: 256 // focus navigation scopes expanded one inside the other
 
 // Focus with shadow trees (HTML §6.6.3, §6.6.5): delegatesFocus and the sequential navigation order of focus
 // navigation scopes.
@@ -34,6 +34,7 @@ focus_delegate :: proc(f: ^Forms, host: base.Handle, depth: int = 0) -> base.Han
 	root := dom.shadow_root_of(f.doc, host)
 	if root == base.NIL_HANDLE || depth > FOCUS_DELEGATE_MAX_DEPTH { return base.NIL_HANDLE }
 	first := base.NIL_HANDLE
+
 	for cur := dom.next_in_tree(f.doc, root, root); cur != base.NIL_HANDLE; cur = dom.next_in_tree(f.doc, cur, root) {
 		n := element(f, cur)
 		if n == nil { continue }
@@ -47,6 +48,7 @@ focus_delegate :: proc(f: ^Forms, host: base.Handle, depth: int = 0) -> base.Han
 		if has_attr(n, "autofocus") { return cand }
 		if first == base.NIL_HANDLE { first = cand }
 	}
+
 	return first
 }
 
@@ -58,18 +60,21 @@ tab_order_scoped :: proc(f: ^Forms, visible: proc(user: rawptr, h: base.Handle) 
 	// the members of a scope: the elements of a tree (not entering hosts' shadow trees or slots' assigned nodes, which
 	// are scopes of their own), or a slot's flattened assigned elements
 	members :: proc(f: ^Forms, owner: base.Handle, is_slot: bool) -> collections.Array(base.Handle) {
-		d := f.doc
+		d    := f.doc
 		list := collections.array_make(base.Handle, 0, context.temp_allocator)
 		if is_slot {
 			for x in dom.assigned_nodes(d, owner, true) {
 				if element(f, x) != nil { collections.append(&list, x) }
 			}
+
 			// an element slotted here is a member with its own subtree (which is in its tree, not the slot's)
 			out := collections.array_make(base.Handle, 0, context.temp_allocator)
+
 			for x in collections.to_slice(&list) {
 				collections.append(&out, x)
 				collect_tree(f, x, &out)
 			}
+
 			return out
 		}
 		root := owner
@@ -77,35 +82,41 @@ tab_order_scoped :: proc(f: ^Forms, visible: proc(user: rawptr, h: base.Handle) 
 		collect_tree(f, root, &list)
 		return list
 	}
+
 	expand :: proc(f: ^Forms, owner: base.Handle, is_slot: bool, visible: proc(user: rawptr, h: base.Handle) -> bool, user: rawptr, out: ^collections.Array(base.Handle), depth: int) {
 		if depth > FOCUS_SCOPE_MAX_DEPTH { return }
-		d := f.doc
+		d     := f.doc
 		items := collections.array_make(Item, 0, context.temp_allocator)
-		mems := members(f, owner, is_slot)
+		mems  := members(f, owner, is_slot)
+
 		for h, i in collections.to_slice(&mems) {
 			n := element(f, h)
 			if n == nil { continue }
 			ti, has := tabindex(n)
 			if !has { ti = 0 }
 			if ti < 0 { continue }
-			host := n.shadow != base.NIL_HANDLE
-			slot := n.ns == .HTML && n.name == "slot" && dom.containing_shadow_root(d, h) != base.NIL_HANDLE
+			host      := n.shadow != base.NIL_HANDLE
+			slot      := n.ns == .HTML && n.name == "slot" && dom.containing_shadow_root(d, h) != base.NIL_HANDLE
 			focusable := is_focusable_area(f, h) && (visible == nil || visible(user, h))
 			if !focusable && !host && !slot { continue }
-			collections.append(&items, Item{h, ti, i})
+			collections.append(&items, Item {h, ti, i})
 		}
-		for i in 1 ..< items.count {
+
+		for i in 1..<items.count {
 			x := items.data[i]
 			j := i - 1
 			less :: proc(a, b: Item) -> bool {
-				ka := a.ti > 0 ? a.ti : max(int)
-				kb := b.ti > 0 ? b.ti : max(int)
+				ka := a.ti > 0 ?a.ti: max(int)
+				kb := b.ti > 0 ?b.ti: max(int)
 				if ka != kb { return ka < kb }
 				return a.order < b.order
 			}
+
 			for j >= 0 && less(x, items.data[j]) { items.data[j + 1] = items.data[j]; j -= 1 }
+
 			items.data[j + 1] = x
 		}
+
 		for it in collections.to_slice(&items) {
 			n := element(f, it.h)
 			if is_focusable_area(f, it.h) && (visible == nil || visible(user, it.h)) { collections.append(out, it.h) }
@@ -127,6 +138,7 @@ collect_tree :: proc(f: ^Forms, root: base.Handle, out: ^collections.Array(base.
 	// a host's light children are in the scope of the slot they are assigned to (or in none): not in the host's tree
 	// (they were met twice, and Tab looped back before reaching what follows the host)
 	if rn := dom.get(d, root); rn != nil && rn.kind == .Element && rn.shadow != base.NIL_HANDLE { return }
+
 	for cur := dom.next_in_tree(d, root, root); cur != base.NIL_HANDLE; {
 		n := dom.get(d, cur)
 		if n.kind == .Element { collections.append(out, cur) }

@@ -28,16 +28,16 @@ Options :: struct {
 	unicode:  bool,
 	dest:     string,
 	profile:  string,
-	features: string,   // Linux: of the Rust library
-	tracy:    bool,     // the Tracy client too (a build with WREN_TRACY=1)
-	log:      string,   // where what the compilers say goes ("": here)
+	features: string, // Linux: of the Rust library
+	tracy:    bool, // the Tracy client too (a build with WREN_TRACY=1)
+	log:      string, // where what the compilers say goes ("": here)
 }
 
 @(private)
 options_of :: proc(args: []string) -> (o: Options, ok: bool) {
 	f := tooling.parse_flags(args, "-Force -Debug -Unicode -Dest= -Profile= -Features=") or_return
 	return {force = tooling.flag_has(f, "-Force"), debug = tooling.flag_has(f, "-Debug"), unicode = tooling.flag_has(f, "-Unicode"), dest = tooling.flag(f, "-Dest"),
-	        profile = tooling.flag(f, "-Profile", PROFILE_DEFAULT), features = tooling.flag(f, "-Features")}, true
+		profile = tooling.flag(f, "-Profile", PROFILE_DEFAULT), features = tooling.flag(f, "-Features")}, true
 }
 
 // Prints the exact content stamps used by build steps, as KEY=VALUE lines (for CI cache keys).
@@ -57,28 +57,30 @@ run_stamp :: proc(args: []string) -> int {
 run_all :: proc(args: []string) -> int {
 	o, ok := options_of(args)
 	if !ok { return 1 }
-	return all(o) ? 0 : 1
+	return all(o) ?0: 1
 }
 
 all :: proc(options: Options) -> bool {
 	o := options
-	_ = os.make_directory_all(LOG_DIR)
+	_  = os.make_directory_all(LOG_DIR)
 	Named :: struct { name: string, step: Step }
 	steps := collections.array_make(Named, 0, context.temp_allocator)
 	#if target.OS == .Windows {
-		collections.append_slice(&steps, []Named{Named{"wasmtime", fetch_wasmtime}, Named{"d3d12", fetch_d3d12}, Named{"lexbor", build_lexbor}, Named{"native", build_native}, Named{"emoji", fetch_emoji}})
+		collections.append_slice(&steps, []Named {Named {"wasmtime", fetch_wasmtime}, Named {"d3d12", fetch_d3d12}, Named {"lexbor", build_lexbor}, Named {"native", build_native}, Named {"emoji", fetch_emoji}})
 	} else {
-		collections.append_slice(&steps, []Named{Named{"wasmtime", fetch_wasmtime}, Named{"lexbor", build_lexbor}, Named{"native", build_native}})
+		collections.append_slice(&steps, []Named {Named {"wasmtime", fetch_wasmtime}, Named {"lexbor", build_lexbor}, Named {"native", build_native}})
 	}
-	if o.tracy { collections.append(&steps, Named{"tracy", build_tracy}) }
+	if o.tracy { collections.append(&steps, Named { "tracy", build_tracy }) }
+
 	for s in collections.to_slice(&steps) {
 		o.log = fmt.temp("{}/deps_{}.log", LOG_DIR, s.name)
-		_ = os.remove(o.log)
+		_     = os.remove(o.log)
 		if !s.step(o) {
-			_ = os.write_standard_error(fmt.to_string("{} failed: read {}, or run  wrentool {}\n", s.name, o.log, s.name == "wasmtime" || s.name == "d3d12" || s.name == "emoji" ? fmt.temp("fetch {}", s.name) : fmt.temp("build {}", s.name)))
+			_ = os.write_standard_error(fmt.to_string("{} failed: read {}, or run  wrentool {}\n", s.name, o.log, s.name == "wasmtime" || s.name == "d3d12" || s.name == "emoji" ?fmt.temp("fetch {}", s.name): fmt.temp("build {}", s.name)))
 			return false
 		}
 	}
+
 	return true
 }
 
@@ -89,13 +91,13 @@ run_fetch :: proc(args: []string) -> int {
 	done: bool
 	switch args[0] {
 	case "wasmtime": done = fetch_wasmtime(o)
-	case "d3d12":    done = fetch_d3d12(o)
+	case "d3d12": done = fetch_d3d12(o)
 	case "openh264": done = fetch_openh264(o)
-	case "emoji":    done = fetch_emoji(o)
-	case "tracy":    done = fetch_tracy(o)
+	case "emoji": done = fetch_emoji(o)
+	case "tracy": done = fetch_tracy(o)
 	case: _ = os.write_standard_error(fmt.to_string("nothing to fetch called {}\n", args[0])); return 2
 	}
-	return done ? 0 : 1
+	return done ?0: 1
 }
 
 run_build :: proc(args: []string) -> int {
@@ -106,11 +108,11 @@ run_build :: proc(args: []string) -> int {
 	switch args[0] {
 	case "lexbor": done = build_lexbor(o)
 	case "native": done = build_native(o)
-	case "tracy":  done = build_tracy(o)
-	case "vault":  done = build_vault(o)   // vault module: the Vault's helper, from its own repository
+	case "tracy": done = build_tracy(o)
+	case "vault": done = build_vault(o) // vault module: the Vault's helper, from its own repository
 	case: _ = os.write_standard_error(fmt.to_string("nothing to build called {}\n", args[0])); return 2
 	}
-	return done ? 0 : 1
+	return done ?0: 1
 }
 
 ////////////////////////////////
@@ -126,7 +128,7 @@ fail :: proc(o: Options, text: string) -> bool {
 // A file's first line, trimmed ("" when there is none).
 read_stamp :: proc(path: string) -> string {
 	data, err := os.read_entire_file(path, context.temp_allocator)
-	return err == .None ? strings.trim_space(string(data)) : ""
+	return err == .None ?strings.trim_space(string(data)): ""
 }
 
 write_stamp :: proc(path, text: string) -> bool { return os.write_entire_file(path, transmute([]u8)(text)) == .None }
@@ -135,9 +137,11 @@ write_stamp :: proc(path, text: string) -> bool { return os.write_entire_file(pa
 files_under :: proc(dir: string, into: ^collections.Array(string)) {
 	entries, err := os.read_directory(dir, context.temp_allocator)
 	if err != .None { return }
+
 	for e in entries {
 		if e.type == .Directory { files_under(e.fullpath, into) } else { collections.append(into, e.fullpath) }
 	}
+
 	slice.sort(collections.to_slice(into))
 }
 
@@ -145,11 +149,13 @@ files_under :: proc(dir: string, into: ^collections.Array(string)) {
 stamp_of :: proc(tag: string, files: []string) -> string {
 	all := strings.builder_make(0, context.temp_allocator)
 	strings.builder_write_string(&all, tag)
+
 	for f in files {
 		data, err := os.read_entire_file(f, context.temp_allocator)
 		if err == .None { strings.builder_write_bytes(&all, data) }
 	}
-	return toolbox.sha256_hex(transmute([]u8)strings.to_string(&all))
+
+	return toolbox.sha256_hex(transmute([]u8) strings.to_string(&all))
 }
 
 // A fresh folder of its own for one step's work, gone with its `base.remove_tree`.

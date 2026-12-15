@@ -12,14 +12,15 @@
 end_signal_install :: proc(app: ^App) {
 	act: posix.sigaction_t
 	act.sa_handler = rawptr(proc "c" (sig: posix.Signal) {
-		// (a signal handler: an atomic store and the wake's one write to an eventfd, nothing that locks or allocates)
-		app := the_app
-		if app == nil { return }
-		app.end_signal.store(1, .Release)
-		context = base.process_context()
-		if w := (^platform.Window)(app.wake_target.load(.Acquire)); w != nil { platform.wake(w) }
-	})
-	for s in ([]posix.Signal{.SIGTERM, .SIGINT, .SIGHUP}) { posix.sigaction(s, &act, nil) }
+			// (a signal handler: an atomic store and the wake's one write to an eventfd, nothing that locks or allocates)
+			app := the_app
+			if app == nil { return }
+			app.end_signal.store(1, .Release)
+			context = base.process_context()
+			if w := (^platform.Window)(app.wake_target.load(.Acquire)); w != nil { platform.wake(w) }
+		})
+
+	for s in ([]posix.Signal { .SIGTERM, .SIGINT, .SIGHUP }) { posix.sigaction(s, &act, nil) }
 }
 
 // The loop's turn: a signal came, the browser ends (once).

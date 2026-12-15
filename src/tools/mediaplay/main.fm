@@ -20,14 +20,15 @@ Source :: struct {
 }
 
 main :: proc() {
-	use_gpu := true
+	use_gpu    := true
 	max_frames := 1 << 30
-	verbose := false
-	play := false
-	mute := false
-	seek_to := -1.0
-	path := ""
-	args := os.args[1:]
+	verbose    := false
+	play       := false
+	mute       := false
+	seek_to    := -1.0
+	path       := ""
+	args       := os.args[1:]
+
 	for i := 0; i < len(args); i += 1 {
 		switch args[i] {
 		case "-cpu": use_gpu = false
@@ -43,17 +44,21 @@ main :: proc() {
 		case: path = args[i]
 		}
 	}
+
 	if path == "" { _ = os.write_standard_error("usage: mediaplay [-cpu] [-frames n] [-v] file\n"); os.exit(2) }
 	data, err := os.read_entire_file(path, context.allocator)
 	if err != .None { _ = os.write_standard_error(fmt.to_string("{} {}\n", "cannot read", path)); os.exit(2) }
 
 	src: Source
-	sink := media.Demux_Sink{
+	sink := media.Demux_Sink {
 		user = &src,
 		tracks = proc(user: rawptr, tracks: []media.Track, duration: media.Time) {
 			s := (^Source)(user)
+
 			for t in tracks { collections.append(&s.tracks, media.track_clone(t)); collections.append(&s.samples, collections.array_make(media.Sample, 0, context.allocator)) }
+
 			_ = os.write_standard_output(fmt.to_string("tracks: {}, duration {:.3f} s\n", len(tracks), media.time_seconds(duration)))
+
 			for t in tracks {
 				_ = os.write_standard_output(fmt.to_string("  #{} {} {} {}  {}x{}  {} ch {} Hz  config {} bytes\n", t.id, int(t.kind), int(t.codec), t.codec_string, t.width, t.height, t.channels, t.sample_rate, len(t.config)))
 			}
@@ -71,12 +76,13 @@ main :: proc() {
 		media.mp4_init(&d, sink)
 		if e := media.mp4_feed(&d, data); e != .None { _ = os.write_standard_error(fmt.to_string("{} {}\n", "demux error", int(e))) }
 	}
+
 	for l, i in collections.to_slice(&src.samples) { _ = os.write_standard_output(fmt.to_string("  track {}: {} samples\n", i, l.count)) }
 
 	// a device like the renderer's
 	device: ^d3d11.IDevice
 	ctx: ^d3d11.IDeviceContext
-	levels := [1]d3d11.FEATURE_LEVEL{._11_0}
+	levels := [1]d3d11.FEATURE_LEVEL {._11_0}
 	if use_gpu {
 		hr := d3d11.CreateDevice(nil, .HARDWARE, nil, {.BGRA_SUPPORT, .VIDEO_SUPPORT}, &levels[0], 1, d3d11.SDK_VERSION, &device, nil, &ctx)
 		if win.FAILED(hr) { _ = os.write_standard_error(fmt.to_string("{} {}\n", "no D3D11 device", i32(hr))); use_gpu = false }
@@ -84,6 +90,7 @@ main :: proc() {
 	if use_gpu { media.set_gpu_device(device) }
 
 	if play { play_stores(&src, mute, seek_to); return }
+
 	for t, ti in collections.to_slice(&src.tracks) {
 		switch t.kind {
 		case .Video: decode_video(t, collections.to_slice(&src.samples.data[ti]), use_gpu, max_frames, verbose)
@@ -95,15 +102,15 @@ main :: proc() {
 
 decode_video :: proc(t: media.Track, samples: []media.Sample, gpu: bool, max_frames: int, verbose: bool) {
 	sup := media.mf_video_supported(t.codec)
-	_ = os.write_standard_output(fmt.to_string("video {}: supported={}\n", int(t.codec), int(sup)))
+	_    = os.write_standard_output(fmt.to_string("video {}: supported={}\n", int(t.codec), int(sup)))
 	dec := media.mf_video_create(t, gpu)
 	if dec == nil { _ = os.write_standard_error("  no decoder\n"); return }
 	defer dec.destroy(dec)
 	_ = os.write_standard_output(fmt.to_string("  decoder: {}, hardware={}\n", dec.name, dec.hardware))
 	frames, gpu_frames := 0, 0
-	last_pts := media.Time(-1)
+	last_pts    := media.Time(-1)
 	reorder_bad := 0
-	t0 := time.monotonic_now()
+	t0   := time.monotonic_now()
 	feed := 0
 	pull_all :: proc(dec: ^media.Video_Decoder, frames, gpu_frames, reorder_bad: ^int, last_pts: ^media.Time, verbose: bool) {
 		for {
@@ -124,26 +131,30 @@ decode_video :: proc(t: media.Track, samples: []media.Sample, gpu: bool, max_fra
 			}
 		}
 	}
+
 	for i := 0; i < len(samples) && frames < max_frames; i += 1 {
 		s := &samples[i]
+
 		for !dec.push(dec, s) { pull_all(dec, &frames, &gpu_frames, &reorder_bad, &last_pts, verbose) }
+
 		feed += 1
 		pull_all(dec, &frames, &gpu_frames, &reorder_bad, &last_pts, verbose)
 	}
+
 	dec.drain(dec)
 	pull_all(dec, &frames, &gpu_frames, &reorder_bad, &last_pts, verbose)
 	ms := time.duration_milliseconds(time.monotonic_since(t0))
-	_ = os.write_standard_output(fmt.to_string("  fed {} samples, {} frames ({} on the GPU), {} out of order, {:.1f} ms ({:.2f} ms per frame)\n", feed, frames, gpu_frames, reorder_bad, ms, ms / f64(max(frames, 1))))
+	_   = os.write_standard_output(fmt.to_string("  fed {} samples, {} frames ({} on the GPU), {} out of order, {:.1f} ms ({:.2f} ms per frame)\n", feed, frames, gpu_frames, reorder_bad, ms, ms / f64(max(frames, 1))))
 }
 
 decode_audio :: proc(t: media.Track, samples: []media.Sample, max_frames: int, verbose: bool) {
 	sup := media.mf_audio_supported(t.codec)
-	_ = os.write_standard_output(fmt.to_string("audio {}: supported={}\n", int(t.codec), int(sup)))
+	_    = os.write_standard_output(fmt.to_string("audio {}: supported={}\n", int(t.codec), int(sup)))
 	dec := media.mf_audio_create(t)
 	if dec == nil { _ = os.write_standard_error("  no decoder\n"); return }
 	defer dec.destroy(dec)
 	blocks, frames := 0, 0
-	first_pts := media.Time(0)
+	first_pts      := media.Time(0)
 	pull_all :: proc(dec: ^media.Audio_Decoder, blocks, frames: ^int, first: ^media.Time, verbose: bool) {
 		for {
 			b: media.Audio_Block
@@ -160,26 +171,33 @@ decode_audio :: proc(t: media.Track, samples: []media.Sample, max_frames: int, v
 			}
 		}
 	}
+
 	for i := 0; i < len(samples); i += 1 {
 		s := &samples[i]
+
 		for !dec.push(dec, s) { pull_all(dec, &blocks, &frames, &first_pts, verbose) }
+
 		pull_all(dec, &blocks, &frames, &first_pts, verbose)
 	}
+
 	dec.drain(dec)
 	pull_all(dec, &blocks, &frames, &first_pts, verbose)
 	rate := max(t.sample_rate, 1)
-	_ = os.write_standard_output(fmt.to_string("  {} blocks, {} frames = {:.3f} s\n", blocks, frames, f64(frames) / f64(rate)))
+	_     = os.write_standard_output(fmt.to_string("  {} blocks, {} frames = {:.3f} s\n", blocks, frames, f64(frames) / f64(rate)))
 }
 
 atoi :: proc(s: string) -> int {
 	v := 0
+
 	for c in s { if c >= '0' && c <= '9' { v = v * 10 + int(c - '0') } }
+
 	return v
 }
 
 // -play: the whole player, as the page uses it: stores, decode threads, clock; presents on a 5 ms loop and reports.
 play_stores :: proc(src: ^Source, mute: bool, seek_to: f64) {
 	vs, as: ^media.Track_Store
+
 	for t, i in collections.to_slice(&src.tracks) {
 		s: ^media.Track_Store
 		switch t.kind {
@@ -189,27 +207,31 @@ play_stores :: proc(src: ^Source, mute: bool, seek_to: f64) {
 		}
 		if s == nil { continue }
 		media.store_set_config(s, 1, t)
+
 		for smp in collections.to_slice(&src.samples.data[i]) { media.store_append(s, smp) }
+
 		collections.clear(&src.samples.data[i])
 	}
+
 	p := media.player_create(vs, as, media.PLAYER_SETTINGS_DEFAULT, nil, nil)
 	defer media.player_destroy(p)
 	media.player_set_source_ended(p, true)
-	media.player_set_volume(p, mute ? 0 : 0.15, mute)
+	media.player_set_volume(p, mute ?0: 0.15, mute)
 	if seek_to >= 0 { media.player_seek(p, media.seconds_time(seek_to)) }
 	media.player_play(p)
-	start := time.monotonic_now()
+	start       := time.monotonic_now()
 	last_report := 0.0
-	shown := 0
-	last_pts := media.Time(-1)
-	max_err := 0.0
+	shown       := 0
+	last_pts    := media.Time(-1)
+	max_err     := 0.0
+
 	for {
 		wall := time.duration_seconds(time.monotonic_since(start))
 		media.player_tick(p)
 		f, changed := media.player_present(p)
 		if changed {
-			shown += 1
-			err := abs(media.time_seconds(f.pts) - media.time_seconds(media.player_time(p)))
+			shown  += 1
+			err    := abs(media.time_seconds(f.pts) - media.time_seconds(media.player_time(p)))
 			max_err = max(max_err, err)
 			if err > 0.045 { _ = os.write_standard_output(fmt.to_string("  late/early picture: pts {:.3f} clock {:.3f} (wall {:.3f})\n", media.time_seconds(f.pts), media.time_seconds(media.player_time(p)), wall)) }
 			if f.pts < last_pts { _ = os.write_standard_output("  picture out of order\n") }
@@ -224,6 +246,7 @@ play_stores :: proc(src: ^Source, mute: bool, seek_to: f64) {
 		if ended || wall > 10 { break }
 		threads.sleep(time.Duration(i64(5 * time.Millisecond) / 1_000_000) * time.Millisecond)
 	}
+
 	st := media.player_stats(p)
-	_ = os.write_standard_output(fmt.to_string("done: {} pictures shown, {} decoded, {} dropped, max |picture - clock| {:.1f} ms, decoder {} hardware={}\n", shown, st.decoded, st.dropped, max_err * 1000, st.decoder, st.hardware))
+	_   = os.write_standard_output(fmt.to_string("done: {} pictures shown, {} decoded, {} dropped, max |picture - clock| {:.1f} ms, decoder {} hardware={}\n", shown, st.decoded, st.dropped, max_err * 1000, st.decoder, st.hardware))
 }

@@ -21,15 +21,15 @@ run_paddle :: proc(args: []string) -> int {
 	if !ok { return 2 }
 	environment := tooling.flag(f, "-Environment", "sandbox")
 	if environment != "sandbox" && environment != "live" { _ = os.write_standard_error("paddle: -Environment sandbox or live\n"); return 2 }
-	base := environment == "live" ? "https://api.paddle.com" : "https://sandbox-api.paddle.com"
-	name := tooling.flag(f, "-ProductName", "Wren User Licence")
-	amount := tooling.flag(f, "-Amount", "2900")   // (the lowest denomination, as a string: 29.00 EUR is "2900")
+	base     := environment == "live" ?"https://api.paddle.com": "https://sandbox-api.paddle.com"
+	name     := tooling.flag(f, "-ProductName", "Wren User Licence")
+	amount   := tooling.flag(f, "-Amount", "2900") // (the lowest denomination, as a string: 29.00 EUR is "2900")
 	currency := tooling.flag(f, "-Currency", "EUR")
 
 	product := fmt.temp(`{{"name":{},"tax_category":"standard","description":{}}}`, quote(name), quote(PADDLE_DESCRIPTION))
 	// no billing_cycle (one-time), no trial, no overrides (Paddle converts for other countries); tax_mode internal: the buyer pays the displayed price
 	price_of :: proc(product_id, amount, currency: string) -> string {
-		return fmt.temp(`{{"description":"Wren User Licence, one payment, taxes included","name":"One payment",{}"unit_price":{{"amount":{},"currency_code":{}}},"tax_mode":"internal","quantity":{{"minimum":1,"maximum":1}}}}`, product_id != "" ? fmt.temp(`"product_id":{},`, quote(product_id)) : "", quote(amount), quote(currency))
+		return fmt.temp(`{{"description":"Wren User Licence, one payment, taxes included","name":"One payment",{}"unit_price":{{"amount":{},"currency_code":{}}},"tax_mode":"internal","quantity":{{"minimum":1,"maximum":1}}}}`, product_id != "" ?fmt.temp(`"product_id":{},`, quote(product_id)): "", quote(amount), quote(currency))
 	}
 	if !tooling.flag_has(f, "-Apply") {
 		_ = os.write_standard_output(fmt.to_string("DRY RUN ({}, {}): nothing is sent. Add -Apply to create it.\n", environment, base))
@@ -58,7 +58,7 @@ run_paddle :: proc(args: []string) -> int {
 	price_id := ""
 	if list, got := paddle_call(base, key, "GET", fmt.temp("/prices?product_id={}&status=active&per_page=200", product_id), ""); got {
 		for p in list {
-			unit, _ := (json.object_get(&json_obj(p), "unit_price") or_else nil).(json.Object)
+			unit, _  := (json.object_get(&json_obj(p), "unit_price") or_else nil).(json.Object)
 			_, cycle := (json.object_get(&json_obj(p), "billing_cycle") or_else nil).(json.Object)
 			if json_str(unit, "amount") == amount && json_str(unit, "currency_code") == currency && !cycle { price_id = json_str(p, "id"); break }
 		}
@@ -69,7 +69,7 @@ run_paddle :: proc(args: []string) -> int {
 		made, got := paddle_call(base, key, "POST", "/prices", price_of(product_id, amount, currency))
 		if !got || len(made) == 0 { return 1 }
 		price_id = json_str(made[0], "id")
-		_ = os.write_standard_output(fmt.to_string("price created: {}\n", price_id))
+		_        = os.write_standard_output(fmt.to_string("price created: {}\n", price_id))
 	}
 	_ = os.write_standard_output(fmt.to_string("\nEnvironment : {}\nProduct     : {}  {}\nPrice       : {} {}, one-time, tax included, quantity 1  {}\n\n", environment, name, product_id, amount, currency, price_id))
 	_ = os.write_standard_output(fmt.to_string("Next: PRICE_SUPPORTER = {} in licence/worker/cloudflare.config.ts and wrangler.jsonc (the right environment),\n", price_id))
@@ -81,13 +81,13 @@ run_paddle :: proc(args: []string) -> int {
 // (an object answered is a list of one).
 @(private = "file")
 paddle_call :: proc(base, key, method, path, body: string) -> (data: []json.Value, ok: bool) {
-	headers := fmt.temp("{}/paddle_headers_{}.txt", os.get_env("TMPDIR", context.temp_allocator) != "" ? os.get_env("TMPDIR", context.temp_allocator) : "/tmp", os.pid())
+	headers := fmt.temp("{}/paddle_headers_{}.txt", os.get_env("TMPDIR", context.temp_allocator) != "" ?os.get_env("TMPDIR", context.temp_allocator): "/tmp", os.pid())
 	if os.write_entire_file(headers, transmute([]u8)(fmt.temp("Authorization: Bearer {}\nContent-Type: application/json\n", key))) != .None { return nil, false }
 	defer os.remove(headers)
-	_ = os.chmod(headers, {.Read_User, .Write_User})
+	_    = os.chmod(headers, {.Read_User, .Write_User})
 	cmd := collections.array_make(string, 0, context.temp_allocator)
-	collections.append_slice(&cmd, []string{"curl", "-sS", "-X", method, "-H", fmt.temp("@{}", headers)})
-	if body != "" { collections.append_slice(&cmd, []string{"--data", body}) }
+	collections.append_slice(&cmd, []string {"curl", "-sS", "-X", method, "-H", fmt.temp("@{}", headers)})
+	if body != "" { collections.append_slice(&cmd, []string { "--data", body }) }
 	collections.append(&cmd, fmt.temp("{}{}", base, path))
 	text, code := tooling.capture(collections.to_slice(&cmd), allocator = context.temp_allocator)
 	if code != 0 { _ = os.write_standard_error(fmt.to_string("paddle: {} {}: curl failed\n", method, path)); return nil, false }
@@ -96,7 +96,7 @@ paddle_call :: proc(base, key, method, path, body: string) -> (data: []json.Valu
 	root := json_obj(v)
 	if e, has := json.object_get(&root, "error"); has { _ = os.write_standard_error(fmt.to_string("paddle answered an error to {} {}: {}\n", method, path, "<json.Value>")); return nil, false }
 	#partial switch d in (json.object_get(&root, "data") or_else nil) {
-	case json.Array:  return json.array_slice(&d), true
+	case json.Array: return json.array_slice(&d), true
 	case json.Object: out := (memory.make_slice(json.Value, 1, context.temp_allocator) or_else nil); out[0] = d; return out, true
 	}
 	return nil, true
@@ -112,17 +112,19 @@ json_str :: proc(v: json.Value, key: string) -> string { o := json_obj(v); s, _ 
 quote :: proc(s: string) -> string {
 	b := strings.builder_make(0, context.temp_allocator)
 	strings.builder_write_byte(&b, '"')
-	for i in 0 ..< len(s) {
+
+	for i in 0..<len(s) {
 		c := s[i]
 		switch c {
-		case '"':  strings.builder_write_string(&b, `\"`)
+		case '"': strings.builder_write_string(&b, `\"`)
 		case '\\': strings.builder_write_string(&b, `\\`)
 		case '\n': strings.builder_write_string(&b, `\n`)
 		case '\r': strings.builder_write_string(&b, `\r`)
 		case '\t': strings.builder_write_string(&b, `\t`)
-		case:      strings.builder_write_byte(&b, c)
+		case: strings.builder_write_byte(&b, c)
 		}
 	}
+
 	strings.builder_write_byte(&b, '"')
 	return strings.to_string(&b)
 }

@@ -54,8 +54,8 @@ run :: proc(c: ^Codec_Context, b: ^Blob, data: []byte, opts: Decode_Options, hea
 	info.format = sniff(data, opts.mime, opts.nosniff)
 	switch info.format {
 	case .Unknown: return nil, info, .Unknown_Format
-	case .Svg:     return svg_run(b, data, opts, header_only)
-	case .Heif:    return nil, info, .Codec_Missing
+	case .Svg: return svg_run(b, data, opts, header_only)
+	case .Heif: return nil, info, .Codec_Missing
 	case .Webp, .Avif:
 		if hw, hh, known := header_size(data, info.format); known {
 			if e := check_size(hw, hh, l); e != .None { return nil, info, e }

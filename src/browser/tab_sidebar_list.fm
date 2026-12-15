@@ -28,9 +28,9 @@ Side_Item_Kind :: enum u8 { Tab, Header }
 
 Side_Item :: struct {
 	kind:  Side_Item_Kind,
-	index: int,   // the tab's index in the window's tabs; a header's: its group's in the window's groups
-	y, h:  f32,   // in the list's content
-	depth: int,   // a tab's in the tree (tab_tree.odin; 0: a root, or the tree is off)
+	index: int, // the tab's index in the window's tabs; a header's: its group's in the window's groups
+	y, h:  f32, // in the list's content
+	depth: int, // a tab's in the tree (tab_tree.odin; 0: a root, or the tree is off)
 }
 
 // The rows of the list (the tabs that are not pinned, `rh` high, and a header `hh` high before each group's tabs); the
@@ -49,19 +49,22 @@ side_list_layout :: proc(tabs: []^Tab, groups: []Tab_Group, rh, hh: f32, out: ^c
 		for id := tabs[current].parent; id != 0; {
 			collections.set(&open_chain, id, true)
 			next: u64 = 0
+
 			for u in tabs { if u.id == id { next = u.parent; break } }
+
 			id = next
 		}
 	}
-	fold_depth := -1   // the depth of the folded tab whose descendants are being skipped (-1: none)
+	fold_depth := -1 // the depth of the folded tab whose descendants are being skipped (-1: none)
+
 	for t, i in tabs {
 		if t.pinned { continue }
 		if t.group != prev {
 			prev, hidden = t.group, false
-			fold_depth = -1
+			fold_depth   = -1
 			if gi := group_index(groups, t.group); gi >= 0 {
-				collections.append(out, Side_Item{.Header, gi, y, hh, 0})
-				y += hh
+				collections.append(out, Side_Item {.Header, gi, y, hh, 0})
+				y     += hh
 				hidden = groups[gi].collapsed
 			}
 		}
@@ -70,26 +73,31 @@ side_list_layout :: proc(tabs: []^Tab, groups: []Tab_Group, rh, hh: f32, out: ^c
 			if depths[i] > fold_depth { continue }
 			fold_depth = -1
 		}
-		collections.append(out, Side_Item{.Tab, i, y, rh, depths[i]})
+		collections.append(out, Side_Item {.Tab, i, y, rh, depths[i]})
 		y += rh
 		if tree && t.fold && !(collections.get(&open_chain, t.id) or_else {}) && tree_has_children(tabs, i) { fold_depth = depths[i] }
 	}
+
 	return y
 }
 
 // The rows that overlap lo .. hi (content y): [first, last).
 side_items_in :: proc(items: []Side_Item, lo, hi: f32) -> (first, last: int) {
 	a, b := 0, len(items)
+
 	for a < b {
 		m := (a + b) / 2
 		if items[m].y + items[m].h <= lo { a = m + 1 } else { b = m }
 	}
+
 	first = a
-	a, b = first, len(items)
+	a, b  = first, len(items)
+
 	for a < b {
 		m := (a + b) / 2
 		if items[m].y < hi { a = m + 1 } else { b = m }
 	}
+
 	return first, a
 }
 
@@ -121,7 +129,7 @@ side_drop :: proc(items: []Side_Item, tabs: []^Tab, groups: []Tab_Group, from: i
 		// before the group, out of it
 		first, _ := group_span(tabs, groups[it.index].id, tabs[from])
 		if first < 0 { return from, 0 }
-		return from < first ? first - 1 : first, 0
+		return from < first ?first - 1: first, 0
 	}
 	return from, tabs[from].group
 }
@@ -129,7 +137,7 @@ side_drop :: proc(items: []Side_Item, tabs: []^Tab, groups: []Tab_Group, from: i
 // The pinned tabs' grid: as many `cell` wide per line as `width` holds (one at least).
 side_pin_cols :: proc(width, cell: f32) -> int { return max(1, int(math.floor(width / max(cell, 1)))) }
 
-side_pin_slot :: proc(k, cols: int, cell: f32) -> [2]f32 { return {f32(k % cols) * cell, f32(k / cols) * cell} }
+side_pin_slot :: proc(k, cols: int, cell: f32) -> [2]f32 { return { f32(k % cols) * cell, f32(k / cols) * cell } }
 
 // The slot of a pinned tab whose top-left is at `p` (grid coordinates): the cell its middle is over, among `np`.
 side_pin_slot_at :: proc(p: [2]f32, cols, np: int, cell: f32) -> int {
@@ -149,36 +157,39 @@ sidebar_list :: proc(app: ^App, pos: Tabs_Position, open: f32, extent: f32, cc: 
 	sidebar_pins(app, pos, open, extent, cc)
 
 	own := &wnd.own
-	em := ui.font_size()
-	n := wnd.tabs.count
-	rh := ui.dense(math.round(em * app.favs.cfg.side_row_em))
-	hh := math.round(rh * 0.8)
+	em  := ui.font_size()
+	n   := wnd.tabs.count
+	rh  := ui.dense(math.round(em * app.favs.cfg.side_row_em))
+	hh  := math.round(rh * 0.8)
 
 	ui.next({width = ui.fill(), height = ui.fill(), axis = .Y})
-	area_flags := ui.Box_Flags{.Clip, .View_Scroll_Y, .View_Clamp_Y, .Allow_Overflow_Y, .Clickable}
-	if cc != nil && pos == .Left { area_flags += {.Scrollbar_Left} }   // (classic: the inner edge is the current tab's)
+	area_flags := ui.Box_Flags {.Clip, .View_Scroll_Y, .View_Clamp_Y, .Allow_Overflow_Y, .Clickable}
+	if cc != nil && pos == .Left { area_flags += { .Scrollbar_Left } } // (classic: the inner edge is the current tab's)
 	area := ui.build_box(area_flags, "###tabs_area")
 	tab_list_a11y(area, true)
-	if ui.signal(area).right_clicked { bookmarks_bar_menu(app, ui.mouse_pos()) }   // the wheel; a right click where no tab is (bookmarks_bar.odin)
+	if ui.signal(area).right_clicked { bookmarks_bar_menu(app, ui.mouse_pos()) } // the wheel; a right click where no tab is (bookmarks_bar.odin)
 	own.strip.area_key = area.key
-	tab_press_follows(wnd, own.sidebar.pins_key, area.key)   // (a pinned tab dragged down into the list: unpinned on the way)
+	tab_press_follows(wnd, own.sidebar.pins_key, area.key) // (a pinned tab dragged down into the list: unpinned on the way)
 	total := side_list_layout(collections.to_slice(&wnd.tabs), collections.to_slice(&wnd.groups), rh, hh, &own.sidebar.items, wnd.current, app.cfg.tabs_tree)
 	if cc != nil {
 		// classic: the feet of the current tab reach beyond its row, above the first and below the last: room for them inside the
 		// clip, else they are cut and the tab's outline does not join the panel's edge line
 		lead := tab_dims(side_tab_metrics(em, ui_scale_of(app), rh, rh)).ext
+
 		for &it in collections.to_slice(&own.sidebar.items) { it.y += lead }
+
 		total += lead * 2
 	}
-	items := collections.to_slice(&own.sidebar.items)
+	items      := collections.to_slice(&own.sidebar.items)
 	source_gap := tab_source_gap(wnd)
 	if source_gap >= 0 {
 		for &it in items { if it.y >= source_gap - 0.5 { it.y += rh } }
+
 		total += rh
 	}
-	if app.active != nil { app.active.zone = {rect = area.rect, vertical = true, offset = area.view_off.y, pitch = rh, n = n, valid = true} }
-	view_h := area.size.y > 0 ? area.size.y : f32(active_window(app).win.size.y)
-	limit := max(total - view_h, 0)
+	if app.active != nil { app.active.zone = { rect = area.rect, vertical = true, offset = area.view_off.y, pitch = rh, n = n, valid = true } }
+	view_h := area.size.y > 0 ?area.size.y: f32(active_window(app).win.size.y)
+	limit  := max(total - view_h, 0)
 
 	// a new current tab is scrolled into view (not while one is dragged: the list follows the pointer then)
 	cur_id := wnd.tabs.data[wnd.current].id
@@ -196,49 +207,53 @@ sidebar_list :: proc(app: ^App, pos: Tabs_Position, open: f32, extent: f32, cc: 
 	area.view_target.y = clamp(area.view_target.y, 0, limit)
 
 	inset := math.round(em * 0.35)
-	bar_w := math.round(max(6, em * 0.5)) + inset   // what the scroll bar takes when the list overflows
-	row_w := extent - inset * 2 - (limit > 0 ? bar_w - inset : 0) - 1
+	bar_w := math.round(max(6, em * 0.5)) + inset // what the scroll bar takes when the list overflows
+	row_w := extent - inset * 2 - (limit > 0 ?bar_w - inset: 0) - 1
 	row_x := inset
 	if cc != nil {
 		// classic: from the outer side (past the scroll bar, which is there) to the inner edge
-		outer := limit > 0 ? bar_w : inset
-		row_w = extent - outer
-		row_x = pos == .Left ? outer : 0
+		outer := limit > 0 ?bar_w: inset
+		row_w  = extent - outer
+		row_x  = pos == .Left ?outer: 0
 	}
-	tree := app.cfg.tabs_tree
+	tree        := app.cfg.tabs_tree
 	first, last := side_visible_items(items, area.view_off.y, area.view_target.y, view_h, rh * 2)
-	dragged := -1
+	dragged     := -1
+
 	for t, i in collections.to_slice(&wnd.tabs) {
 		if !t.pinned && t.id == own.strip.dragged { dragged = i; break }
 	}
+
 	focused := focused_tab_index(app)
 	// classic: the current tab is built after the others (its feet flare over its neighbours' rows)
-	late := cc != nil && wnd.current != dragged ? wnd.current : -1
+	late := cc != nil && wnd.current != dragged ?wnd.current: -1
 	row :: proc(app: ^App, it: Side_Item, rh, row_x, row_w, inset, open, total, limit: f32, area: ^ui.Box, cc: ^Classic_Colors, drag_y: ^f32) {
 		// (tab_tree.odin: a child is indented by its depth, while the sidebar shows the titles)
-		indent := it.depth > 0 && open >= 0.5 ? min(f32(it.depth) * tree_step(app), row_w * 0.5) : 0
+		indent      := it.depth > 0 && open >= 0.5 ?min(f32(it.depth) * tree_step(app), row_w * 0.5): 0
 		y, dragging := sidebar_row(app, it.index, it.y, rh, row_x + indent, row_w - indent, inset, open, area, limit, total, cc, indent)
 		if dragging { drag_y^ = y }
 	}
 
 	drag_y: f32 = -1
 	// a tab carried over this list (tab_drag.odin): the rows from its place on make room for it
-	gap := wnd.dropping && wnd.drop.mark != source_gap ? wnd.drop.mark : -1
+	gap := wnd.dropping && wnd.drop.mark != source_gap ?wnd.drop.mark: -1
 	moved :: proc(it: Side_Item, gap, rh: f32) -> Side_Item {
 		it := it
 		if gap >= 0 && it.y >= gap - 0.5 { it.y += rh }
 		return it
 	}
 	if ui.parent(area) {
-		ui.spacer(ui.px(gap >= 0 ? total + rh : total), exact = true)   // the content's height: the scroll range
+		ui.spacer(ui.px(gap >= 0 ?total + rh: total), exact = true) // the content's height: the scroll range
 		late_item, focus_item, drag_item := -1, -1, -1
+
 		for it, k in items {
 			if it.kind != .Tab { continue }
 			if it.index == late { late_item = k }
 			if it.index == focused { focus_item = k }
 			if it.index == dragged { drag_item = k }
 		}
-		for k in first ..< last {
+
+		for k in first..<last {
 			it := moved(items[k], gap, rh)
 			if it.kind == .Header {
 				sidebar_group_row(app, it, row_x, row_w, inset, open, area, cc)
@@ -247,6 +262,7 @@ sidebar_list :: proc(app: ^App, pos: Tabs_Position, open: f32, extent: f32, cc: 
 			if it.index == dragged || it.index == late { continue }
 			row(app, it, rh, row_x, row_w, inset, open, total, limit, area, cc, &drag_y)
 		}
+
 		if late_item >= first && late_item < last {
 			row(app, moved(items[late_item], gap, rh), rh, row_x, row_w, inset, open, total, limit, area, cc, &drag_y)
 		}
@@ -254,7 +270,7 @@ sidebar_list :: proc(app: ^App, pos: Tabs_Position, open: f32, extent: f32, cc: 
 		if focus_item >= 0 && (focus_item < first || focus_item >= last) && focused != dragged {
 			row(app, moved(items[focus_item], gap, rh), rh, row_x, row_w, inset, open, total, limit, area, cc, &drag_y)
 		}
-		if drag_item >= 0 {   // built last: it draws over the others and takes the clicks
+		if drag_item >= 0 { // built last: it draws over the others and takes the clicks
 			row(app, moved(items[drag_item], gap, rh), rh, row_x, row_w, inset, open, total, limit, area, cc, &drag_y)
 		}
 		tab_ghosts(app, wnd, true, rh, row_x, row_w)
@@ -262,32 +278,34 @@ sidebar_list :: proc(app: ^App, pos: Tabs_Position, open: f32, extent: f32, cc: 
 	}
 	// the dragged row's place moves its tab: in the list (and in or out of a group), or up to the pinned tabs
 	if dragged >= 0 && drag_y >= 0 {
-		t := wnd.tabs.data[dragged]
-		pins := ui.prev_box("###pins")
-		over_pins := ui.mouse_pos().y < area.rect.min.y - (pinned_count(collections.to_slice(&wnd.tabs)) > 0 ? 0 : rh * 0.4)
+		t         := wnd.tabs.data[dragged]
+		pins      := ui.prev_box("###pins")
+		over_pins := ui.mouse_pos().y < area.rect.min.y - (pinned_count(collections.to_slice(&wnd.tabs)) > 0 ?0: rh * 0.4)
 		if over_pins && pins != nil && ui.mouse_pos().y >= pins.rect.min.y - hh * 2 {
 			tab_set_pinned(app, t, true)
 			own.sidebar.pin_grab = {rh * 0.5, rh * 0.5}
-			own.strip.follow_id = t.id
+			own.strip.follow_id  = t.id
 		} else {
 			to, g := side_drop(items, collections.to_slice(&wnd.tabs), collections.to_slice(&wnd.groups), dragged, drag_y + rh * 0.5)
 			if to != dragged || g != t.group {
 				t.group = g
-				tree_detach(collections.to_slice(&wnd.tabs), t)   // tab_tree.odin: moved by hand, out of its tree
+				tree_detach(collections.to_slice(&wnd.tabs), t) // tab_tree.odin: moved by hand, out of its tree
 				wnd.current = list_move(collections.to_slice(&wnd.tabs), dragged, to, wnd.current)
 				tabs_fix(app, wnd)
-				own.strip.follow_id = wnd.tabs.data[wnd.current].id   // no jump of the scroll while dragging
+				own.strip.follow_id = wnd.tabs.data[wnd.current].id // no jump of the scroll while dragging
 				request_frames(app, 2)
 			}
 			// tab_tree.odin: the pointer right of where it was pressed, one level deeper per indent step (under the tab
 			// before, or one of its ancestors); left, less deep
 			if tree {
 				i := -1
+
 				for x, k in collections.to_slice(&wnd.tabs) { if x == t { i = k; break } }
+
 				if own.sidebar.drag_tab != t.id {
 					depths := (memory.make_slice(int, wnd.tabs.count, context.temp_allocator) or_else nil)
 					tree_depths(collections.to_slice(&wnd.tabs), depths)
-					own.sidebar.drag_tab, own.sidebar.drag_depth = t.id, i >= 0 ? depths[i] : 0
+					own.sidebar.drag_tab, own.sidebar.drag_depth = t.id, i >= 0 ?depths[i]: 0
 				}
 				if i >= 0 {
 					want := max(own.sidebar.drag_depth + int(math.round(own.sidebar.drag_dx / max(tree_step(app), 1))), 0)
@@ -311,56 +329,63 @@ sidebar_list :: proc(app: ^App, pos: Tabs_Position, open: f32, extent: f32, cc: 
 @(private = "file")
 tabs_frame :: proc(app: ^App) {
 	wnd := active_window(app)
-	tab_sound_frame(app)   // tab_sound.odin
+	tab_sound_frame(app) // tab_sound.odin
 	any_turning := false
-	icon_px := tab_icon_px(app)
+	icon_px     := tab_icon_px(app)
+
 	for t in collections.to_slice(&wnd.tabs) {
 		tab_refresh(app, t, icon_px)
 		any_turning ||= tab_busy(t) && spinner_turning(app, t)
 		// (an icon not drawn this frame is still in use: favicon_evict keeps what the tabs show)
 	}
+
 	if any_turning { spinner_wake(app) }
 }
 
 // The pinned tabs: a grid of icons above the list.
 @(private = "file")
 sidebar_pins :: proc(app: ^App, pos: Tabs_Position, open, extent: f32, cc: ^Classic_Colors) {
-	wnd := active_window(app)
-	own := &wnd.own
-	em := ui.font_size()
-	dpi := ui_scale_of(app)
-	np := pinned_count(collections.to_slice(&wnd.tabs))
-	cell := ui.dense(math.round(em * app.favs.cfg.side_row_em))
-	inset := math.round(em * 0.35)
-	cols := side_pin_cols(extent - inset * 2, cell)
-	rows := (np + cols - 1) / cols
+	wnd     := active_window(app)
+	own     := &wnd.own
+	em      := ui.font_size()
+	dpi     := ui_scale_of(app)
+	np      := pinned_count(collections.to_slice(&wnd.tabs))
+	cell    := ui.dense(math.round(em * app.favs.cfg.side_row_em))
+	inset   := math.round(em * 0.35)
+	cols    := side_pin_cols(extent - inset * 2, cell)
+	rows    := (np + cols - 1) / cols
 	content := f32(rows) * cell
-	body_h := f32(wnd.win.size.y)
-	h := np > 0 ? min(content, math.round(body_h * app.favs.cfg.side_pins_max)) + inset : 0
+	body_h  := f32(wnd.win.size.y)
+	h       := np > 0 ?min(content, math.round(body_h * app.favs.cfg.side_pins_max)) + inset: 0
 	ui.next({width = ui.fill(), height = ui.px(h), axis = .Y})
-	box := ui.build_box(np > 0 ? {.Clip, .View_Scroll_Y, .View_Clamp_Y, .Allow_Overflow_Y, .Draw_Side_Bottom} : {}, "###pins")
+	box := ui.build_box(np > 0 ? {.Clip, .View_Scroll_Y, .View_Clamp_Y, .Allow_Overflow_Y, .Draw_Side_Bottom}: {}, "###pins")
 	own.sidebar.pins_key = box.key
 	if np == 0 { return }
 	_ = ui.signal(box)
 	ui.a11y_set(box, {name = i18n.tr("Pinned tabs")})
 	margin := math.round((extent - f32(cols) * cell) * 0.5)
-	tab_press_follows(wnd, own.strip.area_key, box.key)   // (a row of the list dragged up here: pinned on the way)
+	tab_press_follows(wnd, own.strip.area_key, box.key) // (a row of the list dragged up here: pinned on the way)
 	dragged := -1
-	for k in 0 ..< np { if ui.reorder_dragging(tab_box_key(box.key, wnd.tabs.data[k].id)) { dragged = k } }
+
+	for k in 0..<np { if ui.reorder_dragging(tab_box_key(box.key, wnd.tabs.data[k].id)) { dragged = k } }
+
 	cur := wnd.tabs.data[wnd.current]
 	if ui.parent(box) {
 		ui.spacer(ui.px(content), exact = true)
 		order := collections.array_make(int, np, context.temp_allocator)
-		for k in 0 ..< np { if k != dragged { collections.append(&order, k) } }
-		if dragged >= 0 { collections.append(&order, dragged) }   // (drawn over the others)
+
+		for k in 0..<np { if k != dragged { collections.append(&order, k) } }
+
+		if dragged >= 0 { collections.append(&order, dragged) } // (drawn over the others)
+
 		for k in collections.to_slice(&order) {
-			t := wnd.tabs.data[k]
-			on := t == cur
+			t    := wnd.tabs.data[k]
+			on   := t == cur
 			slot := side_pin_slot(k, cols, cell)
 			p: [2]f32
 			kx, ky := ui.key_from_string(box.key, fmt.temp("px{}", t.id)), ui.key_from_string(box.key, fmt.temp("py{}", t.id))
 			if k == dragged {
-				p = ui.mouse_pos() - box.rect.min + {0, box.view_off.y} - own.sidebar.pin_grab - {margin, 0}
+				p    = ui.mouse_pos() - box.rect.min + {0, box.view_off.y} - own.sidebar.pin_grab - {margin, 0}
 				_, _ = ui.anim(kx, p.x, 30, p.x), ui.anim(ky, p.y, 30, p.y)
 			} else {
 				p = {math.round(ui.anim(kx, slot.x, 30, slot.x)), math.round(ui.anim(ky, slot.y, 30, slot.y))}
@@ -373,11 +398,11 @@ sidebar_pins :: proc(app: ^App, pos: Tabs_Position, open, extent: f32, cc: ^Clas
 			ui.push_tags("tab")
 			b := ui.build_box({.Clickable, .Focusable, .Middle_Click, .Draw_Hot_Effects, .Hot_Within, .Clip}, id)
 			ui.pop_tags()
-			look := ui.frame_new(Side_Look)
-			look.selected = ui.anim(ui.key_from_string(b.key, "sel"), on ? 1 : 0, CHROME_ANIM_SELECT_RATE)
-			look.accent = ui.color("accent")
-			look.left = pos == .Left
-			look.pin = true
+			look         := ui.frame_new(Side_Look)
+			look.selected = ui.anim(ui.key_from_string(b.key, "sel"), on ?1: 0, CHROME_ANIM_SELECT_RATE)
+			look.accent   = ui.color("accent")
+			look.left     = pos == .Left
+			look.pin      = true
 			side_look_machined(app, look, b)
 			b.custom, b.custom_user = side_row_draw, look
 			b.cursor = .Arrow
@@ -395,9 +420,9 @@ sidebar_pins :: proc(app: ^App, pos: Tabs_Position, open, extent: f32, cc: ^Clas
 			sig := tab_drag_signal(app, wnd, t, b)
 			if (sig.pressed || sig.clicked) && !on { tab_select(app, k) }
 			if sig.right_clicked { tab_context_menu(app, k, ui.mouse_pos()) }
-			if sig.middle_clicked && app.favs.cfg.middle_close { shell_after_build(app, {kind = .Close_Tab, tab = t.id, flag = true}); return }
+			if sig.middle_clicked && app.favs.cfg.middle_close { shell_after_build(app, { kind = .Close_Tab, tab = t.id, flag = true }); return }
 			if own.strip.dragged == 0 { sidebar_tip(sig, t) }
-			if sig.pressed { own.sidebar.pin_grab = ui.mouse_pos() - b.rect.min + {gap, gap} }
+			if sig.pressed { own.sidebar.pin_grab = ui.mouse_pos() - b.rect.min + { gap, gap } }
 			if sig.dragging && app.favs.cfg.drag_reorder {
 				// (held at its middle: carried down into the list, the row follows the pointer from there)
 				ui.reorder_begin(b.key, max(abs(sig.drag_delta.x), abs(sig.drag_delta.y)), app.favs.cfg.drag_threshold * dpi, cell * 0.5, 0)
@@ -423,13 +448,13 @@ sidebar_pins :: proc(app: ^App, pos: Tabs_Position, open, extent: f32, cc: ^Clas
 
 @(private = "file")
 Side_Look :: struct {
-	selected: f32,   // 0..1, animated
+	selected: f32, // 0..1, animated
 	accent:   draw.Color,
 	left:     bool,
-	pin:      bool,  // a pinned tab's square: the wash only
-	machined: bool,  // the machined style: the current row a bevelled part (its bar on the outer edge as ever)
+	pin:      bool, // a pinned tab's square: the wash only
+	machined: bool, // the machined style: the current row a bevelled part (its bar on the outer edge as ever)
 	face:     draw.Color,
-	hot_t:    f32,   // machined: 0..1, the pointer over it (animated)
+	hot_t:    f32, // machined: 0..1, the pointer over it (animated)
 }
 
 // The machined style's part of a row's look (chrome_style.odin).
@@ -437,7 +462,7 @@ Side_Look :: struct {
 side_look_machined :: proc(app: ^App, l: ^Side_Look, b: ^ui.Box) {
 	if !machined_on(app) { return }
 	l.machined, l.face = true, ui.color("button background")
-	l.hot_t = ui.anim(ui.key_from_string(b.key, "mhot"), b.hot_t > 0.5 ? 1 : 0, CHROME_ANIM_HOVER_RATE)
+	l.hot_t = ui.anim(ui.key_from_string(b.key, "mhot"), b.hot_t > 0.5 ?1: 0, CHROME_ANIM_HOVER_RATE)
 }
 
 // One tab's row at `slot` (content y), animated when tabs move; a dragged row follows the pointer. Returns where it is
@@ -446,23 +471,23 @@ side_look_machined :: proc(app: ^App, l: ^Side_Look, b: ^ui.Box) {
 sidebar_row :: proc(app: ^App, i: int, slot, rh, row_x, row_w, inset: f32, open: f32, area: ^ui.Box, limit, total: f32, cc: ^Classic_Colors, indent: f32 = 0) -> (y: f32, dragging: bool) {
 	wnd := active_window(app)
 	own := &wnd.own
-	t := wnd.tabs.data[i]
-	n := wnd.tabs.count
-	em := ui.font_size()
+	t   := wnd.tabs.data[i]
+	n   := wnd.tabs.count
+	em  := ui.font_size()
 	dpi := ui_scale_of(app)
-	on := i == wnd.current
+	on  := i == wnd.current
 	id_buf: [32]u8
 	id := tab_box_id(&id_buf, t.id)
 	// (list coordinates: the scroll box places the rows; the release slides from where the pointer left it)
 	y, dragging = ui.reorder_item_pos(tab_box_key(area.key, t.id), slot, ui.mouse_pos().y - area.rect.min.y + area.view_off.y, 0, max(total - rh, 0))
-	prev := ui.prev_box(id)
-	inside := prev != nil && ui.box_contains(prev, ui.mouse_pos()) && draw.rect_contains(area.rect, ui.mouse_pos())
+	prev       := ui.prev_box(id)
+	inside     := prev != nil && ui.box_contains(prev, ui.mouse_pos()) && draw.rect_contains(area.rect, ui.mouse_pos())
 
 	// a group's tabs: a rail of its colour on the outer side
 	if gi := group_index(collections.to_slice(&wnd.groups), t.group); gi >= 0 {
 		th := max(math.round(2.5 * dpi), 2)
 		// (the list's edge, not the row's: a child of the tree is indented, its group's rail is not)
-		rx := app.favs.cfg.position == .Left ? math.round((row_x - indent) * 0.5 - th * 0.5) : math.round(row_x + row_w + (inset - th) * 0.5)
+		rx := app.favs.cfg.position == .Left ?math.round((row_x - indent) * 0.5 - th * 0.5): math.round(row_x + row_w + (inset - th) * 0.5)
 		ui.next({fixed_x = rx, fixed_y = y, width = ui.px(th), height = ui.px(rh), bg = group_color(wnd.groups.data[gi].color)})
 		ui.build_box({.Draw_Background}, fmt.temp("###rail_{}", t.id))
 	}
@@ -474,25 +499,25 @@ sidebar_row :: proc(app: ^App, i: int, slot, rh, row_x, row_w, inset: f32, open:
 	b: ^ui.Box
 	if cc != nil {
 		// classic (chrome_style.odin): not clipped, the current tab's feet flare past its row
-		b = ui.build_box({.Clickable, .Focusable, .Middle_Click, .Hot_Within}, id)
-		pos := app.favs.cfg.position
+		b     = ui.build_box({.Clickable, .Focusable, .Middle_Click, .Hot_Within}, id)
+		pos  := app.favs.cfg.position
 		look := ui.frame_new(Classic_Side_Tab)
 		look^ = {c = cc, pos = pos, m = side_tab_metrics(em, dpi, rh, row_w), dragging = dragging, inset = math.round(em * 0.6), gap = math.round(em * 0.3)}
-		look.selected = ui.anim(ui.key_from_string(b.key, "sel"), on ? 1 : 0, CHROME_ANIM_SELECT_RATE)
-		look.hover = ui.anim(ui.key_from_string(b.key, "hov"), (inside || dragging) && !on ? 1 : 0, CHROME_ANIM_HOVER_RATE)
+		look.selected = ui.anim(ui.key_from_string(b.key, "sel"), on ?1: 0, CHROME_ANIM_SELECT_RATE)
+		look.hover    = ui.anim(ui.key_from_string(b.key, "hov"), (inside || dragging) && !on ?1: 0, CHROME_ANIM_HOVER_RATE)
 		// an engraved line under it, between two tabs that are neither current nor under the pointer
 		if open > 0 && !on && !inside && !dragging && i + 1 < n && i + 1 != wnd.current && !wnd.tabs.data[i + 1].pinned {
 			next_buf: [32]u8
-			nb := ui.prev_box(tab_box_id(&next_buf, wnd.tabs.data[i + 1].id))
+			nb       := ui.prev_box(tab_box_id(&next_buf, wnd.tabs.data[i + 1].id))
 			look.rule = !(nb != nil && ui.box_contains(nb, ui.mouse_pos()) && draw.rect_contains(area.rect, ui.mouse_pos()))
 		}
 		b.custom, b.custom_user = classic_side_tab_draw, look
 	} else {
-		b = ui.build_box({.Clickable, .Focusable, .Middle_Click, .Draw_Hot_Effects, .Hot_Within, .Clip}, id)
+		b     = ui.build_box({.Clickable, .Focusable, .Middle_Click, .Draw_Hot_Effects, .Hot_Within, .Clip}, id)
 		look := ui.frame_new(Side_Look)
-		look.selected = ui.anim(ui.key_from_string(b.key, "sel"), on ? 1 : 0, CHROME_ANIM_SELECT_RATE)
-		look.accent = ui.color("accent")
-		look.left = app.favs.cfg.position == .Left
+		look.selected = ui.anim(ui.key_from_string(b.key, "sel"), on ?1: 0, CHROME_ANIM_SELECT_RATE)
+		look.accent   = ui.color("accent")
+		look.left     = app.favs.cfg.position == .Left
 		side_look_machined(app, look, b)
 		b.custom, b.custom_user = side_row_draw, look
 	}
@@ -515,20 +540,20 @@ sidebar_row :: proc(app: ^App, i: int, slot, rh, row_x, row_w, inset: f32, open:
 			ui.push_parent(ui.build_box({}, "###twisty_slot"))
 			ui.spacer(ui.px(math.round((isz - s) * 0.5)))
 			ui.next({width = ui.px(s), height = ui.px(s), font = app.lucide, font_size = math.round(em * 0.95), text_pad = 0, radius = s * 0.5})
-			tw := ui.build_box({.Clickable, .Draw_Text, .Draw_Hot_Effects, .No_Text_Trunc}, fmt.to_string("{}###twisty", t.fold ? lucide.CHEVRON_RIGHT : lucide.CHEVRON_DOWN, allocator = ui.frame_allocator()))
+			tw := ui.build_box({.Clickable, .Draw_Text, .Draw_Hot_Effects, .No_Text_Trunc}, fmt.to_string("{}###twisty", t.fold ?lucide.CHEVRON_RIGHT: lucide.CHEVRON_DOWN, allocator = ui.frame_allocator()))
 			tw.text_align = .Center
-			ui.a11y_set(tw, {role = .Button, name = t.fold ? i18n.tr("Show the tabs it opened") : i18n.tr("Fold the tabs it opened"), expanded = !t.fold})
+			ui.a11y_set(tw, {role = .Button, name = t.fold ?i18n.tr("Show the tabs it opened"): i18n.tr("Fold the tabs it opened"), expanded = !t.fold})
 			ui.pop_parent()
 			tsig := ui.signal(tw)
 			if tsig.clicked { tab_tree_toggle(app, t) }
-			tip(tsig, t.fold ? i18n.tr("Show the tabs it opened") : i18n.tr("Fold the tabs it opened"))
+			tip(tsig, t.fold ?i18n.tr("Show the tabs it opened"): i18n.tr("Fold the tabs it opened"))
 		} else {
 			ui.next({width = ui.px(isz), height = ui.pct(1)})
 			ui.custom("###icon", tab_icon_draw, tab_icon_of(app, t, isz))
 		}
 		speaker := tab_speaker(app, t)
 		// the narrow column: the speaker over the icon's corner (the tab's menu mutes it); open: a button of its own
-		if open < 0.5 { tab_speaker_badge(speaker, {ix + isz * 0.45, math.round((rh - isz) * 0.5 + isz * 0.45)}, math.round(isz * 0.8), "###speaker_badge") }
+		if open < 0.5 { tab_speaker_badge(speaker, { ix + isz * 0.45, math.round((rh - isz) * 0.5 + isz * 0.45) }, math.round(isz * 0.8), "###speaker_badge") }
 		if open > 0 {
 			ui.spacer(ui.px(math.round(em * 0.5)))
 			ui.next({width = ui.fill(), height = ui.pct(1), axis = .X, cross = .Center, transparency = 1 - side_title_alpha(open)})
@@ -537,7 +562,7 @@ sidebar_row :: proc(app: ^App, i: int, slot, rh, row_x, row_w, inset: f32, open:
 			title := t.title
 			if strings.contains(title, "###") { title, _ = strings.replace_all(title, "###", "# # #", context.temp_allocator) }
 			ui.next({width = ui.fill(), height = ui.pct(1), text_pad = 0})
-			ui.a11y({ignore = true})   // (the tab's name)
+			ui.a11y({ignore = true}) // (the tab's name)
 			ui.build_box({.Draw_Text}, fmt.to_string("{}###title", title, allocator = ui.frame_allocator()))
 			if speaker != .None && open >= 0.5 {
 				if ui.tab_stops(false) { _ = tab_speaker_button(app, t, speaker, math.round(em * 1.45), "###speaker") }
@@ -548,7 +573,7 @@ sidebar_row :: proc(app: ^App, i: int, slot, rh, row_x, row_w, inset: f32, open:
 					ui.next({width = ui.px(cs), height = ui.px(cs), radius = cs * 0.5})
 					cb: ^ui.Box
 					if ui.tags("icon_button") {
-						cb = ui.build_box({.Clickable, .Draw_Background, .Draw_Hot_Effects}, "###close")
+						cb     = ui.build_box({.Clickable, .Draw_Background, .Draw_Hot_Effects}, "###close")
 						cross := ui.frame_new(draw.Color)
 						cross^ = ui.color("text")
 						cb.custom, cb.custom_user = close_cross_draw, cross
@@ -561,11 +586,11 @@ sidebar_row :: proc(app: ^App, i: int, slot, rh, row_x, row_w, inset: f32, open:
 			ui.spacer(ui.px(math.round(em * 0.35)))
 		}
 	}
-	if closed { shell_after_build(app, {kind = .Close_Tab, tab = t.id, flag = true}); return }
+	if closed { shell_after_build(app, { kind = .Close_Tab, tab = t.id, flag = true }); return }
 	sig := tab_drag_signal(app, wnd, t, b)
-	if (sig.pressed || sig.clicked) && !on { tab_select(app, i) }   // the press selects; Enter / Space too
+	if (sig.pressed || sig.clicked) && !on { tab_select(app, i) } // the press selects; Enter / Space too
 	if sig.right_clicked { tab_context_menu(app, i, ui.mouse_pos()) }
-	if sig.middle_clicked && app.favs.cfg.middle_close { shell_after_build(app, {kind = .Close_Tab, tab = t.id, flag = true}); return }
+	if sig.middle_clicked && app.favs.cfg.middle_close { shell_after_build(app, { kind = .Close_Tab, tab = t.id, flag = true }); return }
 	if own.strip.dragged == 0 { sidebar_tip(sig, t) }
 
 	// drag to reorder, along Y (straight out sideways starts a drag too: it may leave the bar)
@@ -575,13 +600,13 @@ sidebar_row :: proc(app: ^App, i: int, slot, rh, row_x, row_w, inset: f32, open:
 	}
 	if ui.reorder_dragging(b.key) {
 		dragging = true
-		own.sidebar.drag_dx = sig.drag_delta.x   // (tab_tree.odin: sideways, deeper or less deep)
+		own.sidebar.drag_dx = sig.drag_delta.x // (tab_tree.odin: sideways, deeper or less deep)
 		// the list follows the pointer to its ends: a row held past the edge scrolls it
 		area.view_target.y = ui.reorder_edge_scroll(y, rh, area.view_off.y, area.size.y, limit, area.view_target.y)
 		request_frames(app, 2)
 		// far enough beside the list: the tab leaves for a window of its own (tab_drag.odin)
 		if app.favs.cfg.drag_detach && detach_wanted(area.rect, ui.mouse_pos(), true, app.favs.cfg.detach_distance_em * em) {
-			dragging = false   // (its box goes, and the press with it)
+			dragging = false // (its box goes, and the press with it)
 			shell_after_build(app, {kind = .Tear_Off, tab = t.id, at = ui.mouse_pos()})
 		}
 	}
@@ -592,12 +617,12 @@ sidebar_row :: proc(app: ^App, i: int, slot, rh, row_x, row_w, inset: f32, open:
 // expands it, a double click renames it, right click: its menu.
 @(private = "file")
 sidebar_group_row :: proc(app: ^App, it: Side_Item, row_x, row_w, inset, open: f32, area: ^ui.Box, cc: ^Classic_Colors) {
-	wnd := active_window(app)
-	own := &wnd.own
-	g := wnd.groups.data[it.index]
-	em := ui.font_size()
-	id := fmt.temp("###grp_{}", g.id)
-	y := math.round(ui.anim(ui.key_from_string(area.key, fmt.temp("g{}", g.id)), it.y, 30, it.y))
+	wnd   := active_window(app)
+	own   := &wnd.own
+	g     := wnd.groups.data[it.index]
+	em    := ui.font_size()
+	id    := fmt.temp("###grp_{}", g.id)
+	y     := math.round(ui.anim(ui.key_from_string(area.key, fmt.temp("g{}", g.id)), it.y, 30, it.y))
 	label := group_label(g, collections.to_slice(&wnd.tabs))
 	ui.next({fixed_x = row_x, fixed_y = y, width = ui.px(row_w), height = ui.px(it.h), axis = .X, cross = .Center, radius = em * 0.45})
 	b := ui.build_box({.Clickable, .Focusable, .Middle_Click, .Draw_Hot_Effects, .Hot_Within, .Clip}, id)
@@ -637,9 +662,11 @@ sidebar_group_row :: proc(app: ^App, it: Side_Item, row_x, row_w, inset, open: f
 				ui.build_box({.Draw_Text}, fmt.to_string("{}###gname", label, allocator = ui.frame_allocator()))
 				if g.collapsed && g.name != "" {
 					n := 0
+
 					for t in collections.to_slice(&wnd.tabs) { if t.group == g.id { n += 1 } }
+
 					ui.next({width = ui.text_size(em * 0.3), height = ui.pct(1)})
-					if ui.tags("weak") { ui.build_box({.Draw_Text}, fmt.to_string("{}###gcount", n, allocator = ui.frame_allocator())) }
+					if ui.tags("weak") { ui.build_box({ .Draw_Text }, fmt.to_string("{}###gcount", n, allocator = ui.frame_allocator())) }
 				}
 			}
 			ui.spacer(ui.px(math.round(em * 0.35)))
@@ -650,13 +677,13 @@ sidebar_group_row :: proc(app: ^App, it: Side_Item, row_x, row_w, inset, open: f
 	if sig.double_clicked { group_rename_begin(app, g.id); return }
 	if sig.clicked { group_set_collapsed(app, wnd, g.id, !g.collapsed) }
 	if sig.right_clicked { group_context_menu(app, g.id, ui.mouse_pos()) }
-	tip(sig, g.collapsed ? fmt.temp(i18n.tr("{}: expand the group"), label) : fmt.temp(i18n.tr("{}: collapse the group"), label))
+	tip(sig, g.collapsed ?fmt.temp(i18n.tr("{}: expand the group"), label): fmt.temp(i18n.tr("{}: collapse the group"), label))
 }
 
 // Starts editing a group's name in its header (the sidebar opens to its titles if it shows only icons).
 group_rename_begin :: proc(app: ^App, id: u64) {
 	wnd := active_window(app)
-	gi := group_index(collections.to_slice(&wnd.groups), id)
+	gi  := group_index(collections.to_slice(&wnd.groups), id)
 	if gi < 0 { return }
 	s := &wnd.own.sidebar
 	s.renaming, s.rename_focused = id, false
@@ -677,7 +704,7 @@ group_chip_draw :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 	d := (^Group_Chip)(user)
 	c := draw.rect_center(b.rect)
 	s := (b.rect.max.x - b.rect.min.x) * 0.7
-	r := draw.Rect{{c.x - s * 0.5, c.y - s * 0.5}, {c.x + s * 0.5, c.y + s * 0.5}}
+	r := draw.Rect {{c.x - s * 0.5, c.y - s * 0.5}, {c.x + s * 0.5, c.y + s * 0.5}}
 	if d.collapsed {
 		draw.rect(dc, r, d.color, s * 0.5, max(math.round(2 * ui.scale()), 2))
 	} else {
@@ -706,19 +733,19 @@ side_row_draw :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 	if l.selected < 0.01 { return }
 	r := b.rect
 	if l.machined {
-		face := l.face
+		face   := l.face
 		face.a *= l.selected
 		ui.machined_bevel(dc, r, b.radius, face, l.hot_t, 0)
 	} else {
-		wash := l.accent
+		wash   := l.accent
 		wash.a *= 0.16 * l.selected
 		draw.rect(dc, r, wash, b.radius)
 	}
 	if l.pin { return }
 	th := max(math.round(2.5 * ui.scale()), 2)
-	h := (r.max.y - r.min.y) * 0.5 * l.selected
+	h  := (r.max.y - r.min.y) * 0.5 * l.selected
 	cy := (r.min.y + r.max.y) * 0.5
-	x0 := l.left ? r.min.x : r.max.x - th
+	x0 := l.left ?r.min.x: r.max.x - th
 	draw.rect(dc, {{x0, cy - h * 0.5}, {x0 + th, cy + h * 0.5}}, l.accent, th * 0.5)
 }
 
@@ -734,23 +761,26 @@ tree_step :: proc(app: ^App) -> f32 {
 @(private = "file")
 tree_guides_build :: proc(app: ^App, items: []Side_Item, first, last: int, gap, rh, row_x, row_w, open: f32) {
 	depths := (memory.make_slice(int, len(items), context.temp_allocator) or_else nil)
-	any := false
+	any    := false
+
 	for it, k in items {
-		depths[k] = it.kind == .Tab ? it.depth : -1
-		any ||= it.depth > 0
+		depths[k] = it.kind == .Tab ?it.depth: -1
+		any     ||= it.depth > 0
 	}
+
 	if !any { return }
 	guides := (memory.make_slice(Tree_Guide, len(items), context.temp_allocator) or_else nil)
 	tree_guides(depths, guides)
-	em := ui.font_size()
+	em   := ui.font_size()
 	step := tree_step(app)
 	text := ui.color("text")
-	dpi := ui_scale_of(app)
-	for k in first ..< last {
+	dpi  := ui_scale_of(app)
+
+	for k in first..<last {
 		it := items[k]
 		if it.kind != .Tab || it.depth <= 0 { continue }
 		w := f32(it.depth) * step
-		if w > row_w * 0.5 { continue }   // (the indent is capped there: the lines would not meet the rows)
+		if w > row_w * 0.5 { continue } // (the indent is capped there: the lines would not meet the rows)
 		y := it.y
 		if gap >= 0 && y >= gap - 0.5 { y += rh }
 		look := ui.frame_new(Tree_Guide_Look)
@@ -765,10 +795,10 @@ tree_guides_build :: proc(app: ^App, items: []Side_Item, first, last: int, gap, 
 
 @(private = "file")
 Tree_Guide_Look :: struct {
-	guide:                            Tree_Guide,
-	depth:                            int,
-	step, axis, thick, radius, gap:   f32,   // axis: from a level's start to its line
-	color:                            draw.Color,
+	guide: Tree_Guide,
+	depth: int,
+	step, axis, thick, radius, gap: f32, // axis: from a level's start to its line
+	color: draw.Color,
 }
 
 // Pure geometry of one row's tree-tab elbow (tab_tree_test.odin): the stroked rounded rectangle whose bottom-left
@@ -783,27 +813,27 @@ Tree_Elbow_Geom :: struct {
 }
 
 tree_elbow_geom :: proc(top, bottom, x, end, thick, radius: f32, last: bool) -> (g: Tree_Elbow_Geom) {
-	t := max(math.round(thick), 1)
-	x0 := math.round(x)
-	x1 := math.round(end)
+	t     := max(math.round(thick), 1)
+	x0    := math.round(x)
+	x1    := math.round(end)
 	y_top := math.round(top)
 	y_end := math.round(bottom)
-	hy := math.round((y_top + y_end - t) * 0.5)
+	hy    := math.round((y_top + y_end - t) * 0.5)
 	y_bot := hy + t
 	if x1 <= x0 + t {
-		g.trunk = {{x0, y_top}, {x0 + t, last ? y_bot : y_end}}
+		g.trunk = {{x0, y_top}, {x0 + t, last ?y_bot: y_end}}
 		return
 	}
-	r := clamp(math.round(radius + t * 0.5), 0, min(x1 - x0, y_bot - y_top))
-	pad := r + t + 2
-	g.frame = {{x0, y_top - pad}, {x1 + pad, y_bot}}
+	r       := clamp(math.round(radius + t * 0.5), 0, min(x1 - x0, y_bot - y_top))
+	pad     := r + t + 2
+	g.frame  = {{x0, y_top - pad}, {x1 + pad, y_bot}}
 	g.radius = r
 	g.has_branch = true
 	if last {
 		g.clip = {{x0, y_top}, {x1, y_bot}}
 	} else {
 		g.trunk = {{x0, y_top}, {x0 + t, y_end}}
-		g.clip = {{x0 + t, y_top}, {x1, y_bot}}
+		g.clip  = {{x0 + t, y_top}, {x1, y_bot}}
 	}
 	return
 }
@@ -813,13 +843,15 @@ tree_elbow_geom :: proc(top, bottom, x, end, thick, radius: f32, last: bool) -> 
 tree_guide_draw :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 	l := (^Tree_Guide_Look)(user)
 	y_top, y_end := math.round(b.rect.min.y), math.round(b.rect.max.y)
-	left := b.rect.min.x
+	left         := b.rect.min.x
 	level_x :: proc(l: ^Tree_Guide_Look, left: f32, k: int) -> f32 { return math.round(left + f32(k) * l.step + l.axis - l.thick * 0.5) }
-	for k in 0 ..< l.depth - 1 {
+
+	for k in 0..<l.depth - 1 {
 		if l.guide.rails & (1 << u64(k)) == 0 { continue }
 		x := level_x(l, left, k)
 		draw.rect(dc, {{x, y_top}, {x + l.thick, y_end}}, l.color)
 	}
+
 	// Analytical SDF quarter-circle elbow: one stroked rounded rect clipped to the row's quadrant so translucent
 	// strokes never overlap or dot at segment joints, and non-last trunks meet the branch on an exact pixel edge.
 	x := level_x(l, left, l.depth - 1)

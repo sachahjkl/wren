@@ -9,13 +9,13 @@
 
 EventTarget_dispatchEngineEvent :: proc(c: ^Call, target: u64, type: string, init: Api_EventInit, engine_id: i64, time_stamp: f64) -> (bool, Api_Error) {
 	p := c.page
-	ev := dom.Event{
+	ev := dom.Event {
 		type = type, bubbles = .Bubbles in init, cancelable = .Cancelable in init, composed = .Composed in init,
 		engine_id = engine_id, engine_realm = page_id(c.caller), engine_owner = c.owner, untrusted = true, time_stamp = time_stamp,
 	}
 	if p.jsdom != nil {
 		p.jsdom.shadow.last_target = target
-		ev.related = p.jsdom.shadow.next_related   // Event_setNextRelated, for this dispatch only
+		ev.related = p.jsdom.shadow.next_related // Event_setNextRelated, for this dispatch only
 		p.jsdom.shadow.next_related = 0
 	}
 	p.dp.last_related = ev.related
@@ -26,7 +26,7 @@ EventTarget_dispatchEngineEvent :: proc(c: ^Call, target: u64, type: string, ini
 	// (the realm that dispatched asks for the results next, with no node to name this document)
 	defer if c.routed {
 		q := js_dom_state(c.caller)
-		q.shadow.last_target = js_dom_state(p).shadow.last_target
+		q.shadow.last_target     = js_dom_state(p).shadow.last_target
 		c.caller.dp.last_related = p.dp.last_related
 	}
 	if p.worker != nil || dom.get(p.doc, H(target)) == nil { return false, fail(c, .Invalid_Handle, "dispatchEvent: the target is gone") }
@@ -34,13 +34,13 @@ EventTarget_dispatchEngineEvent :: proc(c: ^Call, target: u64, type: string, ini
 		// a script's MouseEvent click: its target's activation behaviour around its dispatch (DOM "dispatch" steps 5.3
 		// and 11 to 13, as the browser's own clicks: forms.click)
 		Dispatch :: struct { p: ^Page, target: base.Handle, ev: dom.Event, final: base.Handle }
-		d := Dispatch{p = p, target = H(target), ev = ev, final = H(target)}
-		ok := forms.click(page_forms(p), H(target), {}, forms.Click_Dispatch{user = &d, bubbles = ev.bubbles, fire = proc(user: rawptr) -> bool {
-			x := (^Dispatch)(user)
-			ok: bool
-			ok, x.final = dom.dispatch_ex(x.p.doc, &x.p.dp, x.target, x.ev)
-			return ok
-		}})
+		d := Dispatch {p = p, target = H(target), ev = ev, final = H(target)}
+		ok := forms.click(page_forms(p), H(target), {}, forms.Click_Dispatch { user = &d, bubbles = ev.bubbles, fire = proc(user: rawptr) -> bool {
+					x := (^Dispatch)(user)
+					ok: bool
+					ok, x.final = dom.dispatch_ex(x.p.doc, &x.p.dp, x.target, x.ev)
+					return ok
+				}})
 		js_dom_state(p).shadow.last_target = u64(d.final)
 		return ok, .None
 	}
@@ -61,10 +61,15 @@ Event_engineId :: proc(c: ^Call, event: Api_Event) -> i64 {
 Event_isLive :: proc(c: ^Call, event: u64) -> bool { return base.pool_get(&c.page.dp.events, H(event)) != nil }
 
 Event_bubbles :: proc(c: ^Call, event: Api_Event) -> bool { return event.data.bubbles }
+
 Event_composed :: proc(c: ^Call, event: Api_Event) -> bool { return event.data.composed }
+
 Event_cancelable :: proc(c: ^Call, event: Api_Event) -> bool { return event.data.cancelable }
+
 Event_eventPhase :: proc(c: ^Call, event: Api_Event) -> i32 { return i32(event.data.phase) }
+
 Event_isTrusted :: proc(c: ^Call, event: Api_Event) -> bool { return !event.data.untrusted }
+
 Event_propagationStopped :: proc(c: ^Call, event: Api_Event) -> bool { return event.data.stop }
 
 Event_timeStamp :: proc(c: ^Call, event: Api_Event) -> f64 {
@@ -75,7 +80,7 @@ Event_timeStamp :: proc(c: ^Call, event: Api_Event) -> f64 {
 EventTarget_create :: proc(c: ^Call) -> u64 { return object_create(c.page, &event_target_vt, nil, c.owner) }
 
 @(private)
-event_target_vt := Object_VTable{name = "EventTarget"}
+event_target_vt := Object_VTable {name = "EventTarget"}
 
 // The wrapper interface of an event the browser made, from its type (UI Events, HTML, CSSOM...).
 Event_interface :: proc(c: ^Call, event: Api_Event) -> u32 {

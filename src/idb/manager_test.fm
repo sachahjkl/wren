@@ -27,16 +27,16 @@ time :: #import "std:temporal"
 @(private)
 test_root :: proc() -> string {
 	sync.once_do(&test_root_once, proc() {
-		_ctx_0 := context; _ctx_0.allocator = os.heap_allocator(); context = _ctx_0   // (kept for the whole run: no test's tracker sees it)
-		tmp := base.temp_dir(context.temp_allocator)
-		if entries, err := os.read_directory(tmp, context.temp_allocator); err == .None {
-			for e in entries {
-				if e.type == .Directory && strings.has_prefix(e.name, TEST_ROOT_PREFIX) && time.instant_difference(e.modification_time, time.instant_now()) > TEST_ROOT_STALE { base.remove_tree(e.fullpath) }
+			_ctx_0 := context; _ctx_0.allocator = os.heap_allocator(); context = _ctx_0 // (kept for the whole run: no test's tracker sees it)
+			tmp := base.temp_dir(context.temp_allocator)
+			if entries, err := os.read_directory(tmp, context.temp_allocator); err == .None {
+				for e in entries {
+					if e.type == .Directory && strings.has_prefix(e.name, TEST_ROOT_PREFIX) && time.instant_difference(e.modification_time, time.instant_now()) > TEST_ROOT_STALE { base.remove_tree(e.fullpath) }
+				}
 			}
-		}
-		test_root_dir = fmt.to_string("{}/{}{}", tmp, TEST_ROOT_PREFIX, base.unique_name(context.temp_allocator), allocator = context.allocator)
-		_ = os.make_directory_all(test_root_dir)
-	})
+			test_root_dir = fmt.to_string("{}/{}{}", tmp, TEST_ROOT_PREFIX, base.unique_name(context.temp_allocator), allocator = context.allocator)
+			_ = os.make_directory_all(test_root_dir)
+		})
 	return test_root_dir
 }
 
@@ -49,11 +49,12 @@ jobs: collections.Array(Job)
 clock: f64
 
 @(private)
-test_submit :: proc(user: rawptr, work, done: proc(data: rawptr), data: rawptr) { collections.append(&jobs, Job{work, done, data}) }
+test_submit :: proc(user: rawptr, work, done: proc(data: rawptr), data: rawptr) { collections.append(&jobs, Job { work, done, data }) }
 
 @(private)
 run_jobs :: proc() -> int {
 	n := 0
+
 	for jobs.count > 0 {
 		j := jobs.data[0]
 		collections.ordered_remove(&jobs, 0)
@@ -61,6 +62,7 @@ run_jobs :: proc() -> int {
 		j.done(j.data)
 		n += 1
 	}
+
 	return n
 }
 
@@ -79,9 +81,9 @@ run_next_job :: proc() -> bool {
 test_now :: proc() -> f64 { return clock }
 
 Harness :: struct {
-	m:       Manager,
-	dir:     string,
-	events:  collections.Map(u64, collections.Array(Event)),   // per client id
+	m:      Manager,
+	dir:    string,
+	events: collections.Map(u64, collections.Array(Event)), // per client id
 }
 
 @(private)
@@ -92,7 +94,7 @@ harness_init :: proc(h: ^Harness, name: string, async: bool = false, settings: M
 	}
 	s, ok := settings.?
 	if !ok { s = settings_default() }
-	if async { s.sync_write_bytes = 0 }   // (the write is a job of the pool: the tests run it when they choose)
+	if async { s.sync_write_bytes = 0 } // (the write is a job of the pool: the tests run it when they choose)
 	collections.clear(&jobs)
 	manager_init(&h.m, s, h.dir, test_submit if async else nil, nil, test_now, context.allocator)
 	h.events = collections.map_make(u64, collections.Array(Event), 0, context.allocator)
@@ -101,6 +103,7 @@ harness_init :: proc(h: ^Harness, name: string, async: bool = false, settings: M
 @(private)
 harness_destroy :: proc(h: ^Harness) {
 	for _me0 in h.events.entries { if _me0.state != .Occupied do continue; list := _me0.value; for &e in collections.to_slice(&list) { memory.free(e.data, context.allocator) }; collections.destroy(&list) }
+
 	collections.destroy(&h.events)
 	manager_destroy(&h.m)
 	collections.destroy(&jobs); jobs = nil
@@ -124,7 +127,7 @@ scribble_proc :: proc(data: rawptr, mode: memory.Allocator_Mode, size, alignment
 		collections.remove(&s.sizes, old_memory)
 	}
 	if s.inner.procedure == nil { return nil, .Invalid_Argument }
-	cb := transmute(memory.Allocator_Proc)s.inner.procedure
+	cb       := transmute(memory.Allocator_Proc) s.inner.procedure
 	out, err := cb(s.inner.data, mode, size, alignment, old_memory, old_size, loc)
 	if err == .None && raw_data(out) != nil { collections.set(&s.sizes, raw_data(out), len(out)) }
 	return out, err
@@ -134,7 +137,7 @@ scribble_proc :: proc(data: rawptr, mode: memory.Allocator_Mode, size, alignment
 scribble_make :: proc(s: ^Scribble) -> Allocator {
 	s.inner = context.allocator
 	s.sizes = collections.map_make(rawptr, int, 0, context.allocator)
-	return Allocator{transmute(rawptr)scribble_proc, s}
+	return Allocator {transmute(rawptr) scribble_proc, s}
 }
 
 // The deferred unlock of client_destroy read the manager from the client it had just freed: a segmentation fault on Linux when a page with a database closed (github.com, npr.org).
@@ -171,49 +174,54 @@ a_connection_is_not_read_once_it_is_freed :: proc(t: ^testing.T) {
 @(private)
 drain :: proc(h: ^Harness, c: ^Client) -> collections.Array(Event) {
 	out := collections.array_make(Event, 0, context.temp_allocator)
+
 	for {
 		ev, ok := client_pop(c)
 		if !ok { break }
 		// the data is copied to the temp allocator and the event released
-		cp := ev
+		cp     := ev
 		cp.data = (slice.clone(ev.data, context.temp_allocator) or_else nil)
 		collections.append(&out, cp)
 		event_free(c, &ev)
 	}
+
 	return out
 }
 
 @(private)
 kinds :: proc(evs: collections.Array(Event)) -> string {
 	b := strings.builder_make(0, context.temp_allocator)
+
 	for e, i in collections.to_slice(&evs) {
 		if i > 0 { strings.builder_write_byte(&b, ' ') }
 		strings.builder_write_string(&b, fmt.temp("{}", (proc "contextless" (_v: Event_Kind) -> string { #partial switch _v { case .None: return "None"; case .Task: return "Task"; case .Open_Upgrade: return "Open_Upgrade"; case .Open_Done: return "Open_Done"; case .Open_Error: return "Open_Error"; case .Blocked: return "Blocked"; case .Version_Change: return "Version_Change"; case .Delete_Done: return "Delete_Done"; case .Delete_Error: return "Delete_Error"; case .Tx_Started: return "Tx_Started"; case .Tx_Complete: return "Tx_Complete"; case .Tx_Aborted: return "Tx_Aborted"; case .Conn_Closed: return "Conn_Closed"; case .List: return "List"; }; return "" })(e.kind)))
 	}
+
 	return strings.to_string(&b)
 }
 
 @(private)
 last_of :: proc(evs: collections.Array(Event), k: Event_Kind) -> Event {
 	#reverse for e in collections.to_slice(&evs) { if e.kind == k { return e } }
+
 	return {}
 }
 
 // Request builders
 @(private)
 rq :: proc(op: Request_Op) -> Writer {
-	w := Writer{data = collections.array_make(byte, 0, context.temp_allocator)}
+	w := Writer {data = collections.array_make(byte, 0, context.temp_allocator)}
 	w_u8(&w, u8(op))
 	return w
 }
 
 @(private)
-w_all :: proc(w: ^Writer) { w_u8(w, 0) }   // an empty range
+w_all :: proc(w: ^Writer) { w_u8(w, 0) } // an empty range
 
 @(private)
 call :: proc(c: ^Client, tx: u64, w: Writer) -> (reply: []byte, err: Error) {
-	out := Writer{data = collections.array_make(byte, 0, context.temp_allocator)}
-	err = tx_exec(c, tx, collections.to_slice(&w.data), &out)
+	out := Writer {data = collections.array_make(byte, 0, context.temp_allocator)}
+	err  = tx_exec(c, tx, collections.to_slice(&w.data), &out)
 	return collections.to_slice(&out.data), err
 }
 
@@ -223,7 +231,7 @@ create_store :: proc(c: ^Client, tx: u64, name: string, auto: bool = false) -> u
 	w_str(&w, name); w_bytes(&w, nil); w_u8(&w, 1 if auto else 0)
 	rep, err := call(c, tx, w)
 	if err != .None { return 0 }
-	r := Reader{data = rep}
+	r := Reader {data = rep}
 	return u32(r_uv(&r))
 }
 
@@ -246,11 +254,11 @@ put :: proc(c: ^Client, tx: u64, store: u32, key: []byte, value: string, no_over
 get :: proc(c: ^Client, tx: u64, store: u32, key: []byte) -> (value: string, found: bool, err: Error) {
 	w := rq(.Get)
 	w_uv(&w, u64(store)); w_uv(&w, 0)
-	w_u8(&w, 3); w_bytes(&w, key); w_bytes(&w, key)   // [key, key]
+	w_u8(&w, 3); w_bytes(&w, key); w_bytes(&w, key) // [key, key]
 	w_u8(&w, 0)
 	rep, e := call(c, tx, w)
 	if e != .None { return "", false, e }
-	r := Reader{data = rep}
+	r := Reader {data = rep}
 	if r_u8(&r) == 0 { return "", false, .None }
 	r_bytes(&r)
 	return string(r_bytes(&r)), true, .None
@@ -288,7 +296,7 @@ make_store :: proc(c: ^Client, tx: u64) { test_store = create_store(c, tx, "msgs
 open_create_put_get_and_reload :: proc(t: ^testing.T) {
 	h: Harness
 	harness_init(&h, "reload")
-	c := new_client(&h)
+	c         := new_client(&h)
 	conn, evs := open_and_upgrade(&h, c, "chat", 1, true, make_store)
 	testing.expect_value(t, kinds(evs), "Open_Upgrade Tx_Complete Open_Done")
 	store := test_store
@@ -319,9 +327,9 @@ open_create_put_get_and_reload :: proc(t: ^testing.T) {
 	defer client_destroy(c)
 	conn2, evs2 := open_and_upgrade(&h, c, "chat", 0, false, nil)
 	testing.expect_value(t, kinds(evs2), "Open_Done")
-	meta := Reader{data = last_of(evs2, .Open_Done).data}
-	testing.expect_value(t, r_uv(&meta), 1)           // version
-	testing.expect_value(t, r_uv(&meta), 1)           // one store
+	meta := Reader {data = last_of(evs2, .Open_Done).data}
+	testing.expect_value(t, r_uv(&meta), 1) // version
+	testing.expect_value(t, r_uv(&meta), 1) // one store
 	r3 := txn(c, conn2, {store}, .Read_Only)
 	drain(&h, c)
 	v, found, err = get(c, r3, store, str_key("a"))
@@ -354,7 +362,7 @@ version_errors_and_unknown_databases :: proc(t: ^testing.T) {
 	// databases()
 	list_databases(c)
 	l := last_of(drain(&h, c), .List)
-	r := Reader{data = l.data}
+	r := Reader {data = l.data}
 	testing.expect_value(t, r_uv(&r), 2)
 	// delete: nothing to delete is a success with version 0
 	delete_database(c, "nope")
@@ -416,12 +424,12 @@ an_aborted_upgrade_leaves_nothing :: proc(t: ^testing.T) {
 	testing.expect_value(t, tx_abort(c, ev.tx, .Aborted), Error.None)
 	testing.expect_value(t, kinds(drain(&h, c)), "Tx_Aborted Open_Error")
 	list_databases(c)
-	l := Reader{data = last_of(drain(&h, c), .List).data}
+	l := Reader {data = last_of(drain(&h, c), .List).data}
 	testing.expect_value(t, r_uv(&l), 0)
 	// the database can be opened again, from scratch
 	_, evs := open_and_upgrade(&h, c, "d", 1, true, make_store)
 	testing.expect_value(t, kinds(evs), "Open_Upgrade Tx_Complete Open_Done")
-	testing.expect_value(t, test_store, 1)   // the abort gave the id back
+	testing.expect_value(t, test_store, 1) // the abort gave the id back
 }
 
 @(test)
@@ -433,13 +441,13 @@ transactions_start_in_creation_order :: proc(t: ^testing.T) {
 	defer client_destroy(c)
 	two_stores :: proc(c: ^Client, tx: u64) { test_store = create_store(c, tx, "a"); create_store(c, tx, "b") }
 	conn, _ := open_and_upgrade(&h, c, "d", 1, true, two_stores)
-	sa := test_store
-	sb := sa + 1
-	w1 := txn(c, conn, {sa}, .Read_Write)
-	w2 := txn(c, conn, {sa}, .Read_Write)
-	r1 := txn(c, conn, {sa}, .Read_Only)
-	other := txn(c, conn, {sb}, .Read_Write)
-	both := txn(c, conn, {sa, sb}, .Read_Only)
+	sa      := test_store
+	sb      := sa + 1
+	w1      := txn(c, conn, {sa}, .Read_Write)
+	w2      := txn(c, conn, {sa}, .Read_Write)
+	r1      := txn(c, conn, {sa}, .Read_Only)
+	other   := txn(c, conn, {sb}, .Read_Write)
+	both    := txn(c, conn, {sa, sb}, .Read_Only)
 	started := collections.array_make(u64, 0, context.temp_allocator)
 	collect :: proc(started: ^collections.Array(u64), evs: collections.Array(Event)) { for e in collections.to_slice(&evs) { if e.kind == .Tx_Started { collections.append(started, e.tx) } } }
 	collect(&started, drain(&h, c))
@@ -455,7 +463,7 @@ transactions_start_in_creation_order :: proc(t: ^testing.T) {
 	run_jobs()
 	started = collections.array_make(u64, 0, context.temp_allocator)
 	collect(&started, drain(&h, c))
-	testing.expect_value(t, started.count, 1)   // r1 starts; "both" waits for the write on b
+	testing.expect_value(t, started.count, 1) // r1 starts; "both" waits for the write on b
 	testing.expect(t, started.data[0] == r1, "r1 after w2")
 	tx_commit(c, other)
 	run_jobs()
@@ -468,7 +476,7 @@ transactions_start_in_creation_order :: proc(t: ^testing.T) {
 	run_jobs()
 	drain(&h, c)
 	// requests of a transaction that did not start are refused
-	late := txn(c, conn, {sa}, .Read_Write)
+	late  := txn(c, conn, {sa}, .Read_Write)
 	late2 := txn(c, conn, {sa}, .Read_Write)
 	drain(&h, c)
 	testing.expect_value(t, put(c, late2, sa, str_key("x"), "y"), Error.Invalid_State)
@@ -482,18 +490,18 @@ the_write_waits_for_the_disk :: proc(t: ^testing.T) {
 	defer harness_destroy(&h)
 	c := new_client(&h)
 	defer client_destroy(c)
-	run_jobs()   // the origin loads
+	run_jobs() // the origin loads
 	conn, _ := open_and_upgrade(&h, c, "d", 1, true, make_store)
-	store := test_store
-	w1 := txn(c, conn, {store}, .Read_Write)
-	w2 := txn(c, conn, {store}, .Read_Write)
+	store   := test_store
+	w1      := txn(c, conn, {store}, .Read_Write)
+	w2      := txn(c, conn, {store}, .Read_Write)
 	drain(&h, c)
 	put(c, w1, store, str_key("k"), "v1")
 	tx_commit(c, w1)
-	testing.expect_value(t, kinds(drain(&h, c)), "")        // not complete: the record is not written
+	testing.expect_value(t, kinds(drain(&h, c)), "") // not complete: the record is not written
 	testing.expect_value(t, jobs.count, 1)
 	run_jobs()
-	testing.expect_value(t, kinds(drain(&h, c)), "Tx_Complete Tx_Started")   // w2 starts once w1 is on the disk
+	testing.expect_value(t, kinds(drain(&h, c)), "Tx_Complete Tx_Started") // w2 starts once w1 is on the disk
 	v, found, _ := get(c, w2, store, str_key("k"))
 	testing.expect(t, found && v == "v1", "w2 sees w1")
 	put(c, w2, store, str_key("k"), "v2")
@@ -510,13 +518,13 @@ a_failed_write_rolls_the_transaction_back :: proc(t: ^testing.T) {
 	c := new_client(&h)
 	defer client_destroy(c)
 	conn, _ := open_and_upgrade(&h, c, "d", 1, true, make_store)
-	store := test_store
-	w := txn(c, conn, {store}, .Read_Write)
+	store   := test_store
+	w       := txn(c, conn, {store}, .Read_Write)
 	drain(&h, c)
 	put(c, w, store, str_key("k"), "v")
 	// make the file unwritable: the journal is closed and its path becomes a directory
 	path := fmt.temp("{}.widb", origin_stem(&h.m, "http://a.test"))
-	o := (collections.get(&h.m.origins, "http://a.test") or_else {})
+	o    := (collections.get(&h.m.origins, "http://a.test") or_else {})
 	// (one handle under two names, as origin_shutdown does it: closed twice, the second close took the handle of whatever another
 	// test thread had opened in between, and that test found its file gone, or crashed)
 	file_close(&o.vsrc.files[o.jgen & 1])
@@ -544,8 +552,8 @@ a_closed_page_loses_its_open_transaction :: proc(t: ^testing.T) {
 	b := new_client(&h)
 	defer client_destroy(b)
 	conn_a, _ := open_and_upgrade(&h, a, "d", 1, true, make_store)
-	store := test_store
-	w := txn(a, conn_a, {store}, .Read_Write)
+	store     := test_store
+	w         := txn(a, conn_a, {store}, .Read_Write)
 	drain(&h, a)
 	put(a, w, store, str_key("k"), "lost")
 	// B waits to upgrade; A's page closes
@@ -558,7 +566,7 @@ a_closed_page_loses_its_open_transaction :: proc(t: ^testing.T) {
 	run_jobs()
 	drain(&h, b)
 	conn_b := last_of(eb, .Open_Upgrade).conn
-	r := txn(b, conn_b, {store}, .Read_Only)
+	r      := txn(b, conn_b, {store}, .Read_Only)
 	drain(&h, b)
 	_, found, _ := get(b, r, store, str_key("k"))
 	testing.expect(t, !found, "the uncommitted write was rolled back")
@@ -586,7 +594,7 @@ delete_database_closes_and_removes :: proc(t: ^testing.T) {
 	d := last_of(drain(&h, b), .Delete_Done)
 	testing.expect(t, d.kind == .Delete_Done && d.v1 == 1, "deleted version 1")
 	list_databases(b)
-	l := Reader{data = last_of(drain(&h, b), .List).data}
+	l := Reader {data = last_of(drain(&h, b), .List).data}
 	testing.expect_value(t, r_uv(&l), 0)
 }
 
@@ -600,8 +608,8 @@ the_quota_is_enforced_per_origin :: proc(t: ^testing.T) {
 	c := new_client(&h)
 	defer client_destroy(c)
 	conn, _ := open_and_upgrade(&h, c, "d", 1, true, make_store)
-	store := test_store
-	tx := txn(c, conn, {store}, .Read_Write)
+	store   := test_store
+	tx      := txn(c, conn, {store}, .Read_Write)
 	drain(&h, c)
 	big := (strings.repeat("x", 700, context.temp_allocator) or_else "")
 	testing.expect_value(t, put(c, tx, store, str_key("a"), big), Error.None)
@@ -613,7 +621,7 @@ the_quota_is_enforced_per_origin :: proc(t: ^testing.T) {
 	d := new_client(&h, "http://b.test")
 	defer client_destroy(d)
 	conn_d, _ := open_and_upgrade(&h, d, "d", 1, true, make_store)
-	tx_d := txn(d, conn_d, {test_store}, .Read_Write)
+	tx_d      := txn(d, conn_d, {test_store}, .Read_Write)
 	drain(&h, d)
 	testing.expect_value(t, put(d, tx_d, test_store, str_key("a"), big), Error.None)
 	tx_commit(d, tx_d)
@@ -623,21 +631,23 @@ the_quota_is_enforced_per_origin :: proc(t: ^testing.T) {
 the_journal_is_compacted_when_dead_records_pile_up :: proc(t: ^testing.T) {
 	s := settings_default()
 	s.compact_min_bytes = 4000
-	s.compact_ratio = 1.5
+	s.compact_ratio     = 1.5
 	h: Harness
 	harness_init(&h, "compact", settings = s)
 	defer harness_destroy(&h)
 	c := new_client(&h)
 	defer client_destroy(c)
 	conn, _ := open_and_upgrade(&h, c, "d", 1, true, make_store)
-	store := test_store
-	for i in 0 ..< 60 {
+	store   := test_store
+
+	for i in 0..<60 {
 		tx := txn(c, conn, {store}, .Read_Write)
 		drain(&h, c)
 		put(c, tx, store, str_key("same"), (strings.repeat(fmt.temp("{}", i % 10), 300, context.temp_allocator) or_else ""))
 		tx_commit(c, tx)
 		drain(&h, c)
 	}
+
 	testing.expect(t, h.m.stats.snapshots > 0, "compacted at least once")
 	o := (collections.get(&h.m.origins, "http://a.test") or_else {})
 	testing.expect(t, o.file_len < 20_000, "the file stays small")
@@ -645,9 +655,9 @@ the_journal_is_compacted_when_dead_records_pile_up :: proc(t: ^testing.T) {
 	client_destroy(c)
 	harness_destroy(&h)
 	harness_init(&h, "compact", settings = s, fresh = false)
-	c = new_client(&h)
+	c         = new_client(&h)
 	conn2, _ := open_and_upgrade(&h, c, "d", 0, false, nil)
-	tx := txn(c, conn2, {store}, .Read_Only)
+	tx       := txn(c, conn2, {store}, .Read_Only)
 	drain(&h, c)
 	v, found, _ := get(c, tx, store, str_key("same"))
 	testing.expect(t, found && len(v) == 300 && v[0] == '9', "last value kept")
@@ -659,15 +669,15 @@ idle_origins_are_unloaded :: proc(t: ^testing.T) {
 	h: Harness
 	harness_init(&h, "idle")
 	defer harness_destroy(&h)
-	c := new_client(&h)
+	c       := new_client(&h)
 	conn, _ := open_and_upgrade(&h, c, "d", 1, true, make_store)
 	close_connection(c, conn)
 	client_destroy(c)
 	clock = 1000
-	manager_tick(&h.m)                       // starts the idle clock
+	manager_tick(&h.m) // starts the idle clock
 	testing.expect_value(t, h.m.origins.count, 1)
 	clock = 1000 + h.m.settings.idle_unload_ms + 1
-	manager_tick(&h.m)                       // writes its checkpoint first (the next opening reads keys, not the journal)
+	manager_tick(&h.m) // writes its checkpoint first (the next opening reads keys, not the journal)
 	testing.expect_value(t, h.m.origins.count, 1)
 	clock += 1
 	manager_tick(&h.m)
@@ -687,8 +697,8 @@ clearing_site_data_closes_everything :: proc(t: ^testing.T) {
 	c := new_client(&h)
 	defer client_destroy(c)
 	conn, _ := open_and_upgrade(&h, c, "d", 1, true, make_store)
-	store := test_store
-	w := txn(c, conn, {store}, .Read_Write)
+	store   := test_store
+	w       := txn(c, conn, {store}, .Read_Write)
 	drain(&h, c)
 	put(c, w, store, str_key("k"), "v")
 	manager_clear_origin(&h.m, "http://a.test")
@@ -696,29 +706,31 @@ clearing_site_data_closes_everything :: proc(t: ^testing.T) {
 	evs := drain(&h, c)
 	testing.expect_value(t, kinds(evs), "Tx_Aborted Conn_Closed")
 	list_databases(c)
-	l := Reader{data = last_of(drain(&h, c), .List).data}
+	l := Reader {data = last_of(drain(&h, c), .List).data}
 	testing.expect_value(t, r_uv(&l), 0)
 	// nothing is left on the disk
-	path := fmt.temp("{}.widb", origin_stem(&h.m, "http://a.test"))
+	path      := fmt.temp("{}.widb", origin_stem(&h.m, "http://a.test"))
 	data, err := os.read_entire_file(path, context.temp_allocator)
 	testing.expect(t, err != .None || len(data) <= HEADER_SIZE, "the file is empty")
 }
+
 @(test)
 a_page_closing_during_a_deletions_write_is_safe :: proc(t: ^testing.T) {
 	h: Harness
 	harness_init(&h, "delete_write", async = true)
 	defer harness_destroy(&h)
 	c := new_client(&h)
-	run_jobs()   // the origin loads
+	run_jobs() // the origin loads
 	conn, _ := open_and_upgrade(&h, c, "d", 1, true, make_store)
 	close_connection(c, conn)
-	delete_database(c, "d")     // no connection left: its record is written at once, asynchronously
+	delete_database(c, "d") // no connection left: its record is written at once, asynchronously
 	testing.expect_value(t, jobs.count, 1)
-	client_destroy(c)           // the page is gone before the write finished
-	run_jobs()                  // the deletion completes for nobody (the tracker finds a double free or a leak)
+	client_destroy(c) // the page is gone before the write finished
+	run_jobs() // the deletion completes for nobody (the tracker finds a double free or a leak)
 	o := (collections.get(&h.m.origins, "http://a.test") or_else {})
 	testing.expect_value(t, o.data.dbs.count, 0)
 }
+
 @(test)
 databases_lists_what_was_committed :: proc(t: ^testing.T) {
 	h: Harness
@@ -736,17 +748,20 @@ databases_lists_what_was_committed :: proc(t: ^testing.T) {
 	ups := drain(&h, a)
 	testing.expect_value(t, kinds(ups), "Open_Upgrade Open_Upgrade")
 	list_databases(b)
-	r := Reader{data = last_of(drain(&h, b), .List).data}
+	r := Reader {data = last_of(drain(&h, b), .List).data}
 	testing.expect_value(t, r_uv(&r), 1)
 	testing.expect_value(t, r_str(&r), "old")
-	testing.expect_value(t, r_uv(&r), 2)   // the version before the upgrade
+	testing.expect_value(t, r_uv(&r), 2) // the version before the upgrade
+
 	for e in collections.to_slice(&ups) { tx_commit(a, e.tx) }
+
 	run_jobs()
 	drain(&h, a)
 	list_databases(b)
-	r2 := Reader{data = last_of(drain(&h, b), .List).data}
+	r2 := Reader {data = last_of(drain(&h, b), .List).data}
 	testing.expect_value(t, r_uv(&r2), 2)
 }
+
 @(test)
 a_failed_request_leaves_no_trace :: proc(t: ^testing.T) {
 	h: Harness
@@ -756,30 +771,30 @@ a_failed_request_leaves_no_trace :: proc(t: ^testing.T) {
 	defer client_destroy(c)
 	two :: proc(c: ^Client, tx: u64) {
 		test_store = create_store(c, tx, "s", true)
-		w := rq(.Create_Index)
-		w_uv(&w, u64(test_store)); w_str(&w, "u"); w_bytes(&w, nil); w_u8(&w, 1)   // unique
+		w         := rq(.Create_Index)
+		w_uv(&w, u64(test_store)); w_str(&w, "u"); w_bytes(&w, nil); w_u8(&w, 1) // unique
 		call(c, tx, w)
 	}
 	conn, _ := open_and_upgrade(&h, c, "d", 1, true, two)
-	store := test_store
-	tx := txn(c, conn, {store}, .Read_Write)
+	store   := test_store
+	tx      := txn(c, conn, {store}, .Read_Write)
 	drain(&h, c)
 	put_with_index :: proc(c: ^Client, tx: u64, store: u32, value: string, ikey: []byte) -> ([]byte, Error) {
 		w := rq(.Put)
 		w_uv(&w, u64(store)); w_u8(&w, 0); w_str(&w, value)
-		w_uv(&w, 1); w_uv(&w, 1); w_bytes(&w, ikey)   // index 1
+		w_uv(&w, 1); w_uv(&w, 1); w_bytes(&w, ikey) // index 1
 		return call(c, tx, w)
 	}
 	k1, e1 := put_with_index(c, tx, store, "a", str_key("x"))
 	testing.expect_value(t, e1, Error.None)
-	n1, _ := key_number(Reader{data = k1}.data[1:])
+	n1, _ := key_number(Reader {data = k1} .data[1:])
 	testing.expect_value(t, n1, 1)
 	// the key generator moved to 2 for this one, which fails on the unique index: the generator is back at 2
 	_, e2 := put_with_index(c, tx, store, "b", str_key("x"))
 	testing.expect_value(t, e2, Error.Constraint)
 	k3, e3 := put_with_index(c, tx, store, "c", str_key("y"))
 	testing.expect_value(t, e3, Error.None)
-	n3, _ := key_number(Reader{data = k3}.data[1:])
+	n3, _ := key_number(Reader {data = k3} .data[1:])
 	testing.expect_value(t, n3, 2)
 	tx_commit(c, tx)
 }

@@ -15,11 +15,13 @@ fmt :: #import "std:format"
 hostile_checkpoint :: proc(journal_len: u64, section: [4]u64) -> []byte {
 	dir: Writer
 	dir.data = collections.array_make(byte, 0, context.temp_allocator)
-	w_bytes(&dir, nil)         // no schema operations
-	w_uv(&dir, 0)              // no next ids
-	w_uv(&dir, 1)              // one section
+	w_bytes(&dir, nil) // no schema operations
+	w_uv(&dir, 0) // no next ids
+	w_uv(&dir, 1) // one section
 	w_str(&dir, "d"); w_uv(&dir, 1)
+
 	for v in section { w_uv(&dir, v) }
+
 	head := (memory.make_slice(byte, int(CK_HEADER + dir.data.count), context.temp_allocator) or_else nil)
 	copy(head, CK_MAGIC)
 	endian.put_u32(head[4:], CK_FORMAT, .Little)
@@ -39,7 +41,7 @@ reads_as :: proc(t: ^testing.T, name: string, data: []byte, journal_size: i64) -
 	testing.expectf(t, ok, "{}: file", name)
 	defer file_close(&f)
 	dir, dok := ck_read_directory(f, journal_size, context.temp_allocator)
-	_ = dir
+	_         = dir
 	return dok
 }
 
@@ -57,11 +59,12 @@ a_hostile_checkpoint_is_refused_not_trusted :: proc(t: ^testing.T) {
 	testing.expect(t, !reads_as(t, "journal length over the journal", hostile_checkpoint(101, {0, 0, 0, 0}), 100))
 	testing.expect(t, !reads_as(t, "journal length under the header", hostile_checkpoint(7, {0, 0, 0, 0}), 100))
 	testing.expect(t, !reads_as(t, "a journal size that is not one", hostile_checkpoint(8, {0, 0, 0, 0}), -1))
+
 	// a section: offset, length, count, bytes
-	for c in ([][4]u64{
-		{top, 0, 0, 0}, {0, top, 0, 0}, {top, top, 0, 0}, {max(u64), 1, 0, 0}, {1, max(u64), 0, 0}, {max(u64) / 2, max(u64) / 2 + 2, 0, 0},
-		{0, 0, 1, 0}, {0, 4, 5, 0}, {0, 0, 0, top}, {0, 0, 0, max(u64)}, {1 << 40, 0, 0, 0}, {0, 1 << 40, 0, 0},
-	}) {
+	for c in ([][4]u64 {
+			{top, 0, 0, 0}, {0, top, 0, 0}, {top, top, 0, 0}, {max(u64), 1, 0, 0}, {1, max(u64), 0, 0}, {max(u64) / 2, max(u64) / 2 + 2, 0, 0},
+			{0, 0, 1, 0}, {0, 4, 5, 0}, {0, 0, 0, top}, {0, 0, 0, max(u64)}, {1 << 40, 0, 0, 0}, {0, 1 << 40, 0, 0},
+		}) {
 		testing.expectf(t, !reads_as(t, "section", hostile_checkpoint(8, c), 100), "section {} is refused", fmt.temp("[{}, {}, {}, {}]", c[0], c[1], c[2], c[3]))
 	}
 }
@@ -70,7 +73,7 @@ a_hostile_checkpoint_is_refused_not_trusted :: proc(t: ^testing.T) {
 a_section_inside_the_file_is_kept :: proc(t: ^testing.T) {
 	// a directory of one section that lies in the file after it: 4 bytes, 2 records
 	data := hostile_checkpoint(8, {0, 4, 2, 4})
-	data = append_bytes(data, {1, 2, 3, 4})
+	data  = append_bytes(data, {1, 2, 3, 4})
 	path := temp_path("hostile_ok.widx")
 	defer os.remove(path)
 	testing.expect(t, os.write_entire_file(path, data) == .None)

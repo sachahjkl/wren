@@ -17,7 +17,7 @@ node :: proc(f: ^Fixture, id: string) -> base.Handle { return dom.find_by_id(f.d
 @(private = "file")
 rect :: proc(f: ^Fixture, id: string, scroll: f32 = 0) -> Rect {
 	r, ok := box_of(&f.l, node(f, id), f.vp, scroll)
-	if !ok { return Rect{{-1, -1}, {-1, -1}} }
+	if !ok { return Rect { { -1, -1 }, { -1, -1 } } }
 	return r.border
 }
 
@@ -26,7 +26,7 @@ near :: proc(a, b: f32, eps: f32 = 0.01) -> bool { return math.absolute(a - b) <
 
 @(private = "file")
 expect_rect :: proc(t: ^testing.T, f: ^Fixture, id: string, x0, y0, x1, y1: f32, loc := #caller_location) {
-	r := rect(f, id)
+	r  := rect(f, id)
 	ok := near(r.min.x, x0) && near(r.min.y, y0) && near(r.max.x, x1) && near(r.max.y, y1)
 	testing.expectf(t, ok, "{}: got ({}, {})-({}, {}), want ({}, {})-({}, {})", id, r.min.x, r.min.y, r.max.x, r.max.y, x0, y0, x1, y1, loc = loc)
 }
@@ -41,7 +41,8 @@ ifc_lines :: proc(f: ^Fixture, id: string) -> []Line {
 
 @(private = "file")
 first_text :: proc(f: ^Fixture, ln: Line) -> ^Frag {
-	for i in ln.frags[0] ..< ln.frags[1] { if f.l.frags.data[i].kind == .Text { return &f.l.frags.data[i] } }
+	for i in ln.frags[0]..<ln.frags[1] { if f.l.frags.data[i].kind == .Text { return &f.l.frags.data[i] } }
+
 	return nil
 }
 
@@ -61,19 +62,19 @@ margin_collapsing :: proc(t: ^testing.T) {
 	defer fixture_unload(f)
 	// a zero height lets margins through as auto does (Google's clearfix: .yhAwj{height:0} between a paragraph and a heading)
 	expect_rect(t, f, "z0", 0, 162, 800, 163)
-	expect_rect(t, f, "z1", 0, 187, 800, 188)      // max(16, 24), not 16 + 24
-	expect_rect(t, f, "z2", 0, 218, 800, 219)      // max(24, 9, 30): an empty last child's margin passes through with its parent's
-	expect_rect(t, f, "oc", 0, 230, 800, 231)      // overflow: clip makes no formatting context: max(6, 11)
+	expect_rect(t, f, "z1", 0, 187, 800, 188) // max(16, 24), not 16 + 24
+	expect_rect(t, f, "z2", 0, 218, 800, 219) // max(24, 9, 30): an empty last child's margin passes through with its parent's
+	expect_rect(t, f, "oc", 0, 230, 800, 231) // overflow: clip makes no formatting context: max(6, 11)
 	expect_rect(t, f, "a", 0, 20, 800, 30)
-	expect_rect(t, f, "b", 0, 60, 800, 70)         // max(30, 20)
-	expect_rect(t, f, "p", 0, 95, 800, 100)        // parent and child margins collapse: max(10, 25)
+	expect_rect(t, f, "b", 0, 60, 800, 70) // max(30, 20)
+	expect_rect(t, f, "p", 0, 95, 800, 100) // parent and child margins collapse: max(10, 25)
 	expect_rect(t, f, "q", 0, 95, 800, 100)
-	expect_rect(t, f, "g2", 0, 140, 800, 141)      // an empty box lets its margins through: max(40, 40, 15)
-	expect_rect(t, f, "g", 0, 141, 800, 155)       // padding stops the collapse
+	expect_rect(t, f, "g2", 0, 140, 800, 141) // an empty box lets its margins through: max(40, 40, 15)
+	expect_rect(t, f, "g", 0, 141, 800, 155) // padding stops the collapse
 	expect_rect(t, f, "h", 0, 154, 800, 155)
-	expect_rect(t, f, "i", 0, 155, 800, 163)       // a block formatting context root keeps its child's margin inside
+	expect_rect(t, f, "i", 0, 155, 800, 163) // a block formatting context root keeps its child's margin inside
 	expect_rect(t, f, "j", 0, 162, 800, 163)
-	expect_rect(t, f, "k", 0, 158, 800, 162)       // negative margin
+	expect_rect(t, f, "k", 0, 158, 800, 162) // negative margin
 }
 
 @(test)
@@ -92,7 +93,7 @@ floats_and_clear :: proc(t: ^testing.T) {
 	expect_rect(t, f, "r", 280, 0, 400, 30)
 	expect_rect(t, f, "c", 0, 50, 400, 60)
 	expect_rect(t, f, "l2", 0, 60, 300, 80)
-	expect_rect(t, f, "l3", 0, 80, 200, 100)       // does not fit beside l2: goes below it
+	expect_rect(t, f, "l3", 0, 80, 200, 100) // does not fit beside l2: goes below it
 	expect_rect(t, f, "after", 0, 100, 400, 101)
 	expect_rect(t, f, "f4", 0, 101, 100, 126)
 	// lines beside the float are 300px wide (5 words of 50px + 4 spaces), then 400px
@@ -114,8 +115,8 @@ bfc_avoids_floats :: proc(t: ^testing.T) {
 <div id=wide style="display:flow-root;width:350px;height:10px"></div>
 </body>`)
 	defer fixture_unload(f)
-	expect_rect(t, f, "ov", 100, 0, 400, 20)      // shrinks beside the float
-	expect_rect(t, f, "wide", 0, 50, 350, 60)     // too wide beside it: below
+	expect_rect(t, f, "ov", 100, 0, 400, 20) // shrinks beside the float
+	expect_rect(t, f, "wide", 0, 50, 350, 60) // too wide beside it: below
 }
 
 @(test)
@@ -141,7 +142,7 @@ inline_block_and_vertical_align :: proc(t: ^testing.T) {
 	sup, d4 := rect(f, "sup"), rect(f, "d4")
 	testing.expect(t, near(sup.min.y, d4.min.y) && near(d4.max.y - d4.min.y, 10.0 / 3 + 1 + 10), "superscript is raised")
 	// inline-block with text: its baseline is its last line's
-	d5 := rect(f, "d5")
+	d5  := rect(f, "d5")
 	ib5 := rect(f, "ib5")
 	testing.expect(t, near(ib5.max.y - ib5.min.y, 20), "two lines")
 	testing.expect(t, near(ib5.min.y, d5.min.y), "aligned on its last line")
@@ -186,14 +187,14 @@ white_space_modes :: proc(t: ^testing.T) {
 		"</body>")
 	defer fixture_unload(f)
 	pr := ifc_lines(f, "pr")
-	testing.expect_value(t, len(pr), 2)   // the final newline does not open a line
+	testing.expect_value(t, len(pr), 2) // the final newline does not open a line
 	if len(pr) > 0 { testing.expect(t, near(first_text(f, pr[0]).w, 20), "spaces preserved") }
 	testing.expect_value(t, len(ifc_lines(f, "pw")), 2)
 	testing.expect_value(t, len(ifc_lines(f, "nw")), 1)
 	tb := ifc_lines(f, "tab")
 	if len(tb) == 1 {
 		// tab stops every 8 spaces (40px): "b" starts at 40
-		ln := tb[0]
+		ln   := tb[0]
 		last := &f.l.frags.data[ln.frags[1] - 1]
 		testing.expect(t, near(last.x, 40), "tab stop")
 	}
@@ -203,10 +204,12 @@ white_space_modes :: proc(t: ^testing.T) {
 	if len(nl) == 1 {
 		// "a b": collapsed to one space
 		w: f32
-		for i in nl[0].frags[0] ..< nl[0].frags[1] { if f.l.frags.data[i].kind == .Text { w = max(w, f.l.frags.data[i].x + f.l.frags.data[i].w) } }
+
+		for i in nl[0].frags[0]..<nl[0].frags[1] { if f.l.frags.data[i].kind == .Text { w = max(w, f.l.frags.data[i].x + f.l.frags.data[i].w) } }
+
 		testing.expect(t, near(w, 15), "white space collapsed")
 	}
-	testing.expect_value(t, len(ifc_lines(f, "ow")), 3)   // 10 chars of 5px in 20px: 4 + 4 + 2
+	testing.expect_value(t, len(ifc_lines(f, "ow")), 3) // 10 chars of 5px in 20px: 4 + 4 + 2
 	testing.expect_value(t, len(ifc_lines(f, "br")), 4)
 }
 
@@ -236,14 +239,14 @@ positioning :: proc(t: ^testing.T) {
 <div id=stat style="position:absolute;width:10px;height:10px"></div>
 </body>`)
 	defer fixture_unload(f)
-	w := FIXTURE_VP_W - f.l.doc_bars.x   // the page scrolls: its classic bar takes room
+	w := FIXTURE_VP_W - f.l.doc_bars.x // the page scrolls: its classic bar takes room
 	expect_rect(t, f, "rel", 10, 5, w + 10, 25)
 	expect_rect(t, f, "abs", w - 20, 15, w + 10, 25)
 	expect_rect(t, f, "fill", 15, 5, w + 5, 25)
 	expect_rect(t, f, "fix", 0, 0, 50, 50)
 	expect_rect(t, f, "ctr", (w - 100) / 2, 100, (w + 100) / 2, 110)
 	expect_rect(t, f, "stk", 0, 120, w, 130)
-	expect_rect(t, f, "stat", 0, 2020, 10, 2030)   // static position: where it would have been
+	expect_rect(t, f, "stat", 0, 2020, 10, 2030) // static position: where it would have been
 	fr, _ := box_of(&f.l, node(f, "fix"), f.vp, 300)
 	testing.expect(t, fr.fixed && near(fr.border.min.y, 300), "fixed follows the viewport")
 	sr, _ := box_of(&f.l, node(f, "stk"), f.vp, 500)
@@ -255,7 +258,9 @@ positioning :: proc(t: ^testing.T) {
 @(private = "file")
 item_index :: proc(f: ^Fixture, id: string, kind: Item_Kind = .Box) -> int {
 	h := node(f, id)
+
 	for &it, i in collections.to_slice(&f.l.items) { if it.node == h && it.kind == kind { return i } }
+
 	return -1
 }
 
@@ -383,7 +388,7 @@ lists :: proc(t: ^testing.T) {
 	defer fixture_unload(f)
 	marker :: proc(f: ^Fixture, id: string) -> string {
 		bi := box_index(&f.l, node(f, id))
-		return bi == NONE ? "?" : f.l.cold.data[bi].marker
+		return bi == NONE ?"?": f.l.cold.data[bi].marker
 	}
 	testing.expect_value(t, marker(f, "l1"), "3.")
 	testing.expect_value(t, marker(f, "l2"), "10.")
@@ -499,7 +504,7 @@ intrinsic_keywords :: proc(t: ^testing.T) {
 @(test)
 hostile_depth :: proc(t: ^testing.T) {
 	// 100 000 nested elements: built directly (the parser has its own limits), styled and laid out without recursion
-	f := (memory.new(Fixture, context.allocator) or_else nil)
+	f    := (memory.new(Fixture, context.allocator) or_else nil)
 	f.doc = dom.document_create(nil)
 	defer fixture_unload(f)
 	htm := dom.create_element(f.doc, "html")
@@ -507,29 +512,35 @@ hostile_depth :: proc(t: ^testing.T) {
 	body := dom.create_element(f.doc, "body")
 	dom.append_child(f.doc, htm, body)
 	cur := body
-	for _ in 0 ..< 100_000 {
+
+	for _ in 0..<100_000 {
 		d := dom.create_element(f.doc, "div")
 		dom.append_child(f.doc, cur, d)
 		cur = d
 	}
+
 	dom.append_child(f.doc, cur, dom.create_text(f.doc, "deep"))
-	ss := style.settings_default()
+	ss   := style.settings_default()
 	f.eng = style.engine_make(ss)
 	style.settings_destroy(&ss)
 	style.sync_document_sheets(f.eng, f.doc, "about:test")
-	f.st = style.compute_styles(f.eng, f.doc, {})
+	f.st  = style.compute_styles(f.eng, f.doc, {})
 	f.set = settings_default()
-	f.vp = {800, 600}
+	f.vp  = {800, 600}
 	fixture_run(f)
 	max_depth: i32
+
 	for &c in collections.to_slice(&f.l.cold) { max_depth = max(max_depth, c.depth) }
+
 	testing.expect(t, int(max_depth) <= f.set.max_depth, "box depth bounded")
 	found := false
+
 	for &it in collections.to_slice(&f.l.inline_items) { if it.kind == .Text && it.text == "deep" { found = true } }
+
 	testing.expect(t, found, "the deepest text is still laid out")
 	testing.expect(t, f.l.valid && f.l.items.count > 0, "display list made")
 	// deep inline nesting is iterative all the way
-	f2 := (memory.new(Fixture, context.allocator) or_else nil)
+	f2    := (memory.new(Fixture, context.allocator) or_else nil)
 	f2.doc = dom.document_create(nil)
 	defer fixture_unload(f2)
 	h2 := dom.create_element(f2.doc, "html")
@@ -537,19 +548,21 @@ hostile_depth :: proc(t: ^testing.T) {
 	b2 := dom.create_element(f2.doc, "body")
 	dom.append_child(f2.doc, h2, b2)
 	cur = b2
-	for _ in 0 ..< 100_000 {
+
+	for _ in 0..<100_000 {
 		s := dom.create_element(f2.doc, "span")
 		dom.append_child(f2.doc, cur, s)
 		cur = s
 	}
+
 	dom.append_child(f2.doc, cur, dom.create_text(f2.doc, "deep"))
-	ss2 := style.settings_default()
+	ss2   := style.settings_default()
 	f2.eng = style.engine_make(ss2)
 	style.settings_destroy(&ss2)
 	style.sync_document_sheets(f2.eng, f2.doc, "about:test")
-	f2.st = style.compute_styles(f2.eng, f2.doc, {})
+	f2.st  = style.compute_styles(f2.eng, f2.doc, {})
 	f2.set = settings_default()
-	f2.vp = {800, 600}
+	f2.vp  = {800, 600}
 	fixture_run(f2)
 	testing.expect(t, f2.l.valid && hit_test(&f2.l, {12, 14}, f2.vp, 0).node != base.NIL_HANDLE, "deep inline content is hit")
 }
@@ -558,7 +571,7 @@ hostile_depth :: proc(t: ^testing.T) {
 // ratio, tabs with no interval (font-size: 0, tab-size: 0). No NaN or infinity in boxes, fragments, items or extent.
 @(test)
 hostile_lengths_stay_finite :: proc(t: ^testing.T) {
-	srcs := []string{
+	srcs := []string {
 		`<div style="width:1e39px"><p style="width:0%">zero</p><p>auto <span style="margin-left:auto">x</span></p><div style="margin:auto;width:50%">c</div></div>`,
 		`<canvas width="10000000000000000000000000000000000000000" height="1e40"></canvas><p>after</p>`,
 		`<div style="aspect-ratio:1e-39;width:100px">r</div><div style="aspect-ratio:1/1e-39;width:100px">r</div>`,
@@ -566,46 +579,61 @@ hostile_lengths_stay_finite :: proc(t: ^testing.T) {
 		`<div style="width:calc(1e300px * 1e300);height:1e39px;margin-left:-1e39px">big</div><p style="text-indent:1e38px">t</p>`,
 	}
 	finite :: proc(v: f32) -> bool { return !math.is_nan(v) && !math.is_inf(v) }
+
 	for s in srcs {
 		f := fixture_load(s)
 		defer fixture_unload(f)
 		bad := 0
+
 		for &b in collections.to_slice(&f.l.boxes) {
 			if !finite(b.pos.x) || !finite(b.pos.y) || !finite(b.size.x) || !finite(b.size.y) || !finite(b.abs.x) || !finite(b.abs.y) { bad += 1 }
 		}
+
 		for &fr in collections.to_slice(&f.l.frags) { if !finite(fr.x) || !finite(fr.w) || !finite(fr.y) { bad += 1 } }
+
 		for &it in collections.to_slice(&f.l.items) { if !finite(it.rect.min.x) || !finite(it.rect.max.x) || !finite(it.rect.min.y) || !finite(it.rect.max.y) { bad += 1 } }
+
 		testing.expectf(t, bad == 0 && finite(f.l.height) && finite(f.l.doc_width), "{}: {} non-finite values, extent {} x {}", s, bad, f.l.doc_width, f.l.height)
-		for y in ([]f32{0, 10, 300, 599}) { _ = hit_test(&f.l, {10, y}, f.vp, 0) }
+
+		for y in ([]f32 { 0, 10, 300, 599 }) { _ = hit_test(&f.l, { 10, y }, f.vp, 0) }
 	}
 }
+
 // Rows of wide cells: the table is at most layout.table.max_columns wide (60 000 x colspan=1000 asked for 6e7 columns,
 // gigabytes per sizing).
 @(test)
 table_columns_are_bounded :: proc(t: ^testing.T) {
 	sb := strings.builder_make(0, context.temp_allocator)
 	strings.builder_write_string(&sb, "<table><tr>")
-	for _ in 0 ..< 2000 { strings.builder_write_string(&sb, "<td colspan=1000>x</td>") }
+
+	for _ in 0..<2000 { strings.builder_write_string(&sb, "<td colspan=1000>x</td>") }
+
 	strings.builder_write_string(&sb, "</tr><tr><td>a</td></tr></table>")
 	f := fixture_load(strings.to_string(&sb))
 	defer fixture_unload(f)
 	widest := i32(0)
+
 	for &b, i in collections.to_slice(&f.l.boxes) { if b.kind == .Cell { widest = max(widest, f.l.cold.data[i].col + 1) } }
+
 	testing.expectf(t, int(widest) <= f.set.table_max_columns, "a cell in column {}", widest)
 }
+
 // Thousands of overlapping page-high boxes: the spatial index stays linear in the items (each was listed in every band
 // it crossed: gigabytes, then u32 sums that wrapped).
 @(test)
 spatial_index_is_linear :: proc(t: ^testing.T) {
 	sb := strings.builder_make(0, context.temp_allocator)
 	strings.builder_write_string(&sb, "<style>div{position:absolute;top:0;height:1e7px;width:1px;background:red}</style>")
-	for _ in 0 ..< 5000 { strings.builder_write_string(&sb, "<div></div>") }
+
+	for _ in 0..<5000 { strings.builder_write_string(&sb, "<div></div>") }
+
 	f := fixture_load(strings.to_string(&sb))
 	defer fixture_unload(f)
 	testing.expectf(t, f.l.band_items.count <= 16 * f.l.items.count + 8192, "{} entries for {} items", f.l.band_items.count, f.l.items.count)
 	h := hit_test(&f.l, {8.5, 300}, f.vp, 0)
 	testing.expect(t, h.item != NONE, "still hit")
 }
+
 // reCAPTCHA's anchor: an inline-block with `height: 100%` in a box with a length height is that tall (a percentage of a
 // definite containing block's height), so the table `height: 100%` inside it fills it and its cell centers its content.
 @(test)
@@ -630,7 +658,7 @@ table_beside_a_float_keeps_its_content_width :: proc(t: ^testing.T) {
 <div id=card style="width:300px"><div style="float:right;width:70px;height:60px"></div><div id=tb style="display:table"><div style="display:table-cell">aaaa bbbb cccc</div></div></div>
 </body>`)
 	defer fixture_unload(f)
-	expect_rect(t, f, "tb", 0, 0, 70, 10)   // 14 characters of 5px: one line
+	expect_rect(t, f, "tb", 0, 0, 70, 10) // 14 characters of 5px: one line
 }
 
 // text-wrap: balance (CSS Text 4 §5.3): the same number of lines, as short as they can be, aligned in the full width.
@@ -664,6 +692,7 @@ grid_item_with_a_stated_minimum_does_not_stretch_flexible_tracks :: proc(t: ^tes
 	m := rect(f, "m")
 	testing.expectf(t, near(m.max.x - m.min.x, 500, 1), "the nested grid is its 5fr share of 600 px: {}", m.max.x - m.min.x)
 }
+
 // getComputedStyle's insets of positioned boxes (CSSOM "resolved value"): a side that is not auto against the containing
 // block, an auto one where the box is (absolute), the opposite negated (relative), auto still (sticky); the percentages of
 // a sticky box are of its scroll container.
@@ -680,12 +709,12 @@ positioned_insets_resolve :: proc(t: ^testing.T) {
 	// absolute: the padding box of the relative div is 214 x 110; the margin box 56 x 26 at (5, 11)
 	a, a_auto, a_ok := ins(f, "abs")
 	testing.expect(t, a_ok && a_auto == {})
-	testing.expect_value(t, a, [4]f32{11, 214 - 5 - 56, 110 - 11 - 26, 5})
+	testing.expect_value(t, a, [4]f32 {11, 214 - 5 - 56, 110 - 11 - 26, 5})
 	r, r_auto, r_ok := ins(f, "rel")
 	testing.expect(t, r_ok && r_auto == {})
-	testing.expect_value(t, r, [4]f32{-4, -50, 4, 50})
+	testing.expect_value(t, r, [4]f32 {-4, -50, 4, 50})
 	b, _, _ := ins(f, "both")
-	testing.expect_value(t, b, [4]f32{0, 0, 0, 0})
+	testing.expect_value(t, b, [4]f32 {0, 0, 0, 0})
 	s, s_auto, s_ok := ins(f, "sticky")
 	testing.expect(t, s_ok && s_auto == {false, true, true, true})
 	testing.expect_value(t, s[0], 30)

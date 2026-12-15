@@ -22,13 +22,13 @@ Thread_Pool :: struct {
 	threads:    collections.Array(^Thread),
 	mu:         sync.Mutex,
 	cond:       sync.Cond,
-	generation: u64,          // bumped for each parallel_for: wakes the threads
+	generation: u64, // bumped for each parallel_for: wakes the threads
 	stopping:   bool,
 	fn:         Parallel_Proc,
 	data:       rawptr,
 	count:      int,
-	next:       Atomic(u64),          // atomic: generation << 32 | next item to take (see pool_take)
-	remaining:  Atomic(int),          // atomic: items not finished
+	next:       Atomic(u64), // atomic: generation << 32 | next item to take (see pool_take)
+	remaining:  Atomic(int), // atomic: items not finished
 	done:       sync.Sema,
 }
 
@@ -41,38 +41,43 @@ Thread_Pool :: struct {
 // thread). The pool itself is in the process's memory too (thread_pool_destroy frees it there).
 thread_pool_make :: proc(threads: int, stack_bytes: int = 0, name: string = "wren-pool") -> ^Thread_Pool {
 	context = base.process_context()
-	p := (memory.new(Thread_Pool, context.allocator) or_else nil)
-	for _ in 0 ..< max(threads, 0) {
+	p      := (memory.new(Thread_Pool, context.allocator) or_else nil)
+
+	for _ in 0..<max(threads, 0) {
 		t := thread_start(pool_thread, p, stack_bytes, name = name)
 		if t == nil { break }
 		collections.append(&p.threads, t)
 	}
+
 	return p
 }
 
 thread_pool_destroy :: proc(p: ^Thread_Pool) {
 	if p == nil { return }
-	context = base.process_context()   // (where thread_pool_make allocated)
+	context = base.process_context() // (where thread_pool_make allocated)
 	sync.mutex_lock(&p.mu)
 	p.stopping = true
 	sync.cond_broadcast(&p.cond)
 	sync.mutex_unlock(&p.mu)
+
 	for t in collections.to_slice(&p.threads) { thread_join(t) }
+
 	collections.destroy(&p.threads)
 	memory.free(p, context.allocator)
 }
 
-thread_pool_size :: proc(p: ^Thread_Pool) -> int { return p == nil ? 1 : p.threads.count + 1 }
+thread_pool_size :: proc(p: ^Thread_Pool) -> int { return p == nil ?1: p.threads.count + 1 }
 
 parallel_for :: proc(p: ^Thread_Pool, count: int, fn: Parallel_Proc, data: rawptr) {
 	if count <= 0 { return }
 	if p == nil || p.threads.count == 0 || count == 1 {
-		for i in 0 ..< count { fn(data, i) }
+		for i in 0..<count { fn(data, i) }
+
 		return
 	}
 	sync.mutex_lock(&p.mu)
 	p.fn, p.data, p.count = fn, data, count
-	p.generation += 1
+	p.generation         += 1
 	gen := p.generation
 	p.remaining.store(count, .Release)
 	p.next.store((gen & 0xffff_ffff) << 32, .Release)
@@ -82,11 +87,13 @@ parallel_for :: proc(p: ^Thread_Pool, count: int, fn: Parallel_Proc, data: rawpt
 	defer { sync.mutex_lock(&p.mu); p.fn, p.data = nil, nil; sync.mutex_unlock(&p.mu) }
 	if wait_hook.fn != nil {
 		pool_take(p, gen, fn, data, count, hooked = true)
-		for !(proc(_s: ^sync.Sema, _dur: time.Duration) -> bool { if _s == nil do return false; #if target.OS == .Windows { sync.mutex_lock(&_s.mutex); defer sync.mutex_unlock(&_s.mutex); if _s.count > 0 { _s.count -= 1; return true }; if _dur <= 0 do return false; _start := time.monotonic_now(); for _s.count <= 0 { _el := time.monotonic_since(_start); if _el >= _dur do return false; _ = sync.cond_wait_with_timeout(&_s.cond, &_s.mutex, _dur - _el) }; _s.count -= 1; return true } else { _start := time.monotonic_now(); for { _cur := _s.count.load(.Acquire); if _cur > 0 { _, _ok := _s.count.compare_exchange(_cur, _cur - 1, .Acquire, .Relaxed); if _ok do return true; continue }; _el := time.monotonic_since(_start); if _el >= _dur do return false; #if target.OS == .Linux { _rem := i64(_dur - _el); _ts := linux.Time_Specification{seconds = _rem / 1_000_000_000, nanoseconds = _rem % 1_000_000_000}; _ = intrinsics.syscall(linux.SYS_FUTEX, uintptr(&_s.count), uintptr(u32(linux.FUTEX_WAIT_PRIVATE)), 0, uintptr(&_ts), 0, 0) } else { _ = sync.futex_wait_with_timeout((^sync.Futex)(rawptr(&_s.count)), 0, _dur - _el) } } } })(&p.done, time.Duration(max(wait_hook.every_ns, 100_000))) { wait_hook.fn(wait_hook.user) }
+
+		for !(proc(_s: ^sync.Sema, _dur: time.Duration) -> bool { if _s == nil do return false; #if target.OS == .Windows { sync.mutex_lock(&_s.mutex); defer sync.mutex_unlock(&_s.mutex); if _s.count > 0 { _s.count -= 1; return true }; if _dur <= 0 do return false; _start := time.monotonic_now(); for _s.count <= 0 { _el := time.monotonic_since(_start); if _el >= _dur do return false; _ = sync.cond_wait_with_timeout(&_s.cond, &_s.mutex, _dur - _el) }; _s.count -= 1; return true } else { _start := time.monotonic_now(); for { _cur := _s.count.load(.Acquire); if _cur > 0 { _, _ok := _s.count.compare_exchange(_cur, _cur - 1, .Acquire, .Relaxed); if _ok do return true; continue }; _el := time.monotonic_since(_start); if _el >= _dur do return false; #if target.OS == .Linux { _rem := i64(_dur - _el); _ts := linux.Time_Specification { seconds = _rem / 1_000_000_000, nanoseconds = _rem % 1_000_000_000 }; _ = intrinsics.syscall(linux.SYS_FUTEX, uintptr(&_s.count), uintptr(u32(linux.FUTEX_WAIT_PRIVATE)), 0, uintptr(&_ts), 0, 0) } else { _ = sync.futex_wait_with_timeout((^sync.Futex)(rawptr(&_s.count)), 0, _dur - _el) } } } })(&p.done, time.Duration(max(wait_hook.every_ns, 100_000))) { wait_hook.fn(wait_hook.user) }
+
 		return
 	}
 	pool_take(p, gen, fn, data, count)
-	sync.sema_wait(&p.done)   // posted exactly once per round, by whoever finishes the last item (maybe us)
+	sync.sema_wait(&p.done) // posted exactly once per round, by whoever finishes the last item (maybe us)
 }
 
 // The calling thread lent to other work during a parallel_for: between the items it takes, and while it waits for the
@@ -103,7 +110,7 @@ Wait_Hook :: struct {
 wait_hook: Wait_Hook
 
 set_parallel_wait_hook :: proc(fn: proc(user: rawptr), user: rawptr, every_ns: i64) {
-	wait_hook = Wait_Hook{fn = fn, user = user, every_ns = every_ns}
+	wait_hook = Wait_Hook {fn = fn, user = user, every_ns = every_ns}
 }
 
 // Items are claimed with a compare-and-swap on a counter tagged with the round's generation: a helper still leaving
@@ -111,15 +118,16 @@ set_parallel_wait_hook :: proc(fn: proc(user: rawptr), user: rawptr, every_ns: i
 // previous round's procedure, nor claim one twice by adding to a counter that was reset under it.
 @(private)
 pool_take :: proc(p: ^Thread_Pool, gen: u64, fn: Parallel_Proc, data: rawptr, count: int, hooked: bool = false) {
-	tag := (gen & 0xffff_ffff) << 32
-	last := hooked ? time.monotonic_now() : {}
+	tag  := (gen & 0xffff_ffff) << 32
+	last := hooked ?time.monotonic_now(): {}
+
 	for {
 		if hooked && time.monotonic_since(last) >= time.Duration(wait_hook.every_ns) {
 			wait_hook.fn(wait_hook.user)
 			last = time.monotonic_now()
 		}
 		v := p.next.load(.Acquire)
-		if v &~ 0xffff_ffff != tag { return }   // another round now
+		if v &~ 0xffff_ffff != tag { return } // another round now
 		i := int(v & 0xffff_ffff)
 		if i >= count { return }
 		if _, ok := p.next.compare_exchange(v, v + 1, .Acq_Rel, .Acquire); !ok { continue }
@@ -133,9 +141,12 @@ pool_thread :: proc(data: rawptr) {
 	thread_temp_hot()
 	p := (^Thread_Pool)(data)
 	seen: u64
+
 	for {
 		sync.mutex_lock(&p.mu)
+
 		for p.generation == seen && !p.stopping { sync.cond_wait(&p.cond, &p.mu) }
+
 		if p.stopping { sync.mutex_unlock(&p.mu); return }
 		seen = p.generation
 		fn, user, count := p.fn, p.data, p.count

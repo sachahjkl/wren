@@ -18,16 +18,18 @@
 #import "std:os"
 
 Script_Index :: struct {
-	by_host: collections.Map(string, collections.Array(int)),   // entries with a pattern for this host or its subdomains (the host in lower case)
-	any:     collections.Array(int),              // entries with a pattern for any host (<all_urls>, "*", file:)
+	by_host: collections.Map(string, collections.Array(int)), // entries with a pattern for this host or its subdomains (the host in lower case)
+	any:     collections.Array(int), // entries with a pattern for any host (<all_urls>, "*", file:)
 }
 
 // Builds the index of `list` with `allocator` (the image's arena, or the registered scripts' arena).
 script_index_build :: proc(ix: ^Script_Index, list: []Content_Script, allocator: Allocator) {
 	ix.by_host = collections.map_make(string, collections.Array(int), 16, allocator)
-	ix.any = collections.array_make(int, 4, allocator)
+	ix.any     = collections.array_make(int, 4, allocator)
+
 	for cs, i in list {
 		in_any := false
+
 		for p in cs.matches {
 			if p.all_urls || p.any_host {
 				if !in_any { collections.append(&ix.any, i); in_any = true }
@@ -48,7 +50,7 @@ script_index_build :: proc(ix: ^Script_Index, list: []Content_Script, allocator:
 // `fallback` is set (a document without a URL of its own).
 Script_Target :: struct {
 	href:     string,
-	top:      bool,   // the top document of its tab
+	top:      bool, // the top document of its tab
 	fallback: bool,
 }
 
@@ -60,18 +62,23 @@ scripts_matching :: proc(ix: ^Script_Index, list: []Content_Script, target: Scri
 	collections.append_slice(&candidates, collections.to_slice(&ix.any))
 	// the host, then each parent domain: "a.b.example.com", "b.example.com", "example.com", "com"
 	host := base.ascii_lower(u.host, context.temp_allocator)
+
 	for host != "" {
 		if bucket, found := collections.get(&ix.by_host, host); found { collections.append_slice(&candidates, collections.to_slice(&bucket)) }
 		dot := strings.index_byte(host, '.')
 		if dot < 0 { break }
 		host = host[dot + 1:]
 	}
+
 	if candidates.count == 0 { return }
+
 	// list order, each once (a few entries: an insertion sort)
-	for i in 1 ..< candidates.count {
+	for i in 1..<candidates.count {
 		for k := i; k > 0 && candidates.data[k - 1] > candidates.data[k]; k -= 1 { candidates.data[k - 1], candidates.data[k] = candidates.data[k], candidates.data[k - 1] }
 	}
+
 	last := -1
+
 	for i in collections.to_slice(&candidates) {
 		if i == last { continue }
 		last = i
@@ -84,15 +91,23 @@ script_runs_in :: proc(cs: Content_Script, u: url.URL, target: Script_Target) ->
 	if !target.top && !cs.all_frames { return false }
 	if target.fallback && !cs.match_about_blank && !cs.match_origin_as_fallback { return false }
 	matched := false
+
 	for p in cs.matches { if pattern_matches(p, u) { matched = true; break } }
+
 	if !matched { return false }
+
 	for p in cs.exclude_matches { if pattern_matches(p, u) { return false } }
+
 	if len(cs.include_globs) > 0 {
 		found := false
+
 		for g in cs.include_globs { if glob_match_question(g, target.href) { found = true; break } }
+
 		if !found { return false }
 	}
+
 	for g in cs.exclude_globs { if glob_match_question(g, target.href) { return false } }
+
 	return true
 }
 
@@ -106,14 +121,14 @@ url_needs_fallback :: proc(href: string) -> bool {
 
 // One registered script, as the API gives it (strings: the caller's, copied by registered_set).
 Registered_Spec :: struct {
-	id:                string,
+	id: string,
 	matches, exclude_matches: []string,
-	js, css:           []string,   // package paths, normalised
-	run_at:            Run_At,
-	all_frames:        bool,
+	js, css:    []string, // package paths, normalised
+	run_at:     Run_At,
+	all_frames: bool,
 	match_origin_as_fallback: bool,
-	world:             World,
-	persist:           bool,
+	world:   World,
+	persist: bool,
 }
 
 // The registered scripts of an extension: one arena for all of them, made again at each change (at most
@@ -142,23 +157,25 @@ registered_destroy :: proc(r: ^Registered_Scripts) {
 // Replaces the registered scripts with `specs`. Patterns that do not parse were refused by the caller. False: out of
 // memory (the scripts stay as they were).
 registered_set :: proc(r: ^Registered_Scripts, specs: []Registered_Spec) -> bool {
-	old := r.arena
+	old   := r.arena
 	arena := (memory.new(base.Arena, base.process_allocator()) or_else nil)
 	if !base.arena_init_growing(arena) { memory.free(arena, base.process_allocator()); return false }
-	a := base.arena_allocator(arena)
-	ids := (memory.make_slice(string, len(specs), a) or_else nil)
+	a       := base.arena_allocator(arena)
+	ids     := (memory.make_slice(string, len(specs), a) or_else nil)
 	persist := (memory.make_slice(bool, len(specs), a) or_else nil)
-	list := (memory.make_slice(Content_Script, len(specs), a) or_else nil)
+	list    := (memory.make_slice(Content_Script, len(specs), a) or_else nil)
+
 	for s, i in specs {
-		ids[i] = (strings.clone(s.id, a) or_else "")
+		ids[i]     = (strings.clone(s.id, a) or_else "")
 		persist[i] = s.persist
-		cs := Content_Script{run_at = s.run_at, all_frames = s.all_frames, match_origin_as_fallback = s.match_origin_as_fallback, world = s.world}
+		cs        := Content_Script {run_at = s.run_at, all_frames = s.all_frames, match_origin_as_fallback = s.match_origin_as_fallback, world = s.world}
 		cs.matches = registered_patterns(s.matches, a)
 		cs.exclude_matches = registered_patterns(s.exclude_matches, a)
-		cs.js = registered_strings(s.js, a)
-		cs.css = registered_strings(s.css, a)
+		cs.js   = registered_strings(s.js, a)
+		cs.css  = registered_strings(s.css, a)
 		list[i] = cs
 	}
+
 	r^ = {arena = arena, ids = ids, persist = persist, list = list}
 	script_index_build(&r.index, list, a)
 	registered_arena_free(old)
@@ -168,22 +185,27 @@ registered_set :: proc(r: ^Registered_Scripts, specs: []Registered_Spec) -> bool
 // The registered script with this id (-1: none).
 registered_find :: proc(r: ^Registered_Scripts, id: string) -> int {
 	for x, i in r.ids { if x == id { return i } }
+
 	return -1
 }
 
 @(private = "file")
 registered_strings :: proc(list: []string, a: Allocator) -> []string {
 	out := (memory.make_slice(string, len(list), a) or_else nil)
+
 	for s, i in list { out[i] = (strings.clone(s, a) or_else "") }
+
 	return out
 }
 
 @(private = "file")
 registered_patterns :: proc(list: []string, a: Allocator) -> []Pattern {
 	out := collections.array_make(Pattern, len(list), a)
+
 	for s in list {
 		// (the pattern's strings are slices of its source: the source lives in the arena with it)
 		if p, ok := pattern_parse((strings.clone(s, a) or_else "")); ok { collections.append(&out, p) }
 	}
+
 	return collections.to_slice(&out)
 }

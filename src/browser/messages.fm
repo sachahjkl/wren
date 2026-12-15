@@ -11,8 +11,8 @@ prefs_page :: #import "trame:prefs_page"
 // `in_window`: a hint about the window itself (press Esc to leave full screen; click the shield): in it, whatever the
 // Messages setting.
 announce :: proc(app: ^App, kind: ui.Toast_Kind, title: string, body: string = "", in_window: bool = false) {
-	w := active_window(app)
-	a := &app.announcer
+	w     := active_window(app)
+	a     := &app.announcer
 	a.mode = prefs_page.announce_mode(&app.prefs)
 	// (the window in front: its toasts when the system shows none, also for a task's answer said between two builds)
 	a.window, a.state = w.win, w.ui

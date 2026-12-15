@@ -22,16 +22,16 @@ config :: #import "trame:config"
 Listing_Sort :: enum u8 { Name, Size, Modified, Type }
 
 File_Settings :: struct {
-	index_names:   []string,   // owned (each string too), tried in order
-	listing:       bool,
-	max_entries:   int,
-	show_hidden:   bool,
-	sort:          Listing_Sort,
-	descending:    bool,
+	index_names: []string, // owned (each string too), tried in order
+	listing:     bool,
+	max_entries: int,
+	show_hidden: bool,
+	sort:        Listing_Sort,
+	descending:  bool,
 	folders_first: bool,
 }
 
-FILE_PREFS := [7]config.Def{
+FILE_PREFS := [7]config.Def {
 	{name = "file.directory.index", kind = .String, default = {s = "index.html,index.htm"},
 		description = "Comma-separated file names a file: folder opens instead of its listing; the first one present wins. Empty: folders always show their listing."},
 	{name = "file.directory.listing", kind = .Bool, default = {b = true},
@@ -51,18 +51,20 @@ FILE_PREFS := [7]config.Def{
 file_settings_from_prefs :: proc(p: ^config.Prefs, allocator: Allocator = context.allocator) -> File_Settings {
 	s: File_Settings
 	names := collections.array_make(string, 0, allocator)
+
 	for part in (strings.split(config.string_of(p, "file.directory.index"), ",", context.temp_allocator) or_else nil) {
 		n := strings.trim_space(part)
 		// a bare file name: an index never climbs out of its folder
 		if n == "" || strings.contains_any(n, "/\\:") || n == "." || n == ".." { continue }
 		collections.append(&names, (strings.clone(n, allocator) or_else ""))
 	}
+
 	s.index_names = collections.to_slice(&names)
-	s.listing = config.bool_of(p, "file.directory.listing")
+	s.listing     = config.bool_of(p, "file.directory.listing")
 	s.max_entries = int(config.int_of(p, "file.directory.max_entries"))
 	s.show_hidden = config.bool_of(p, "file.directory.show_hidden")
-	s.sort = parse_listing_sort(config.string_of(p, "file.directory.sort"))
-	s.descending = config.bool_of(p, "file.directory.sort_descending")
+	s.sort        = parse_listing_sort(config.string_of(p, "file.directory.sort"))
+	s.descending  = config.bool_of(p, "file.directory.sort_descending")
 	s.folders_first = config.bool_of(p, "file.directory.folders_first")
 	return s
 }
@@ -70,12 +72,15 @@ file_settings_from_prefs :: proc(p: ^config.Prefs, allocator: Allocator = contex
 file_settings_clone :: proc(s: File_Settings, allocator: Allocator = context.allocator) -> File_Settings {
 	c := s
 	c.index_names = (memory.make_slice(string, len(s.index_names), allocator) or_else nil)
+
 	for n, i in s.index_names { c.index_names[i] = (strings.clone(n, allocator) or_else "") }
+
 	return c
 }
 
 file_settings_destroy :: proc(s: ^File_Settings, allocator: Allocator = context.allocator) {
 	for n in s.index_names { memory.free(n, allocator) }
+
 	memory.free(s.index_names, allocator)
 	s^ = {}
 }
@@ -83,9 +88,9 @@ file_settings_destroy :: proc(s: ^File_Settings, allocator: Allocator = context.
 @(private)
 parse_listing_sort :: proc(s: string) -> Listing_Sort {
 	switch s {
-	case "size":     return .Size
+	case "size": return .Size
 	case "modified": return .Modified
-	case "type":     return .Type
+	case "type": return .Type
 	}
 	return .Name
 }
@@ -93,10 +98,10 @@ parse_listing_sort :: proc(s: string) -> Listing_Sort {
 @(private)
 listing_sort_name :: proc(s: Listing_Sort) -> string {
 	switch s {
-	case .Name:     return "name"
-	case .Size:     return "size"
+	case .Name: return "name"
+	case .Size: return "size"
 	case .Modified: return "modified"
-	case .Type:     return "type"
+	case .Type: return "type"
 	}
 	return "name"
 }
@@ -105,15 +110,17 @@ listing_sort_name :: proc(s: Listing_Sort) -> string {
 // else the preferences.
 listing_order :: proc(query: string, s: ^File_Settings) -> (sort: Listing_Sort, descending: bool) {
 	sort, descending = s.sort, s.descending
+
 	for pair in (strings.split(query, "&", context.temp_allocator) or_else nil) {
 		eq := strings.index_byte(pair, '=')
 		if eq < 0 { continue }
 		k, v := pair[:eq], pair[eq + 1:]
 		switch k {
-		case "sort":  sort = parse_listing_sort(v)
+		case "sort": sort = parse_listing_sort(v)
 		case "order": descending = v == "desc"
 		}
 	}
+
 	return
 }
 
@@ -126,15 +133,15 @@ listing_order :: proc(query: string, s: ^File_Settings) -> (sort: Listing_Sort, 
 file_url_from_path :: proc(path: string, directory: bool = false, allocator: Allocator = context.allocator) -> string {
 	p := path
 	if strings.has_prefix(p, `\\?\UNC\`) {
-		p = (strings.concatenate([]string{`\\`, p[len(`\\?\UNC\`):]}, context.temp_allocator) or_else "")
+		p = (strings.concatenate([]string {`\\`, p[len(`\\?\UNC\`):]}, context.temp_allocator) or_else "")
 	} else if strings.has_prefix(p, `\\?\`) {
 		p = p[len(`\\?\`):]
 	}
 	s := p
-	#if target.OS == .Windows { s, _ = strings.replace_all(p, "\\", "/", context.temp_allocator) }   // elsewhere '\' is a name's, encoded
+	#if target.OS == .Windows { s, _ = strings.replace_all(p, "\\", "/", context.temp_allocator) } // elsewhere '\' is a name's, encoded
 	sb := strings.builder_make(0, allocator)
 	if strings.has_prefix(s, "//") {
-		strings.builder_write_string(&sb, "file:")   // the host follows: file://host/share/...
+		strings.builder_write_string(&sb, "file:") // the host follows: file://host/share/...
 	} else {
 		strings.builder_write_string(&sb, "file:///")
 		s = strings.trim_left(s, "/")
@@ -148,7 +155,7 @@ file_url_from_path :: proc(path: string, directory: bool = false, allocator: All
 // The href of an entry of a listing, relative to the folder's URL ("my file%231.txt", "sub/").
 listing_href :: proc(name: string, folder: bool, allocator: Allocator = context.temp_allocator) -> string {
 	sb := strings.builder_make(0, allocator)
-	url.percent_encode(&sb, name, url.UNRESERVED)   // one segment: a name with '#', '?', '%', ':' or spaces stays in the folder
+	url.percent_encode(&sb, name, url.UNRESERVED) // one segment: a name with '#', '?', '%', ':' or spaces stays in the folder
 	if folder { strings.builder_write_byte(&sb, '/') }
 	return strings.to_string(&sb)
 }
@@ -172,7 +179,9 @@ path_is_root :: proc(path: string) -> bool {
 	if len(p) == 2 && p[1] == ':' { return true }
 	if strings.has_prefix(p, `\\`) || strings.has_prefix(p, "//") {
 		parts := 0
-		for part in (proc(_a: Allocator, _s: string, _seps: []string) -> []string { _out := collections.array_make(string, 0, _a); _start := 0; _i := 0; for _i < len(_s) { _m := 0; for _sep in _seps { if len(_sep) > 0 && strings.has_prefix(_s[_i:], _sep) { _m = len(_sep); break } }; if _m > 0 { collections.append(&_out, _s[_start:_i]); _i += _m; _start = _i } else { _i += 1 } }; collections.append(&_out, _s[_start:]); return collections.to_slice(&_out) })(context.temp_allocator, p[2:], []string{"\\", "/"}) { if part != "" { parts += 1 } }
+
+		for part in (proc(_a: Allocator, _s: string, _seps: []string) -> []string { _out := collections.array_make(string, 0, _a); _start := 0; _i := 0; for _i < len(_s) { _m := 0; for _sep in _seps { if len(_sep) > 0 && strings.has_prefix(_s[_i:], _sep) { _m = len(_sep); break } }; if _m > 0 { collections.append(&_out, _s[_start:_i]); _i += _m; _start = _i } else { _i += 1 } }; collections.append(&_out, _s[_start:]); return collections.to_slice(&_out) })(context.temp_allocator, p[2:], []string { "\\", "/" }) { if part != "" { parts += 1 } }
+
 		return parts <= 2
 	}
 	return p == ""
@@ -185,11 +194,11 @@ File_Status :: enum u8 { Ok, Not_Found, Access_Denied, Bad_Path, Failed }
 
 file_status_text :: proc(st: File_Status, path: string) -> string {
 	switch st {
-	case .Ok:            return ""
-	case .Not_Found:     return fmt.temp("{}: no such file or folder", path)
+	case .Ok: return ""
+	case .Not_Found: return fmt.temp("{}: no such file or folder", path)
 	case .Access_Denied: return fmt.temp("{}: access denied", path)
-	case .Bad_Path:      return fmt.temp("{}: not a valid path", path)
-	case .Failed:        return fmt.temp("{}: cannot be read", path)
+	case .Bad_Path: return fmt.temp("{}: not a valid path", path)
+	case .Failed: return fmt.temp("{}: cannot be read", path)
 	}
 	return ""
 }
@@ -197,30 +206,31 @@ file_status_text :: proc(st: File_Status, path: string) -> string {
 File_Attributes :: struct {
 	folder:   bool,
 	size:     i64,
-	modified: u64,   // FILETIME: 100 ns since 1601, UTC (on every system)
+	modified: u64, // FILETIME: 100 ns since 1601, UTC (on every system)
 }
 
 ////////////////////////////////
 // Reading a folder
 
 Dir_Entry :: struct {
-	name:     string,   // owned
-	wide:     []u16,    // owned: the name, NUL-terminated (Explorer's sort compares these; nil off Windows)
+	name:     string, // owned
+	wide:     []u16, // owned: the name, NUL-terminated (Explorer's sort compares these; nil off Windows)
 	folder:   bool,
-	link:     bool,     // a junction or a symbolic link
+	link:     bool, // a junction or a symbolic link
 	size:     i64,
-	modified: u64,      // FILETIME, UTC
+	modified: u64, // FILETIME, UTC
 }
 
 Dir_Listing :: struct {
 	entries:   collections.Array(Dir_Entry),
-	found:     int,    // entries that would be shown (hidden ones excluded), listed or not
-	hidden:    int,    // hidden or system entries left out
-	truncated: bool,   // more than file.directory.max_entries
+	found:     int, // entries that would be shown (hidden ones excluded), listed or not
+	hidden:    int, // hidden or system entries left out
+	truncated: bool, // more than file.directory.max_entries
 }
 
 dir_listing_destroy :: proc(l: ^Dir_Listing) {
 	for e in collections.to_slice(&l.entries) { memory.free(e.name, context.allocator); memory.free(e.wide, context.allocator) }
+
 	collections.destroy(&l.entries)
 	l^ = {}
 }
@@ -228,18 +238,21 @@ dir_listing_destroy :: proc(l: ^Dir_Listing) {
 @(private)
 extension_of :: proc(name: string) -> string {
 	dot := strings.last_index_byte(name, '.')
-	return dot > 0 ? name[dot + 1:] : ""
+	return dot > 0 ?name[dot + 1:]: ""
 }
 
 @(private) by_name :: proc(a, b: Dir_Entry) -> bool { return name_cmp(a, b) < 0 }
+
 @(private) by_size :: proc(a, b: Dir_Entry) -> bool {
 	if a.size != b.size { return a.size < b.size }
 	return name_cmp(a, b) < 0
 }
+
 @(private) by_modified :: proc(a, b: Dir_Entry) -> bool {
 	if a.modified != b.modified { return a.modified < b.modified }
 	return name_cmp(a, b) < 0
 }
+
 @(private) by_type :: proc(a, b: Dir_Entry) -> bool {
 	ea, eb := extension_of(a.name), extension_of(b.name)
 	if c := ((proc "contextless" (_a, _b: string) -> int { if _a < _b do return -1; if _a > _b do return 1; return 0 })((strings.to_lower(ea, context.temp_allocator) or_else ""), (strings.to_lower(eb, context.temp_allocator) or_else ""))); c != 0 { return c < 0 }
@@ -250,24 +263,29 @@ extension_of :: proc(name: string) -> string {
 sort_listing :: proc(l: ^Dir_Listing, sort: Listing_Sort, descending, folders_first: bool) {
 	less: proc(a, b: Dir_Entry) -> bool
 	switch sort {
-	case .Name:     less = by_name
-	case .Size:     less = by_size
+	case .Name: less = by_name
+	case .Size: less = by_size
 	case .Modified: less = by_modified
-	case .Type:     less = by_type
+	case .Type: less = by_type
 	}
 	groups: [2][]Dir_Entry
 	if folders_first {
 		// stable partition: folders, then files
 		folders := 0
-		tmp := (memory.make_slice(Dir_Entry, l.entries.count, context.temp_allocator) or_else nil)
+		tmp     := (memory.make_slice(Dir_Entry, l.entries.count, context.temp_allocator) or_else nil)
+
 		for e in collections.to_slice(&l.entries) { if e.folder { tmp[folders] = e; folders += 1 } }
+
 		k := folders
+
 		for e in collections.to_slice(&l.entries) { if !e.folder { tmp[k] = e; k += 1 } }
+
 		copy(collections.to_slice(&l.entries), tmp)
 		groups = {collections.to_slice(&l.entries)[:folders], collections.to_slice(&l.entries)[folders:]}
 	} else {
 		groups = {collections.to_slice(&l.entries), nil}
 	}
+
 	for g in groups {
 		slice.stable_sort_by(g, less)
 		if descending { slice.reverse(g) }
@@ -279,7 +297,7 @@ sort_listing :: proc(l: ^Dir_Listing, sort: Listing_Sort, descending, folders_fi
 
 @(private)
 html_text :: proc(sb: ^strings.Builder, s: string) {
-	for i in 0 ..< len(s) {
+	for i in 0..<len(s) {
 		switch s[i] {
 		case '&': strings.builder_write_string(sb, "&amp;")
 		case '<': strings.builder_write_string(sb, "&lt;")
@@ -290,8 +308,6 @@ html_text :: proc(sb: ^strings.Builder, s: string) {
 		}
 	}
 }
-
-
 
 @(private)
 LISTING_STYLE :: `
@@ -326,19 +342,19 @@ LISTING_STYLE :: `
 listing_header :: proc(sb: ^strings.Builder, label: string, col: Listing_Sort, sort: Listing_Sort, descending: bool, numeric: bool) {
 	on := col == sort
 	// a click on the current column flips the order; another column opens ascending (size and dates: largest, newest first)
-	desc := on ? !descending : (col == .Size || col == .Modified)
-	cls := numeric ? (on ? " class=\"num on\"" : " class=\"num\"") : (on ? " class=\"on\"" : "")
-	fmt.write(sb, "<th{}><a href=\"?sort={}&amp;order={}\">{}", cls, listing_sort_name(col), desc ? "desc" : "asc", label)
-	if on { strings.builder_write_string(sb, descending ? " \u25BE" : " \u25B4") }
+	desc := on ?!descending: (col == .Size || col == .Modified)
+	cls  := numeric ? (on ?" class=\"num on\"": " class=\"num\""): (on ?" class=\"on\"": "")
+	fmt.write(sb, "<th{}><a href=\"?sort={}&amp;order={}\">{}", cls, listing_sort_name(col), desc ?"desc": "asc", label)
+	if on { strings.builder_write_string(sb, descending ?" \u25BE": " \u25B4") }
 	strings.builder_write_string(sb, "</a></th>")
 }
 
 // The page shown for a folder without an index file. `path` is the folder's (with its final separator); the links of
 // the entries are relative to the folder's URL.
 directory_listing_html :: proc(path: string, l: ^Dir_Listing, sort: Listing_Sort, descending: bool, allocator: Allocator = context.allocator) -> string {
-	sb := strings.builder_make(0, allocator)
+	sb    := strings.builder_make(0, allocator)
 	shown := path
-	if !strings.has_suffix(shown, FILE_SEP_STR) { shown = (strings.concatenate([]string{shown, FILE_SEP_STR}, context.temp_allocator) or_else "") }
+	if !strings.has_suffix(shown, FILE_SEP_STR) { shown = (strings.concatenate([]string { shown, FILE_SEP_STR }, context.temp_allocator) or_else "") }
 	strings.builder_write_string(&sb, "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"color-scheme\" content=\"light dark\">\n<title>Index of ")
 	html_text(&sb, shown)
 	strings.builder_write_string(&sb, "</title>\n<style>")
@@ -347,9 +363,11 @@ directory_listing_html :: proc(path: string, l: ^Dir_Listing, sort: Listing_Sort
 	html_text(&sb, shown)
 	strings.builder_write_string(&sb, "</h1>\n")
 	folders, files := 0, 0
+
 	for e in collections.to_slice(&l.entries) { if e.folder { folders += 1 } else { files += 1 } }
-	fmt.write(&sb, "<p class=\"sub\">{} folder{}, {} file{}", folders, folders == 1 ? "" : "s", files, files == 1 ? "" : "s")
-	if l.hidden > 0 { fmt.write(&sb, " &middot; {} hidden item{} not shown", l.hidden, l.hidden == 1 ? "" : "s") }
+
+	fmt.write(&sb, "<p class=\"sub\">{} folder{}, {} file{}", folders, folders == 1 ?"": "s", files, files == 1 ?"": "s")
+	if l.hidden > 0 { fmt.write(&sb, " &middot; {} hidden item{} not shown", l.hidden, l.hidden == 1 ?"": "s") }
 	strings.builder_write_string(&sb, "</p>\n")
 	if !path_is_root(path) { strings.builder_write_string(&sb, "<p class=\"up\"><a href=\"../\">\u2191 Parent folder</a></p>\n") }
 	strings.builder_write_string(&sb, "<table>\n<thead><tr>")
@@ -358,13 +376,14 @@ directory_listing_html :: proc(path: string, l: ^Dir_Listing, sort: Listing_Sort
 	listing_header(&sb, "Date modified", .Modified, sort, descending, false)
 	listing_header(&sb, "Type", .Type, sort, descending, false)
 	strings.builder_write_string(&sb, "</tr></thead>\n<tbody>\n")
+
 	for e in collections.to_slice(&l.entries) {
 		strings.builder_write_string(&sb, "<tr><td class=\"name\"><a")
 		if e.folder { strings.builder_write_string(&sb, " class=\"dir\"") }
 		strings.builder_write_string(&sb, " href=\"")
 		html_text(&sb, listing_href(e.name, e.folder))
 		strings.builder_write_string(&sb, "\"><span class=\"icon\">")
-		strings.builder_write_string(&sb, e.folder ? "\U0001F4C1" : "\U0001F4C4")
+		strings.builder_write_string(&sb, e.folder ?"\U0001F4C1": "\U0001F4C4")
 		strings.builder_write_string(&sb, "</span>")
 		html_text(&sb, e.name)
 		if e.folder { strings.builder_write_byte(&sb, '/') }
@@ -382,6 +401,7 @@ directory_listing_html :: proc(path: string, l: ^Dir_Listing, sort: Listing_Sort
 		}
 		strings.builder_write_string(&sb, "</td></tr>\n")
 	}
+
 	strings.builder_write_string(&sb, "</tbody>\n</table>\n")
 	if l.entries.count == 0 { strings.builder_write_string(&sb, "<p class=\"empty\">This folder is empty.</p>\n") }
 	if l.truncated {

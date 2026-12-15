@@ -33,38 +33,38 @@ Settings :: struct {
 	timer_slice_ms:    f32,
 	key_line_px:       f32,
 	key_page_fraction: f32,
-	homepage:          string,   // owned
-	ui_scale:          f32,      // 0 = the display's
-	look:              prefs_page.Appearance,   // the standard appearance.*: theme, mode, finish, glow, text size (owned: settings_destroy)
-	persist_profile:   bool,
-	layout_band_px:    f32,
-	blocking_threads:  int,
+	homepage: string, // owned
+	ui_scale: f32, // 0 = the display's
+	look:     prefs_page.Appearance, // the standard appearance.*: theme, mode, finish, glow, text size (owned: settings_destroy)
+	persist_profile:  bool,
+	layout_band_px:   f32,
+	blocking_threads: int,
 	// read at every frame: kept here, bound via config.bind, never looked up by name per frame
-	loaded:                   bool,   // made from the preferences (an App of a test has none: its zero value)
-	partial_redraw:           bool,   // rendering.partial_redraw (a standard setting)
-	bookmarks_bar:            bool,   // browser.bookmarks.bar (bookmarks_bar.odin)
-	tabs_tree:                bool,   // browser.tabs.tree (tab_tree.odin, tab_sidebar_list.odin)
-	audio_indicator:          bool,   // browser.tabs.audio_indicator (tab_sound.odin)
-	audio_hold_ms:            f64,    // browser.tabs.audio_hold_ms
-	page_thread:              bool,   // browser.shell.page_thread (page_thread.odin)
-	page_thread_min_ms:       f64,    // browser.shell.page_thread_min_ms
-	page_thread_stack_mb:     int,    // browser.shell.page_thread_stack_mb
-	shutdown_warn_ms:         int,    // browser.shell.shutdown_warn_ms
-	shutdown_force_ms:        int,    // browser.shell.shutdown_force_ms
-	shutdown_surface_wait_ms: int,    // browser.shell.shutdown_surface_wait_ms
+	loaded:         bool, // made from the preferences (an App of a test has none: its zero value)
+	partial_redraw: bool, // rendering.partial_redraw (a standard setting)
+	bookmarks_bar:  bool, // browser.bookmarks.bar (bookmarks_bar.odin)
+	tabs_tree:      bool, // browser.tabs.tree (tab_tree.odin, tab_sidebar_list.odin)
+	audio_indicator:    bool, // browser.tabs.audio_indicator (tab_sound.odin)
+	audio_hold_ms:      f64, // browser.tabs.audio_hold_ms
+	page_thread:        bool, // browser.shell.page_thread (page_thread.odin)
+	page_thread_min_ms: f64, // browser.shell.page_thread_min_ms
+	page_thread_stack_mb:     int, // browser.shell.page_thread_stack_mb
+	shutdown_warn_ms:         int, // browser.shell.shutdown_warn_ms
+	shutdown_force_ms:        int, // browser.shell.shutdown_force_ms
+	shutdown_surface_wait_ms: int, // browser.shell.shutdown_surface_wait_ms
 	dialogs_test_answer:      string, // owned: browser.dialogs.test_answer
-	newtab_focus_address:     bool,   // browser.newtab.focus_address
-	back_forward_buttons:     bool,   // browser.mouse.back_forward_buttons
-	single_instance:          bool,   // browser.single_instance
-	notifications_enabled:    bool,   // browser.notifications.enabled
-	print_notice:             bool,   // browser.print.notice
-	print_notice_interval_ms: f64,    // browser.print.notice_interval_ms
-	chrome_zoom:              f32,    // appearance.zoom (1 when unset)
-	wasm_compiler:            string, // owned: wasm.wasmtime.compiler
-	js_enabled:               bool,   // javascript.enabled
+	newtab_focus_address:     bool, // browser.newtab.focus_address
+	back_forward_buttons:     bool, // browser.mouse.back_forward_buttons
+	single_instance:       bool, // browser.single_instance
+	notifications_enabled: bool, // browser.notifications.enabled
+	print_notice: bool, // browser.print.notice
+	print_notice_interval_ms: f64, // browser.print.notice_interval_ms
+	chrome_zoom:   f32, // appearance.zoom (1 when unset)
+	wasm_compiler: string, // owned: wasm.wasmtime.compiler
+	js_enabled:    bool, // javascript.enabled
 }
 
-PREFS := [13]config.Def{
+PREFS := [13]config.Def {
 	{name = "browser.dialogs.test_answer", kind = .String, default = {s = ""},
 		description = "For automated tests only: when set, the file pickers pages open (showOpenFilePicker...) and their permission prompts answer with it instead of asking you: \"|\"-separated paths chosen (a prompt: allowed), or cancel. Empty: you are asked."},
 	{name = "browser.homepage", kind = .String, default = {s = "about:home"}, description = "Opened by a new tab and at start-up when no address is given. about:home is the start page, about:config the settings."},
@@ -99,8 +99,8 @@ register_all_prefs :: proc(p: ^config.Prefs) {
 	httpcache.register_prefs(p)
 	cookies.register_prefs(p)
 	page.register_prefs(p)
-	a11y.register_prefs(p)   // a11y_page.odin
-	vault.register_prefs(p)   // vault_shell.odin: the Vault (src/vault/settings.odin)
+	a11y.register_prefs(p) // a11y_page.odin
+	vault.register_prefs(p) // vault_shell.odin: the Vault (src/vault/settings.odin)
 	register_layout_prefs(p)
 	register_effects_prefs(p)
 	register_render_prefs(p)
@@ -108,40 +108,40 @@ register_all_prefs :: proc(p: ^config.Prefs) {
 	register_interaction_prefs(p)
 	register_hud_prefs(p)
 	register_font_prefs(p)
-	register_web_face_prefs(p)   // web_font_faces.odin
-	register_frame_prefs(p)    // pacing.odin
-	register_scroll_prefs(p)   // smooth_scroll.odin
-	register_cursor_prefs(p)   // page_cursor.odin
-	register_window_prefs(p)   // window_chrome.odin
-	register_chrome_prefs(p)   // chrome_style.odin
-	register_notification_prefs(p)   // notification_shell.odin
-	register_tab_tree_prefs(p)   // tab_tree.odin
-	register_bookmarks_bar_prefs(p)   // bookmarks_bar.odin
-	register_os_settings_prefs(p)   // os_settings.odin
-	register_demos_prefs(p)   // demos.odin
-	register_local_path_prefs(p)   // local_paths.odin
-	register_dnd_prefs(p)          // dnd_shell.odin
-	register_tab_prefs(p)   // favicon.odin, tab_strip.odin
-	register_newtab_art_prefs(p)   // newtab_art.odin
-	register_download_prefs(p)   // download.odin
-	register_print_prefs(p)   // print.odin
-	register_session_prefs(p)   // session.odin
-	register_closed_prefs(p)   // closed_tabs.odin
-	register_crash_prefs(p)   // crash_recovery.odin
-	register_history_prefs(p)   // history_settings.odin
-	register_app_command_prefs(p)   // app_commands.odin
-	register_urlbar_prefs(p)   // urlbar.odin
-	register_shell_frame_prefs(p)   // shell_frames.odin
-	register_shell_shown_prefs(p)   // shell_shown.odin
-	register_page_thread_prefs(p)   // page_thread.odin
-	register_memory_prefs(p)   // memory_trim.odin
-	register_license_prefs(p)   // license_shell.odin
-	register_desktop_shell_prefs(p)   // desktop_shell.odin, src/desktop
-	register_devtools_prefs(p)   // devtools.odin
-	register_instance_prefs(p)   // instance_shell.odin
-	blocker.register_prefs(p)   // blocker/settings.odin
-	extensions.register_prefs(p)   // src/extensions/settings.odin (ext_shell.odin)
-	remote.register_prefs(p)   // src/remote
+	register_web_face_prefs(p) // web_font_faces.odin
+	register_frame_prefs(p) // pacing.odin
+	register_scroll_prefs(p) // smooth_scroll.odin
+	register_cursor_prefs(p) // page_cursor.odin
+	register_window_prefs(p) // window_chrome.odin
+	register_chrome_prefs(p) // chrome_style.odin
+	register_notification_prefs(p) // notification_shell.odin
+	register_tab_tree_prefs(p) // tab_tree.odin
+	register_bookmarks_bar_prefs(p) // bookmarks_bar.odin
+	register_os_settings_prefs(p) // os_settings.odin
+	register_demos_prefs(p) // demos.odin
+	register_local_path_prefs(p) // local_paths.odin
+	register_dnd_prefs(p) // dnd_shell.odin
+	register_tab_prefs(p) // favicon.odin, tab_strip.odin
+	register_newtab_art_prefs(p) // newtab_art.odin
+	register_download_prefs(p) // download.odin
+	register_print_prefs(p) // print.odin
+	register_session_prefs(p) // session.odin
+	register_closed_prefs(p) // closed_tabs.odin
+	register_crash_prefs(p) // crash_recovery.odin
+	register_history_prefs(p) // history_settings.odin
+	register_app_command_prefs(p) // app_commands.odin
+	register_urlbar_prefs(p) // urlbar.odin
+	register_shell_frame_prefs(p) // shell_frames.odin
+	register_shell_shown_prefs(p) // shell_shown.odin
+	register_page_thread_prefs(p) // page_thread.odin
+	register_memory_prefs(p) // memory_trim.odin
+	register_license_prefs(p) // license_shell.odin
+	register_desktop_shell_prefs(p) // desktop_shell.odin, src/desktop
+	register_devtools_prefs(p) // devtools.odin
+	register_instance_prefs(p) // instance_shell.odin
+	blocker.register_prefs(p) // blocker/settings.odin
+	extensions.register_prefs(p) // src/extensions/settings.odin (ext_shell.odin)
+	remote.register_prefs(p) // src/remote
 	_ = wasm.PREFS
 	_ = html.PREFS
 	register_standard_prefs(p)
@@ -156,11 +156,11 @@ register_standard_prefs :: proc(p: ^config.Prefs) {
 	d := STANDARD_DEFAULTS
 	// Wren's own defaults of other standard settings (read by standard_register alone: a String's value is a literal, which
 	// the registry keeps; a number's is parsed there)
-	values := [9]prefs_page.Standard_Value{
-		{"scrolling.autoscroll.max_speed", fmt.temp("{}", AUTOSCROLL_TOP_SPEED)},   // (the top speed and its distance go together: page_autoscroll.odin)
+	values := [9]prefs_page.Standard_Value {
+		{"scrolling.autoscroll.max_speed", fmt.temp("{}", AUTOSCROLL_TOP_SPEED)}, // (the top speed and its distance go together: page_autoscroll.odin)
 		{"scrolling.autoscroll.full_dist", fmt.temp("{}", AUTOSCROLL_FULL_DISTANCE)},
 		{"rendering.partial_redraw", "true"},
-		{"rendering.filter_precision", "unorm8"},   // (8 bits as browsers keep filter results: half the memory)
+		{"rendering.filter_precision", "unorm8"}, // (8 bits as browsers keep filter results: half the memory)
 		// text drawn from its outlines: sharp at any page zoom, rotation or transform (registered on Windows alone: elsewhere
 		// Slug is the only renderer)
 		{"appearance.text.renderer", "slug"},
@@ -174,16 +174,16 @@ register_standard_prefs :: proc(p: ^config.Prefs) {
 	d.values = values[:]
 	// (the Updates set only where Wren updates itself: elsewhere "Update by itself" would promise what no release gives)
 	sets := prefs_page.STANDARD_ALL
-	#if !UPDATES_SELF { sets -= {.Update} }
-	prefs_page.standard_register(p, sets, d, base.permanent_allocator())   // (the registry keeps its descriptions)
-	prefs_page.changelog_register(p)   // (the version last started as: What's new after an update, settings_page.odin)
+	#if !UPDATES_SELF { sets -= { .Update } }
+	prefs_page.standard_register(p, sets, d, base.permanent_allocator()) // (the registry keeps its descriptions)
+	prefs_page.changelog_register(p) // (the version last started as: What's new after an update, settings_page.odin)
 }
 
 // Wren's own defaults of the standard settings: the Ember theme in the gradient finish (under the modern tabs, which the
 // finish draws: underlined, the address field flat; the machined finish's pills and sunken field read heavy at a small
 // size, and stay a choice), 15 px text, the integrated title bar, and no update unless asked (update.base_url empty:
 // the latest release of UPDATE_REPOSITORY).
-STANDARD_DEFAULTS :: prefs_page.Standard_Defaults{
+STANDARD_DEFAULTS :: prefs_page.Standard_Defaults {
 	theme = "Ember", mode = "system", finish = "gradient", font_size = 15, glow = 1,
 	menu = true, update_auto = false, app_name = APP_NAME,
 }
@@ -192,7 +192,7 @@ STANDARD_DEFAULTS :: prefs_page.Standard_Defaults{
 // first window's also gives the text settings to the font state and the renderer, which every window shares.
 standard_settings_watch :: proc(app: ^App, w: ^prefs_page.Standard_Watch, s: ^ui.State) {
 	targets: prefs_page.Standard_Targets
-	targets.keymap = command_keymap(app)   // (keys.custom and keys.aliases, read into it and written back)
+	targets.keymap = command_keymap(app) // (keys.custom and keys.aliases, read into it and written back)
 	ui.keymap_use(s, targets.keymap)
 	if app.windows.count > 0 && s == app.windows.data[0].ui {
 		targets.fonts = &app.fonts
@@ -208,8 +208,8 @@ standard_settings_watch :: proc(app: ^App, w: ^prefs_page.Standard_Watch, s: ^ui
 // The scale of the display: what a page's layout starts from.
 display_scale_of :: proc(app: ^App, of: ^platform.Window = nil) -> f32 {
 	if app.cfg.ui_scale > 0 { return app.cfg.ui_scale }
-	pw := of != nil ? of : active_window(app).win
-	return pw != nil && pw.dpi_scale > 0 ? pw.dpi_scale : 1
+	pw := of != nil ?of: active_window(app).win
+	return pw != nil && pw.dpi_scale > 0 ?pw.dpi_scale: 1
 }
 
 // The scale of the browser's own interface: the display's, times its zoom (appearance.zoom, chrome_zoom.odin), as the
@@ -227,43 +227,43 @@ settings_from_prefs :: proc(p: ^config.Prefs) -> Settings {
 	if config.ref_of(p, "wasm.wasmtime.compiler") != config.NO_REF {
 		wasm_compiler = (strings.clone(config.string_of(p, "wasm.wasmtime.compiler"), context.allocator) or_else "")
 	}
-	js_enabled := config.ref_of(p, "javascript.enabled") != config.NO_REF ? config.bool_of(p, "javascript.enabled") : true
-	return Settings{
+	js_enabled := config.ref_of(p, "javascript.enabled") != config.NO_REF ?config.bool_of(p, "javascript.enabled"): true
+	return Settings {
 		console_max_lines = int(config.int_of(p, "browser.console.max_lines")),
-		show_console = config.bool_of(p, "browser.console.visible"),
-		autosave_ms = int(config.int_of(p, "browser.profile.autosave_interval_ms")),
-		scroll_step = f32(config.float_of(p, "browser.scroll.step_px")),
-		timer_slice_ms = f32(config.float_of(p, "browser.loop.timer_slice_ms")),
-		key_line_px = f32(config.float_of(p, "browser.scroll.key_line_px")),
+		show_console      = config.bool_of(p, "browser.console.visible"),
+		autosave_ms       = int(config.int_of(p, "browser.profile.autosave_interval_ms")),
+		scroll_step       = f32(config.float_of(p, "browser.scroll.step_px")),
+		timer_slice_ms    = f32(config.float_of(p, "browser.loop.timer_slice_ms")),
+		key_line_px       = f32(config.float_of(p, "browser.scroll.key_line_px")),
 		key_page_fraction = f32(config.float_of(p, "browser.scroll.key_page_fraction")),
 		homepage = (strings.clone(config.string_of(p, "browser.homepage"), context.allocator) or_else ""),
-		look = prefs_page.appearance_read(p),
+		look     = prefs_page.appearance_read(p),
 		ui_scale = f32(config.float_of(p, "browser.ui.scale")),
-		persist_profile = config.bool_of(p, "browser.profile.persist"),
-		layout_band_px = f32(config.float_of(p, "browser.layout.band_height_px")),
+		persist_profile  = config.bool_of(p, "browser.profile.persist"),
+		layout_band_px   = f32(config.float_of(p, "browser.layout.band_height_px")),
 		blocking_threads = int(config.int_of(p, "browser.threads.blocking")),
-		loaded = true,
+		loaded         = true,
 		partial_redraw = config.bool_of(p, "rendering.partial_redraw"),
-		bookmarks_bar = config.bool_of(p, "browser.bookmarks.bar"),
-		tabs_tree = config.bool_of(p, "browser.tabs.tree"),
-		audio_indicator = config.bool_of(p, "browser.tabs.audio_indicator"),
-		audio_hold_ms = f64(config.int_of(p, "browser.tabs.audio_hold_ms")),
-		page_thread = config.bool_of(p, "browser.shell.page_thread"),
+		bookmarks_bar  = config.bool_of(p, "browser.bookmarks.bar"),
+		tabs_tree      = config.bool_of(p, "browser.tabs.tree"),
+		audio_indicator    = config.bool_of(p, "browser.tabs.audio_indicator"),
+		audio_hold_ms      = f64(config.int_of(p, "browser.tabs.audio_hold_ms")),
+		page_thread        = config.bool_of(p, "browser.shell.page_thread"),
 		page_thread_min_ms = config.float_of(p, "browser.shell.page_thread_min_ms"),
-		page_thread_stack_mb = int(config.int_of(p, "browser.shell.page_thread_stack_mb")),
-		shutdown_warn_ms = int(config.int_of(p, "browser.shell.shutdown_warn_ms")),
-		shutdown_force_ms = int(config.int_of(p, "browser.shell.shutdown_force_ms")),
+		page_thread_stack_mb     = int(config.int_of(p, "browser.shell.page_thread_stack_mb")),
+		shutdown_warn_ms         = int(config.int_of(p, "browser.shell.shutdown_warn_ms")),
+		shutdown_force_ms        = int(config.int_of(p, "browser.shell.shutdown_force_ms")),
 		shutdown_surface_wait_ms = int(config.int_of(p, "browser.shell.shutdown_surface_wait_ms")),
-		dialogs_test_answer = (strings.clone(config.string_of(p, "browser.dialogs.test_answer"), context.allocator) or_else ""),
-		newtab_focus_address = config.bool_of(p, "browser.newtab.focus_address"),
-		back_forward_buttons = config.bool_of(p, "browser.mouse.back_forward_buttons"),
-		single_instance = config.bool_of(p, "browser.single_instance"),
+		dialogs_test_answer      = (strings.clone(config.string_of(p, "browser.dialogs.test_answer"), context.allocator) or_else ""),
+		newtab_focus_address     = config.bool_of(p, "browser.newtab.focus_address"),
+		back_forward_buttons     = config.bool_of(p, "browser.mouse.back_forward_buttons"),
+		single_instance       = config.bool_of(p, "browser.single_instance"),
 		notifications_enabled = config.bool_of(p, "browser.notifications.enabled"),
 		print_notice = config.bool_of(p, "browser.print.notice"),
 		print_notice_interval_ms = f64(config.int_of(p, "browser.print.notice_interval_ms")),
-		chrome_zoom = zoom,
+		chrome_zoom   = zoom,
 		wasm_compiler = wasm_compiler,
-		js_enabled = js_enabled,
+		js_enabled    = js_enabled,
 	}
 }
 

@@ -19,9 +19,9 @@ fmt :: #import "std:format"
 // What a point of the active window (window pixels) is to the system: what the window procedure answers WM_NCHITTEST from, for a window that has
 // no system's frame around it too.
 control_hit_test :: proc(app: ^App, p: [2]f32) -> platform.Hit {
-	wnd := active_window(app)
+	wnd    := active_window(app)
 	border := f32(platform.resize_border(wnd.win))
-	sides: platform.Sides = platform.is_maximized(wnd.win) ? {} : {.Top}
+	sides: platform.Sides = platform.is_maximized(wnd.win) ? {}: {.Top}
 	return platform.hit_test_chrome(ui.chrome_regions(wnd.ui), p, {f32(wnd.win.size.x), f32(wnd.win.size.y)}, border, border * 2, sides)
 }
 
@@ -29,13 +29,15 @@ control_hit_test :: proc(app: ^App, p: [2]f32) -> platform.Hit {
 control_drag_samples :: proc(allocator: Allocator = context.temp_allocator) -> []api.Drag_Sample {
 	kept := min(the_app.drag_probe.n, DRAG_PROBE_CAP)
 	list := (memory.make_slice(api.Drag_Sample, int(kept), allocator) or_else nil)
-	for i in 0 ..< kept {
+
+	for i in 0..<kept {
 		s := the_app.drag_probe.ring[(the_app.drag_probe.n - kept + i) % DRAG_PROBE_CAP]
 		list[i] = {
 			pointer = f64(s.mouse_x), edge = f64(s.finger_x), page_width = f64(s.page_w), area_width = f64(s.area_w),
 			read_us = i64(s.read / 1000), shown_us = i64(s.shown / 1000), done_us = i64(s.done / 1000), dt = f64(s.dt), waited_ms = f64(s.waited), moves = int(s.moves),
 		}
 	}
+
 	return list
 }
 
@@ -43,13 +45,13 @@ control_drag_samples_reset :: proc() { drag_probe_reset() }
 
 // The cursor the active window shows: the page's over the page area, else the chrome's.
 control_cursor :: proc(app: ^App, allocator: Allocator = context.temp_allocator) -> api.Cursor_Shown {
-	wnd := active_window(app)
-	shown := window_own(app).cursor.shown
-	SOURCES := [platform.Cursor_Source]string{.System = "system", .Drawn = "drawn", .Hidden = "hidden"}
-	c := api.Cursor_Shown{name = (strings.clone(platform.cursor_css_name(shown.keyword), allocator) or_else "")}
+	wnd     := active_window(app)
+	shown   := window_own(app).cursor.shown
+	SOURCES := [platform.Cursor_Source]string {.System = "system", .Drawn = "drawn", .Hidden = "hidden"}
+	c       := api.Cursor_Shown {name = (strings.clone(platform.cursor_css_name(shown.keyword), allocator) or_else "")}
 	info: platform.Cursor_Info
 	if shown.custom != 0 && platform.custom_cursor_valid(wnd.win, shown.custom) {
-		info = platform.custom_cursor_info(wnd.win, shown.custom, shown.scale)
+		info     = platform.custom_cursor_info(wnd.win, shown.custom, shown.scale)
 		c.custom = true
 	} else {
 		info = platform.cursor_info(wnd.win, shown.keyword)
@@ -66,7 +68,7 @@ control_surfaces :: proc(app: ^App) -> (window, panel: api.Surface) {
 }
 
 @(private = "file")
-surface_of :: proc(fixed: bool, size, buffers, source: [2]int) -> api.Surface { return {fixed = fixed, size = size, buffers = buffers, source = source} }
+surface_of :: proc(fixed: bool, size, buffers, source: [2]int) -> api.Surface { return { fixed = fixed, size = size, buffers = buffers, source = source } }
 
 // The HTML of the element `selector` finds ("": of the document). `code`: 0, or what is wrong, said in `why`.
 control_outer_html :: proc(t: ^Tab, selector: string) -> (html: string, code: int, why: string) {
@@ -93,18 +95,18 @@ control_element_box :: proc(app: ^App, t: ^Tab, selector: string) -> (box: [4]f3
 
 // The numbers of control_stats that are about one subject of this file.
 control_stats_window :: proc(app: ^App, st: ^api.Stats, allocator: Allocator = context.temp_allocator) {
-	wnd := active_window(app)
+	wnd      := active_window(app)
 	st.cursor = control_cursor(app, allocator)
 	st.surface, st.panel_surface = control_surfaces(app)
 	st.gpu_process_id, st.gpu_process_starts = webgl.gpu_process_id(), webgl.gpu_process_starts()
-	st.chrome_frames, st.full_frames = int(app.chrome_frames.frames), int(app.chrome_frames.frame_no)
+	st.chrome_frames, st.full_frames         = int(app.chrome_frames.frames), int(app.chrome_frames.frame_no)
 	st.fps, st.frames_presented = f64(app.hud.nums.fps), app.frame_log.presented
 	st.working_set_bytes, st.private_bytes = int(app.hud.nums.working_set), int(app.hud.nums.private_bytes)
 	loops := platform.pump_stats(wnd.win)
 	st.paint_frames, st.modal_loops = loops.paint_frames, loops.modal_loops
 	if wnd.ui != nil {
 		au, ar, an := ui.a11y_stats(wnd.ui)
-		ps := page_a11y_stats(wnd)
+		ps         := page_a11y_stats(wnd)
 		st.a11y = {
 			updates = au, refused = ar, last_nodes = an, nodes = ui.a11y_tree(wnd.ui).nodes.count, page_builds = ps.builds, page_patches = ps.patches, page_sends = ps.sends,
 			page_refused = ps.refused, page_nodes = ps.nodes, page_written = ps.written, page_frames = ps.frames, page_verify_failed = ps.verify_failed,
@@ -118,16 +120,16 @@ control_stats_window :: proc(app: ^App, st: ^api.Stats, allocator: Allocator = c
 
 // A node of what the active window tells a screen reader, flat: the chrome's, its page's and its frames' documents.
 A11y_Entry :: struct {
-	id:       u64,
-	tree:     platform.A11y_Tree_Id,   // the zero one: the chrome's
-	depth:    int,                     // 0: the chrome, 1: the page, 2: a frame of it
-	role:     platform.A11y_Role,
-	name:     string,
-	value:    string,
-	flags:    platform.A11y_Flags,
-	toggled:  platform.A11y_Toggled,
+	id:      u64,
+	tree:    platform.A11y_Tree_Id, // the zero one: the chrome's
+	depth:   int, // 0: the chrome, 1: the page, 2: a frame of it
+	role:    platform.A11y_Role,
+	name:    string,
+	value:   string,
+	flags:   platform.A11y_Flags,
+	toggled: platform.A11y_Toggled,
 	has_toggled: bool,
-	bounds:   [4]f64,
+	bounds:      [4]f64,
 }
 
 // From now on the active window makes its tree whether or not a screen reader reads it: it can be read at the next frame.
@@ -138,27 +140,31 @@ control_a11y_capture :: proc(app: ^App, on: bool) {
 
 // The tree as the last frame made it (control_a11y_capture first).
 control_a11y_tree :: proc(app: ^App, allocator: Allocator = context.temp_allocator) -> []A11y_Entry {
-	wnd := active_window(app)
+	wnd  := active_window(app)
 	list := collections.array_make(A11y_Entry, 0, allocator)
 	a11y_update_entries(ui.a11y_tree(wnd.ui), 0, &list, allocator)
 	pa := &window_own(app).a11y
 	if pa.top != nil { a11y_update_entries(&pa.top.full, 1, &list, allocator) }
+
 	for d in collections.to_slice(&pa.frames) { a11y_update_entries(&d.full, 2, &list, allocator) }
+
 	return collections.to_slice(&list)
 }
 
 @(private = "file")
 a11y_update_entries :: proc(u: ^platform.A11y_Update, depth: int, out: ^collections.Array(A11y_Entry), allocator: Allocator = context.temp_allocator) {
 	for n in collections.to_slice(&u.nodes) {
-		e := A11y_Entry{id = n.id, tree = u.tree, depth = depth, role = platform.A11y_Role(n.role), flags = n.flags, bounds = n.bounds}
+		e := A11y_Entry {id = n.id, tree = u.tree, depth = depth, role = platform.A11y_Role(n.role), flags = n.flags, bounds = n.bounds}
+
 		for p in collections.to_slice(&u.props)[n.props_off:][:n.props_len] {
-			text := p.len > 0 && int(p.a) + int(p.len) <= u.bytes.count ? string(collections.to_slice(&u.bytes)[p.a:][:p.len]) : ""
+			text := p.len > 0 && int(p.a) + int(p.len) <= u.bytes.count ?string(collections.to_slice(&u.bytes)[p.a:][:p.len]): ""
 			#partial switch p.kind {
 			case .Label: e.name = (strings.clone(text, allocator) or_else "")
 			case .Value: e.value = (strings.clone(text, allocator) or_else "")
 			case .Toggled: e.toggled, e.has_toggled = platform.A11y_Toggled(p.a), true
 			}
 		}
+
 		collections.append(out, e)
 	}
 }

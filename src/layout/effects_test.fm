@@ -12,7 +12,7 @@ fmt :: #import "std:format"
 // zones, culling), clip-path geometry and hit testing under it, and the refresh path of animated effects.
 
 @(private = "file")
-fx_load :: proc(src: string, vw: f32 = FIXTURE_VP_W, vh: f32 = FIXTURE_VP_H) -> ^Fixture { return fixture_load(src, vw, vh, {timeline = true}) }
+fx_load :: proc(src: string, vw: f32 = FIXTURE_VP_W, vh: f32 = FIXTURE_VP_H) -> ^Fixture { return fixture_load(src, vw, vh, { timeline = true }) }
 
 @(private = "file")
 el :: proc(f: ^Fixture, id: string) -> base.Handle { return dom.find_by_id(f.doc, id) }
@@ -24,12 +24,14 @@ bi_of :: proc(f: ^Fixture, id: string) -> i32 { return box_index(&f.l, el(f, id)
 group_of :: proc(f: ^Fixture, id: string) -> ^Group {
 	bi := bi_of(f, id)
 	if bi == NONE { return nil }
+
 	for &g in collections.to_slice(&f.l.groups) { if g.box == bi { return &g } }
+
 	return nil
 }
 
 @(private = "file")
-hit :: proc(f: ^Fixture, x, y: f32) -> base.Handle { return hit_test(&f.l, {x, y}, f.vp, 0).node }
+hit :: proc(f: ^Fixture, x, y: f32) -> base.Handle { return hit_test(&f.l, { x, y }, f.vp, 0).node }
 
 @(test)
 effect_groups_and_stacking :: proc(t: ^testing.T) {
@@ -66,17 +68,17 @@ effect_groups_and_stacking :: proc(t: ^testing.T) {
 
 @(test)
 filter_outsets_and_reach :: proc(t: ^testing.T) {
-	ops := []style.Filter_Op{{kind = .Blur, v = 4}}
-	testing.expect_value(t, filter_outset(ops, 1), [4]f32{12, 12, 12, 12})
-	testing.expect_value(t, filter_outset(ops, 2), [4]f32{24, 24, 24, 24})
+	ops := []style.Filter_Op {{kind = .Blur, v = 4}}
+	testing.expect_value(t, filter_outset(ops, 1), [4]f32 {12, 12, 12, 12})
+	testing.expect_value(t, filter_outset(ops, 2), [4]f32 {24, 24, 24, 24})
 	// drop-shadow(10px 5px 8px): 3 sigma = 1.5 x blur radius = 12, moved by the offset
-	sh := []style.Filter_Op{{kind = .Drop_Shadow, shadow = style.Shadow{x = 10, y = 5, blur = 8, color = {0, 0, 0, 1}}}}
-	testing.expect_value(t, filter_outset(sh, 1), [4]f32{2, 7, 22, 17})
+	sh := []style.Filter_Op {{kind = .Drop_Shadow, shadow = style.Shadow {x = 10, y = 5, blur = 8, color = {0, 0, 0, 1}}}}
+	testing.expect_value(t, filter_outset(sh, 1), [4]f32 {2, 7, 22, 17})
 	// a blur after the shadow spreads everything again; a transparent shadow spreads nothing
-	both := []style.Filter_Op{sh[0], {kind = .Blur, v = 2}}
-	testing.expect_value(t, filter_outset(both, 1), [4]f32{8, 13, 28, 23})
-	none := []style.Filter_Op{{kind = .Drop_Shadow, shadow = style.Shadow{x = 10, blur = 8}}, {kind = .Grayscale, v = 1}}
-	testing.expect_value(t, filter_outset(none, 1), [4]f32{0, 0, 0, 0})
+	both := []style.Filter_Op {sh[0], {kind = .Blur, v = 2}}
+	testing.expect_value(t, filter_outset(both, 1), [4]f32 {8, 13, 28, 23})
+	none := []style.Filter_Op {{kind = .Drop_Shadow, shadow = style.Shadow {x = 10, blur = 8}}, {kind = .Grayscale, v = 1}}
+	testing.expect_value(t, filter_outset(none, 1), [4]f32 {0, 0, 0, 0})
 
 	// reach: the group's own spread plus its ancestors'; culling keeps what a blur brings into view
 	f := fx_load(`<body style="margin:0">
@@ -87,13 +89,17 @@ filter_outsets_and_reach :: proc(t: ^testing.T) {
 	testing.expect(t, go != nil && gi != nil)
 	testing.expectf(t, go.reach == 15, "outer reach {}", go.reach)
 	testing.expectf(t, gi.reach == 15 + 6, "inner reach adds the outer one: {}", gi.reach)
-	v := view_make(&f.l, f.vp, 0)
+	v     := view_make(&f.l, f.vp, 0)
 	found := false
+
 	for idx in v.visible { if f.l.items.data[idx].node == el(f, "c") { found = true } }
+
 	testing.expect(t, found, "a box 10 px below the viewport, blurred by 15 px, is painted")
-	v2 := view_make(&f.l, {800, 560}, 0)
+	v2   := view_make(&f.l, {800, 560}, 0)
 	found = false
+
 	for idx in v2.visible { if f.l.items.data[idx].node == el(f, "c") { found = true } }
+
 	testing.expect(t, !found, "40 px below: culled")
 }
 
@@ -107,14 +113,17 @@ transformed_rows_in_scrolled_container :: proc(t: ^testing.T) {
 <div style="height:100000px;width:1px"></div></div></body>`)
 	defer fixture_unload(f)
 	collections.set(&f.l.scroll, el(f, "vp"), {0, 1000})
-	for pass in 0 ..< 2 {
-		v := view_make(&f.l, f.vp, 0)
+
+	for pass in 0..<2 {
+		v     := view_make(&f.l, f.vp, 0)
 		found := false
+
 		for idx in v.visible { if f.l.items.data[idx].node == el(f, "row") || dom.get(f.doc, f.l.items.data[idx].node).parent == el(f, "row") { found = true } }
+
 		testing.expectf(t, found, "pass {}: the row moved into view by its transform is painted", pass)
 		r, ok := box_of(&f.l, el(f, "row"), f.vp, 0)
 		testing.expectf(t, ok && near(r.bounds.min.y, 0), "pass {}: at the top of the viewport: {}", pass, "<Rect>")
-		fixture_run(f)   // (and the same after a layout pass)
+		fixture_run(f) // (and the same after a layout pass)
 	}
 }
 
@@ -143,16 +152,16 @@ clip_path_geometry :: proc(t: ^testing.T) {
 	ci := clip_path_shape(&f.l, bi_of(f, "ci"))
 	cb := &f.l.boxes.data[bi_of(f, "ci")]
 	testing.expectf(t, ci.kind == .Ellipse && ci.center == cb.abs + {30, 30} && ci.radius == {30, 30}, "closest side at 30px: {} {}", fmt.temp("[{}, {}]", ci.center[0], ci.center[1]), fmt.temp("[{}, {}]", ci.radius[0], ci.radius[1]))
-	cr := clip_path_shape(&f.l, bi_of(f, "cr"))
+	cr   := clip_path_shape(&f.l, bi_of(f, "cr"))
 	want := f32(50) * math.sqrt(f32(100 * 100 + 60 * 60)) / math.SQRT_TWO / 100
 	testing.expectf(t, near(cr.radius.x, want), "circle(50%): of sqrt(w^2 + h^2) / sqrt 2: {} want {}", cr.radius.x, want)
 
 	eb := &f.l.boxes.data[bi_of(f, "el")]
-	e := clip_path_shape(&f.l, bi_of(f, "el"))
+	e  := clip_path_shape(&f.l, bi_of(f, "el"))
 	// content box 100 x 60 at (10, 10) of the border box
 	testing.expectf(t, e.center == eb.abs + {110, 10} && e.radius == {25, 24}, "ellipse in the content box: {} {}", fmt.temp("[{}, {}]", e.center[0], e.center[1]), fmt.temp("[{}, {}]", e.radius[0], e.radius[1]))
 
-	p := clip_path_shape(&f.l, bi_of(f, "po"))
+	p  := clip_path_shape(&f.l, bi_of(f, "po"))
 	pb := &f.l.boxes.data[bi_of(f, "po")]
 	testing.expect(t, p.kind == .Polygon && len(p.points) == 3 && p.evenodd)
 	testing.expect(t, p.points[2] == pb.abs + {50, 50}, "polygon percentages of the reference box")

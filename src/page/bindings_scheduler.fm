@@ -19,26 +19,27 @@
 Sched_Priority :: enum u8 { User_Blocking = 0, User_Visible = 1, Background = 2 }
 
 Sched_Task :: struct {
-	id:        u64,
-	page:      ^Page,
-	instance:  u32,
-	callback:  u32,    // function-table index of wj_cb_scheduler
-	user:      u32,    // the C record slot
-	priority:  Sched_Priority,
-	delay_h:   base.Handle,   // host timer while the task waits for its delay (NIL when queued)
-	queued:    bool,          // in a priority queue (ready to run)
+	id:       u64,
+	page:     ^Page,
+	instance: u32,
+	callback: u32, // function-table index of wj_cb_scheduler
+	user:     u32, // the C record slot
+	priority: Sched_Priority,
+	delay_h:  base.Handle, // host timer while the task waits for its delay (NIL when queued)
+	queued:   bool, // in a priority queue (ready to run)
 }
 
 Scheduler :: struct {
-	tasks:    collections.Array(^Sched_Task),       // every live task (queued or waiting on a delay)
-	queues:   [3]collections.Array(u64),            // task ids by priority, FIFO
-	next_id:  u64,
+	tasks:        collections.Array(^Sched_Task), // every live task (queued or waiting on a delay)
+	queues:       [3]collections.Array(u64), // task ids by priority, FIFO
+	next_id:      u64,
 	drain_posted: bool,
 }
 
 scheduler_init :: proc(s: ^Scheduler) {
 	s.tasks = collections.array_make(^Sched_Task, 0, context.allocator)
-	for i in 0 ..< 3 { s.queues[i] = collections.array_make(u64, 0, context.allocator) }
+
+	for i in 0..<3 { s.queues[i] = collections.array_make(u64, 0, context.allocator) }
 }
 
 scheduler_destroy :: proc(p: ^Page, s: ^Scheduler) {
@@ -46,8 +47,10 @@ scheduler_destroy :: proc(p: ^Page, s: ^Scheduler) {
 		if t.delay_h != base.NIL_HANDLE && !p.closed { host.clear_timer(p.loop, t.delay_h) }
 		memory.free_ptr(t, context.allocator)
 	}
+
 	collections.array_destroy(&s.tasks)
-	for i in 0 ..< 3 { collections.array_destroy(&s.queues[i]) }
+
+	for i in 0..<3 { collections.array_destroy(&s.queues[i]) }
 }
 
 @(private)
@@ -63,6 +66,7 @@ sched_of :: proc(p: ^Page) -> ^Scheduler {
 @(private)
 sched_find :: proc(s: ^Scheduler, id: u64) -> (int, ^Sched_Task) {
 	for t, i in collections.array_to_slice(&s.tasks) { if t.id == id { return i, t } }
+
 	return -1, nil
 }
 
@@ -73,14 +77,14 @@ Scheduler_post :: proc(c: ^Call, callback: u32, user: i32, priority: Api_TaskPri
 	s := sched_of(p)
 	if s == nil { return 0 }
 	s.next_id += 1
-	t := (memory.new(Sched_Task, context.allocator) or_else nil)
-	t.id = s.next_id
-	t.page = p
+	t         := (memory.new(Sched_Task, context.allocator) or_else nil)
+	t.id       = s.next_id
+	t.page     = p
 	t.instance = c.owner
 	t.callback = callback
-	t.user = u32(user)
+	t.user     = u32(user)
 	t.priority = sched_priority(priority)
-	t.delay_h = base.NIL_HANDLE
+	t.delay_h  = base.NIL_HANDLE
 	collections.array_append(&s.tasks, t)
 	if delay_ms > 0 {
 		t.delay_h = host.set_timer(p.loop, min(delay_ms, 1e12), 0, sched_delay_fired, t, p.scope)
@@ -94,8 +98,8 @@ Scheduler_post :: proc(c: ^Call, callback: u32, user: i32, priority: Api_TaskPri
 sched_priority :: proc(api: Api_TaskPriority) -> Sched_Priority {
 	switch api {
 	case .User_Blocking: return .User_Blocking
-	case .User_Visible:  return .User_Visible
-	case .Background:    return .Background
+	case .User_Visible: return .User_Visible
+	case .Background: return .Background
 	}
 	return .User_Visible
 }
@@ -103,7 +107,7 @@ sched_priority :: proc(api: Api_TaskPriority) -> Sched_Priority {
 // The delay elapsed: the task joins its priority queue now.
 @(private)
 sched_delay_fired :: proc(data: rawptr) {
-	t := (^Sched_Task)(data)
+	t        := (^Sched_Task)(data)
 	t.delay_h = base.NIL_HANDLE
 	// find the page via the task's owning scheduler: the task carries no page pointer, so search is avoided by
 	// stashing the page on the Web_State. The timer's scope ties its lifetime to the page, so the page is alive.
@@ -132,19 +136,20 @@ sched_arm_drain :: proc(p: ^Page, s: ^Scheduler) {
 	if s.drain_posted || p.closed { return }
 	s.drain_posted = true
 	post_page_task(p, proc(pg: ^Page, _: rawptr) {
-		if pg == nil || pg.closed || pg.web == nil || pg.web.scheduler == nil { return }
-		ss := pg.web.scheduler
-		ss.drain_posted = false
-		sched_drain_one(pg, ss)
-	}, nil)
+			if pg == nil || pg.closed || pg.web == nil || pg.web.scheduler == nil { return }
+			ss := pg.web.scheduler
+			ss.drain_posted = false
+			sched_drain_one(pg, ss)
+		}, nil)
 }
 
 // Run the single highest-priority task at the front of a queue, then re-arm if any remain. One task per loop turn so
 // a priority change or abort between tasks is honoured and other work interleaves.
 @(private)
 sched_drain_one :: proc(p: ^Page, s: ^Scheduler) {
-	for prio in 0 ..< 3 {
+	for prio in 0..<3 {
 		q := &s.queues[prio]
+
 		for q.count > 0 {
 			id := q.data[0]
 			collections.ordered_remove(q, 0)
@@ -154,8 +159,8 @@ sched_drain_one :: proc(p: ^Page, s: ^Scheduler) {
 			collections.ordered_remove(&s.tasks, i)
 			inst := instance_by_index(p, t.instance)
 			if inst != nil {
-				loaf_set_invoker(p, .User_Callback, "scheduler.postTask")   // Long Animation Frames
-				argv := [1]u32{t.user}
+				loaf_set_invoker(p, .User_Callback, "scheduler.postTask") // Long Animation Frames
+				argv := [1]u32 {t.user}
 				call_guest(p, inst, t.callback, argv[:])
 			}
 			memory.free_ptr(t, context.allocator)
@@ -189,7 +194,9 @@ Scheduler_setPriority :: proc(c: ^Call, id: u64, priority: Api_TaskPriority) -> 
 	if np == t.priority { return .None }
 	if t.queued {
 		old := &s.queues[int(t.priority)]
+
 		for q, k in collections.array_to_slice(old) { if q == id { collections.ordered_remove(old, k); break } }
+
 		collections.array_append(&s.queues[int(np)], id)
 	}
 	t.priority = np

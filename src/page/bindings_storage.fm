@@ -5,7 +5,7 @@
 // the API's codes (WEB_ERR_*).
 
 @(private)
-storage_kind :: #force_inline proc "contextless" (a: Api_StorageArea) -> Storage_Kind { return a == .Session ? .Session : .Local }
+storage_kind :: #force_inline proc "contextless" (a: Api_StorageArea) -> Storage_Kind { return a == .Session ? .Session: .Local }
 
 Storage_length :: proc(c: ^Call, area: Api_StorageArea) -> (i32, Api_Error) {
 	n, err := storage_length(c.page, storage_kind(area))

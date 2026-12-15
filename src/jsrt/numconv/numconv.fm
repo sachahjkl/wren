@@ -25,7 +25,7 @@ f64_to_shortest :: proc(buf: []u8, d: f64) -> int {
 // Number.prototype.toString(radix): free format, auto exponent in base 10, exponent disabled for other
 // bases (matching js_number_toString). radix must be 2..36.
 f64_to_radix :: proc(buf: []u8, d: f64, radix: int) -> int {
-	exp_mode: Exp_Mode = radix == 10 ? .Auto : .Disabled
+	exp_mode: Exp_Mode = radix == 10 ? .Auto: .Disabled
 	return dtoa(raw_data(buf), d, radix, 0, .Free, exp_mode)
 }
 
@@ -59,8 +59,9 @@ f64_to_precision :: proc(buf: []u8, d: f64, p: int) -> int {
 // Space_Separator category and the line / paragraph separators.
 @(private)
 skip_spaces :: proc(s: string) -> int {
-	b := transmute([]u8)s
+	b := transmute([]u8) s
 	i := 0
+
 	for i < len(b) {
 		c := b[i]
 		if c < 0x80 {
@@ -76,6 +77,7 @@ skip_spaces :: proc(s: string) -> int {
 		}
 		i += w
 	}
+
 	return i
 }
 
@@ -114,7 +116,7 @@ decode_rune :: proc(b: []u8) -> (r: rune, size: int) {
 @(private = "file")
 is_unicode_space :: proc(r: rune) -> bool {
 	switch r {
-	case 0x09 ..= 0x0D, 0x20, 0xA0, 0x1680, 0x2000 ..= 0x200A, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000, 0xFEFF:
+	case 0x09..=0x0D, 0x20, 0xA0, 0x1680, 0x2000..=0x200A, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000, 0xFEFF:
 		return true
 	}
 	return false
@@ -125,7 +127,7 @@ is_unicode_space :: proc(r: rune) -> bool {
 // 0x / 0o / 0b prefixes, like QuickJS (ATOD_ACCEPT_BIN_OCT).
 parse_number :: proc(str: string) -> f64 {
 	start := skip_spaces(str)
-	s := str[start:]
+	s     := str[start:]
 	if len(s) == 0 {
 		return 0
 	}
@@ -144,8 +146,8 @@ parse_number :: proc(str: string) -> f64 {
 // parseFloat(str): skip leading whitespace, parse the longest decimal prefix (float grammar, base 10,
 // no 0x prefix), ignore trailing junk. Returns NaN when nothing parses.
 parse_float :: proc(str: string) -> f64 {
-	start := skip_spaces(str)
-	s := str[start:]
+	start    := skip_spaces(str)
+	s        := str[start:]
 	v, _, ok := atod(s, 10, {})
 	if !ok {
 		return nan()
@@ -161,7 +163,7 @@ parse_int :: proc(str: string, radix: int = 0) -> f64 {
 		return nan()
 	}
 	start := skip_spaces(str)
-	s := str[start:]
+	s     := str[start:]
 	// ATOD_INT_ONLY | ATOD_ACCEPT_PREFIX_AFTER_SIGN: the 0x prefix is accepted even after a sign.
 	// Our atod already handles the prefix after the sign, so Int_Only is all we need.
 	v, _, ok := atod(s, radix, {.Int_Only})
@@ -173,7 +175,7 @@ parse_int :: proc(str: string, radix: int = 0) -> f64 {
 
 @(private = "file")
 nan :: #force_inline proc() -> f64 {
-	return transmute(f64)u64(0x7ff8_0000_0000_0000)
+	return transmute(f64) u64(0x7ff8_0000_0000_0000)
 }
 
 // --- small integer fast paths (ToString on an integer-tagged Number) ---

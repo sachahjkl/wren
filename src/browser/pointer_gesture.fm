@@ -23,27 +23,27 @@ time :: #import "std:temporal"
 
 Pointer_Owner :: enum u8 {
 	Idle,
-	Spent,            // nothing more comes of this press (cancelled, or on a scroll bar's track): its release is nobody's
-	Page_Press,       // the document had the press and took it for nothing but a click; its form control may follow the pointer (`field`)
-	Press_Pending,    // a press that selects, waiting for its turn (a chrome frame opened it) or for a layout as new as the document (`sel`)
-	Selecting,        // text follows the pointer (selection_shell.odin, `sel`)
-	Drag_Candidate,   // a press that may become a drag (dnd_shell.odin, `candidate`)
-	Page_Drag,        // a drag from the page, in the window or the system's (dnd_shell.odin, `drag`)
-	Thumb,            // a scroll bar's thumb (smooth_scroll.odin, `thumb`)
-	Arrow,            // a classic bar's arrow, repeating (smooth_scroll.odin, `arrow`)
-	Autoscroll,       // a middle-click autoscroll session (page_autoscroll.odin, `autoscroll`)
-	Frame,            // a press in a frame's document (frames_shell.odin, `frame`)
+	Spent, // nothing more comes of this press (cancelled, or on a scroll bar's track): its release is nobody's
+	Page_Press, // the document had the press and took it for nothing but a click; its form control may follow the pointer (`field`)
+	Press_Pending, // a press that selects, waiting for its turn (a chrome frame opened it) or for a layout as new as the document (`sel`)
+	Selecting, // text follows the pointer (selection_shell.odin, `sel`)
+	Drag_Candidate, // a press that may become a drag (dnd_shell.odin, `candidate`)
+	Page_Drag, // a drag from the page, in the window or the system's (dnd_shell.odin, `drag`)
+	Thumb, // a scroll bar's thumb (smooth_scroll.odin, `thumb`)
+	Arrow, // a classic bar's arrow, repeating (smooth_scroll.odin, `arrow`)
+	Autoscroll, // a middle-click autoscroll session (page_autoscroll.odin, `autoscroll`)
+	Frame, // a press in a frame's document (frames_shell.odin, `frame`)
 }
 
 // Window_Own.gesture.
 Pointer_Gesture :: struct {
-	owner:      Pointer_Owner,
-	tab:        ^Tab,                    // whose gesture it is
-	top:        ^page.Page,              // the document that tab showed
-	doc:        ^page.Page,              // the document the press went to: `top`, or a frame's, watched while the gesture lasts (nil: nothing of the gesture is in a document)
-	watch:      base.Cleanup_Id,
-	button:     platform.Mouse_Button,
-	target:     base.Handle,             // what a left press hit: a click is at this element or above
+	owner:  Pointer_Owner,
+	tab:    ^Tab, // whose gesture it is
+	top:    ^page.Page, // the document that tab showed
+	doc:    ^page.Page, // the document the press went to: `top`, or a frame's, watched while the gesture lasts (nil: nothing of the gesture is in a document)
+	watch:  base.Cleanup_Id,
+	button: platform.Mouse_Button,
+	target: base.Handle, // what a left press hit: a click is at this element or above
 	// the owners'
 	sel:        Selection_Gesture,
 	field:      Field_Press,
@@ -54,16 +54,16 @@ Pointer_Gesture :: struct {
 	autoscroll: Page_Autoscroll,
 	frame:      ^page.Page,
 	// the window's, gesture or not
-	held:       platform.Mouse_Buttons,  // buttons whose press went to the page, in a chrome frame or a full one (their moves and release follow)
-	clicks:     Click_Series,
-	last_tick:  time.Monotonic_Instant,               // the last frame that could scroll a drag (selection_shell.odin)
+	held:      platform.Mouse_Buttons, // buttons whose press went to the page, in a chrome frame or a full one (their moves and release follow)
+	clicks:    Click_Series,
+	last_tick: time.Monotonic_Instant, // the last frame that could scroll a drag (selection_shell.odin)
 }
 
 // A left press that ended (gesture_release): what the page does with its release.
 Ended_Press :: struct {
 	target:  base.Handle,
 	field:   Field_Press,
-	dragged: bool,         // it selected text by dragging: its release is not a click
+	dragged: bool, // it selected text by dragging: its release is not a click
 }
 
 // Presses of the left button on the document, close in time and place. Text takes them three at a time (CLICKS_IN_TEXT).
@@ -84,13 +84,13 @@ gesture_of :: proc(app: ^App) -> ^Pointer_Gesture { return &window_own(app).gest
 gesture_free :: proc(g: ^Pointer_Gesture) -> bool { return g.owner == .Idle || g.owner == .Spent }
 
 // When the user pressed: the event's time, not its turn's: on a busy page two quick clicks wait, and came together or far apart.
-press_time :: proc(ev: platform.Event) -> time.Monotonic_Instant { return ev.stamp != {} ? ev.stamp : time.monotonic_now() }
+press_time :: proc(ev: platform.Event) -> time.Monotonic_Instant { return ev.stamp != {}?ev.stamp: time.monotonic_now() }
 
 // Which press of a series `ev` would be.
 click_next :: proc(app: ^App, c: Click_Series, ev: platform.Event) -> int {
 	scale := page_scale(app)
-	near := abs(ev.pos.x - c.pos.x) < CLICK_SLOP_PX * scale && abs(ev.pos.y - c.pos.y) < CLICK_SLOP_PX * scale
-	return near && time.duration_milliseconds(time.monotonic_diff(c.last, press_time(ev))) <= double_click_ms(app) ? c.count + 1 : 1
+	near  := abs(ev.pos.x - c.pos.x) < CLICK_SLOP_PX * scale && abs(ev.pos.y - c.pos.y) < CLICK_SLOP_PX * scale
+	return near && time.duration_milliseconds(time.monotonic_diff(c.last, press_time(ev))) <= double_click_ms(app) ?c.count + 1: 1
 }
 
 // Which click it is for text: the first, the second (a word) or the third (a paragraph).
@@ -120,13 +120,13 @@ gesture_take :: proc(app: ^App, t: ^Tab, owner: Pointer_Owner, button: platform.
 // a triple click lands on the word the second one selected, which is also how a drag of the selection begins. What a chrome frame showed
 // of the gesture stays until its turn is over (selection_shell_frame).
 gesture_press :: proc(app: ^App, t: ^Tab, doc: ^page.Page, owner: Pointer_Owner, ev: platform.Event) {
-	g := gesture_of(app)
+	g     := gesture_of(app)
 	shown := g.sel.preview
 	gesture_take(app, t, owner, ev.button)
 	g.sel.preview = shown
-	g.doc = doc
-	g.watch = base.on_close(doc.scope, gesture_doc_closed, window_own(app))
-	if ev.button == .Left { g.clicks = {click_next(app, g.clicks, ev), press_time(ev), ev.pos} }
+	g.doc         = doc
+	g.watch       = base.on_close(doc.scope, gesture_doc_closed, window_own(app))
+	if ev.button == .Left { g.clicks = { click_next(app, g.clicks, ev), press_time(ev), ev.pos } }
 }
 
 // The gesture is over, its button up.
@@ -143,7 +143,7 @@ gesture_spend :: proc(g: ^Pointer_Gesture) {
 gesture_cancel :: proc(app: ^App) {
 	g := gesture_of(app)
 	owner, doc := g.owner, g.doc
-	latched := owner == .Autoscroll && !(g.autoscroll.auto.phase == .Holding)
+	latched    := owner == .Autoscroll && !(g.autoscroll.auto.phase == .Holding)
 	gesture_spend(g)
 	if latched { gesture_end(g) }
 	#partial switch owner {
@@ -157,7 +157,7 @@ gesture_cancel :: proc(app: ^App) {
 @(private = "file")
 gesture_doc_closed :: proc(data: rawptr) {
 	own := (^Window_Own)(data)
-	g := &own.gesture
+	g   := &own.gesture
 	if g.owner == .Page_Drag { dnd_image_forget(own) }
 	g.doc = nil
 	gesture_spend(g)
@@ -188,7 +188,7 @@ gesture_note :: proc(app: ^App, ev: platform.Event, inside: bool) {
 	g := gesture_of(app)
 	#partial switch ev.kind {
 	case .Mouse_Press:
-		if inside { g.held += {ev.button} } else { g.held -= {ev.button} }
+		if inside { g.held += { ev.button } } else { g.held -= { ev.button } }
 	case .Mouse_Release:
 		g.held -= {ev.button}
 		if ev.lost && ev.button == g.button && !gesture_free(g) { gesture_cancel(app) }
@@ -200,7 +200,7 @@ gesture_note :: proc(app: ^App, ev: platform.Event, inside: bool) {
 		return
 	}
 	if press_waits_turn(g) {
-		if ev.kind == .Mouse_Press && ev.button == g.button { g.owner = .Idle }   // here it is: it decides, what was shown of it stays until then
+		if ev.kind == .Mouse_Press && ev.button == g.button { g.owner = .Idle } // here it is: it decides, what was shown of it stays until then
 		return
 	}
 	if g.owner == .Idle || g.owner == .Autoscroll || (g.owner == .Press_Pending && g.sel.released && ev.kind == .Mouse_Move) { return }

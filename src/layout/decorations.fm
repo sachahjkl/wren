@@ -10,12 +10,16 @@
 // The decorating boxes of `it`, the outermost first.
 item_deco_boxes :: proc(l: ^Layout, it: ^Display_Item, allocator: Allocator = context.temp_allocator) -> []i32 {
 	n := 0
+
 	for b := it.deco_box; b != NONE; b = l.boxes.data[b].deco_up { n += 1 }
+
 	out := (memory.make_slice(i32, int(n), allocator) or_else nil)
+
 	for b := it.deco_box; b != NONE; b = l.boxes.data[b].deco_up {
-		n -= 1
+		n     -= 1
 		out[n] = b
 	}
+
 	return out
 }
 
@@ -23,17 +27,20 @@ item_deco_boxes :: proc(l: ^Layout, it: ^Display_Item, allocator: Allocator = co
 item_deco_key :: proc(l: ^Layout, it: ^Display_Item) -> (h: u64) {
 	h = 0xcbf29ce484222325
 	mix :: #force_inline proc(h: ^u64, v: u64) { h^ = (h^ ~ v) * 0x100000001b3 }
+
 	for b := it.deco_box; b != NONE; b = l.boxes.data[b].deco_up {
 		cs := l.boxes.data[b].cs
 		if cs == nil { continue }
 		c := cs.text_decoration_color
-		mix(&h, u64(transmute(u32)c.r) | u64(transmute(u32)c.g) << 32)
-		mix(&h, u64(transmute(u32)c.b) | u64(transmute(u32)c.a) << 32)
-		mix(&h, u64(transmute(u8)cs.text_decoration) | u64(cs.text_decoration_style) << 8 | u64(cs.text_decoration_thickness.kind) << 16 | u64(cs.text_underline_offset.kind) << 24 |
-			u64(transmute(u32)cs.text_decoration_thickness.v) << 32)
-		mix(&h, u64(transmute(u32)cs.text_underline_offset.v) | u64(cs.text_underline_position.place) << 32 | u64(cs.text_underline_position.side) << 40)
-		for side in cs.text_decoration_inset { mix(&h, u64(side.kind) | u64(transmute(u32)side.v) << 32) }
+		mix(&h, u64(transmute(u32) c.r) | u64(transmute(u32) c.g) << 32)
+		mix(&h, u64(transmute(u32) c.b) | u64(transmute(u32) c.a) << 32)
+		mix(&h, u64(transmute(u8) cs.text_decoration) | u64(cs.text_decoration_style) << 8 | u64(cs.text_decoration_thickness.kind) << 16 | u64(cs.text_underline_offset.kind) << 24 |
+			u64(transmute(u32) cs.text_decoration_thickness.v) << 32)
+		mix(&h, u64(transmute(u32) cs.text_underline_offset.v) | u64(cs.text_underline_position.place) << 32 | u64(cs.text_underline_position.side) << 40)
+
+		for side in cs.text_decoration_inset { mix(&h, u64(side.kind) | u64(transmute(u32) side.v) << 32) }
 	}
+
 	return
 }
 
@@ -44,13 +51,16 @@ item_line :: proc(l: ^Layout, it: ^Display_Item) -> (line: i32, frag: i32, ok: b
 	if b := &l.boxes.data[root]; .Ifc not_in b.flags { root = b.ifc_root }
 	if root < 0 || .Ifc not_in l.boxes.data[root].flags { return }
 	r := &l.boxes.data[root]
-	for li in r.lines[0] ..< r.lines[1] {
+
+	for li in r.lines[0]..<r.lines[1] {
 		ln := &l.lines.data[li]
-		for fi in ln.frags[0] ..< ln.frags[1] {
+
+		for fi in ln.frags[0]..<ln.frags[1] {
 			f := &l.frags.data[fi]
 			if f.kind == .Text && f.item == it.item && raw_data(f.text) == raw_data(it.text) { return li, fi, true }
 		}
 	}
+
 	return
 }
 
@@ -59,35 +69,38 @@ item_line :: proc(l: ^Layout, it: ^Display_Item) -> (line: i32, frag: i32, ok: b
 deco_baseline :: proc(l: ^Layout, it: ^Display_Item, box: i32) -> f32 {
 	if it.box == box { return it.baseline }
 	moved := false
+
 	for b := it.box; b != NONE && b != box && l.boxes.data[b].kind == .Inline; b = l.boxes.data[b].parent {
 		if l.boxes.data[b].cs.vertical_align.kind != .Baseline { moved = true; break }
 	}
+
 	if !moved { return it.baseline }
 	li, _, ok := item_line(l, it)
 	if !ok { return it.baseline }
-	ln := &l.lines.data[li]
+	ln       := &l.lines.data[li]
 	vertical := .Vertical in it.flags
 	if l.boxes.data[box].kind == .Inline {
-		for fi in ln.frags[0] ..< ln.frags[1] {
-			if f := &l.frags.data[fi]; f.kind == .Box && f.box == box { return (vertical ? l.boxes.data[box].abs.x : l.boxes.data[box].abs.y) + f.baseline }
+		for fi in ln.frags[0]..<ln.frags[1] {
+			if f := &l.frags.data[fi]; f.kind == .Box && f.box == box { return (vertical ?l.boxes.data[box].abs.x: l.boxes.data[box].abs.y) + f.baseline }
 		}
+
 		return it.baseline
 	}
 	if vertical { return it.baseline }
 	root := l.boxes.data[it.box].ifc_root
-	return root >= 0 ? l.boxes.data[root].abs.y + ln.y + ln.baseline : it.baseline
+	return root >= 0 ?l.boxes.data[root].abs.y + ln.y + ln.baseline: it.baseline
 }
 
 // The font that places the lines of `box` over `it`: its own, or for a block the one of the line's root inline box.
 deco_font :: proc(l: ^Layout, it: ^Display_Item, box: i32) -> ^Font_Info {
-	b := &l.boxes.data[box]
+	b  := &l.boxes.data[box]
 	fi := b.fi
 	if b.kind != .Inline {
 		root := it.box
 		if .Ifc not_in l.boxes.data[root].flags { root = l.boxes.data[root].ifc_root }
 		if root >= 0 { fi = l.boxes.data[root].fi }
 	}
-	return fi >= 0 && int(fi) < l.fonts.count ? &l.fonts.data[fi] : item_font(l, it)
+	return fi >= 0 && int(fi) < l.fonts.count ? & l.fonts.data[fi]: item_font(l, it)
 }
 
 // Whether a fragment of `box`'s text comes before or after this item's, and how long all of them are: where `text-decoration-inset` applies.
@@ -99,20 +112,25 @@ deco_fragments :: proc(l: ^Layout, it: ^Display_Item, box: i32) -> (first, last:
 	r := &l.boxes.data[root]
 	inside :: proc(l: ^Layout, f: ^Frag, box, root: i32) -> bool {
 		if box == root || l.boxes.data[box].kind != .Inline { return true }
+
 		for b := f.box; b != NONE && b != root; b = l.boxes.data[b].parent { if b == box { return true } }
+
 		return false
 	}
 	first_frag, last_frag: i32 = NONE, NONE
-	for i in r.lines[0] ..< r.lines[1] {
+
+	for i in r.lines[0]..<r.lines[1] {
 		ln := &l.lines.data[i]
-		for fi in ln.frags[0] ..< ln.frags[1] {
+
+		for fi in ln.frags[0]..<ln.frags[1] {
 			f := &l.frags.data[fi]
 			if f.kind != .Text || !inside(l, f, box, root) { continue }
 			if first_frag == NONE { first_frag = fi }
 			last_frag = fi
-			length += .Vertical in f.flags ? f.h : f.w
+			length   += .Vertical in f.flags ?f.h: f.w
 		}
 	}
+
 	_ = li
 	return frag == first_frag, frag == last_frag, length
 }

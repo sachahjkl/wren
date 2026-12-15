@@ -26,7 +26,7 @@ DEMO_EMAIL :: "ada@example.org"
 // What the Vault's demo lists, in the order of their names (as the helper sorts a search). Two logins match an
 // example.org page; the card and the identity show in a search and in the fill menu of a card or address field.
 @(rodata)
-DEMO_VAULT_ITEMS := [5]vault.Demo_Item{
+DEMO_VAULT_ITEMS := [5]vault.Demo_Item {
 	{name = "Debit card", username = "Visa *4242", kind = .Card},
 	{name = "Example Forum", username = "ada.example", uri = "https://forum.example.org/", kind = .Login},
 	{name = "example.com", username = "ada", uri = "https://example.com/login", kind = .Login},
@@ -75,15 +75,15 @@ demo_vault_pin_set :: proc(user: rawptr) {
 @(private = "file")
 demo_licence_registered :: proc(user: rawptr) {
 	app := (^App)(user)
-	l := &app.licence
+	l   := &app.licence
 	if l.store == nil || l.busy { return }
-	a := os.heap_allocator()   // memcheck: what prefs_page.Licence frees its status with (licence_end, a task's answer)
+	a := os.heap_allocator() // memcheck: what prefs_page.Licence frees its status with (licence_end, a task's answer)
 	licence.status_destroy(&l.status, a)
 	l.status = {stored = true, registered = true, covered = true, licence = {
-		product = (strings.clone(license.WREN.name, a) or_else ""), edition = (strings.clone("supporter", a) or_else ""),
-		name = (strings.clone("Ada Example", a) or_else ""), email = (strings.clone(DEMO_EMAIL, a) or_else ""),
-		date = (strings.clone("2026-10-22", a) or_else ""), order = (strings.clone("DEMO-0001", a) or_else ""),
-	}}
+			product = (strings.clone(license.WREN.name, a) or_else ""), edition = (strings.clone("supporter", a) or_else ""),
+			name = (strings.clone("Ada Example", a) or_else ""), email = (strings.clone(DEMO_EMAIL, a) or_else ""),
+			date = (strings.clone("2026-10-22", a) or_else ""), order = (strings.clone("DEMO-0001", a) or_else ""),
+		}}
 	l.read = true
 	tab_open(app, SETTINGS_LICENCE_URL, origin = .User)
 	request_frames(app, 2)

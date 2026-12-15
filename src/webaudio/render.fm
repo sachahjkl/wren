@@ -18,19 +18,19 @@ RENDER_WAIT :: 2 * time.Millisecond
 RENDER_STACK_BYTES :: 256 * 1024
 
 Render_Thread :: struct {
-	th:       ^host.Thread,
-	quit:     bool,            // atomic
-	muted:    bool,            // atomic: the tab is muted
-	latency:  int,             // frames kept queued
-	written:  i64,             // frames given to the output
-	queued:   i64,             // atomic: frames in the output's queue at the last look
-	audible:  bool,            // atomic: the last block the output got was not silent
-	open:     proc(rate: int) -> ^media.Audio_Output,   // nil: the platform's output (a test gives its own)
+	th:      ^host.Thread,
+	quit:    bool, // atomic
+	muted:   bool, // atomic: the tab is muted
+	latency: int, // frames kept queued
+	written: i64, // frames given to the output
+	queued:  i64, // atomic: frames in the output's queue at the last look
+	audible: bool, // atomic: the last block the output got was not silent
+	open:    proc(rate: int) -> ^media.Audio_Output, // nil: the platform's output (a test gives its own)
 	// offline
-	total:    int,             // frames to render
+	total:    int, // frames to render
 	result:   ^Pcm,
 	wake:     sync.Cond,
-	suspends: collections.Array(i64),    // frames where the rendering waits for the page (sorted)
+	suspends: collections.Array(i64), // frames where the rendering waits for the page (sorted)
 	waiting:  bool,
 }
 
@@ -53,7 +53,7 @@ graph_resume :: proc(g: ^Graph, latency_frames: int) {
 thread_stop :: proc(g: ^Graph) {
 	_ctx_0 := context; _ctx_0.allocator = alloc(); context = _ctx_0
 	graph_lock(g)
-	th := g.thread.th
+	th         := g.thread.th
 	g.thread.th = nil
 	intrinsics.atomic_store(&g.thread.quit, true)
 	sync.cond_broadcast(&g.thread.wake)
@@ -109,7 +109,8 @@ interleave :: proc(g: ^Graph, stereo: ^Bus, out: []f32) {
 	bus_clear(stereo, OUTPUT_CHANNELS)
 	bus_sum(stereo, &g.output, .Speakers)
 	l, r := bus_ch(stereo, 0), bus_ch(stereo, 1)
-	for i in 0 ..< RENDER_QUANTUM {
+
+	for i in 0..<RENDER_QUANTUM {
 		out[i * 2], out[i * 2 + 1] = l[i], r[i]
 	}
 }
@@ -117,10 +118,10 @@ interleave :: proc(g: ^Graph, stereo: ^Bus, out: []f32) {
 @(private = "file")
 online_main :: proc(data: rawptr) {
 	_ctx_0 := context; _ctx_0.allocator = alloc(); context = _ctx_0
-	g := (^Graph)(data)
-	t := &g.thread
-	open := t.open != nil ? t.open : media.backend_audio_output
-	out := open(int(g.rate))
+	g    := (^Graph)(data)
+	t    := &g.thread
+	open := t.open != nil ?t.open: media.backend_audio_output
+	out  := open(int(g.rate))
 	if out == nil { return }
 	defer out.destroy(out)
 	stereo: Bus
@@ -128,6 +129,7 @@ online_main :: proc(data: rawptr) {
 	block: [RENDER_QUANTUM * OUTPUT_CHANNELS]f32
 	started, was_muted := false, false
 	out.set_gain(out, 1)
+
 	for !intrinsics.atomic_load(&t.quit) {
 		// the device went away (unplugged, its format changed): another stream, the default device or silence
 		if out.failed(out) {
@@ -136,11 +138,11 @@ online_main :: proc(data: rawptr) {
 			out = open(int(g.rate))
 			if out == nil { return }
 			started = false
-			out.set_gain(out, was_muted ? 0 : 1)
+			out.set_gain(out, was_muted ?0: 1)
 		}
 		muted := intrinsics.atomic_load(&t.muted)
 		if muted != was_muted {
-			out.set_gain(out, muted ? 0 : 1)
+			out.set_gain(out, muted ?0: 1)
 			was_muted = muted
 		}
 		queued := out.queued(out)
@@ -156,13 +158,15 @@ online_main :: proc(data: rawptr) {
 		intrinsics.atomic_store(&t.audible, !g.output.silent)
 		sync.mutex_unlock(&g.mu)
 		rest := block[:]
+
 		for len(rest) > 0 && !intrinsics.atomic_load(&t.quit) {
 			n := out.write(out, rest)
 			if n <= 0 { threads.sleep(RENDER_WAIT); continue }
-			rest = rest[n * OUTPUT_CHANNELS:]
+			rest       = rest[n * OUTPUT_CHANNELS:]
 			t.written += i64(n)
 		}
 	}
+
 	intrinsics.atomic_store(&t.audible, false)
 	if started { out.stop(out) }
 }
@@ -173,9 +177,9 @@ offline_start :: proc(g: ^Graph, frames: int) -> bool {
 	_ctx_0 := context; _ctx_0.allocator = alloc(); context = _ctx_0
 	graph_guard(g)
 	if g.thread.th != nil { return false }
-	g.thread.total = frames
+	g.thread.total  = frames
 	g.thread.result = pcm_new(g.channels, frames, g.rate)
-	g.state = .Running
+	g.state         = .Running
 	post_event(g, .State_Changed, 0, i32(Graph_State.Running))
 	g.thread.th = host.thread_start(offline_main, g, RENDER_STACK_BYTES, .Below_Normal, "wren-webaudio-offline")
 	return g.thread.th != nil
@@ -184,35 +188,43 @@ offline_start :: proc(g: ^Graph, frames: int) -> bool {
 // Renders `frames` frames into `result` (planar), under the lock a quantum at a time. false: stopped before the end.
 offline_render :: proc(g: ^Graph, result: ^Pcm) -> bool {
 	_ctx_0 := context; _ctx_0.allocator = alloc(); context = _ctx_0
-	t := &g.thread
+	t      := &g.thread
 	frames := result.length
 	mixed: Bus
 	defer bus_destroy(&mixed)
 	at := 0
+
 	for at < frames {
 		render_lock(g)
 		if intrinsics.atomic_load(&t.quit) { sync.mutex_unlock(&g.mu); return false }
+
 		// a suspend() that comes due
 		for t.suspends.count > 0 && t.suspends.data[0] <= g.frame {
 			collections.ordered_remove(&t.suspends, 0)
 			t.waiting = true
-			g.state = .Suspended
+			g.state   = .Suspended
 			post_event(g, .Offline_Suspended, 0, i32(g.frame / RENDER_QUANTUM))
+
 			for t.waiting && !intrinsics.atomic_load(&t.quit) { sync.cond_wait(&t.wake, &g.mu) }
+
 			if intrinsics.atomic_load(&t.quit) { sync.mutex_unlock(&g.mu); return false }
 			g.state = .Running
 			post_event(g, .State_Changed, 0, i32(Graph_State.Running))
 		}
+
 		render_quantum(g)
 		count := min(RENDER_QUANTUM, frames - at)
 		bus_clear(&mixed, result.channels)
 		bus_sum(&mixed, &g.output, .Speakers)
-		for c in 0 ..< result.channels {
+
+		for c in 0..<result.channels {
 			copy(pcm_channel(result, c)[at:][:count], bus_ch(&mixed, c)[:count])
 		}
+
 		sync.mutex_unlock(&g.mu)
 		at += count
 	}
+
 	return true
 }
 
@@ -243,10 +255,12 @@ offline_add_suspend :: proc(g: ^Graph, frame: i64) -> bool {
 	f := (frame + RENDER_QUANTUM - 1) / RENDER_QUANTUM * RENDER_QUANTUM
 	if f <= g.frame && g.state == .Running { return false }
 	at := t.suspends.count
+
 	for s, i in collections.to_slice(&t.suspends) {
 		if s == f { return false }
 		if s > f { at = i; break }
 	}
+
 	collections.insert(&t.suspends, at, f)
 	return true
 }
@@ -259,7 +273,6 @@ offline_resume :: proc(g: ^Graph) {
 
 // Frames of a buffer: what the allocator would have to give.
 pcm_bytes :: proc(channels, length: int) -> int { return channels * length * size_of(f32) }
-
 
 // Sound came out of the destination in the last moments (what the tab's speaker shows).
 graph_audible :: proc(g: ^Graph) -> bool {

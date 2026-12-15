@@ -7,7 +7,7 @@
 config :: #import "trame:config"
 #import "wb:page"
 
-HISTORY_PREFS := [18]config.Def{
+HISTORY_PREFS := [18]config.Def {
 	{name = "history.restore.enabled", kind = .Bool, default = {b = true},
 		description = "An entry shown again (back, forward, a reload, a restored session) comes back where it was left: scroll positions of the page and of its scrolling elements, the page zoom, what was typed in its forms. A page can opt out of the scroll part with history.scrollRestoration = \"manual\"."},
 	{name = "history.restore.forms", kind = .Bool, default = {b = true},
@@ -48,62 +48,62 @@ HISTORY_PREFS := [18]config.Def{
 
 register_history_prefs :: proc(p: ^config.Prefs) {
 	config.register(p, HISTORY_PREFS[:])
-	config.register(p, HISTORY_TREE_PREFS[:])   // history_tree.odin
+	config.register(p, HISTORY_TREE_PREFS[:]) // history_tree.odin
 }
 
 History_Settings :: struct {
-	restore:          bool,
-	restore_forms:    bool,
-	restore_zoom:     bool,
-	restore_max_ms:   f64,
+	restore:        bool,
+	restore_forms:  bool,
+	restore_zoom:   bool,
+	restore_max_ms: f64,
 	restore_after_ms: f64,
 	bf_enabled:       bool,
 	bf_max_entries:   int,
 	bf_max_bytes:     int,
 	bf_overhead:      int,
 	bf_timeout_ms:    f64,
-	global:           bool,
-	retention_days:   int,
-	max_visits:       int,
-	max_url_bytes:    int,
-	save_delay_ms:    f64,
-	record_files:     bool,
-	menu_entries:     int,
-	long_press_ms:    f64,
+	global:         bool,
+	retention_days: int,
+	max_visits:     int,
+	max_url_bytes:  int,
+	save_delay_ms:  f64,
+	record_files:   bool,
+	menu_entries:   int,
+	long_press_ms:  f64,
 }
 
 history_settings_from_prefs :: proc(p: ^config.Prefs) -> History_Settings {
-	return History_Settings{
-		restore = config.bool_of(p, "history.restore.enabled"),
-		restore_forms = config.bool_of(p, "history.restore.forms"),
-		restore_zoom = config.bool_of(p, "history.restore.zoom"),
+	return History_Settings {
+		restore        = config.bool_of(p, "history.restore.enabled"),
+		restore_forms  = config.bool_of(p, "history.restore.forms"),
+		restore_zoom   = config.bool_of(p, "history.restore.zoom"),
 		restore_max_ms = config.float_of(p, "history.restore.max_wait_ms"),
 		restore_after_ms = config.float_of(p, "history.restore.after_load_ms"),
-		bf_enabled = config.bool_of(p, "history.bfcache.enabled"),
-		bf_max_entries = int(config.int_of(p, "history.bfcache.max_entries")),
-		bf_max_bytes = int(config.int_of(p, "history.bfcache.max_memory")),
-		bf_overhead = int(config.int_of(p, "history.bfcache.page_overhead")),
-		bf_timeout_ms = f64(config.int_of(p, "history.bfcache.timeout_s")) * 1000,
-		global = config.bool_of(p, "history.global.enabled"),
+		bf_enabled       = config.bool_of(p, "history.bfcache.enabled"),
+		bf_max_entries   = int(config.int_of(p, "history.bfcache.max_entries")),
+		bf_max_bytes     = int(config.int_of(p, "history.bfcache.max_memory")),
+		bf_overhead      = int(config.int_of(p, "history.bfcache.page_overhead")),
+		bf_timeout_ms    = f64(config.int_of(p, "history.bfcache.timeout_s")) * 1000,
+		global         = config.bool_of(p, "history.global.enabled"),
 		retention_days = int(config.int_of(p, "history.global.retention_days")),
-		max_visits = int(config.int_of(p, "history.global.max_visits")),
-		max_url_bytes = int(config.int_of(p, "history.global.max_url_bytes")),
-		save_delay_ms = f64(config.int_of(p, "history.global.save_delay_ms")),
-		record_files = config.bool_of(p, "history.global.record_file_urls"),
-		menu_entries = int(config.int_of(p, "history.ui.menu_entries")),
-		long_press_ms = config.float_of(p, "history.ui.long_press_ms"),
+		max_visits     = int(config.int_of(p, "history.global.max_visits")),
+		max_url_bytes  = int(config.int_of(p, "history.global.max_url_bytes")),
+		save_delay_ms  = f64(config.int_of(p, "history.global.save_delay_ms")),
+		record_files   = config.bool_of(p, "history.global.record_file_urls"),
+		menu_entries   = int(config.int_of(p, "history.ui.menu_entries")),
+		long_press_ms  = config.float_of(p, "history.ui.long_press_ms"),
 	}
 }
-
 
 // At start-up, before the first navigation.
 history_settings_init :: proc(app: ^App) {
 	config.bind(&app.prefs, "history.", &app.hcfg, history_settings_from_prefs, on_change = proc(user: rawptr, name: string, p: ^config.Prefs) {
-		app := (^App)(user)
-		bfcache_evict(app)
-		global_history_apply(app)
-		for t in tabs_all(app) { tab_history_limits(app, t) }
-	}, user = app)
+			app := (^App)(user)
+			bfcache_evict(app)
+			global_history_apply(app)
+
+			for t in tabs_all(app) { tab_history_limits(app, t) }
+		}, user = app)
 	history_tree_settings_init(app)
 }
 

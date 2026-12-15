@@ -29,7 +29,7 @@ UPDATE_REPOSITORY :: "sachahjkl/wren"
 // On the updater's thread: the loop wakes, and its next frame reads the state (updates_frame).
 @(private)
 updates_news :: proc(user: rawptr) {
-	context = base.process_context()   // (the updater's thread has the heap's context)
+	context = base.process_context() // (the updater's thread has the heap's context)
 	host.post(&(^App)(user).loop, proc(data: rawptr) { request_frames((^App)(data), 2) }, user)
 }
 
@@ -39,7 +39,7 @@ updates_frame :: proc(app: ^App) {
 	changed, st := prefs_page.updates_follow(&app.updates)
 	if !changed { return }
 	request_frames(app, 2)
-	if words, bad := update.notice(st); words != "" { announce(app, bad ? ui.Toast_Kind.Warn : ui.Toast_Kind.Info, words) }
+	if words, bad := update.notice(st); words != "" { announce(app, bad ?ui.Toast_Kind.Warn: ui.Toast_Kind.Info, words) }
 }
 
 // The command "Check for updates": the answer comes as a message (update.notice). Where Wren does not update itself, the

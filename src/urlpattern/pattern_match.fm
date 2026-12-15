@@ -13,16 +13,18 @@ rx :: #import "wb:jsrt/regexp"
 #import "std:os"
 
 Compiled_Component :: struct {
-	pattern:           string,       // owned: the normalized pattern string (the component getter returns it)
-	regexp:            rx.Regexp,    // owned
-	group_names:       []string,     // owned: the name list, one per capturing group of `regexp` in order
+	pattern:     string, // owned: the normalized pattern string (the component getter returns it)
+	regexp:      rx.Regexp, // owned
+	group_names: []string, // owned: the name list, one per capturing group of `regexp` in order
 	has_regexp_groups: bool,
 }
 
 component_destroy :: proc(c: ^Compiled_Component) {
 	memory.free(c.pattern, context.allocator)
 	rx.destroy(&c.regexp)
+
 	for n in c.group_names { memory.free(n, context.allocator) }
+
 	memory.free(c.group_names, context.allocator)
 	c^ = {}
 }
@@ -33,18 +35,20 @@ compile_component :: proc(input: string, encoding: Encoding, delimiter, prefix_c
 	parts, pok := parse_pattern(input, encoding, delimiter, prefix_cp)
 	if !pok { return {}, false }
 	defer part_list_destroy(parts)
-	flags := rx.Flags{.Unicode_Sets}
-	if ignore_case { flags += {.Ignore_Case} }
+	flags := rx.Flags {.Unicode_Sets}
+	if ignore_case { flags += { .Ignore_Case } }
 	re, err := rx.compile(generate_regexp(parts, delimiter), flags, allocator)
 	if err.message != "" { return {}, false }
-	names := collections.array_make(string, len(parts), allocator)
+	names         := collections.array_make(string, len(parts), allocator)
 	has_rx_groups := false
+
 	for p in parts {
 		if p.kind == .Fixed_Text { continue }
 		if p.kind == .Regexp { has_rx_groups = true }
 		collections.append(&names, (strings.clone(p.name, allocator) or_else ""))
 	}
-	return Compiled_Component{
+
+	return Compiled_Component {
 		pattern = generate_pattern_string(parts, delimiter, prefix_cp, allocator), regexp = re,
 		group_names = collections.to_slice(&names), has_regexp_groups = has_rx_groups,
 	}, true
@@ -56,6 +60,7 @@ compile_component :: proc(input: string, encoding: Encoding, delimiter, prefix_c
 generate_regexp :: proc(parts: []Part, delimiter: string) -> string {
 	b := strings.builder_make(allocator = context.temp_allocator)
 	strings.builder_write_byte(&b, '^')
+
 	for part in parts {
 		if part.kind == .Fixed_Text {
 			if part.modifier == .None {
@@ -113,6 +118,7 @@ generate_regexp :: proc(parts: []Part, delimiter: string) -> string {
 		strings.builder_write_byte(&b, ')')
 		if part.modifier == .Zero_Or_More { strings.builder_write_byte(&b, '?') }
 	}
+
 	strings.builder_write_byte(&b, '$')
 	return strings.to_string(&b)
 }
@@ -131,12 +137,14 @@ component_exec :: proc(cc: ^Compiled_Component, input: string, allocator: Alloca
 	caps: rx.Captures
 	if rx.exec(&cc.regexp, rx.input_utf8_string(input), 0, &caps, allocator = context.temp_allocator) != .Match { return nil, false }
 	out, _ := memory.make_slice(Group_Capture, len(cc.group_names), allocator)
+
 	for &c, i in out {
 		c.name = cc.group_names[i]
-		g := caps.groups.data[i + 1]
+		g     := caps.groups.data[i + 1]
 		if g.start < 0 { continue }
 		c.value, c.present = (strings.clone(input[g.start:g.end], allocator) or_else ""), true
 	}
+
 	return out, true
 }
 

@@ -12,8 +12,7 @@ config :: #import "trame:config"
 //   * Runtime_Settings: the engine itself (compiler, proposals, caches). Wasmtime compiles with one
 //     configuration per process, so these take effect at the next start (`restart`).
 
-
-PREFS := [34]config.Def{
+PREFS := [34]config.Def {
 	{name = "wasm.instruction_budget", kind = .Int, default = {i = 50_000_000}, bounded = true, min = -1, max = 1 << 40,
 		description = "Instructions a module may run per call from the browser (an event, a timer, a callback) when wasm.wasmtime.fuel is on. A module that exceeds it is stopped and stays usable. -1 = unlimited; values above 2147483647 count as 2147483647."},
 	{name = "wasm.max_call_ms", kind = .Int, default = {i = 1000}, bounded = true, min = -1, max = 3_600_000,
@@ -78,13 +77,13 @@ PREFS := [34]config.Def{
 register_prefs :: proc(p: ^config.Prefs) { config.register(p, PREFS[:]) }
 
 options_from_prefs :: proc(p: ^config.Prefs) -> Options {
-	return Options{
-		max_pages = u32(config.int_of(p, "wasm.max_memory_pages")),
-		budget = i32(min(config.int_of(p, "wasm.instruction_budget"), i64(max(i32)))),
+	return Options {
+		max_pages   = u32(config.int_of(p, "wasm.max_memory_pages")),
+		budget      = i32(min(config.int_of(p, "wasm.instruction_budget"), i64(max(i32)))),
 		max_call_ms = config.int_of(p, "wasm.max_call_ms"),
 		max_table_elements = config.int_of(p, "wasm.max_table_elements"),
-		max_tables = config.int_of(p, "wasm.max_tables"),
-		max_memories = config.int_of(p, "wasm.max_memories"),
+		max_tables         = config.int_of(p, "wasm.max_tables"),
+		max_memories       = config.int_of(p, "wasm.max_memories"),
 	}
 }
 
@@ -100,11 +99,11 @@ Opt_Level :: enum u8 { None, Speed, Speed_And_Size }
 Profiler :: enum u8 { None, Jitdump, Vtune, Perfmap }
 
 #if target.OS == .Windows {
-	@(private) PROFILER_CHOICES :: []string{"none", "vtune"}
+	@(private) PROFILER_CHOICES :: []string {"none", "vtune"}
 } else #if target.ARCH == .amd64 {
-	@(private) PROFILER_CHOICES :: []string{"none", "vtune", "perfmap", "jitdump"}
+	@(private) PROFILER_CHOICES :: []string {"none", "vtune", "perfmap", "jitdump"}
 } else {
-	@(private) PROFILER_CHOICES :: []string{"none", "perfmap", "jitdump"}
+	@(private) PROFILER_CHOICES :: []string {"none", "perfmap", "jitdump"}
 }
 
 Features :: struct {
@@ -113,71 +112,71 @@ Features :: struct {
 }
 
 Runtime_Settings :: struct {
-	max_instances:        int,
-	compiler:             Compiler,
-	opt_level:            Opt_Level,
-	profiler:             Profiler,
+	max_instances: int,
+	compiler:      Compiler,
+	opt_level:     Opt_Level,
+	profiler:      Profiler,
 	parallel_compilation: bool,
 	max_stack_bytes:      int,
 	host_stack_reserve:   int,
 	epoch_tick_ms:        int,
-	js_polls:             bool,
-	fuel:                 bool,
+	js_polls: bool,
+	fuel:     bool,
 	nan_canonicalization: bool,
 	memory_reservation:   i64,
 	memory_guard:         i64,
-	features:             Features,
+	features: Features,
 	cache_memory_bytes:   i64,
 	cache_disk_max_bytes: i64,
-	cache_dir:            string,   // owned; "" = no disk cache
-	test_shared_cache:    bool,     // may use the disk cache of a test run instead (configure)
+	cache_dir:         string, // owned; "" = no disk cache
+	test_shared_cache: bool, // may use the disk cache of a test run instead (configure)
 }
 
 // `profile_dir` holds the disk cache (wasm-cache); "" or wasm.cache.disk off = none.
 runtime_settings_from_prefs :: proc(p: ^config.Prefs, profile_dir: string) -> Runtime_Settings {
-	f := Features{
-		simd = true,   // the JavaScript engine is built with simd128 (tooling/js_engine.odin): no image loads without it
+	f := Features {
+		simd         = true, // the JavaScript engine is built with simd128 (tooling/js_engine.odin): no image loads without it
 		relaxed_simd = config.bool_of(p, "wasm.features.relaxed_simd"),
 		relaxed_simd_deterministic = config.bool_of(p, "wasm.features.relaxed_simd_deterministic"),
-		bulk_memory = config.bool_of(p, "wasm.features.bulk_memory"),
+		bulk_memory     = config.bool_of(p, "wasm.features.bulk_memory"),
 		reference_types = config.bool_of(p, "wasm.features.reference_types"),
-		multi_value = config.bool_of(p, "wasm.features.multi_value"),
-		tail_call = config.bool_of(p, "wasm.features.tail_call"),
-		multi_memory = config.bool_of(p, "wasm.features.multi_memory"),
-		memory64 = config.bool_of(p, "wasm.features.memory64"),
-		exceptions = config.bool_of(p, "wasm.features.exceptions"),
+		multi_value     = config.bool_of(p, "wasm.features.multi_value"),
+		tail_call       = config.bool_of(p, "wasm.features.tail_call"),
+		multi_memory    = config.bool_of(p, "wasm.features.multi_memory"),
+		memory64        = config.bool_of(p, "wasm.features.memory64"),
+		exceptions      = config.bool_of(p, "wasm.features.exceptions"),
 		function_references = config.bool_of(p, "wasm.features.function_references"),
 		gc = config.bool_of(p, "wasm.features.gc"),
 		wide_arithmetic = config.bool_of(p, "wasm.features.wide_arithmetic"),
 	}
-	rs := Runtime_Settings{
+	rs := Runtime_Settings {
 		max_instances = int(config.int_of(p, "wasm.max_instances")),
-		compiler = config.string_of(p, "wasm.wasmtime.compiler") == "winch" ? .Winch : .Cranelift,
+		compiler      = config.string_of(p, "wasm.wasmtime.compiler") == "winch" ? .Winch: .Cranelift,
 		parallel_compilation = config.bool_of(p, "wasm.wasmtime.parallel_compilation"),
-		max_stack_bytes = int(config.int_of(p, "wasm.wasmtime.max_stack_bytes")),
-		host_stack_reserve = int(config.int_of(p, "wasm.wasmtime.host_stack_reserve_bytes")),
-		epoch_tick_ms = int(config.int_of(p, "wasm.wasmtime.epoch_tick_ms")),
+		max_stack_bytes      = int(config.int_of(p, "wasm.wasmtime.max_stack_bytes")),
+		host_stack_reserve   = int(config.int_of(p, "wasm.wasmtime.host_stack_reserve_bytes")),
+		epoch_tick_ms        = int(config.int_of(p, "wasm.wasmtime.epoch_tick_ms")),
 		js_polls = config.bool_of(p, "wasm.wasmtime.js_polls"),
-		fuel = config.bool_of(p, "wasm.wasmtime.fuel"),
+		fuel     = config.bool_of(p, "wasm.wasmtime.fuel"),
 		nan_canonicalization = config.bool_of(p, "wasm.wasmtime.nan_canonicalization"),
-		memory_reservation = config.int_of(p, "wasm.wasmtime.memory_reservation_bytes"),
-		memory_guard = config.int_of(p, "wasm.wasmtime.memory_guard_bytes"),
+		memory_reservation   = config.int_of(p, "wasm.wasmtime.memory_reservation_bytes"),
+		memory_guard         = config.int_of(p, "wasm.wasmtime.memory_guard_bytes"),
 		features = f,
-		cache_memory_bytes = config.int_of(p, "wasm.cache.memory_bytes"),
+		cache_memory_bytes   = config.int_of(p, "wasm.cache.memory_bytes"),
 		cache_disk_max_bytes = config.int_of(p, "wasm.cache.disk_max_bytes"),
 	}
 	switch config.string_of(p, "wasm.wasmtime.opt_level") {
-	case "none":           rs.opt_level = .None
+	case "none": rs.opt_level = .None
 	case "speed_and_size": rs.opt_level = .Speed_And_Size
-	case:                  rs.opt_level = .Speed
+	case: rs.opt_level = .Speed
 	}
 	switch config.string_of(p, "wasm.wasmtime.profiler") {
-	case "vtune":   rs.profiler = .Vtune
+	case "vtune": rs.profiler = .Vtune
 	case "perfmap": rs.profiler = .Perfmap
 	case "jitdump": rs.profiler = .Jitdump
 	}
 	if profile_dir != "" && config.bool_of(p, "wasm.cache.disk") {
-		dir, err := strings.join([]string{profile_dir, "wasm-cache"}, "/", context.allocator)
+		dir, err := strings.join([]string {profile_dir, "wasm-cache"}, "/", context.allocator)
 		if err == .None { rs.cache_dir = dir }
 	}
 	rs.test_shared_cache = config.bool_of(p, "wasm.cache.disk")
@@ -201,8 +200,8 @@ configure_from_args :: proc(args: []string, profile_dir: string = "") -> Options
 	p := config.prefs_make(context.temp_allocator)
 	register_prefs(&p)
 	_, errs := config.apply_args(&p, args, context.temp_allocator)
-	_ = errs
-	rs := runtime_settings_from_prefs(&p, profile_dir)
+	_        = errs
+	rs      := runtime_settings_from_prefs(&p, profile_dir)
 	configure(rs)
 	runtime_settings_destroy(&rs)
 	return options_from_prefs(&p)

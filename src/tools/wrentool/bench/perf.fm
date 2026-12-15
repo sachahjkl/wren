@@ -18,9 +18,9 @@ time :: #import "std:temporal"
 // -Pref rendering.frame_rate=60 -Tag _60 simulates another rate; -Pref canvas.gpu.enabled=false -Tag _sw the software rasterizer.
 // Frame pacing against a real refresh needs a window: -Shown, on its own desktop.
 
-PERF_DIR :: "build/perf"   // (about:demos links its pages from there)
+PERF_DIR :: "build/perf" // (about:demos links its pages from there)
 SEED :: 42
-WORDS := []string{"lorem", "ipsum", "dolor", "sit", "amet", "consectetur", "adipiscing", "elit", "sed", "do", "eiusmod", "tempor", "incididunt", "ut", "labore", "et", "dolore", "magna", "aliqua"}
+WORDS := []string {"lorem", "ipsum", "dolor", "sit", "amet", "consectetur", "adipiscing", "elit", "sed", "do", "eiusmod", "tempor", "incididunt", "ut", "labore", "et", "dolore", "magna", "aliqua"}
 TYPED := "the quick brown fox jumps over the lazy dog "
 BACKSPACE_EVERY :: 17
 WHEEL_NOTCH_DOWN :: -1.0
@@ -56,20 +56,20 @@ Action :: enum u8 { Load, Navigate, Renavigate, Idle, Hover, Scroll, Wheel, Touc
 
 Scenario :: struct {
 	name:   string,
-	page:   string,        // gen:<generated page>, site:<examples/site>, jsb:<examples/jsbench>, perf:<tools/perf_pages>, srv:<path of the test server>; "": about:home
+	page:   string, // gen:<generated page>, site:<examples/site>, jsb:<examples/jsbench>, perf:<tools/perf_pages>, srv:<path of the test server>; "": about:home
 	action: Action,
 	prefs:  []string,
 }
 
-FULL_LAYOUT := []string{"layout.incremental.enabled=false"}
-FULL_STYLE := []string{"style.incremental.enabled=false"}
-NO_COMPOSITOR := []string{"render.compositor.enabled=false"}
-NO_JS := []string{"javascript.enabled=false"}
-AT_240 := []string{"rendering.frame_rate=240"}   // (a fast screen, as a window of no monitor has none: the highest rate the standard setting names)
-AUTOPLAY := []string{"media.autoplay.policy=allow-all", "browser.profile.persist=false"}
-NOT_PERSISTED := []string{"browser.profile.persist=false"}
+FULL_LAYOUT   := []string {"layout.incremental.enabled=false"}
+FULL_STYLE    := []string {"style.incremental.enabled=false"}
+NO_COMPOSITOR := []string {"render.compositor.enabled=false"}
+NO_JS         := []string {"javascript.enabled=false"}
+AT_240        := []string {"rendering.frame_rate=240"} // (a fast screen, as a window of no monitor has none: the highest rate the standard setting names)
+AUTOPLAY      := []string {"media.autoplay.policy=allow-all", "browser.profile.persist=false"}
+NOT_PERSISTED := []string {"browser.profile.persist=false"}
 
-SCENARIOS := []Scenario{
+SCENARIOS := []Scenario {
 	{"home_idle", "", .Idle, nil}, {"home_hover", "", .Hover, nil},
 	{"config_scroll", "about:config", .Scroll, nil}, {"config_hover", "about:config", .Hover, nil},
 	{"p1k_load", "gen:p1k", .Load, nil}, {"p1k_hover", "gen:p1k", .Hover, nil}, {"p1k_scroll", "gen:p1k", .Scroll, nil},
@@ -118,12 +118,12 @@ SCENARIOS := []Scenario{
 }
 
 // The Wasm guests of the mutation scenarios: built when a run needs them.
-GUEST_FLAGS := []string{"-target:freestanding_wasm32", "-no-entry-point", "-default-to-nil-allocator", "-collection:wren=sdk/odin", "-o:size"}
+GUEST_FLAGS := []string {"-target:freestanding_wasm32", "-no-entry-point", "-default-to-nil-allocator", "-collection:wren=sdk/odin", "-o:size"}
 ensure_guest :: proc(name: string) -> bool {
 	wasm := fmt.temp("examples/site/{}.wasm", name)
 	if os.exists(wasm) { return true }
 	cmd := collections.array_make(string, 0, context.temp_allocator)
-	collections.append_slice(&cmd, []string{tooling.odin_program(), "build", fmt.temp("examples/{}", name)})
+	collections.append_slice(&cmd, []string {tooling.odin_program(), "build", fmt.temp("examples/{}", name)})
 	collections.append_slice(&cmd, GUEST_FLAGS)
 	collections.append(&cmd, fmt.temp("-out:{}", wasm))
 	return tooling.run({command = collections.to_slice(&cmd)}) == 0
@@ -134,44 +134,54 @@ bench_perf :: proc(o: ^Options) -> int {
 	if on_desktop(o.window != .Headless, &code) { return code }
 	exe, has := program(o, WREN_PROF_EXE)
 	if !has { return 1 }
-	_ = os.make_directory_all(PERF_DIR)
+	_        = os.make_directory_all(PERF_DIR)
 	seconds := tooling.flag_int(o.flags, "-Seconds", 0)
-	measure := seconds > 0 ? time.Duration(seconds) * time.Second : MEASURE
-	r := report_begin("perf", "scenario", "load_ms", "frames", "fps", "cpu_ms", "private_mb", "set_mb")
+	measure := seconds > 0 ?time.Duration(seconds) * time.Second: MEASURE
+	r       := report_begin("perf", "scenario", "load_ms", "frames", "fps", "cpu_ms", "private_mb", "set_mb")
 	own_url := tooling.flag(o.flags, "-Url")
 	if own_url != "" {
 		action := Action.Idle
 		wanted := tooling.flag(o.flags, "-Action", "idle")
+
 		for a in Action { if strings.equal_fold(fmt.temp("{}", (proc "contextless" (_v: Action) -> string { #partial switch _v { case .Load: return "Load"; case .Navigate: return "Navigate"; case .Renavigate: return "Renavigate"; case .Idle: return "Idle"; case .Hover: return "Hover"; case .Scroll: return "Scroll"; case .Wheel: return "Wheel"; case .Touchpad: return "Touchpad"; case .Keys: return "Keys"; case .Typing: return "Typing"; case .Resize: return "Resize"; case .Fullscreen: return "Fullscreen"; }; return "" })(a)), wanted) { action = a } }
-		if _, ok := perf_scenario(o, &r, exe, {o.tag != "" ? strings.trim_prefix(o.tag, "_") : "url", own_url, action, nil}, measure); !ok { return 1 }
+
+		if _, ok := perf_scenario(o, &r, exe, { o.tag != "" ?strings.trim_prefix(o.tag, "_"): "url", own_url, action, nil }, measure); !ok { return 1 }
 		report_end(&r, o)
 		return 0
 	}
 	if len(o.only) == 0 { _ = os.write_standard_error(fmt.to_string("the whole table is long: name scenarios with -Only (-List lists them)\n")); list_scenarios(); return EXIT_USAGE }
 	// -Runs n: each scenario n times (reports <scenario><tag>_<i>), then a row of the medians: the machine's other programs move one run by a factor of 2
 	runs := max(o.runs, 1)
-	tag := o.tag
+	tag  := o.tag
+
 	for s in SCENARIOS {
 		if !chosen(o, s.name) { continue }
 		rows := collections.array_make(Perf_Row, 0, context.temp_allocator)
-		for i in 0 ..< runs {
+
+		for i in 0..<runs {
 			if runs > 1 { o.tag = fmt.temp("{}_{}", tag, i) }
 			row, ok := perf_scenario(o, &r, exe, s, measure)
 			if !ok { return 1 }
 			collections.append(&rows, row)
 		}
+
 		o.tag = tag
 		if runs > 1 {
 			m: Perf_Row
-			for k in 0 ..< len(m) {
+
+			for k in 0..<len(m) {
 				col := (memory.make_slice(f64, int(runs), context.temp_allocator) or_else nil)
+
 				for row, i in collections.to_slice(&rows) { col[i] = row[k] }
+
 				slice.sort(col)
 				m[k] = col[runs / 2]
 			}
+
 			report_row(&r, fmt.temp("{} (median of {})", s.name, runs), m[0], int(m[1]), m[2], m[3], int(m[4]), int(m[5]))
 		}
 	}
+
 	report_end(&r, o)
 	return 0
 }
@@ -192,8 +202,8 @@ page_url :: proc(page: string) -> (url: string, ok: bool) {
 		return file_url(fmt.temp("examples/site/{}", rest)), true
 	case strings.has_prefix(page, "jsb:"):
 		rest := page[len("jsb:"):]
-		q := strings.index_byte(rest, '?')
-		return q < 0 ? file_url(fmt.temp("examples/jsbench/{}", rest)) : fmt.temp("{}{}", file_url(fmt.temp("examples/jsbench/{}", rest[:q])), rest[q:]), true
+		q    := strings.index_byte(rest, '?')
+		return q < 0 ?file_url(fmt.temp("examples/jsbench/{}", rest)): fmt.temp("{}{}", file_url(fmt.temp("examples/jsbench/{}", rest[:q])), rest[q:]), true
 	case strings.has_prefix(page, "perf:"): return file_url(fmt.temp("tools/perf_pages/{}", page[len("perf:"):])), true
 	case strings.has_prefix(page, "srv:"):
 		if !tooling.ensure_testserver() { return "", false }
@@ -209,22 +219,22 @@ perf_scenario :: proc(o: ^Options, r: ^Report, exe: string, s: Scenario, measure
 	url: string
 	url, ok = page_url(s.page)
 	if !ok { return }
-	ok = false
+	ok      = false
 	prefix := fmt.temp("{}/{}{}", PERF_DIR, s.name, o.tag)
 	cwd, _ := os.working_directory(context.temp_allocator)
-	env := []string{fmt.temp("WREN_PROF={}/{}", cwd, prefix), fmt.temp("WREN_SAMPLE={}", tooling.flag_has(o.flags, "-Sample") ? 1 : 0), fmt.temp("WREN_GPU_STEPS={}", tooling.flag(o.flags, "-GpuSteps", "0"))}
-	prefs := collections.array_make(string, 0, context.temp_allocator)
+	env    := []string {fmt.temp("WREN_PROF={}/{}", cwd, prefix), fmt.temp("WREN_SAMPLE={}", tooling.flag_has(o.flags, "-Sample") ?1: 0), fmt.temp("WREN_GPU_STEPS={}", tooling.flag(o.flags, "-GpuSteps", "0"))}
+	prefs  := collections.array_make(string, 0, context.temp_allocator)
 	collections.append_slice(&prefs, s.prefs)
 	collections.append_slice(&prefs, o.prefs)
 	w: Wren
 	began := time.monotonic_now()
-	if !start(&w, {exe = exe, window = o.window, prefs = collections.to_slice(&prefs), env = env, url = s.action == .Navigate ? "about:blank" : url}) { return }
+	if !start(&w, { exe = exe, window = o.window, prefs = collections.to_slice(&prefs), env = env, url = s.action == .Navigate ?"about:blank": url }) { return }
 	defer stop(&w)
 	ses := &w.session
 	if e := api.wait_load(ses); e != .None { _ = os.write_standard_error(fmt.to_string("{}: {}\n", s.name, api.last_failure().message)); return }
 	load_ms := time.duration_milliseconds(time.monotonic_since(began))
 	if s.action != .Load { settle(&w) }
-	_, _ = api.stats(ses, reset_frames = true)
+	_, _    = api.stats(ses, reset_frames = true)
 	before := time.monotonic_now()
 	if s.action == .Navigate {
 		load_ms, ok = perf_navigate(&w, s.name, url)
@@ -233,11 +243,11 @@ perf_scenario :: proc(o: ^Options, r: ^Report, exe: string, s: Scenario, measure
 	} else {
 		perf_action(&w, s, url, measure)
 	}
-	took := time.duration_seconds(time.monotonic_since(before))
+	took  := time.duration_seconds(time.monotonic_since(before))
 	st, e := api.stats(ses)
 	if e != .None { _ = os.write_standard_error(fmt.to_string("{}: {}\n", s.name, api.last_failure().message)); return }
 	row = {load_ms, f64(st.frames_drawn), f64(st.frames_drawn) / max(took, 0.001), st.cpu_time_ms, f64(st.private_bytes / tooling_mb), f64(st.working_set_bytes / tooling_mb)}
-	_ = os.write_standard_output(fmt.to_string("{}: frame gaps p50 {:.1f}, p95 {:.1f}, p99 {:.1f}, max {:.1f} ms; CPU of a frame {:.2f} ms (p95 {:.2f}), GPU {:.2f} ms\n", s.name, st.frame_gap_p50_ms, st.frame_gap_p95_ms, st.frame_gap_p99_ms, st.frame_gap_max_ms, st.cpu_ms, st.cpu_p95_ms, st.gpu_ms))
+	_   = os.write_standard_output(fmt.to_string("{}: frame gaps p50 {:.1f}, p95 {:.1f}, p99 {:.1f}, max {:.1f} ms; CPU of a frame {:.2f} ms (p95 {:.2f}), GPU {:.2f} ms\n", s.name, st.frame_gap_p50_ms, st.frame_gap_p95_ms, st.frame_gap_p99_ms, st.frame_gap_max_ms, st.cpu_ms, st.cpu_p95_ms, st.gpu_ms))
 	report_row(r, s.name, row[0], st.frames_drawn, row[2], row[3], st.private_bytes / tooling_mb, st.working_set_bytes / tooling_mb)
 	return row, true
 }
@@ -247,7 +257,7 @@ perf_scenario :: proc(o: ^Options, r: ^Report, exe: string, s: Scenario, measure
 // The page's own timings of a navigation, in ms from its start: the response's end, the DOM interactive, the
 // DOMContentLoaded handlers' end, the first contentful paint (-1: none), the load handlers' end.
 @(private) NAV_TIMING :: "(function(){var n=performance.getEntriesByType('navigation')[0]||{};var p=performance.getEntriesByName('first-contentful-paint')[0];" +
-	"return JSON.stringify({response:n.responseEnd,interactive:n.domInteractive,dcl:n.domContentLoadedEventEnd,fcp:p?p.startTime:-1,load:n.loadEventEnd})})()"
+"return JSON.stringify({response:n.responseEnd,interactive:n.domInteractive,dcl:n.domContentLoadedEventEnd,fcp:p?p.startTime:-1,load:n.loadEventEnd})})()"
 
 // The Navigate action: `url` loaded from the page already open, then the page's timings printed. load_ms: from the
 // navigation's start to the end of the load handlers, as the page measured it.
@@ -265,12 +275,12 @@ perf_navigate :: proc(w: ^Wren, name, url: string) -> (load_ms: f64, ok: bool) {
 // `measure` of input of this kind, or of nothing. Each call waits for the browser's answer: the rate of the input is the rate it takes it at.
 @(private)
 perf_action :: proc(w: ^Wren, s: Scenario, url: string, measure: time.Duration) {
-	ses := &w.session
-	action := s.action
+	ses       := &w.session
+	action    := s.action
 	bounds, _ := api.window_bounds(ses)
 	width, height := f64(bounds.width), f64(bounds.height)
 	// where the pointer wanders: the window
-	area := api.Rect{0, 0, width, height}
+	area  := api.Rect {0, 0, width, height}
 	begin := time.monotonic_now()
 	left :: proc(begin: time.Monotonic_Instant, measure: time.Duration) -> bool { return time.monotonic_since(begin) < measure }
 	switch action {
@@ -280,22 +290,24 @@ perf_action :: proc(w: ^Wren, s: Scenario, url: string, measure: time.Duration) 
 	case .Idle: hold(w, measure)
 	case .Hover:
 		for left(begin, measure) {
-			t := time.duration_seconds(time.monotonic_since(begin))
-			at := api.Point{area.x + area.w * (HOVER_X + HOVER_X_SWING * math.sin(t * HOVER_X_RATE)), area.y + area.h * (HOVER_Y + HOVER_Y_SWING * math.sin(t * HOVER_Y_RATE))}
+			t  := time.duration_seconds(time.monotonic_since(begin))
+			at := api.Point {area.x + area.w * (HOVER_X + HOVER_X_SWING * math.sin(t * HOVER_X_RATE)), area.y + area.h * (HOVER_Y + HOVER_Y_SWING * math.sin(t * HOVER_Y_RATE))}
 			if api.hover(ses, at, .Window) != .None { return }
 			pace(w, HOVER_PERIOD_MS)
 		}
 	case .Scroll:
-		for left(begin, measure) { if api.scroll(ses, 3 * WHEEL_NOTCH_DOWN, {width / 2, height / 2}) != .None { return }; pace(w, SCROLL_PERIOD_MS) }
+		for left(begin, measure) { if api.scroll(ses, 3 * WHEEL_NOTCH_DOWN, { width / 2, height / 2 }) != .None { return }; pace(w, SCROLL_PERIOD_MS) }
 	case .Wheel, .Touchpad:
-		notch := action == .Wheel ? WHEEL_NOTCH_DOWN : TOUCHPAD_NOTCH
+		notch := action == .Wheel ?WHEEL_NOTCH_DOWN: TOUCHPAD_NOTCH
+
 		for left(begin, measure) {
 			back := int(time.monotonic_since(begin) / WHEEL_TURN) % 2 == 1
-			if api.scroll(ses, back ? -notch : notch, {width / 2, height / 2}) != .None { return }
+			if api.scroll(ses, back ? - notch: notch, { width / 2, height / 2 }) != .None { return }
 			pace(w, WHEEL_PERIOD_MS)
 		}
 	case .Keys:
-		KEYS := []string{"PageDown", "PageDown", "PageDown", "PageDown", "PageUp", "PageUp", "PageUp", "PageUp", "Down", "Down", "Down", "Down", "Space", "End", "Home"}
+		KEYS := []string {"PageDown", "PageDown", "PageDown", "PageDown", "PageUp", "PageUp", "PageUp", "PageUp", "Down", "Down", "Down", "Down", "Space", "End", "Home"}
+
 		for i := 0; left(begin, measure); i += 1 { if api.key(ses, KEYS[i % len(KEYS)]) != .None { return }; pace(w, KEY_PERIOD_MS) }
 	case .Typing:
 		for i := 0; left(begin, measure); i += 1 {
@@ -306,12 +318,13 @@ perf_action :: proc(w: ^Wren, s: Scenario, url: string, measure: time.Duration) 
 		}
 	case .Resize:
 		for left(begin, measure) {
-			ms := time.duration_milliseconds(time.monotonic_since(begin))
+			ms    := time.duration_milliseconds(time.monotonic_since(begin))
 			w_now := int(width * (RESIZE_FROM + RESIZE_SWING * math.sin(ms / RESIZE_PERIOD_MS)))
-			if _, e := api.set_window(ses, {size = [2]int{w_now, int(height)}}); e != .None { return }
+			if _, e := api.set_window(ses, { size = [2]int { w_now, int(height) } }); e != .None { return }
 			pace(w, RESIZE_PERIOD_STEP_MS)
 		}
-		_, _ = api.set_window(ses, {size = [2]int{int(width), int(height)}})
+
+		_, _ = api.set_window(ses, {size = [2]int {int(width), int(height)}})
 	case .Fullscreen:
 		_ = api.key(ses, "F11")
 		settle(w)
@@ -351,7 +364,7 @@ generated_page :: proc(name: string) -> string {
 
 @(private)
 lorem :: proc(b: ^strings.Builder, n: int) {
-	for i in 0 ..< n {
+	for i in 0..<n {
 		fmt.write(b, "<p>Paragraph {} {} {} {} lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor.</p>\n", i, WORDS[i % len(WORDS)], WORDS[(i * 7) % len(WORDS)], WORDS[(i * 3) % len(WORDS)])
 	}
 }
@@ -379,7 +392,9 @@ page_of_typing :: proc(name: string) -> string {
 page_of_items :: proc(name, container, item: string, count: int) -> string {
 	b := strings.builder_make(0, context.temp_allocator)
 	fmt.write(&b, "<!doctype html><html><head><meta charset=utf-8><title>{}</title><style>body{{margin:0;font-size:14px;background:#f4f6fb}} .c{{{};padding:8px}} .it{{{};background:#fff;border:1px solid #ccd;border-radius:6px;padding:6px}} .it b{{display:block}}</style></head><body><div class=c>\n", name, container, item)
-	for i in 0 ..< count { fmt.write(&b, "<div class=it><b>Item {}</b>{} {} {}</div>", i, WORDS[i % len(WORDS)], WORDS[(i * 7) % len(WORDS)], WORDS[(i * 3) % len(WORDS)]) }
+
+	for i in 0..<count { fmt.write(&b, "<div class=it><b>Item {}</b>{} {} {}</div>", i, WORDS[i % len(WORDS)], WORDS[(i * 7) % len(WORDS)], WORDS[(i * 3) % len(WORDS)]) }
+
 	strings.builder_write_string(&b, "</div></body></html>\n")
 	return strings.to_string(&b)
 }
@@ -388,11 +403,12 @@ page_of_items :: proc(name, container, item: string, count: int) -> string {
 @(private)
 page_of_sections :: proc(name: string, elements, rules: int) -> string {
 	state := rand.random_from_seed(SEED)
-	gen := (&state)
+	gen   := (&state)
 	_odin2fm_rng := gen
 	b := strings.builder_make(0, context.temp_allocator)
 	fmt.write(&b, "<!doctype html><html><head><meta charset=utf-8><title>{}</title><style>body{{margin:0;font-size:15px;color:#223;background:#fafbff}} .sec{{margin:8px 16px;padding:8px;border:1px solid #ccd}} article{{padding:6px;margin:4px 0;background:#fff}} h3{{margin:0 0 4px;font-size:16px}} p{{margin:2px 0}}\n", name)
-	for i in 0 ..< rules {
+
+	for i in 0..<rules {
 		c := 0x222222 + int(rand.next_bounded_u64(_odin2fm_rng, u64(0xdddddd - 0x222222)))
 		switch i % 7 {
 		case 0: fmt.write(&b, ".c{} {{ color: #{:06x} }}\n", i, c)
@@ -404,25 +420,34 @@ page_of_sections :: proc(name: string, elements, rules: int) -> string {
 		case 6: fmt.write(&b, ".c{}:hover {{ background: #{:06x} }}\n", i, c)
 		}
 	}
+
 	strings.builder_write_string(&b, "</style></head><body><main>\n")
 	made, k := 0, 0
+
 	for made < elements {
 		fmt.write(&b, "<section class='sec c{}'>", k % rules)
 		made += 1
-		for _ in 0 ..< 5 {
+
+		for _ in 0..<5 {
 			fmt.write(&b, "<article data-k='{}'><h3 class='c{}'>Title {}</h3><p class='c{}'>", k % rules, (k * 3) % rules, k, (k * 7) % rules)
 			made += 3
-			for s in 0 ..< 3 {
+
+			for s in 0..<3 {
 				fmt.write(&b, "<span class='c{}'>", (k * 11 + s) % rules)
-				for _ in 0 ..< 8 { fmt.write(&b, "{} ", WORDS[int(rand.next_bounded_u64(_odin2fm_rng, u64(len(WORDS))))]) }
+
+				for _ in 0..<8 { fmt.write(&b, "{} ", WORDS[int(rand.next_bounded_u64(_odin2fm_rng, u64(len(WORDS))))]) }
+
 				strings.builder_write_string(&b, "</span>")
 				made += 1
 			}
+
 			strings.builder_write_string(&b, "</p></article>")
 			k += 1
 		}
+
 		strings.builder_write_string(&b, "</section>\n")
 	}
+
 	strings.builder_write_string(&b, "</main></body></html>\n")
 	return strings.to_string(&b)
 }

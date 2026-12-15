@@ -13,8 +13,8 @@ config :: #import "trame:config"
 navigator_platform_for_os :: proc(os: target.Os) -> string {
 	#partial switch os {
 	case .Windows: return "Win32"
-	case .Darwin:  return "MacIntel"
-	case:          return "Linux x86_64"
+	case .Darwin: return "MacIntel"
+	case: return "Linux x86_64"
 	}
 }
 
@@ -27,16 +27,16 @@ navigator_platform_for_os :: proc(os: target.Os) -> string {
 }
 
 Js_Web_Settings :: struct {
-	platform:             string,   // owned
-	vendor:               string,   // owned
-	hardware_concurrency: int,      // 0: the machine's logical processors
+	platform: string, // owned
+	vendor:   string, // owned
+	hardware_concurrency: int, // 0: the machine's logical processors
 	beacon_max_bytes:     int,
 	do_not_track:         bool,
 	clipboard_read:       bool,
 	clipboard_write:      bool,
 }
 
-JS_WEB_PREFS := [7]config.Def{
+JS_WEB_PREFS := [7]config.Def {
 	{name = "navigator.platform", kind = .String, default = {s = DEFAULT_NAVIGATOR_PLATFORM},
 		description = "What navigator.platform says. Scripts use it to tell operating systems apart (Win32 on Windows, MacIntel on macOS, Linux x86_64 on Linux)."},
 	{name = "navigator.vendor", kind = .String, default = {s = ""},
@@ -54,14 +54,14 @@ JS_WEB_PREFS := [7]config.Def{
 }
 
 js_web_settings_from_prefs :: proc(p: ^config.Prefs) -> Js_Web_Settings {
-	return Js_Web_Settings{
+	return Js_Web_Settings {
 		platform = (strings.clone(config.string_of(p, "navigator.platform"), context.allocator) or_else ""),
-		vendor = (strings.clone(config.string_of(p, "navigator.vendor"), context.allocator) or_else ""),
+		vendor   = (strings.clone(config.string_of(p, "navigator.vendor"), context.allocator) or_else ""),
 		hardware_concurrency = int(config.int_of(p, "navigator.hardware_concurrency")),
-		beacon_max_bytes = int(config.int_of(p, "navigator.beacon_max_bytes")),
-		do_not_track = config.bool_of(p, "privacy.do_not_track"),
-		clipboard_read = config.bool_of(p, "navigator.clipboard_read"),
-		clipboard_write = config.bool_of(p, "navigator.clipboard_write"),
+		beacon_max_bytes     = int(config.int_of(p, "navigator.beacon_max_bytes")),
+		do_not_track         = config.bool_of(p, "privacy.do_not_track"),
+		clipboard_read       = config.bool_of(p, "navigator.clipboard_read"),
+		clipboard_write      = config.bool_of(p, "navigator.clipboard_write"),
 	}
 }
 

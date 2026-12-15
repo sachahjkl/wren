@@ -45,7 +45,7 @@ on_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
 		r.body = (strings.clone(string(ev.data), context.allocator) or_else "")
 	case .Failed:
 		r.done, r.failed = true, true
-		r.error = ev.error
+		r.error  = ev.error
 		r.detail = (strings.clone(ev.detail, context.allocator) or_else "")
 	}
 }
@@ -67,14 +67,14 @@ nav :: proc(t: ^testing.T, target: string, from: ^fetch.Environment = nil) -> Re
 @(private = "file")
 env :: proc(t: ^testing.T, doc_url: string) -> ^fetch.Environment {
 	u, _ := url.parse_absolute(doc_url, context.temp_allocator)
-	e := (memory.new(fetch.Environment, context.allocator) or_else nil)
-	e^ = fetch.environment_make(u)
+	e    := (memory.new(fetch.Environment, context.allocator) or_else nil)
+	e^    = fetch.environment_make(u)
 	testing.cleanup(t, proc(ptr: rawptr) { _ctx := context; _ctx.allocator = base.process_allocator(); context = _ctx; e := (^fetch.Environment)(ptr); fetch.environment_destroy(e); memory.free(e, context.allocator) }, e)
 	return e
 }
 
 @(private = "file")
-write :: proc(path, text: string) { _ = os.write_entire_file(path, transmute([]byte)text) }
+write :: proc(path, text: string) { _ = os.write_entire_file(path, transmute([]byte) text) }
 
 // The folder of the tests: index.html, page.html, sub\ (no index: a listing), sub2\ (index.htm). Its address, ending with '/'.
 @(private = "file")
@@ -89,11 +89,11 @@ site :: proc() -> string {
 	win.SetFileAttributesW(tkbase.utf8_to_wstring(SITE + "/sub/secret.txt", context.temp_allocator), win.FILE_ATTRIBUTE_HIDDEN)
 	write(SITE + "/sub2/index.htm", "<h1>htm index</h1>")
 	cwd, _ := os.working_directory(context.temp_allocator)
-	return fetch.file_url_from_path((strings.concatenate([]string{cwd, "\\build\\filetest_site"}, context.temp_allocator) or_else ""), true, context.temp_allocator)
+	return fetch.file_url_from_path((strings.concatenate([]string {cwd, "\\build\\filetest_site"}, context.temp_allocator) or_else ""), true, context.temp_allocator)
 }
 
 @(private = "file")
-under :: proc(root, rel: string) -> string { return (strings.concatenate([]string{root, rel}, context.temp_allocator) or_else "") }
+under :: proc(root, rel: string) -> string { return (strings.concatenate([]string { root, rel }, context.temp_allocator) or_else "") }
 
 @(test)
 file_folders_open_their_index :: proc(t: ^testing.T) {
@@ -101,7 +101,7 @@ file_folders_open_their_index :: proc(t: ^testing.T) {
 	begin(t, .Net)
 	defer end()
 	root := site()
-	r := nav(t, strings.trim_right(root, "/"))
+	r    := nav(t, strings.trim_right(root, "/"))
 	testing.expect(t, !r.failed && r.redirected && r.final_url == root, "a folder URL without '/' is redirected to the one with it")
 	testing.expect(t, r.body == "<h1>root index</h1>" && r.mime == "text/html", "...and shows its index.html")
 	r = nav(t, root)
@@ -118,7 +118,7 @@ file_a_folder_without_an_index_is_listed :: proc(t: ^testing.T) {
 	begin(t, .Net)
 	defer end()
 	root := site()
-	r := nav(t, under(root, "sub"))
+	r    := nav(t, under(root, "sub"))
 	testing.expect(t, !r.failed && r.redirected && r.final_url == under(root, "sub/"), "redirected to the folder URL")
 	testing.expect(t, r.mime == "text/html" && strings.contains(r.body, "Index of ") && strings.contains(r.body, "filetest_site\\sub\\"), "a listing titled with the folder's path")
 	testing.expect(t, strings.contains(r.body, `href="a%20b%231%25.txt"`), "an entry links to itself, escaped")
@@ -131,7 +131,7 @@ file_a_folder_without_an_index_is_listed :: proc(t: ^testing.T) {
 
 	// the listing's links work from the listing itself (a file: document navigating)
 	listing := env(t, under(root, "sub/"))
-	r = nav(t, under(root, "sub/a%20b%231%25.txt"), listing)
+	r        = nav(t, under(root, "sub/a%20b%231%25.txt"), listing)
 	testing.expect(t, !r.failed && r.body == "x", "an entry's link opens the file")
 	r = nav(t, under(root, "sub/../page.html"), listing)
 	testing.expect(t, !r.failed && r.body == "<h1>page</h1>", "the parent link leaves the folder's tree: a file: navigation may")
@@ -146,7 +146,7 @@ file_errors :: proc(t: ^testing.T) {
 	begin(t, .Net)
 	defer end()
 	root := site()
-	r := nav(t, under(root, "missing/"))
+	r    := nav(t, under(root, "missing/"))
 	testing.expect(t, r.failed && strings.contains(r.detail, "no such file or folder"), "a missing folder")
 	r = nav(t, under(root, "missing.html"))
 	testing.expect(t, r.failed && strings.contains(r.detail, "no such file or folder"), "a missing file")
@@ -167,15 +167,15 @@ file_who_may_open_or_list_what :: proc(t: ^testing.T) {
 	begin(t, .Net)
 	defer end()
 	root := site()
-	web := env(t, "https://example.com/")
-	r := nav(t, root, web)
+	web  := env(t, "https://example.com/")
+	r    := nav(t, root, web)
 	testing.expect(t, r.failed && r.error == .Blocked_File, "a web page cannot open a local folder")
 	r = nav(t, under(root, "page.html"), web)
 	testing.expect(t, r.failed && r.error == .Blocked_File, "...nor a local file")
 	r = run_fetch(t, {url = root, mode = .Cors, initiator = web})
 	testing.expect(t, r.failed && r.error == .Blocked_File, "...nor fetch one")
 	doc := env(t, under(root, "index.html"))
-	r = run_fetch(t, {url = under(root, "sub/"), mode = .Cors, initiator = doc})
+	r    = run_fetch(t, {url = under(root, "sub/"), mode = .Cors, initiator = doc})
 	testing.expect(t, r.failed && strings.contains(r.detail, "is a folder") && !strings.contains(r.body, "Index of"), "a document's fetch of a folder in its tree gets no listing")
 	r = run_fetch(t, {url = under(root, "page.html"), mode = .Cors, initiator = doc})
 	testing.expect(t, !r.failed && r.body == "<h1>page</h1>", "...while its files read as before")
@@ -186,7 +186,7 @@ file_preferences :: proc(t: ^testing.T) {
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
 	begin(t, .Net)
 	defer end()
-	root := site()
+	root  := site()
 	files := &world.profile.settings.files
 	defer {
 		files.listing, files.show_hidden = true, false
@@ -196,7 +196,7 @@ file_preferences :: proc(t: ^testing.T) {
 	r := nav(t, under(root, "sub/"))
 	testing.expect(t, r.failed && strings.contains(r.detail, "file.directory.listing"), "listings off: an error that names the preference")
 	files.listing = true
-	names := files.index_names
+	names        := files.index_names
 	files.index_names = nil
 	r = nav(t, root)
 	testing.expect(t, !r.failed && strings.contains(r.body, "Index of") && strings.contains(r.body, `href="index.html"`), "no index names: the listing")

@@ -10,30 +10,30 @@
 // dashboard shows it (`armed`) or when blocker.log.always says so: a closed log costs nothing.
 
 Log_Entry :: struct {
-	time:    i64,                 // unix ms
+	time:    i64, // unix ms
 	tab:     u64,
 	type:    adblock.Resource,
 	outcome: Outcome,
-	url:     string,              // owned
-	doc:     string,              // owned: the document that made the request
-	rule:    string,              // owned: the filter text, or the dynamic rule / policy that decided
-	filter:  u32,                 // the engine's filter id (adblock.NO_FILTER if none)
+	url:     string, // owned
+	doc:     string, // owned: the document that made the request
+	rule:    string, // owned: the filter text, or the dynamic rule / policy that decided
+	filter:  u32, // the engine's filter id (adblock.NO_FILTER if none)
 	list:    u8,
-	engine:  u64,                 // the engine generation `filter` belongs to
+	engine:  u64, // the engine generation `filter` belongs to
 }
 
 Journal :: struct {
-	entries: collections.Array(Log_Entry),
-	start:   int,                 // index of the oldest entry
-	cap:     int,
-	armed:   bool,
-	version: u64,
-	total:   u64,                 // entries ever added
-	retained: int,                // includes entries handed to the dashboard worker
+	entries:  collections.Array(Log_Entry),
+	start:    int, // index of the oldest entry
+	cap:      int,
+	armed:    bool,
+	version:  u64,
+	total:    u64, // entries ever added
+	retained: int, // includes entries handed to the dashboard worker
 }
 
 journal_init :: proc(j: ^Journal, cap: int) {
-	j.cap = max(cap, 1)
+	j.cap     = max(cap, 1)
 	j.entries = collections.array_make(Log_Entry, min(j.cap, 1024), context.allocator)
 }
 
@@ -50,8 +50,9 @@ log_entry_free :: proc(e: ^Log_Entry) {
 
 journal_clear :: proc(j: ^Journal) {
 	for &e in collections.to_slice(&j.entries) { log_entry_free(&e) }
+
 	collections.clear(&j.entries)
-	j.start = 0
+	j.start    = 0
 	j.retained = 0
 	j.version += 1
 }
@@ -72,33 +73,37 @@ journal_add :: proc(j: ^Journal, e: Log_Entry) {
 	} else {
 		slot := &j.entries.data[j.start]
 		log_entry_free(slot)
-		slot^ = c
+		slot^   = c
 		j.start = (j.start + 1) % j.entries.count
 	}
 	j.version += 1
-	j.total += 1
+	j.total   += 1
 	j.retained = min(j.retained + 1, j.cap)
 }
 
 journal_resize :: proc(j: ^Journal, cap: int) {
 	// compact into chronological order, then drop the oldest beyond the new capacity
 	ordered := collections.array_make(Log_Entry, j.entries.count, context.temp_allocator)
-	for i in 0 ..< j.entries.count { collections.append(&ordered, j.entries.data[(j.start + i) % j.entries.count]) }
+
+	for i in 0..<j.entries.count { collections.append(&ordered, j.entries.data[(j.start + i) % j.entries.count]) }
+
 	drop := max(ordered.count - max(cap, 1), 0)
-	for i in 0 ..< drop { log_entry_free(&ordered.data[i]) }
+
+	for i in 0..<drop { log_entry_free(&ordered.data[i]) }
+
 	collections.clear(&j.entries)
 	collections.append_slice(&j.entries, collections.to_slice(&ordered)[drop:])
-	j.start = 0
-	j.cap = max(cap, 1)
+	j.start    = 0
+	j.cap      = max(cap, 1)
 	j.retained = min(j.retained, j.cap)
 	j.version += 1
 }
 
 // Only the pending storage moves. The producer still tracks the whole retention window.
 journal_take :: proc(j: ^Journal) -> Journal {
-	batch := j^
+	batch    := j^
 	j.entries = collections.array_make(Log_Entry, 0, context.allocator)
-	j.start = 0
+	j.start   = 0
 	return batch
 }
 
@@ -107,21 +112,25 @@ journal_merge :: proc(history, batch: ^Journal) {
 	if journal_len(batch) == batch.retained {
 		journal_destroy(history)
 		history^ = batch^
-		batch^ = {}
+		batch^   = {}
 		return
 	}
-	first := batch.total - u64(batch.retained)
+	first  := batch.total - u64(batch.retained)
 	merged := collections.array_make(Log_Entry, batch.retained, context.allocator)
-	for ring in ([]^Journal{history, batch}) {
+
+	for ring in ([]^Journal { history, batch }) {
 		base_id := ring.total - u64(journal_len(ring))
-		for i in 0 ..< journal_len(ring) {
+
+		for i in 0..<journal_len(ring) {
 			e := journal_get(ring, i)
 			if base_id + u64(i) < first { log_entry_free(e) }
 			else { collections.append(&merged, e^) }
 		}
+
 		collections.destroy(&ring.entries)
 	}
+
 	assert(merged.count == batch.retained)
 	history^ = {entries = merged, cap = batch.cap, total = batch.total, retained = batch.retained, version = batch.version}
-	batch^ = {}
+	batch^   = {}
 }

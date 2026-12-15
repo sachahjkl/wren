@@ -11,7 +11,7 @@ config :: #import "trame:config"
 DEFAULT_MAX_NESTING :: 2000
 DEFAULT_MAX_SOURCE_BYTES :: 64 << 20 // 64 MiB
 
-PREFS := [2]config.Def{
+PREFS := [2]config.Def {
 	{name = "frontend.parser.max_nesting", kind = .Int, default = {i = DEFAULT_MAX_NESTING}, bounded = true,
 		min = 16, max = 1 << 20,
 		description = "Deepest nesting of expressions, statements and functions the parser accepts before it reports a syntax error. Bounds parser recursion so a pathological input (thousands of nested parentheses) cannot overflow the stack."},
@@ -28,8 +28,8 @@ Parse_Limits :: struct {
 }
 
 limits_from_prefs :: proc(p: ^config.Prefs) -> Parse_Limits {
-	return Parse_Limits{
-		max_nesting = int(config.int_of(p, "frontend.parser.max_nesting")),
+	return Parse_Limits {
+		max_nesting      = int(config.int_of(p, "frontend.parser.max_nesting")),
 		max_source_bytes = int(config.int_of(p, "frontend.parser.max_source_bytes")),
 	}
 }

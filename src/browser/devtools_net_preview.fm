@@ -30,32 +30,32 @@ NET_PREVIEW_HTML_MAX_TEXT :: 400_000
 Pv_Kind :: enum u8 { None, Image, Font, Html, Media }
 
 Preview_State :: struct {
-	id:      u64,             // the request this is of
-	len:     int,             // the bytes it was made from
-	kind:    Pv_Kind,
+	id:   u64, // the request this is of
+	len:  int, // the bytes it was made from
+	kind: Pv_Kind,
 	// an image
-	tex:     render.Texture,
-	tex_ok:  bool,
-	nw, nh:  int,             // the natural size
-	frames:  int,
-	format:  string,          // (a literal)
-	err:     string,          // owned: why it could not be shown
-	fit:     bool,            // fitted to the pane (else its own size)
-	unfit:   bool,            // `fit` was set by the user
+	tex:    render.Texture,
+	tex_ok: bool,
+	nw, nh: int, // the natural size
+	frames: int,
+	format: string, // (a literal)
+	err:    string, // owned: why it could not be shown
+	fit:    bool, // fitted to the pane (else its own size)
+	unfit:  bool, // `fit` was set by the user
 	// a font
-	font_id:    font.Font_Id,
-	font_ok:    bool,
-	font_meta:  Font_Meta,      // the chosen face's names and glyph count
-	font_axes:  []font.Axis,    // owned: the chosen face's variable axes (empty for a static face)
-	font_format: webfont.Format,   // what the downloaded bytes were (TTF, OTF, WOFF, WOFF2, collection)
-	font_faces: int,            // faces in a collection (0 when not a collection)
-	font_index: int,            // the chosen face, 0..font_faces-1 (0 for a single face)
+	font_id:     font.Font_Id,
+	font_ok:     bool,
+	font_meta:   Font_Meta, // the chosen face's names and glyph count
+	font_axes:   []font.Axis, // owned: the chosen face's variable axes (empty for a static face)
+	font_format: webfont.Format, // what the downloaded bytes were (TTF, OTF, WOFF, WOFF2, collection)
+	font_faces:  int, // faces in a collection (0 when not a collection)
+	font_index:  int, // the chosen face, 0..font_faces-1 (0 for a single face)
 	// an HTML page
-	html:    Html_Reader,
-	render:  Preview_Render,  // the real, isolated render (devtools_net_render.odin)
-	html_mode: Html_View,     // rendered, reader or source
-	list:    Dt_List,
-	scroll:  ui.Key,
+	html:      Html_Reader,
+	render:    Preview_Render, // the real, isolated render (devtools_net_render.odin)
+	html_mode: Html_View, // rendered, reader or source
+	list:      Dt_List,
+	scroll:    ui.Key,
 }
 
 // How an HTML response is shown in the Preview pane: a real render in an isolated, script-free, network-free document
@@ -63,7 +63,7 @@ Preview_State :: struct {
 Html_View :: enum u8 { Rendered, Reader, Source }
 
 preview_kind_of :: proc(e: ^Net_Entry) -> Pv_Kind {
-	m := net_mime_base(e.mime)
+	m    := net_mime_base(e.mime)
 	path := e.url
 	if q := strings.index_any(path, "?#"); q >= 0 { path = path[:q] }
 	switch {
@@ -100,14 +100,14 @@ preview_ensure :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry, kind: Pv_Kind) 
 	keep_fit, keep_unfit := pv.fit, pv.unfit
 	preview_release(app, pv)
 	pv.id, pv.kind, pv.len = e.id, kind, e.body.count
-	pv.fit, pv.unfit = keep_fit, keep_unfit
+	pv.fit, pv.unfit       = keep_fit, keep_unfit
 	if !pv.unfit { pv.fit = true }
 	body := collections.to_slice(&e.body)
 	if len(body) == 0 { return }
 	switch kind {
 	case .Image:
-		lim := app.page_settings.images.limits
-		opts := images.Decode_Options{limits = lim, target_w = 4096, target_h = 4096, downscale_below = 0.99, first_frame_only = true, mime = net_mime_base(e.mime)}
+		lim  := app.page_settings.images.limits
+		opts := images.Decode_Options {limits = lim, target_w = 4096, target_h = 4096, downscale_below = 0.99, first_frame_only = true, mime = net_mime_base(e.mime)}
 		img, info, err := images.decode_now(body, opts)
 		if err != .None || img == nil || len(img.frames) == 0 {
 			pv.err = (strings.clone(fmt.temp("The image could not be decoded ({}).", enum_name(err)), context.allocator) or_else "")
@@ -156,7 +156,7 @@ net_preview :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) -> bool {
 		case e.failed: why, hint = "The request failed", e.error
 		case e.body_total > 0: why, hint = "The body was not kept", "It was over the limit of one body, or was freed to make room (browser.devtools.network.max_body_kb, max_body_mb)."
 		}
-		dt_empty("###dt_pv_nobody", kind == .Font ? .File_Font : (kind == .Media ? .File_Media : .File_Image), why, hint)
+		dt_empty("###dt_pv_nobody", kind == .Font ? .File_Font: (kind == .Media ? .File_Media: .File_Image), why, hint)
 		return true
 	}
 	preview_ensure(app, d, e, kind)
@@ -178,19 +178,23 @@ Img_Draw :: struct { tex: render.Texture, ok: bool, nw, nh: int, fit: bool, thum
 
 @(private = "file")
 checkerboard :: proc(dc: ^draw.Context, r: draw.Rect) {
-	sq := dt_px(8)
-	a, b := draw.Color{0.80, 0.80, 0.80, 1}, draw.Color{0.64, 0.64, 0.64, 1}
-	if the_app.dtc.dark { a, b = draw.Color{0.30, 0.30, 0.31, 1}, draw.Color{0.22, 0.22, 0.23, 1} }
+	sq   := dt_px(8)
+	a, b := draw.Color {0.80, 0.80, 0.80, 1}, draw.Color {0.64, 0.64, 0.64, 1}
+	if the_app.dtc.dark { a, b = draw.Color { 0.30, 0.30, 0.31, 1 }, draw.Color { 0.22, 0.22, 0.23, 1 } }
 	draw.rect(dc, r, a)
 	draw.push_clip(dc, r)
-	y := r.min.y
+	y   := r.min.y
 	row := 0
+
 	for y < r.max.y {
-		x := r.min.x + (row % 2 == 0 ? sq : 0)
-		for x < r.max.x { draw.rect(dc, {{x, y}, {x + sq, y + sq}}, b); x += sq * 2 }
-		y += sq
+		x := r.min.x + (row % 2 == 0 ?sq: 0)
+
+		for x < r.max.x { draw.rect(dc, { { x, y }, { x + sq, y + sq } }, b); x += sq * 2 }
+
+		y   += sq
 		row += 1
 	}
+
 	draw.pop_clip(dc)
 }
 
@@ -200,15 +204,15 @@ img_paint :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 	r := b.rect
 	draw.rect(dc, r, the_app.dtc.bg)
 	if !d.ok { return }
-	avail := draw.Vec2{r.max.x - r.min.x - dt_px(16), r.max.y - r.min.y - dt_px(16)}
-	w, h := f32(d.nw) * the_app.dtm.sc, f32(d.nh) * the_app.dtm.sc   // a pixel of the image is a CSS pixel: as many device pixels as the interface's scale
+	avail := draw.Vec2 {r.max.x - r.min.x - dt_px(16), r.max.y - r.min.y - dt_px(16)}
+	w, h  := f32(d.nw) * the_app.dtm.sc, f32(d.nh) * the_app.dtm.sc // a pixel of the image is a CSS pixel: as many device pixels as the interface's scale
 	if d.fit || d.thumb {
-		s := min(avail.x / max(w, 1), avail.y / max(h, 1), 1)   // larger than the pane: shrunk to it; smaller: as it is
+		s   := min(avail.x / max(w, 1), avail.y / max(h, 1), 1) // larger than the pane: shrunk to it; smaller: as it is
 		w, h = w * s, h * s
 	}
-	c := draw.rect_center(r)
-	dst := draw.Rect{{math.round(c.x - w * 0.5), math.round(c.y - h * 0.5)}, {math.round(c.x + w * 0.5), math.round(c.y + h * 0.5)}}
-	if !d.fit && !d.thumb { dst = draw.Rect{{r.min.x + dt_px(8), r.min.y + dt_px(8)}, {r.min.x + dt_px(8) + w, r.min.y + dt_px(8) + h}} }
+	c   := draw.rect_center(r)
+	dst := draw.Rect {{math.round(c.x - w * 0.5), math.round(c.y - h * 0.5)}, {math.round(c.x + w * 0.5), math.round(c.y + h * 0.5)}}
+	if !d.fit && !d.thumb { dst = draw.Rect { { r.min.x + dt_px(8), r.min.y + dt_px(8) }, { r.min.x + dt_px(8) + w, r.min.y + dt_px(8) + h } } }
 	checkerboard(dc, dst)
 	draw.push_clip(dc, r)
 	draw.image(dc, d.tex, dst)
@@ -225,8 +229,8 @@ preview_image :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry, thumb: bool) {
 	if !thumb { image_bar(app, pv, e) }
 	id := ui.frame_new(Img_Draw)
 	id.tex, id.ok, id.nw, id.nh, id.fit, id.thumb = pv.tex, pv.tex_ok, pv.nw, pv.nh, pv.fit, thumb
-	ui.next({width = ui.fill(), height = thumb ? ui.px(dt_px(150)) : ui.fill()})
-	box := ui.build_box({.Clip}, thumb ? "###dt_pi_thumb" : "###dt_pi_canvas")
+	ui.next({width = ui.fill(), height = thumb ?ui.px(dt_px(150)): ui.fill()})
+	box := ui.build_box({.Clip}, thumb ?"###dt_pi_thumb": "###dt_pi_canvas")
 	box.custom, box.custom_user = img_paint, id
 }
 
@@ -238,15 +242,16 @@ image_bar :: proc(app: ^App, pv: ^Preview_State, e: ^Net_Entry) {
 		if dt_chip("###dt_pi_actual", "Actual size", !pv.fit, "The image at its own size").clicked { pv.fit, pv.unfit = false, true }
 		ui.next({width = ui.fill(), height = ui.pct(1)})
 		ui.custom("###dt_pi_info", proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
-			dt_text_r(dc, the_app.dtm.ui_font, the_app.dtm.fs, b.rect.max.x - dt_px(8), (b.rect.min.y + b.rect.max.y) * 0.5, the_app.dtc.weak, (^string)(user)^)
-		}, (memory.new_clone(dt_frame_str(image_info_text(pv, e)), ui.frame_allocator()) or_else nil))
+				dt_text_r(dc, the_app.dtm.ui_font, the_app.dtm.fs, b.rect.max.x - dt_px(8), (b.rect.min.y + b.rect.max.y) * 0.5, the_app.dtc.weak, (^string)(user)^)
+			}, (memory.new_clone(dt_frame_str(image_info_text(pv, e)), ui.frame_allocator()) or_else nil))
 		if dt_btn("###dt_pi_open", .Detach, tooltip = "Open the image in a new tab").clicked { open_in_new_tab(app, (strings.clone(e.url, context.temp_allocator) or_else ""), inspected_page(app)) }
 		dt_gap(3)
 	}
 }
+
 @(private = "file")
 image_info_text :: proc(pv: ^Preview_State, e: ^Net_Entry) -> string {
-	anim := pv.frames > 1 ? fmt.temp(", {} frames (the first is shown)", pv.frames) : ""
+	anim := pv.frames > 1 ?fmt.temp(", {} frames (the first is shown)", pv.frames): ""
 	return fmt.temp("{} \u00d7 {} px, {}, {}{}", pv.nw, pv.nh, pv.format, dt_size_text(i64(e.body.count)), anim)
 }
 
@@ -258,8 +263,8 @@ response_image :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
 		dt_gap(6)
 		ui.next({width = ui.fill(), height = ui.pct(1)})
 		ui.custom("###dt_ri_info", proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
-			dt_text(dc, the_app.dtm.ui_font, the_app.dtm.fs, b.rect.min.x, (b.rect.min.y + b.rect.max.y) * 0.5, the_app.dtc.text, (^string)(user)^, b.rect.max.x - b.rect.min.x - dt_px(8))
-		}, (memory.new_clone(dt_frame_str(pv.err != "" ? pv.err : image_info_text(pv, e)), ui.frame_allocator()) or_else nil))
+				dt_text(dc, the_app.dtm.ui_font, the_app.dtm.fs, b.rect.min.x, (b.rect.min.y + b.rect.max.y) * 0.5, the_app.dtc.text, (^string)(user)^, b.rect.max.x - b.rect.min.x - dt_px(8))
+			}, (memory.new_clone(dt_frame_str(pv.err != "" ?pv.err: image_info_text(pv, e)), ui.frame_allocator()) or_else nil))
 		if dt_btn("###dt_ri_copy", .Copy, tooltip = "Copy the address of the image").clicked { clip_set(e.url) }
 		dt_gap(3)
 	}
@@ -275,7 +280,7 @@ response_image :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
 // re-sniffing.
 @(private = "file")
 font_prepare :: proc(app: ^App, pv: ^Preview_State, body: []byte) {
-	limit := app.page_settings.style.webfont_max_bytes
+	limit         := app.page_settings.style.webfont_max_bytes
 	pv.font_format = webfont.sniff(body)
 	// A collection (.ttc / .otc) is unpacked to a standalone sfnt per face; count the faces from its header so the
 	// selector can offer them. (A WOFF2 that wraps a collection is split to its first face by the decoder, so only
@@ -298,8 +303,8 @@ font_load_face :: proc(app: ^App, pv: ^Preview_State, body: []byte, index, limit
 		pv.err = (strings.clone(font_decode_message(err), context.allocator) or_else "")
 		return
 	}
-	pv.font_meta = font_meta_read(sfnt)   // read before handing the bytes off (load_from_memory frees them)
-	id, ok := font.load_from_memory(&app.fonts, sfnt, 0)   // the sfnt already holds exactly one face
+	pv.font_meta = font_meta_read(sfnt) // read before handing the bytes off (load_from_memory frees them)
+	id, ok      := font.load_from_memory(&app.fonts, sfnt, 0) // the sfnt already holds exactly one face
 	if !ok {
 		pv.err = (strings.clone("This font could not be read (DirectWrite rejected it: the file may be corrupt or use an unsupported outline format).", context.allocator) or_else "")
 		font_meta_free(&pv.font_meta)
@@ -337,13 +342,13 @@ font_decode_face :: proc(body: []byte, format: webfont.Format, index, limit: int
 @(private = "file")
 font_decode_message :: proc(err: webfont.Error) -> string {
 	#partial switch err {
-	case .Too_Small:       return "This file is too small to be a font."
-	case .Unknown_Format:  return "This is not a font the preview recognizes (not TrueType, OpenType, WOFF or WOFF2)."
+	case .Too_Small: return "This file is too small to be a font."
+	case .Unknown_Format: return "This is not a font the preview recognizes (not TrueType, OpenType, WOFF or WOFF2)."
 	case .Unsupported_Woff2: return "This WOFF2 font uses a table transform the format does not define."
 	case .Unsupported_Collection: return "This face is out of range for the collection, or a WOFF2 collection face other than the first cannot be shown."
 	case .Unsupported_Eot: return "Embedded OpenType (.eot) fonts are not shown."
-	case .Malformed:       return "This font file is corrupt (a table offset or length points outside the file)."
-	case .Too_Large:       return "This font is larger than the limit (style.webfonts.max_bytes) once decoded."
+	case .Malformed: return "This font file is corrupt (a table offset or length points outside the file)."
+	case .Too_Large: return "This font is larger than the limit (style.webfonts.max_bytes) once decoded."
 	case .Decompression_Failed: return "This font could not be decompressed (its compressed tables are corrupt)."
 	}
 	return "This font could not be read."
@@ -362,7 +367,7 @@ font_select_face :: proc(app: ^App, pv: ^Preview_State, body: []byte, index: int
 	font_load_face(app, pv, body, index, app.page_settings.style.webfont_max_bytes)
 }
 
-@(private = "file") FONT_FORMAT_NAMES := [webfont.Format]string{
+@(private = "file") FONT_FORMAT_NAMES := [webfont.Format]string {
 	.Unknown = "font", .Truetype = "TrueType", .Opentype = "OpenType (CFF)", .Collection = "collection", .Woff = "WOFF", .Woff2 = "WOFF2", .Eot = "EOT",
 }
 
@@ -378,14 +383,15 @@ font_paint :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 	defer draw.pop_clip(dc)
 	x := r.min.x + dt_px(16)
 	y := r.min.y + dt_px(14)
-	lines := [7]struct { text: string, px: f32 }{
+	lines := [7]struct { text: string, px: f32 } {
 		{"The quick brown fox jumps over the lazy dog", 12}, {"The quick brown fox jumps over the lazy dog", 18}, {"The quick brown fox jumps over the lazy dog", 28},
 		{"ABCDEFGHIJKLMNOPQRSTUVWXYZ", 32}, {"abcdefghijklmnopqrstuvwxyz", 32}, {"0123456789 .,;:!?\u2018\u2019\u201c\u201d()[]{}<>/\\|@#$%&*+-=_~", 28},
 		{"\u00c0\u00c9\u00ce\u00d5\u00dc \u00e7\u00f1\u00df \u0394\u03a3\u03a9 \u0416\u0424\u042f \u2192\u2260\u2264 \u20ac\u00a3\u00a5", 28},
 	}
+
 	for l in lines {
 		size := math.round(l.px * the_app.dtm.sc)
-		m := font.metrics(&the_app.fonts, d.id, size)
+		m    := font.metrics(&the_app.fonts, d.id, size)
 		draw.text(dc, d.id, size, {math.round(x), math.round(y + m.ascent)}, the_app.dtc.text, l.text)
 		y += m.line_height + dt_px(8)
 		if y > r.max.y { break }
@@ -398,10 +404,11 @@ Font_Info_Draw :: struct { lines: []string }
 
 @(private = "file")
 font_info_paint :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
-	d := (^Font_Info_Draw)(user)
-	r := b.rect
-	y := r.min.y + dt_px(6)
+	d  := (^Font_Info_Draw)(user)
+	r  := b.rect
+	y  := r.min.y + dt_px(6)
 	lh := math.round(the_app.dtm.fs * 1.5)
+
 	for s in d.lines {
 		cy := y + the_app.dtm.fs * 0.5
 		dt_text(dc, the_app.dtm.ui_font, the_app.dtm.fs, r.min.x + dt_px(16), cy, the_app.dtc.weak, s, r.max.x - r.min.x - dt_px(24))
@@ -424,8 +431,8 @@ preview_font :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
 		}
 		ui.next({width = ui.fill(), height = ui.pct(1)})
 		ui.custom("###dt_pf_info", proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
-			dt_text(dc, the_app.dtm.ui_font, the_app.dtm.fs, b.rect.min.x, (b.rect.min.y + b.rect.max.y) * 0.5, the_app.dtc.weak, (^string)(user)^, b.rect.max.x - b.rect.min.x - dt_px(8))
-		}, (memory.new_clone(dt_frame_str(font_bar_text(pv, e)), ui.frame_allocator()) or_else nil))
+				dt_text(dc, the_app.dtm.ui_font, the_app.dtm.fs, b.rect.min.x, (b.rect.min.y + b.rect.max.y) * 0.5, the_app.dtc.weak, (^string)(user)^, b.rect.max.x - b.rect.min.x - dt_px(8))
+			}, (memory.new_clone(dt_frame_str(font_bar_text(pv, e)), ui.frame_allocator()) or_else nil))
 	}
 	// A collection whose chosen face failed: keep the selector above, show the message in the body.
 	if !pv.font_ok { dt_empty("###dt_pv_fonterr2", .File_Font, "This face could not be read", pv.err); return }
@@ -434,13 +441,13 @@ preview_font :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
 	if len(lines) > 0 {
 		lh := math.round(app.dtm.fs * 1.5)
 		ui.next({width = ui.fill(), height = ui.px(lh * f32(len(lines)) + dt_px(12))})
-		info := ui.frame_new(Font_Info_Draw)
+		info      := ui.frame_new(Font_Info_Draw)
 		info.lines = lines
-		box := ui.build_box({}, "###dt_pf_facts")
+		box       := ui.build_box({}, "###dt_pf_facts")
 		box.custom, box.custom_user = font_info_paint, info
 		dt_hsep("###dt_pf_rule")
 	}
-	fd := ui.frame_new(Font_Draw)
+	fd   := ui.frame_new(Font_Draw)
 	fd.id = pv.font_id
 	ui.next({width = ui.fill(), height = ui.fill()})
 	box := ui.build_box({.Clip}, "###dt_pf_canvas")
@@ -458,10 +465,10 @@ font_bar_text :: proc(pv: ^Preview_State, e: ^Net_Entry) -> string {
 @(private = "file")
 font_info_lines :: proc(pv: ^Preview_State) -> []string {
 	out := collections.array_make(string, 8, ui.frame_allocator())
-	m := &pv.font_meta
+	m   := &pv.font_meta
 	if pv.font_faces > 1 { collections.append(&out, fmt.to_string("Face {} of {} in the collection", pv.font_index + 1, pv.font_faces, allocator = ui.frame_allocator())) }
 	if m.family != "" {
-		style := m.subfamily != "" ? m.subfamily : (m.full != "" ? m.full : "")
+		style := m.subfamily != "" ?m.subfamily: (m.full != "" ?m.full: "")
 		if style != "" { collections.append(&out, fmt.to_string("Family: {} \u2014 {}", m.family, style, allocator = ui.frame_allocator())) } else { collections.append(&out, fmt.to_string("Family: {}", m.family, allocator = ui.frame_allocator())) }
 	} else if m.full != "" {
 		collections.append(&out, fmt.to_string("Name: {}", m.full, allocator = ui.frame_allocator()))
@@ -480,12 +487,14 @@ font_info_lines :: proc(pv: ^Preview_State) -> []string {
 font_axes_line :: proc(axes: []font.Axis) -> string {
 	b := strings.builder_make(0, ui.frame_allocator())
 	strings.builder_write_string(&b, "Variable: ")
+
 	for a, i in axes {
 		if i > 0 { strings.builder_write_string(&b, ", ") }
 		tag := a.tag
 		strings.builder_write_string(&b, string(tag[:]))
 		fmt.write(&b, " {:g}..{:g} ({:g})", a.min, a.max, a.default)
 	}
+
 	return strings.to_string(&b)
 }
 
@@ -495,7 +504,7 @@ font_trim_line :: proc(s: string) -> string {
 	t := s
 	if i := strings.index_any(t, "\r\n"); i >= 0 { t = t[:i] }
 	t = strings.trim_space(t)
-	if len(t) > 120 { t = (strings.concatenate([]string{t[:117], "\u2026"}, ui.frame_allocator()) or_else "") }
+	if len(t) > 120 { t = (strings.concatenate([]string { t[:117], "\u2026" }, ui.frame_allocator()) or_else "") }
 	return t
 }
 
@@ -505,17 +514,18 @@ font_trim_line :: proc(s: string) -> string {
 font_face_selector :: proc(app: ^App, e: ^Net_Entry, pv: ^Preview_State) {
 	body := collections.to_slice(&e.body)
 	if pv.font_faces <= 6 {
-		for i in 0 ..< pv.font_faces {
+		for i in 0..<pv.font_faces {
 			label := fmt.temp("{}", i + 1)
 			if dt_chip(fmt.temp("###dt_pf_face{}", i), label, i == pv.font_index, fmt.temp("Face {} of {}", i + 1, pv.font_faces)).clicked {
 				font_select_face(app, pv, body, i)
 			}
 		}
+
 		return
 	}
 	key := dt_menu_btn("###dt_pf_facemenu", .File_Font, fmt.temp("Face {} / {}", pv.font_index + 1, pv.font_faces), "Choose a face of the collection")
 	if ui.menu(key, ui.font_size() * 14) {
-		for i in 0 ..< pv.font_faces {
+		for i in 0..<pv.font_faces {
 			if ui.menu_item(fmt.temp("Face {}", i + 1), checked = i == pv.font_index).clicked {
 				font_select_face(app, pv, body, i)
 			}
@@ -528,34 +538,37 @@ font_face_selector :: proc(app: ^App, e: ^Net_Entry, pv: ^Preview_State) {
 
 Rd_Style :: enum u8 { Bold, Italic, Link, Code, Weak }
 
-Rd_Run :: struct { text: string, style: bit_set[Rd_Style; u8] }   // text: a view of the block's own
+Rd_Run :: struct { text: string, style: bit_set[Rd_Style; u8] } // text: a view of the block's own
 
 Rd_Kind :: enum u8 { Text, Pre, Rule, Heading, Item, Quote }
 
 Rd_Block :: struct {
 	kind:   Rd_Kind,
-	level:  int,            // a heading's, 1..6
-	indent: int,            // list and quote depth
+	level:  int, // a heading's, 1..6
+	indent: int, // list and quote depth
 	runs:   collections.Array(Rd_Run),
-	text:   collections.Array(string),   // what the runs' strings were cut from (owned)
+	text:   collections.Array(string), // what the runs' strings were cut from (owned)
 }
 
 Rd_Line :: struct { runs: []Rd_Run, kind: Rd_Kind, level: int, indent: int, h: f32, x: f32 }
 
 Html_Reader :: struct {
-	title:  string,         // owned
+	title:  string, // owned
 	blocks: collections.Array(Rd_Block),
 	lines:  collections.Array(Rd_Line),
 	offs:   collections.Array(f32),
-	wrap_w: f32,            // the width the lines were made for (0: not yet)
+	wrap_w: f32, // the width the lines were made for (0: not yet)
 	nodes:  int,
-	raw:    []string,       // the markup's lines (the Source view; views of the body: valid while the entry keeps its body)
+	raw:    []string, // the markup's lines (the Source view; views of the body: valid while the entry keeps its body)
 }
 
 html_reader_free :: proc(h: ^Html_Reader) {
 	for &b in collections.to_slice(&h.blocks) { for s in collections.to_slice(&b.text) { memory.free(s, context.allocator) }; collections.destroy(&b.text); collections.destroy(&b.runs) }
+
 	collections.destroy(&h.blocks)
+
 	for l in collections.to_slice(&h.lines) { memory.free(l.runs, context.allocator) }
+
 	collections.destroy(&h.lines); collections.destroy(&h.offs); memory.free(h.title, context.allocator); memory.free(h.raw, context.allocator)
 	h^ = {}
 }
@@ -568,7 +581,7 @@ rd_flush :: proc(c: ^Rd_Ctx) { c.cur = nil }
 
 @(private = "file")
 rd_block :: proc(c: ^Rd_Ctx, kind: Rd_Kind, level: int = 0) -> ^Rd_Block {
-	collections.append(&c.h.blocks, Rd_Block{kind = kind, level = level, indent = c.indent})
+	collections.append(&c.h.blocks, Rd_Block {kind = kind, level = level, indent = c.indent})
 	c.cur = &c.h.blocks.data[c.h.blocks.count - 1]
 	return c.cur
 }
@@ -579,18 +592,20 @@ rd_text :: proc(c: ^Rd_Ctx, s: string, pre: bool) {
 	t := s
 	if !pre {
 		// whitespace collapses: runs of it are one space, and a block does not start with one
-		b := strings.builder_make(0, context.temp_allocator)
+		b     := strings.builder_make(0, context.temp_allocator)
 		space := c.cur == nil || c.cur.runs.count == 0
+
 		for r in t {
 			if r == ' ' || r == '\n' || r == '\t' || r == '\r' { if !space { strings.builder_write_byte(&b, ' '); space = true } } else { strings.builder_write_rune(&b, rune(u32(r))); space = false }
 		}
+
 		t = strings.to_string(&b)
 		if t == "" { return }
 	}
 	if c.cur == nil { rd_block(c, .Text) }
 	own := (strings.clone(t, context.allocator) or_else "")
 	collections.append(&c.cur.text, own)
-	collections.append(&c.cur.runs, Rd_Run{text = own, style = c.style})
+	collections.append(&c.cur.runs, Rd_Run {text = own, style = c.style})
 	c.budget -= len(t)
 }
 
@@ -606,12 +621,13 @@ rd_walk :: proc(c: ^Rd_Ctx, h: base.Handle) {
 	case .Element:
 	case .Document, .Fragment:
 		for ch := n.first_child; ch != base.NIL_HANDLE; { cn := dom.get(c.d, ch); if cn == nil { break }; rd_walk(c, ch); ch = cn.next }
+
 		return
 	case: return
 	}
 	name := n.name
 	switch name {
-	case "script", "style", "template", "noscript", "head", "svg", "canvas": 
+	case "script", "style", "template", "noscript", "head", "svg", "canvas":
 		if name == "head" {
 			// the title
 			for ch := n.first_child; ch != base.NIL_HANDLE; { cn := dom.get(c.d, ch); if cn == nil { break }; if cn.kind == .Element && cn.name == "title" && c.h.title == "" { c.h.title = (strings.clone(strings.trim_space(dom.text_content(c.d, ch)), context.allocator) or_else "") }; ch = cn.next }
@@ -642,7 +658,7 @@ rd_walk :: proc(c: ^Rd_Ctx, h: base.Handle) {
 		alt, _ := dom.get_attribute(c.d, h, "alt")
 		src, _ := dom.get_attribute(c.d, h, "src")
 		old := c.style; c.style += {.Weak}
-		rd_text(c, alt != "" ? fmt.temp("[image: {}]", alt) : fmt.temp("[image {}]", net_name_of(src)), true)
+		rd_text(c, alt != "" ?fmt.temp("[image: {}]", alt): fmt.temp("[image {}]", net_name_of(src)), true)
 		c.style = old
 		return
 	case "input", "button", "select", "textarea":
@@ -650,11 +666,13 @@ rd_walk :: proc(c: ^Rd_Ctx, h: base.Handle) {
 		label, _ := dom.get_attribute(c.d, h, "value")
 		if label == "" { label, _ = dom.get_attribute(c.d, h, "placeholder") }
 		if label == "" { label = strings.trim_space(dom.text_content(c.d, h)) }
-		rd_text(c, fmt.temp("[ {} ]", label != "" ? label : name), true)
+		rd_text(c, fmt.temp("[ {} ]", label != "" ?label: name), true)
 		c.style = old
 		return
 	}
+
 	for ch := n.first_child; ch != base.NIL_HANDLE; { cn := dom.get(c.d, ch); if cn == nil { break }; rd_walk(c, ch); ch = cn.next }
+
 	if block { rd_flush(c) }
 	c.style, c.indent = saved_style, saved_indent
 }
@@ -662,21 +680,21 @@ rd_walk :: proc(c: ^Rd_Ctx, h: base.Handle) {
 html_reader_make :: proc(h: ^Html_Reader, body: []byte) {
 	d := dom.document_create()
 	defer dom.document_destroy(d)
-	res := html.parse_into(d, d.root, body, NET_PREVIEW_HTML_MAX_NODES)
+	res    := html.parse_into(d, d.root, body, NET_PREVIEW_HTML_MAX_NODES)
 	h.nodes = res.nodes
-	c := Rd_Ctx{h = h, d = d, budget = NET_PREVIEW_HTML_MAX_TEXT}
+	c      := Rd_Ctx {h = h, d = d, budget = NET_PREVIEW_HTML_MAX_TEXT}
 	rd_walk(&c, d.root)
 	if h.title == "" { h.title = (strings.clone(strings.trim_space(html.title(d)), context.allocator) or_else "") }
 	h.raw = (strings.split_lines(string(body), context.allocator) or_else nil)
 }
 
-@(private = "file") HEADING_SCALE := [6]f32{1.9, 1.7, 1.5, 1.3, 1.15, 1.05}
+@(private = "file") HEADING_SCALE := [6]f32 {1.9, 1.7, 1.5, 1.3, 1.15, 1.05}
 
 // The size and weight of a line's text.
 @(private = "file")
 rd_font :: proc(kind: Rd_Kind, level: int, st: bit_set[Rd_Style; u8]) -> (id: font.Font_Id, size: f32) {
 	size = the_app.dtm.fs * 1.1
-	id = the_app.dtm.ui_font
+	id   = the_app.dtm.ui_font
 	if kind == .Heading { size = the_app.dtm.fs * HEADING_SCALE[clamp(level, 1, 6) - 1] }
 	if .Code in st || kind == .Pre { id, size = the_app.dtm.mono, the_app.dtm.mono_fs * 1.05 }
 	return
@@ -698,64 +716,71 @@ rd_color :: proc(kind: Rd_Kind, st: bit_set[Rd_Style; u8]) -> draw.Color {
 @(private = "file")
 rd_wrap :: proc(h: ^Html_Reader, w: f32) {
 	for l in collections.to_slice(&h.lines) { memory.free(l.runs, context.allocator) }
+
 	collections.clear(&h.lines); collections.clear(&h.offs)
 	y: f32
+
 	for &b in collections.to_slice(&h.blocks) {
-		indent := dt_px(18) * f32(b.indent) + (b.kind == .Item ? dt_px(14) : 0)
-		x0 := dt_px(14) + indent
-		avail := max(w - x0 - dt_px(14), dt_px(60))
-		gap_before := b.kind == .Heading ? dt_px(8) : 0
+		indent     := dt_px(18) * f32(b.indent) + (b.kind == .Item ?dt_px(14): 0)
+		x0         := dt_px(14) + indent
+		avail      := max(w - x0 - dt_px(14), dt_px(60))
+		gap_before := b.kind == .Heading ?dt_px(8): 0
 		y += gap_before
 		if b.kind == .Rule {
-			collections.append(&h.lines, Rd_Line{kind = .Rule, h = dt_px(14), x = x0})
+			collections.append(&h.lines, Rd_Line {kind = .Rule, h = dt_px(14), x = x0})
 			collections.append(&h.offs, y); y += dt_px(14)
 			continue
 		}
 		cur := collections.array_make(Rd_Run, 8, context.allocator)
 		line_w: f32
 		_, base_size := rd_font(b.kind, b.level, {})
-		lh := math.round(base_size * 1.45)
+		lh    := math.round(base_size * 1.45)
 		first := true
 		flush :: proc(h: ^Html_Reader, b: ^Rd_Block, cur: ^collections.Array(Rd_Run), x0, lh: f32, y: ^f32, offs: ^collections.Array(f32), bullet: bool) {
 			runs := (memory.make_slice(Rd_Run, cur.count, context.allocator) or_else nil)
 			copy(runs, collections.to_slice(cur))
-			collections.append(&h.lines, Rd_Line{runs = runs, kind = b.kind, level = b.level, indent = bullet ? 1 : 0, h = lh, x = x0})
+			collections.append(&h.lines, Rd_Line {runs = runs, kind = b.kind, level = b.level, indent = bullet ?1: 0, h = lh, x = x0})
 			collections.append(offs, y^)
 			y^ += lh
 			collections.clear(cur)
 		}
+
 		for r in collections.to_slice(&b.runs) {
 			id, size := rd_font(b.kind, b.level, r.style)
 			if b.kind == .Pre {
 				// code keeps its lines: each is a line (long ones are cut by the pane)
 				for ln in (strings.split_lines(r.text, context.temp_allocator) or_else nil) {
-					collections.append(&cur, Rd_Run{text = ln, style = r.style})
+					collections.append(&cur, Rd_Run {text = ln, style = r.style})
 					flush(h, &b, &cur, x0, lh, &y, &h.offs, false)
 				}
+
 				continue
 			}
 			rest := r.text
+
 			for len(rest) > 0 {
-				sp := strings.index_byte(rest, ' ')
-				word := sp < 0 ? rest : rest[:sp + 1]
-				rest = sp < 0 ? "" : rest[sp + 1:]
-				ww := dt_w(id, size, word)
+				sp   := strings.index_byte(rest, ' ')
+				word := sp < 0 ?rest: rest[:sp + 1]
+				rest  = sp < 0 ?"": rest[sp + 1:]
+				ww   := dt_w(id, size, word)
 				if line_w + ww > avail && line_w > 0 {
 					flush(h, &b, &cur, x0, lh, &y, &h.offs, first && b.kind == .Item)
-					first = false
+					first  = false
 					line_w = 0
-					word = strings.trim_left(word, " ")
-					ww = dt_w(id, size, word)
+					word   = strings.trim_left(word, " ")
+					ww     = dt_w(id, size, word)
 				}
-				collections.append(&cur, Rd_Run{text = word, style = r.style})
+				collections.append(&cur, Rd_Run {text = word, style = r.style})
 				line_w += ww
 			}
 		}
+
 		if cur.count > 0 || b.runs.count == 0 { flush(h, &b, &cur, x0, lh, &y, &h.offs, first && b.kind == .Item) }
 		collections.destroy(&cur)
 		y += dt_px(5)
 		if b.kind == .Heading { y += dt_px(3) }
 	}
+
 	collections.append(&h.offs, y)
 	h.wrap_w = w
 }
@@ -765,21 +790,22 @@ Rd_Draw :: struct { l: ^Rd_Line }
 
 @(private = "file")
 rd_paint :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
-	d := (^Rd_Draw)(user)
-	l := d.l
-	r := b.rect
+	d  := (^Rd_Draw)(user)
+	l  := d.l
+	r  := b.rect
 	cy := r.min.y + l.h * 0.5
-	x := r.min.x + l.x
-	if l.kind == .Rule { draw.rect(dc, {{x, cy}, {r.max.x - dt_px(14), cy + the_app.dtm.line}}, the_app.dtc.border); return }
-	if l.kind == .Quote { draw.rect(dc, {{r.min.x + l.x - dt_px(8), r.min.y}, {r.min.x + l.x - dt_px(6), r.max.y}}, the_app.dtc.border) }
-	if l.kind == .Item && l.indent == 1 { draw.rect(dc, {{x - dt_px(11), cy - dt_px(2)}, {x - dt_px(7), cy + dt_px(2)}}, the_app.dtc.weak, dt_px(2)) }
+	x  := r.min.x + l.x
+	if l.kind == .Rule { draw.rect(dc, { { x, cy }, { r.max.x - dt_px(14), cy + the_app.dtm.line } }, the_app.dtc.border); return }
+	if l.kind == .Quote { draw.rect(dc, { { r.min.x + l.x - dt_px(8), r.min.y }, { r.min.x + l.x - dt_px(6), r.max.y } }, the_app.dtc.border) }
+	if l.kind == .Item && l.indent == 1 { draw.rect(dc, { { x - dt_px(11), cy - dt_px(2) }, { x - dt_px(7), cy + dt_px(2) } }, the_app.dtc.weak, dt_px(2)) }
+
 	for run in l.runs {
 		id, size := rd_font(l.kind, l.level, run.style)
-		col := rd_color(l.kind, run.style)
-		w := dt_w(id, size, run.text)
+		col      := rd_color(l.kind, run.style)
+		w        := dt_w(id, size, run.text)
 		draw.text(dc, id, size, {math.round(x), dt_baseline(id, size, cy)}, col, run.text)
-		if .Link in run.style { draw.rect(dc, {{x, dt_baseline(id, size, cy) + dt_px(2)}, {x + w, dt_baseline(id, size, cy) + dt_px(2) + the_app.dtm.line}}, with_alpha(col, 0.7)) }
-		if .Code in run.style && l.kind != .Pre { draw.rect(dc, {{x - 1, cy - size * 0.6}, {x + w + 1, cy + size * 0.6}}, with_alpha(the_app.dtc.weak, 0.12), dt_px(2)) }
+		if .Link in run.style { draw.rect(dc, { { x, dt_baseline(id, size, cy) + dt_px(2) }, { x + w, dt_baseline(id, size, cy) + dt_px(2) + the_app.dtm.line } }, with_alpha(col, 0.7)) }
+		if .Code in run.style && l.kind != .Pre { draw.rect(dc, { { x - 1, cy - size * 0.6 }, { x + w + 1, cy + size * 0.6 } }, with_alpha(the_app.dtc.weak, 0.12), dt_px(2)) }
 		x += w
 	}
 }
@@ -797,10 +823,10 @@ preview_html :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
 		if dt_chip("###dt_ph_read", "Reader", pv.html_mode == .Reader, "The page as a reader sees it: titles, text, lists, links").clicked { pv.html_mode = .Reader }
 		if dt_chip("###dt_ph_src", "Source", pv.html_mode == .Source, "The markup").clicked { pv.html_mode = .Source }
 		ui.next({width = ui.fill(), height = ui.pct(1)})
-		title := pv.render.title != "" ? pv.render.title : (hr.title != "" ? hr.title : net_name_of(e.url))
+		title := pv.render.title != "" ?pv.render.title: (hr.title != "" ?hr.title: net_name_of(e.url))
 		ui.custom("###dt_ph_info", proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
-			dt_text_r(dc, the_app.dtm.ui_font, the_app.dtm.fs, b.rect.max.x - dt_px(8), (b.rect.min.y + b.rect.max.y) * 0.5, the_app.dtc.weak, (^string)(user)^, b.rect.max.x - b.rect.min.x - dt_px(120))
-		}, (memory.new_clone(dt_frame_str(title), ui.frame_allocator()) or_else nil))
+				dt_text_r(dc, the_app.dtm.ui_font, the_app.dtm.fs, b.rect.max.x - dt_px(8), (b.rect.min.y + b.rect.max.y) * 0.5, the_app.dtc.weak, (^string)(user)^, b.rect.max.x - b.rect.min.x - dt_px(120))
+			}, (memory.new_clone(dt_frame_str(title), ui.frame_allocator()) or_else nil))
 		if dt_btn("###dt_ph_open", .Detach, tooltip = "Open the page in a new tab (as the browser renders it)").clicked { open_in_new_tab(app, (strings.clone(e.url, context.temp_allocator) or_else ""), inspected_page(app)) }
 		dt_gap(3)
 	}
@@ -811,7 +837,7 @@ preview_html :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
 	if pv.html_mode == .Source {
 		n := len(hr.raw)
 		if lst, ok := dt_list("###dt_ph_src_list", &pv.list, n, app.dtm.row, nil, ui.fill(), ui.fill()); ok {
-			for k in lst.first ..< lst.last {
+			for k in lst.first..<lst.last {
 				ld := ui.frame_new(Src_Draw)
 				ln := hr.raw[k]
 				if len(ln) > DEVTOOLS_PREVIEW_LINE_MAX { ln = ln[:DEVTOOLS_PREVIEW_LINE_MAX] }
@@ -825,15 +851,16 @@ preview_html :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
 	}
 	// the width the lines are wrapped to: the pane's, as of the last frame
 	box := ui.box_from_key(pv.scroll)
-	w := box != nil && box.size.x > 0 ? box.size.x - dt_px(10) : dev_width()
+	w   := box != nil && box.size.x > 0 ?box.size.x - dt_px(10): dev_width()
 	if math.absolute(hr.wrap_w - w) > 1 || hr.offs.count == 0 { rd_wrap(hr, w) }
 	n := hr.lines.count
 	if n == 0 { dt_empty("###dt_ph_empty", .File_Doc, "Nothing to show", "The page has no text."); return }
 	if lst, ok := dt_list("###dt_ph_list", &pv.list, n, app.dtm.row, collections.to_slice(&hr.offs), ui.fill(), ui.fill()); ok {
 		pv.scroll = pv.list.key
-		for k in lst.first ..< lst.last {
-			l := &hr.lines.data[k]
-			rd := ui.frame_new(Rd_Draw)
+
+		for k in lst.first..<lst.last {
+			l   := &hr.lines.data[k]
+			rd  := ui.frame_new(Rd_Draw)
 			rd.l = l
 			ui.next({width = ui.fill(), height = ui.px(l.h), cursor = .Arrow})
 			rb := ui.build_box({}, fmt.temp("###phl{}", k))
@@ -847,9 +874,9 @@ Src_Draw :: struct { text: string, n: int }
 
 @(private = "file")
 src_paint :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
-	d := (^Src_Draw)(user)
-	r := b.rect
-	cy := (r.min.y + r.max.y) * 0.5
+	d   := (^Src_Draw)(user)
+	r   := b.rect
+	cy  := (r.min.y + r.max.y) * 0.5
 	gut := dt_px(46)
 	draw.rect(dc, {r.min, {r.min.x + gut, r.max.y}}, with_alpha(the_app.dtc.bar, 0.9))
 	dt_text_r(dc, the_app.dtm.mono, the_app.dtm.mono_fs * 0.92, r.min.x + gut - dt_px(6), cy, the_app.dtc.faint, fmt.temp("{}", d.n))

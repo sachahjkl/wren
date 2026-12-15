@@ -21,16 +21,18 @@ api :: #import "wb:remote/api"
 #import "std:memory"
 
 // What a private Wren copies from the user's profile: how they set the browser up, not what they did with it.
-@(private = "file") PRIVATE_COPIED :: [2]string{"prefs.txt", SEARCH_ENGINES_FILE}
+@(private = "file") PRIVATE_COPIED :: [2]string {"prefs.txt", SEARCH_ENGINES_FILE}
 
 // A profile folder for a private Wren, with the user's settings copied from `user_dir` ("" when it cannot be made).
 private_profile_make :: proc(user_dir: string, allocator: Allocator = context.allocator) -> string {
-	dir := (strings.concatenate([]string{base.temp_dir(context.temp_allocator), "/wren-private-", base.unique_name(context.temp_allocator)}, allocator) or_else "")
+	dir := (strings.concatenate([]string {base.temp_dir(context.temp_allocator), "/wren-private-", base.unique_name(context.temp_allocator)}, allocator) or_else "")
 	if os.make_directory_all(dir) != .None { memory.free(dir, allocator); return "" }
+
 	for name in PRIVATE_COPIED {
-		data, err := os.read_entire_file((strings.concatenate([]string{user_dir, "/", name}, context.temp_allocator) or_else ""), context.temp_allocator)
-		if err == .None { _ = os.write_entire_file((strings.concatenate([]string{dir, "/", name}, context.temp_allocator) or_else ""), data) }
+		data, err := os.read_entire_file((strings.concatenate([]string {user_dir, "/", name}, context.temp_allocator) or_else ""), context.temp_allocator)
+		if err == .None { _ = os.write_entire_file((strings.concatenate([]string { dir, "/", name }, context.temp_allocator) or_else ""), data) }
 	}
+
 	return dir
 }
 
@@ -38,7 +40,7 @@ private_profile_make :: proc(user_dir: string, allocator: Allocator = context.al
 private_prefs_apply :: proc(p: ^config.Prefs) {
 	_ = config.set_from_string(p, "browser.profile.persist", "false", .Command_Line)
 	_ = config.set_from_string(p, "browser.session.restore", "false", .Command_Line)
-	_ = config.set_from_string(p, "blocker.welcome_toast", "false", .Command_Line)   // (said once in the user's own Wren)
+	_ = config.set_from_string(p, "blocker.welcome_toast", "false", .Command_Line) // (said once in the user's own Wren)
 }
 
 // Starts a private Wren (this program, --private): its own process and windows.

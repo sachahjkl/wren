@@ -6,15 +6,15 @@ config :: #import "trame:config"
 #import "std:os"
 
 Options :: struct {
-	max_nodes:          int,
-	default_encoding:   string,   // owned
-	module_script_type: string,   // owned: the `type` of a <script> that names a Wasm module
-	preload_scanner:      bool,   // requests leave as a document's bytes arrive (page/preload_scan.odin)
+	max_nodes:        int,
+	default_encoding: string, // owned
+	module_script_type:   string, // owned: the `type` of a <script> that names a Wasm module
+	preload_scanner:      bool, // requests leave as a document's bytes arrive (page/preload_scan.odin)
 	preload_max_requests: int,
 	preload_max_images:   int,
 }
 
-PREFS := [6]config.Def{
+PREFS := [6]config.Def {
 	{name = "html.max_nodes", kind = .Int, default = {i = 2_000_000}, bounded = true, min = 1000, max = 1 << 30,
 		description = "Most nodes built from one document; the rest is dropped (a hostile page cannot exhaust memory)."},
 	{name = "html.default_encoding", kind = .String, default = {s = "windows-1252"},
@@ -32,13 +32,13 @@ PREFS := [6]config.Def{
 register_prefs :: proc(p: ^config.Prefs) { config.register(p, PREFS[:]) }
 
 options_from_prefs :: proc(p: ^config.Prefs) -> Options {
-	return Options{
-		max_nodes = int(config.int_of(p, "html.max_nodes")),
+	return Options {
+		max_nodes        = int(config.int_of(p, "html.max_nodes")),
 		default_encoding = (strings.clone(config.string_of(p, "html.default_encoding"), context.allocator) or_else ""),
-		module_script_type = (strings.clone(config.string_of(p, "html.module_script_type"), context.allocator) or_else ""),
-		preload_scanner = config.bool_of(p, "html.preload.enabled"),
+		module_script_type   = (strings.clone(config.string_of(p, "html.module_script_type"), context.allocator) or_else ""),
+		preload_scanner      = config.bool_of(p, "html.preload.enabled"),
 		preload_max_requests = int(config.int_of(p, "html.preload.max_requests")),
-		preload_max_images = int(config.int_of(p, "html.preload.max_images")),
+		preload_max_images   = int(config.int_of(p, "html.preload.max_images")),
 	}
 }
 

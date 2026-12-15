@@ -16,15 +16,16 @@
 @(private = "file")
 all_poison :: proc(p: rawptr, size: int) -> bool {
 	for b in ([^]u8)(p)[:size] { if b != POISON_BYTE { return false } }
+
 	return true
 }
 
 @(test)
 a_freed_block_is_filled_and_stays_out_of_the_heap :: proc(t: ^testing.T) {
 	#if !POISON_MEMORY { return }
-	a := process_allocator()
+	a    := process_allocator()
 	b, _ := mem.allocate_bytes(POISON_TEST_BYTES, 8, a)
-	p := raw_data(b)
+	p    := raw_data(b)
 	mem.free(b, a)
 	testing.expect(t, all_poison(p, POISON_TEST_BYTES))
 	next, _ := mem.allocate_bytes(POISON_TEST_BYTES, 8, a)
@@ -36,7 +37,7 @@ a_freed_block_is_filled_and_stays_out_of_the_heap :: proc(t: ^testing.T) {
 a_block_that_grows_moves_and_its_old_place_is_poison :: proc(t: ^testing.T) {
 	#if !POISON_MEMORY { return }
 	list := collections.array_make(u8, int(POISON_TEST_BYTES), process_allocator())
-	_ = collections.resize(&list, int(POISON_TEST_BYTES))
+	_     = collections.resize(&list, int(POISON_TEST_BYTES))
 	defer collections.destroy(&list)
 	old := list.data
 	collections.append(&list, 1)
@@ -50,7 +51,7 @@ an_emptied_arena_says_so_and_moves_on :: proc(t: ^testing.T) {
 	arena: Arena
 	_ = arena_init_growing(&arena)
 	defer arena_destroy(&arena)
-	a := arena_allocator(&arena)
+	a        := arena_allocator(&arena)
 	first, _ := mem.new([POISON_TEST_BYTES]u8, a)
 	arena_free_all(&arena)
 	testing.expect(t, all_poison(first, POISON_TEST_BYTES))
@@ -66,10 +67,10 @@ an_arena_temp_rolled_back_is_poison :: proc(t: ^testing.T) {
 	arena: Arena
 	_ = arena_init_growing(&arena)
 	defer arena_destroy(&arena)
-	a := arena_allocator(&arena)
+	a       := arena_allocator(&arena)
 	kept, _ := mem.new(int, a)
-	kept^ = 1
-	mark := arena_temp_begin(&arena)
+	kept^    = 1
+	mark    := arena_temp_begin(&arena)
 	gone, _ := mem.new([POISON_TEST_BYTES]u8, a)
 	arena_temp_end(mark)
 	testing.expect(t, all_poison(gone, POISON_TEST_BYTES))
@@ -81,7 +82,7 @@ a_closed_scope_is_poison_and_its_cleanups_ran_first :: proc(t: ^testing.T) {
 	#if !POISON_MEMORY { return }
 	Seen :: struct { block: ^[POISON_TEST_BYTES]u8, intact: bool }
 	seen: Seen
-	s := scope_make("poison test")
+	s     := scope_make("poison test")
 	child := scope_make("poison test child", s)
 	seen.block, _ = mem.new([POISON_TEST_BYTES]u8, scope_allocator(s))
 	_ = child
@@ -95,7 +96,7 @@ a_closed_scope_is_poison_and_its_cleanups_ran_first :: proc(t: ^testing.T) {
 free_all_of_the_temporary_allocator_is_poison :: proc(t: ^testing.T) {
 	#if !POISON_MEMORY { return }
 	context = process_context()
-	b, _ := mem.new([POISON_TEST_BYTES]u8, context.temp_allocator)
+	b, _   := mem.new([POISON_TEST_BYTES]u8, context.temp_allocator)
 	mem.free_all(context.temp_allocator)
 	testing.expect(t, all_poison(b, POISON_TEST_BYTES))
 }
@@ -105,7 +106,7 @@ a_removed_pool_slot_is_poison :: proc(t: ^testing.T) {
 	#if !POISON_MEMORY { return }
 	pool: Pool(int)
 	defer pool_destroy(&pool)
-	h, p := pool_insert(&pool, POISON_TEST_POOL_VALUE)
+	h, p      := pool_insert(&pool, POISON_TEST_POOL_VALUE)
 	value, ok := pool_remove(&pool, h)
 	testing.expect(t, ok && value == POISON_TEST_POOL_VALUE)
 	testing.expect(t, all_poison(p, size_of(int)))
@@ -117,14 +118,14 @@ a_removed_pool_slot_is_poison :: proc(t: ^testing.T) {
 	@(private = "file", default_calling_convention = "c")
 	#foreign _ {
 		@(link_name = "malloc") c_malloc :: proc "c" (size: uint) -> rawptr ---
-		@(link_name = "free")   c_free :: proc "c" (p: rawptr) ---
+		@(link_name = "free") c_free :: proc "c" (p: rawptr) ---
 	}
 } else {
 	libc :: #foreign "system:c"
 	@(private = "file", default_calling_convention = "c")
 	#foreign _ {
 		@(link_name = "malloc") c_malloc :: proc "c" (size: uint) -> rawptr ---
-		@(link_name = "dlsym")  c_dlsym :: proc "c" (handle: rawptr, sym: cstring) -> rawptr ---
+		@(link_name = "dlsym") c_dlsym :: proc "c" (handle: rawptr, sym: cstring) -> rawptr ---
 	}
 	@(private = "file")
 	c_free :: proc(p: rawptr) {

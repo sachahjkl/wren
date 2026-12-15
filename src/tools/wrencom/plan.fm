@@ -21,13 +21,13 @@
 MARK :: "(Wren console launcher)"
 
 Mode :: enum u8 {
-	Detach,   // start wren.exe and return: the interface
-	Wait,     // start wren.exe, wait for it and return its exit code: a console command
+	Detach, // start wren.exe and return: the interface
+	Wait, // start wren.exe, wait for it and return its exit code: a console command
 }
 
 Plan :: struct {
 	mode: Mode,
-	args: []string,   // what wren.exe is given (the launcher's own `--cli` is not)
+	args: []string, // what wren.exe is given (the launcher's own `--cli` is not)
 }
 
 // `--cli` anywhere makes the launcher wait whatever the rest is; it is the launcher's, wren.exe never sees it.
@@ -38,31 +38,35 @@ CLI_FLAG :: "--cli"
 // looks for anywhere in the line. (`--setup` opens a window: it detaches.)
 console_command :: proc(args: []string) -> bool {
 	if len(args) > 0 && (args[0] == "ctl" || args[0] == "help" || args[0] == "version") { return true }
+
 	for a in args {
 		if a == "--install" || a == "--uninstall" || a == "--status" || a == "--quit" { return true }
 		// the version and the usage (browser/cli_usage.odin): flags that can stand anywhere, like the install's
 		if a == "--version" || a == "-V" || a == "--help" || a == "-h" || a == "-?" { return true }
 	}
+
 	return false
 }
 
 // Wait or detach, and the arguments for wren.exe.
 decide :: proc(args: []string, allocator: Allocator = context.temp_allocator) -> Plan {
-	kept := collections.array_make(string, len(args), allocator)
+	kept   := collections.array_make(string, len(args), allocator)
 	forced := false
+
 	for a in args {
 		if a == CLI_FLAG { forced = true } else { collections.append(&kept, a) }
 	}
-	return Plan{mode = forced || console_command(collections.to_slice(&kept)) ? .Wait : .Detach, args = collections.to_slice(&kept)}
+
+	return Plan {mode = forced || console_command(collections.to_slice(&kept)) ? .Wait: .Detach, args = collections.to_slice(&kept)}
 }
 
 // wren.exe beside the launcher: `<dir>\wren.com` -> `<dir>\wren.exe`. ok false when the launcher is not a `.com` (it was
 // renamed `.exe`, so the name it would start is its own: it would start itself without end).
 target_of :: proc(self: string, allocator: Allocator = context.temp_allocator) -> (target: string, ok: bool) {
-	dot := strings.last_index_byte(self, '.')
+	dot   := strings.last_index_byte(self, '.')
 	slash := max(strings.last_index_byte(self, '\\'), strings.last_index_byte(self, '/'))
 	if dot <= slash + 1 || !strings.equal_fold(self[dot:], ".com") { return "", false }
-	return (strings.concatenate([]string{self[:dot], ".exe"}, allocator) or_else ""), true
+	return (strings.concatenate([]string {self[:dot], ".exe"}, allocator) or_else ""), true
 }
 
 // One argument as CommandLineToArgvW (and the C runtime) read it back: quotes around what needs them, a backslash
@@ -72,21 +76,26 @@ quote_arg :: proc(a: string, allocator: Allocator = context.temp_allocator) -> s
 	sb := strings.builder_make(0, allocator)
 	strings.builder_write_byte(&sb, '"')
 	backslashes := 0
-	for c in transmute([]byte)a {
+
+	for c in transmute([]byte) a {
 		switch c {
 		case '\\':
 			backslashes += 1
 		case '"':
-			for _ in 0 ..< backslashes * 2 + 1 { strings.builder_write_byte(&sb, '\\') }
+			for _ in 0..<backslashes * 2 + 1 { strings.builder_write_byte(&sb, '\\') }
+
 			strings.builder_write_byte(&sb, '"')
 			backslashes = 0
 		case:
-			for _ in 0 ..< backslashes { strings.builder_write_byte(&sb, '\\') }
+			for _ in 0..<backslashes { strings.builder_write_byte(&sb, '\\') }
+
 			backslashes = 0
 			strings.builder_write_byte(&sb, c)
 		}
 	}
-	for _ in 0 ..< backslashes * 2 { strings.builder_write_byte(&sb, '\\') }   // (before the closing quote)
+
+	for _ in 0..<backslashes * 2 { strings.builder_write_byte(&sb, '\\') } // (before the closing quote)
+
 	strings.builder_write_byte(&sb, '"')
 	return strings.to_string(&sb)
 }
@@ -95,9 +104,11 @@ quote_arg :: proc(a: string, allocator: Allocator = context.temp_allocator) -> s
 command_line :: proc(exe: string, args: []string, allocator: Allocator = context.temp_allocator) -> string {
 	sb := strings.builder_make(0, allocator)
 	strings.builder_write_string(&sb, quote_arg(exe, allocator))
+
 	for a in args {
 		strings.builder_write_byte(&sb, ' ')
 		strings.builder_write_string(&sb, quote_arg(a, allocator))
 	}
+
 	return strings.to_string(&sb)
 }

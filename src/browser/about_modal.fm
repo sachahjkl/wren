@@ -14,7 +14,7 @@ lucide :: #import "trame:lucide"
 #import "std:memory"
 #import "std:os"
 
-WREN_WEBSITE_URL  :: "https://wren.froment.software/"
+WREN_WEBSITE_URL :: "https://wren.froment.software/"
 WREN_RELEASES_URL :: "https://wren.froment.software/changelog/"
 
 // Opens the About modal on the active window (browser.about, from the main menu or the command palette).
@@ -45,14 +45,14 @@ about_modal_diagnostics :: proc(app: ^App, allocator: Allocator = context.temp_a
 
 // Metadata for ui.about_modal; pure so tests can check the version and diagnostics strings directly.
 about_modal_info :: proc(app: ^App, allocator: Allocator = context.temp_allocator) -> ui.About_Info {
-	links := (memory.make_slice(ui.About_Link, 2, allocator) or_else nil)
+	links   := (memory.make_slice(ui.About_Link, 2, allocator) or_else nil)
 	links[0] = {label = i18n.tr("Build & licenses"), url = WREN_URL, icon = lucide.INFO}
 	links[1] = {label = i18n.tr("Licenses"), url = LICENSES_URL, icon = lucide.SCROLL_TEXT}
-	info := ui.About_Info{
-		name         = APP_NAME,
-		version      = version_long(),
-		licence      = about_modal_licence_text(app, allocator),
-		copyright    = "© 2026 Froment Software",
+	info := ui.About_Info {
+		name      = APP_NAME,
+		version   = version_long(),
+		licence   = about_modal_licence_text(app, allocator),
+		copyright = "© 2026 Froment Software",
 		on_whats_new = proc(user: rawptr) {
 			a := (^App)(user)
 			tab_open(a, SETTINGS_WHATS_NEW_URL, origin = .User)
@@ -61,11 +61,11 @@ about_modal_info :: proc(app: ^App, allocator: Allocator = context.temp_allocato
 		releases_url = WREN_RELEASES_URL,
 		links        = links,
 		diagnostics  = about_modal_diagnostics(app, allocator),
-		on_link      = proc(u: string, user: rawptr) {
+		on_link = proc(u: string, user: rawptr) {
 			a := (^App)(user)
 			tab_open(a, u, origin = .User)
 		},
-		user         = app,
+		user = app,
 	}
 	return info
 }

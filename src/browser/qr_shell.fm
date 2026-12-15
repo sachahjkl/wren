@@ -10,7 +10,7 @@ lucide :: #import "trame:lucide"
 i18n :: #import "trame:i18n"
 #import "std:memory"
 
-QR_SIDE_EM :: 16   // the code's side
+QR_SIDE_EM :: 16 // the code's side
 
 // Shows the dialog for `url` (copied).
 qr_open :: proc(app: ^App, url: string) {
@@ -27,7 +27,7 @@ qr_build :: proc(app: ^App) {
 		app.qr_url = ""
 		request_frames(app, 2)
 	}
-	key: u64 = app.qr_url != "" ? u64(uintptr(raw_data(app.qr_url))) : 0
+	key: u64 = app.qr_url != "" ?u64(uintptr(raw_data(app.qr_url))): 0
 	window_view_follow(app, &app.qr_view, QR_VIEW, app, key)
 }
 
@@ -46,9 +46,9 @@ qr_view :: proc(v: ^ui.View, app: ^App) {
 		ui.space(ui.ITEM_GAP)
 		ui.next({width = ui.children_sum(), height = ui.children_sum()})
 		if ui.row(.Center, {}, "###page_qr_buttons") {
-			if ui.button("qr_copy", i18n.tr("Copy the address"), lucide.COPY, {intent = .Primary, width = ui.px(em * 10)}).clicked { clip_set(app.qr_url); announce(app, .Info, "Address copied") }
+			if ui.button("qr_copy", i18n.tr("Copy the address"), lucide.COPY, { intent = .Primary, width = ui.px(em * 10) }).clicked { clip_set(app.qr_url); announce(app, .Info, "Address copied") }
 			ui.space(ui.CONTROL_GAP)
-			if ui.button("qr_close", i18n.tr("Close"), lucide.X, {width = ui.px(em * 6)}).clicked { ui.view_end(v, 0) }
+			if ui.button("qr_close", i18n.tr("Close"), lucide.X, { width = ui.px(em * 6) }).clicked { ui.view_end(v, 0) }
 		}
 		ui.spacer(ui.px(em * 0.8))
 	}

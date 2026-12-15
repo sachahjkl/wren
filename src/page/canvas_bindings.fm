@@ -32,16 +32,17 @@ HTMLCanvasElement_height :: proc(c: ^Call, canvas: Api_HTMLCanvasElement) -> u32
 canvas_set_dim :: proc(c: ^Call, canvas: Api_HTMLCanvasElement, name: string, value: u32, fallback: u32) {
 	node := base.Handle(canvas.handle)
 	buf: [16]u8
-	v := value > CANVAS_DIM_MAX ? fallback : value   // an unsigned long out of range sets the default
+	v := value > CANVAS_DIM_MAX ?fallback: value // an unsigned long out of range sets the default
 	dom.set_attribute(c.page.doc, node, name, (strconv.format_u64(buf[:], u64(v), 10) or_else ""))
 	if b := canvas_element_backing(c.page, node, false); b != nil {
 		b.seen = c.page.doc.mutations
-		w, h := canvas_dims(c.page.doc, node)
+		w, h  := canvas_dims(c.page.doc, node)
 		canvas_backing_resize(b, w, h)
 	}
 }
 
 HTMLCanvasElement_set_width :: proc(c: ^Call, canvas: Api_HTMLCanvasElement, value: u32) { canvas_set_dim(c, canvas, "width", value, CANVAS_DEFAULT_WIDTH) }
+
 HTMLCanvasElement_set_height :: proc(c: ^Call, canvas: Api_HTMLCanvasElement, value: u32) { canvas_set_dim(c, canvas, "height", value, CANVAS_DEFAULT_HEIGHT) }
 
 HTMLCanvasElement_context2d :: proc(c: ^Call, canvas: Api_HTMLCanvasElement, alpha: bool, will_read_frequently: bool) -> (u64, Api_Error) {
@@ -64,6 +65,7 @@ OffscreenCanvasRenderingContext2D_canvas :: proc(c: ^Call, ctx: Api_CanvasRender
 }
 
 CanvasSettings_alpha :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D) -> bool { return ctx.data.alpha }
+
 CanvasSettings_willReadFrequently :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D) -> bool { return ctx.data.read_freq }
 
 ////////////////////////////////
@@ -112,7 +114,7 @@ CanvasTransform_resetTransform :: proc(c: ^Call, ctx: Api_CanvasRenderingContext
 
 CanvasTransform_matrixElement :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, index: i32) -> f64 {
 	k := cx(ctx.data)
-	if k == nil { return index == 0 || index == 3 ? 1 : 0 }
+	if k == nil { return index == 0 || index == 3 ?1: 0 }
 	m := k.state.ctm
 	switch index {
 	case 0: return m.a
@@ -231,7 +233,7 @@ CanvasFilters_set_filter :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, va
 CanvasStyle_kind :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, stroke: bool) -> Api_StyleKind {
 	k := cx(ctx.data)
 	if k == nil { return .Color }
-	st := stroke ? &k.state.stroke : &k.state.fill
+	st := stroke ? & k.state.stroke: &k.state.fill
 	#partial switch st.kind {
 	case .Gradient: return .Gradient
 	case .Pattern: return .Pattern
@@ -242,15 +244,15 @@ CanvasStyle_kind :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, stroke: bo
 CanvasStyle_color :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, stroke: bool) -> string {
 	k := cx(ctx.data)
 	if k == nil { return "#000000" }
-	return canvas_color_text((stroke ? &k.state.stroke : &k.state.fill).color)
+	return canvas_color_text((stroke ? & k.state.stroke: &k.state.fill).color)
 }
 
 CanvasStyle_object :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, stroke: bool) -> u64 {
 	o := ctx.data
 	k := cx(o)
 	if k == nil { return 0 }
-	st := stroke ? &k.state.stroke : &k.state.fill
-	slot := stroke ? &o.stroke_obj : &o.fill_obj
+	st   := stroke ? & k.state.stroke: &k.state.fill
+	slot := stroke ? & o.stroke_obj: &o.fill_obj
 	if slot^ != 0 {
 		if x := canvas_obj_of(c.page, slot^); x != nil {
 			if (st.kind == .Gradient && x.kind == .Gradient && x.grad == st.grad) || (st.kind == .Pattern && x.kind == .Pattern && x.pat == st.pat) {
@@ -260,9 +262,9 @@ CanvasStyle_object :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, stroke: 
 	}
 	#partial switch st.kind {
 	case .Gradient:
-		x, h := canvas_new_object(c.page, c.owner, .Gradient)
+		x, h  := canvas_new_object(c.page, c.owner, .Gradient)
 		x.grad = canvas2d.gradient_retain(st.grad)
-		slot^ = h
+		slot^  = h
 		return h
 	case .Pattern:
 		x, h := canvas_new_object(c.page, c.owner, .Pattern)
@@ -278,7 +280,7 @@ CanvasStyle_setColor :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, stroke
 	if k == nil { return true }
 	col, ok := canvas_color(ctx.data, color)
 	if !ok { return false }
-	canvas2d.style_set_color(stroke ? &k.state.stroke : &k.state.fill, col)
+	canvas2d.style_set_color(stroke ? & k.state.stroke: &k.state.fill, col)
 	return true
 }
 
@@ -288,8 +290,8 @@ CanvasStyle_setObject :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, strok
 	if k == nil { return }
 	x := canvas_obj(c, object)
 	if x == nil { return }
-	st := stroke ? &k.state.stroke : &k.state.fill
-	slot := stroke ? &o.stroke_obj : &o.fill_obj
+	st   := stroke ? & k.state.stroke: &k.state.fill
+	slot := stroke ? & o.stroke_obj: &o.fill_obj
 	#partial switch x.kind {
 	case .Gradient: canvas2d.style_set_gradient(st, x.grad); slot^ = object
 	case .Pattern:
@@ -301,20 +303,20 @@ CanvasStyle_setObject :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, strok
 }
 
 CanvasFillStrokeStyles_createLinearGradient :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, x0: f64, y0: f64, x1: f64, y1: f64) -> u64 {
-	o, h := canvas_new_object(c.page, c.owner, .Gradient)
+	o, h  := canvas_new_object(c.page, c.owner, .Gradient)
 	o.grad = canvas2d.gradient_linear(x0, y0, x1, y1)
 	return h
 }
 
 CanvasFillStrokeStyles_createRadialGradient :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, x0: f64, y0: f64, r0: f64, x1: f64, y1: f64, r1: f64) -> (u64, Api_Error) {
 	if r0 < 0 || r1 < 0 { return 0, fail(c, .Index_Size, "The radius provided is negative.") }
-	o, h := canvas_new_object(c.page, c.owner, .Gradient)
+	o, h  := canvas_new_object(c.page, c.owner, .Gradient)
 	o.grad = canvas2d.gradient_radial(x0, y0, r0, x1, y1, r1)
 	return h, .None
 }
 
 CanvasFillStrokeStyles_createConicGradient :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, start_angle: f64, x: f64, y: f64) -> u64 {
-	o, h := canvas_new_object(c.page, c.owner, .Gradient)
+	o, h  := canvas_new_object(c.page, c.owner, .Gradient)
 	o.grad = canvas2d.gradient_conic(start_angle, x, y)
 	return h
 }
@@ -328,14 +330,14 @@ CanvasGradient_addColorStop :: proc(c: ^Call, gradient: Api_CanvasGradient, offs
 }
 
 CanvasPattern_setTransformMatrix :: proc(c: ^Call, pattern: Api_CanvasPattern, m11: f64, m12: f64, m21: f64, m22: f64, m41: f64, m42: f64) {
-	m := canvas2d.Matrix{m11, m12, m21, m22, m41, m42}
+	m := canvas2d.Matrix {m11, m12, m21, m22, m41, m42}
 	if canvas2d.matrix_finite(m) { pattern.data.pat.transform = m }
 }
 
 // A color string outside any context (a gradient stop): currentcolor is black.
 @(private)
 canvas_color_of_page :: proc(p: ^Page, s: string) -> ([4]f32, bool) {
-	tmp := Canvas_Obj{page = p}
+	tmp := Canvas_Obj {page = p}
 	tmp.ctx.inherit.color = {0, 0, 0, 1}
 	return canvas_color(&tmp, s)
 }
@@ -360,7 +362,7 @@ CanvasDrawPath_beginPath :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D) {
 }
 
 @(private)
-canvas_rule :: proc(rule: string) -> canvas2d.Fill_Rule { return rule == "evenodd" ? .Evenodd : .Nonzero }
+canvas_rule :: proc(rule: string) -> canvas2d.Fill_Rule { return rule == "evenodd" ? .Evenodd: .Nonzero }
 
 // The Path2D a `path` handle names (0: the current path, nil).
 @(private)
@@ -450,10 +452,12 @@ CanvasPath_roundRect :: proc(c: ^Call, p: Api_CanvasPathTarget, x: f64, y: f64, 
 	path, m, ok := canvas_target(p.data)
 	if !ok { return .None }
 	r: [4][2]f64
-	for i in 0 ..< 4 {
+
+	for i in 0..<4 {
 		r[i] = {radii[2 * i], radii[2 * i + 1]}
 		if r[i].x < 0 || r[i].y < 0 { return fail(c, .Range, "Radius value must be non-negative.") }
 	}
+
 	canvas2d.path_round_rect(path, m, x, y, w, h, r)
 	return .None
 }
@@ -483,7 +487,7 @@ Path2D_create :: proc(c: ^Call, from: u64, svg: string) -> u64 {
 }
 
 Path2D_addPath :: proc(c: ^Call, target: Api_Path2D, path: Api_Path2D, m11: f64, m12: f64, m21: f64, m22: f64, m41: f64, m42: f64) {
-	m := canvas2d.Matrix{m11, m12, m21, m22, m41, m42}
+	m := canvas2d.Matrix {m11, m12, m21, m22, m41, m42}
 	if !canvas2d.matrix_finite(m) { return }
 	if target.data == path.data {
 		copy := canvas2d.path_clone(&path.data.path)
@@ -569,14 +573,17 @@ CanvasPathDrawingStyles_set_lineDashOffset :: proc(c: ^Call, ctx: Api_CanvasRend
 CanvasPathDrawingStyles_setLineDash :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, segments: []f64) {
 	k := cx(ctx.data)
 	if k == nil { return }
+
 	for s in segments { if s < 0 || math.is_nan(s) || math.is_inf(s) { return } }
+
 	memory.free_slice(k.state.dash, context.allocator)
 	k.state.dash = nil
 	if len(segments) == 0 { return }
 	// an odd list is repeated so that it alternates dash and gap
-	n := len(segments) % 2 == 1 ? 2 * len(segments) : len(segments)
+	n := len(segments) % 2 == 1 ?2 * len(segments): len(segments)
 	k.state.dash = (memory.make_slice(f64, int(n), context.allocator) or_else nil)
-	for i in 0 ..< n { k.state.dash[i] = segments[i % len(segments)] }
+
+	for i in 0..<n { k.state.dash[i] = segments[i % len(segments)] }
 }
 
 CanvasPathDrawingStyles_lineDashCount :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D) -> i32 {
@@ -724,17 +731,18 @@ CanvasTextDrawingStyles_set_wordSpacing :: proc(c: ^Call, ctx: Api_CanvasRenderi
 }
 
 @(private)
-FONT_KERNING := [3]string{"auto", "normal", "none"}
+FONT_KERNING := [3]string {"auto", "normal", "none"}
 @(private)
-FONT_STRETCH := [9]string{"ultra-condensed", "extra-condensed", "condensed", "semi-condensed", "normal", "semi-expanded", "expanded", "extra-expanded", "ultra-expanded"}
+FONT_STRETCH := [9]string {"ultra-condensed", "extra-condensed", "condensed", "semi-condensed", "normal", "semi-expanded", "expanded", "extra-expanded", "ultra-expanded"}
 @(private)
-FONT_VARIANT_CAPS := [7]string{"normal", "small-caps", "all-small-caps", "petite-caps", "all-petite-caps", "unicase", "titling-caps"}
+FONT_VARIANT_CAPS := [7]string {"normal", "small-caps", "all-small-caps", "petite-caps", "all-petite-caps", "unicase", "titling-caps"}
 @(private)
-TEXT_RENDERING := [4]string{"auto", "optimizeSpeed", "optimizeLegibility", "geometricPrecision"}
+TEXT_RENDERING := [4]string {"auto", "optimizeSpeed", "optimizeLegibility", "geometricPrecision"}
 
 @(private)
 enum_index :: proc(names: []string, v: string) -> (int, bool) {
 	for n, i in names { if n == v { return i, true } }
+
 	return 0, false
 }
 
@@ -757,7 +765,7 @@ CanvasTextDrawingStyles_set_fontStretch :: proc(c: ^Call, ctx: Api_CanvasRenderi
 	if k == nil { return }
 	if i, ok := enum_index(FONT_STRETCH[:], value); ok {
 		k.state.font_stretch = u8(i)
-		stretches := [9]f32{50, 62.5, 75, 87.5, 100, 112.5, 125, 150, 200}
+		stretches := [9]f32 {50, 62.5, 75, 87.5, 100, 112.5, 125, 150, 200}
 		k.state.font.stretch = stretches[i]
 	}
 }
@@ -820,23 +828,34 @@ CanvasText_measureText :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, text
 }
 
 TextMetrics_width :: proc(c: ^Call, m: Api_TextMetrics) -> f64 { return m.data.metrics.width }
+
 TextMetrics_actualBoundingBoxLeft :: proc(c: ^Call, m: Api_TextMetrics) -> f64 { return m.data.metrics.bbox_left }
+
 TextMetrics_actualBoundingBoxRight :: proc(c: ^Call, m: Api_TextMetrics) -> f64 { return m.data.metrics.bbox_right }
+
 TextMetrics_fontBoundingBoxAscent :: proc(c: ^Call, m: Api_TextMetrics) -> f64 { return m.data.metrics.font_ascent }
+
 TextMetrics_fontBoundingBoxDescent :: proc(c: ^Call, m: Api_TextMetrics) -> f64 { return m.data.metrics.font_descent }
+
 TextMetrics_actualBoundingBoxAscent :: proc(c: ^Call, m: Api_TextMetrics) -> f64 { return m.data.metrics.bbox_ascent }
+
 TextMetrics_actualBoundingBoxDescent :: proc(c: ^Call, m: Api_TextMetrics) -> f64 { return m.data.metrics.bbox_descent }
+
 TextMetrics_emHeightAscent :: proc(c: ^Call, m: Api_TextMetrics) -> f64 { return m.data.metrics.em_ascent }
+
 TextMetrics_emHeightDescent :: proc(c: ^Call, m: Api_TextMetrics) -> f64 { return m.data.metrics.em_descent }
+
 TextMetrics_hangingBaseline :: proc(c: ^Call, m: Api_TextMetrics) -> f64 { return m.data.metrics.hanging }
+
 TextMetrics_alphabeticBaseline :: proc(c: ^Call, m: Api_TextMetrics) -> f64 { return m.data.metrics.alphabetic }
+
 TextMetrics_ideographicBaseline :: proc(c: ^Call, m: Api_TextMetrics) -> f64 { return m.data.metrics.ideographic }
 
 ////////////////////////////////
 // Images and pixels
 
 CanvasDrawImage_drawImage :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, source: u64, form: i32, sx: f64, sy: f64, sw: f64, sh: f64, dx: f64, dy: f64, dw: f64, dh: f64) -> Api_Error {
-	k := cx(ctx.data)
+	k   := cx(ctx.data)
 	src := canvas_source(c.page, source)
 	defer canvas_source_done(&src)
 	switch src.status {
@@ -878,7 +897,7 @@ CanvasImageData_get :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, x: i32,
 	if b != nil && b.tainted { return fail(c, .Security, "The canvas has been tainted by cross-origin data.") }
 	if len(data) < int(w) * int(h) * 4 { return fail(c, .Invalid_Argument, "buffer too small") }
 	k := cx(ctx.data)
-	if k == nil { for i in 0 ..< len(data) { data[i] = 0 }; return .None }
+	if k == nil { for i in 0..<len(data) { data[i] = 0 }; return .None }
 	canvas2d.ctx_get_image_data(k, int(x), int(y), int(w), int(h), data)
 	return .None
 }
@@ -893,7 +912,9 @@ CanvasImageData_put :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, data: [
 // ImageBitmap
 
 ImageBitmap_width :: proc(c: ^Call, bitmap: Api_ImageBitmap) -> u32 { return u32(bitmap.data.bmp.w) }
+
 ImageBitmap_height :: proc(c: ^Call, bitmap: Api_ImageBitmap) -> u32 { return u32(bitmap.data.bmp.h) }
+
 ImageBitmap_close :: proc(c: ^Call, bitmap: Api_ImageBitmap) { canvas_bitmap_free(c.page, &bitmap.data.bmp) }
 
 _ :: base

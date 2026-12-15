@@ -13,20 +13,22 @@ fmt :: #import "std:format"
 // Everything the description is made of (declarations, types, diagnostics, ABIs) lives in the api's arena: `destroy`
 // frees it at once. The file texts stay the caller's (names and docs are slices of them).
 load :: proc(files: []File_Source) -> ^Api {
-	api := (memory.new(Api, context.allocator) or_else nil)
+	api      := (memory.new(Api, context.allocator) or_else nil)
 	api.arena = memory.growing_arena_make(os.heap_allocator())
 	_ctx_0 := context; _ctx_0.allocator = memory.allocator(&api.arena); context = _ctx_0
-	api.modules = collections.array_make(^Module, 0, context.allocator)
-	api.types = collections.map_make(string, ^Decl, 0, context.allocator)
-	api.functions = collections.array_make(^Decl, 0, context.allocator)
-	api.exports = collections.array_make(^Decl, 0, context.allocator)
-	api.callbacks = collections.array_make(^Decl, 0, context.allocator)
-	api.diags = collections.array_make(Diag, 0, context.allocator)
+	api.modules    = collections.array_make(^Module, 0, context.allocator)
+	api.types      = collections.map_make(string, ^Decl, 0, context.allocator)
+	api.functions  = collections.array_make(^Decl, 0, context.allocator)
+	api.exports    = collections.array_make(^Decl, 0, context.allocator)
+	api.callbacks  = collections.array_make(^Decl, 0, context.allocator)
+	api.diags      = collections.array_make(Diag, 0, context.allocator)
 	api.namespaces = collections.array_make(^Ext_Namespace, 0, context.allocator)
-	api.ext_types = collections.map_make(string, ^Ext_Item, 0, context.allocator)
+	api.ext_types  = collections.map_make(string, ^Ext_Item, 0, context.allocator)
+
 	for f in files { parse_file(api, f.name, f.text) }
+
 	if api.diags.count == 0 { check(api) }
-	if api.diags.count == 0 { ext_check(api) }   // ext_check.odin
+	if api.diags.count == 0 { ext_check(api) } // ext_check.odin
 	return api
 }
 
@@ -69,12 +71,13 @@ realm_named :: proc(name: string) -> (Realm, bool) {
 }
 
 @(private)
-FUNCTION_ATTRS :: []string{"Exposed", "On", "Effects", "Host", "Owned"}
+FUNCTION_ATTRS :: []string {"Exposed", "On", "Effects", "Host", "Owned"}
 
 @(private)
 check :: proc(api: ^Api) {
 	// modules: one declaration each, partial ones extend it
 	by_name := collections.map_make(string, ^Module, 0, context.temp_allocator)
+
 	for m in collections.to_slice(&api.modules) {
 		if m.partial { continue }
 		if prev, dup := collections.get(&by_name, m.name); dup {
@@ -84,14 +87,18 @@ check :: proc(api: ^Api) {
 		collections.set(&by_name, m.name, m)
 		m.exposed = {.Window}
 		if a, ok := attr_find(m.attrs, "Exposed"); ok { m.exposed = realms_of(api, a) }
+
 		for a in m.attrs { if a.name != "Exposed" { diag(api, a.pos, "unknown module attribute [{}]", a.name) } }
 	}
+
 	for m in collections.to_slice(&api.modules) {
 		if !m.partial { continue }
 		target, ok := collections.get(&by_name, m.name)
 		if !ok { diag(api, m.pos, "partial module {}: no module {} is declared", m.name, m.name); continue }
 		if len(m.attrs) > 0 { diag(api, m.attrs[0].pos, "a partial module takes the attributes of module {}", m.name) }
+
 		for d in collections.to_slice(&m.decls) { d.module = target }
+
 		m.exposed = target.exposed
 	}
 
@@ -108,16 +115,17 @@ check :: proc(api: ^Api) {
 			if d.kind == .Callback { collections.append(&api.callbacks, d) }
 		}
 	}
+
 	if e, ok := collections.get(&api.types, "Error"); ok && e.kind == .Enum { api.error_enum = e }
 
 	for m in collections.to_slice(&api.modules) {
 		for d in collections.to_slice(&m.decls) {
 			switch d.kind {
-			case .Handle:   check_handle(api, d)
+			case .Handle: check_handle(api, d)
 			case .Enum, .Flags: check_enum(api, d)
-			case .Struct:   check_struct(api, d)
+			case .Struct: check_struct(api, d)
 			case .Callback: check_signature(api, d)
-			case .Export:   check_signature(api, d); collections.append(&api.exports, d)
+			case .Export: check_signature(api, d); collections.append(&api.exports, d)
 			case .Function: check_signature(api, d); collections.append(&api.functions, d)
 			}
 		}
@@ -125,23 +133,26 @@ check :: proc(api: ^Api) {
 
 	// import names are unique per module; implementation names are unique overall
 	seen_import := collections.map_make(string, ^Decl, 0, context.temp_allocator)
-	seen_host := collections.map_make(string, ^Decl, 0, context.temp_allocator)
+	seen_host   := collections.map_make(string, ^Decl, 0, context.temp_allocator)
 	seen_export := collections.map_make(string, ^Decl, 0, context.temp_allocator)
+
 	for d in collections.to_slice(&api.functions) {
 		for name in d.imports {
-			key := (strings.concatenate([]string{d.module.name, ".", name}, context.temp_allocator) or_else "")
+			key := (strings.concatenate([]string {d.module.name, ".", name}, context.temp_allocator) or_else "")
 			if prev, dup := collections.get(&seen_import, key); dup {
 				diag(api, d.pos, "duplicate import {} (first declared at {}:{})", key, prev.pos.file, prev.pos.line)
 				continue
 			}
 			collections.set(&seen_import, key, d)
 		}
+
 		if prev, dup := collections.get(&seen_host, d.host_name); dup {
 			diag(api, d.pos, "two functions are implemented by {} (the other at {}:{}): rename one or set [Host=...]", d.host_name, prev.pos.file, prev.pos.line)
 		} else {
 			collections.set(&seen_host, d.host_name, d)
 		}
 	}
+
 	for d in collections.to_slice(&api.exports) {
 		if prev, dup := collections.get(&seen_export, d.name); dup { diag(api, d.pos, "duplicate export {} (first at {}:{})", d.name, prev.pos.file, prev.pos.line) }
 		collections.set(&seen_export, d.name, d)
@@ -151,11 +162,13 @@ check :: proc(api: ^Api) {
 @(private)
 realms_of :: proc(api: ^Api, a: Attr) -> (r: Realms) {
 	if len(a.values) == 0 { diag(api, a.pos, "[Exposed] needs a value: Window, Worker or (Window,Worker)") }
+
 	for v in a.values {
 		realm, ok := realm_named(v)
 		if !ok { diag(api, a.pos, "unknown realm {} in [Exposed] (Window or Worker)", v); continue }
 		r += {realm}
 	}
+
 	return
 }
 
@@ -175,10 +188,10 @@ resolve :: proc(api: ^Api, t: ^Type) -> bool {
 		}
 		t.decl = d
 		switch d.kind {
-		case .Handle:   t.kind = .Handle
-		case .Enum:     t.kind = .Enum
-		case .Flags:    t.kind = .Flags
-		case .Struct:   t.kind = .Struct
+		case .Handle: t.kind = .Handle
+		case .Enum: t.kind = .Enum
+		case .Flags: t.kind = .Flags
+		case .Struct: t.kind = .Struct
 		case .Callback: t.kind = .Callback
 		case .Function, .Export: panic("unreachable")
 		}
@@ -206,6 +219,7 @@ check_handle :: proc(api: ^Api, d: ^Decl) {
 		p, ok := collections.get(&api.types, d.parent)
 		if !ok || p.kind != .Handle { diag(api, d.pos, "handle {}: unknown parent handle {}", d.name, d.parent); return }
 		d.parent_decl = p
+
 		for q := p; q != nil; q = q.parent_decl {
 			if q == d { diag(api, d.pos, "handle {} inherits from itself", d.name); d.parent_decl = nil; return }
 		}
@@ -215,12 +229,13 @@ check_handle :: proc(api: ^Api, d: ^Decl) {
 @(private)
 check_enum :: proc(api: ^Api, d: ^Decl) {
 	if !resolve(api, &d.base) { return }
-	if d.base.kind != .I32 && d.base.kind != .U32 { diag(api, d.base.pos, "{} {}: the base type is i32 or u32", d.kind == .Enum ? "enum" : "flags", d.name); return }
+	if d.base.kind != .I32 && d.base.kind != .U32 { diag(api, d.base.pos, "{} {}: the base type is i32 or u32", d.kind == .Enum ?"enum": "flags", d.name); return }
 	if len(d.members) == 0 { diag(api, d.pos, "{} has no members", d.name) }
-	names := collections.map_make(string, bool, 0, context.temp_allocator)
+	names  := collections.map_make(string, bool, 0, context.temp_allocator)
 	values := collections.map_make(i64, string, 0, context.temp_allocator)
 	next: i64
-	lo, hi: i64 = d.base.kind == .I32 ? i64(min(i32)) : 0, d.base.kind == .I32 ? i64(max(i32)) : i64(max(u32))
+	lo, hi: i64 = d.base.kind == .I32 ?i64(min(i32)): 0, d.base.kind == .I32 ?i64(max(i32)): i64(max(u32))
+
 	for &m, i in d.members {
 		if (collections.get(&names, m.name) or_else {}) { diag(api, m.pos, "duplicate member {}.{}", d.name, m.name) }
 		collections.set(&names, m.name, true)
@@ -242,6 +257,7 @@ check_enum :: proc(api: ^Api, d: ^Decl) {
 check_struct :: proc(api: ^Api, d: ^Decl) {
 	if len(d.fields) == 0 { diag(api, d.pos, "struct {} has no fields", d.name) }
 	names := collections.map_make(string, bool, 0, context.temp_allocator)
+
 	for &f in d.fields {
 		if (collections.get(&names, f.name) or_else {}) { diag(api, f.pos, "duplicate field {}.{}", d.name, f.name) }
 		collections.set(&names, f.name, true)
@@ -276,7 +292,9 @@ check_literal :: proc(api: ^Api, p: ^Param) {
 		if !strings.has_prefix(v, "\"") { diag(api, p.pos, "parameter {}: default {} is not a string", p.name, v) }
 	case .Enum:
 		found := false
+
 		for m in t.decl.members { if m.name == v { found = true } }
+
 		if !found { diag(api, p.pos, "parameter {}: {} is not a member of {}", p.name, v, t.decl.name) }
 	case .Flags, .Struct:
 		if v != "none" { diag(api, p.pos, "parameter {}: the only default of flags or a struct is none (all zero)", p.name) }
@@ -290,7 +308,8 @@ check_literal :: proc(api: ^Api, p: ^Param) {
 @(private)
 check_signature :: proc(api: ^Api, d: ^Decl) {
 	names := collections.map_make(string, bool, 0, context.temp_allocator)
-	ok := true
+	ok    := true
+
 	for &p in d.params {
 		if (collections.get(&names, p.name) or_else {}) { diag(api, p.pos, "{}: duplicate parameter {}", d.name, p.name); ok = false }
 		collections.set(&names, p.name, true)
@@ -298,7 +317,9 @@ check_signature :: proc(api: ^Api, d: ^Decl) {
 			diag(api, p.pos, "{}: parameter name {} is reserved", d.name, p.name)
 			ok = false
 		}
+
 		for a in p.attrs { diag(api, a.pos, "unknown parameter attribute [{}]", a.name) }
+
 		if !resolve(api, &p.type) { ok = false; continue }
 		k := p.type.kind
 		if k == .Void { diag(api, p.pos, "{}: parameter {} cannot be void", d.name, p.name); ok = false }
@@ -314,39 +335,46 @@ check_signature :: proc(api: ^Api, d: ^Decl) {
 		}
 		if p.default != "" { check_literal(api, &p) }
 		if d.kind != .Function && !is_scalar(k) && !(d.kind == .Export && false) {
-			diag(api, p.pos, "{} {}: parameter {} must be a number, bool, enum, flags or handle (it is passed in wasm values)", d.kind == .Callback ? "callback" : "export", d.name, p.name)
+			diag(api, p.pos, "{} {}: parameter {} must be a number, bool, enum, flags or handle (it is passed in wasm values)", d.kind == .Callback ?"callback": "export", d.name, p.name)
 			ok = false
 		}
 		if k == .Struct && p.type.seq { ok = false }
 	}
+
 	if !resolve(api, &d.result) { ok = false }
 	if d.result.seq { diag(api, d.result.pos, "{}: a sequence cannot be returned", d.name); ok = false }
 	if d.result.kind == .Callback { diag(api, d.result.pos, "{}: a callback cannot be returned", d.name); ok = false }
 	if d.kind != .Function {
 		if d.raises { diag(api, d.pos, "{}: only functions raise", d.name) }
 		if d.result.kind != .Void && !is_scalar(d.result.kind) { diag(api, d.result.pos, "{}: an export returns a number, bool, enum or handle", d.name); ok = false }
+
 		for a in d.attrs { diag(api, a.pos, "unknown attribute [{}] on {}", a.name, d.name) }
+
 		return
 	}
 	if d.raises && api.error_enum == nil { diag(api, d.pos, "{} raises, but no 'enum Error' declares the error codes", d.name) }
 
 	// attributes
-	d.exposed = d.module.exposed
+	d.exposed   = d.module.exposed
 	d.host_name = d.name
+
 	for a in d.attrs {
 		if !slice.contains(FUNCTION_ATTRS, a.name) { diag(api, a.pos, "unknown attribute [{}] on {}", a.name, d.name) }
 	}
+
 	if a, has := attr_find(d.attrs, "Exposed"); has { d.exposed = realms_of(api, a) }
 	if _, has := attr_find(d.attrs, "Effects"); has { d.effects = true }
 	if a, has := attr_find(d.attrs, "On"); has {
 		if len(a.values) == 0 { diag(api, a.pos, "[On] lists the interfaces of {}", d.name) }
 		list := collections.array_make(string, 0, context.allocator)
-		for iface in a.values { collections.append(&list, (strings.concatenate([]string{iface, "_", d.name}, context.allocator) or_else "")) }
-		d.imports = collections.to_slice(&list)
-		d.host_name = (strings.concatenate([]string{d.module.name, "_", d.name}, context.allocator) or_else "")
+
+		for iface in a.values { collections.append(&list, (strings.concatenate([]string { iface, "_", d.name }, context.allocator) or_else "")) }
+
+		d.imports   = collections.to_slice(&list)
+		d.host_name = (strings.concatenate([]string {d.module.name, "_", d.name}, context.allocator) or_else "")
 	} else {
-		list := (memory.make_slice(string, 1, context.allocator) or_else nil)
-		list[0] = d.name
+		list     := (memory.make_slice(string, 1, context.allocator) or_else nil)
+		list[0]   = d.name
 		d.imports = list
 	}
 	if a, has := attr_find(d.attrs, "Host"); has {
@@ -368,24 +396,26 @@ abi_of_scalar :: proc(t: Type) -> Abi_Kind {
 @(private)
 compute_abi :: proc(d: ^Decl) {
 	a := &d.abi
+
 	for p in d.params {
 		t := p.type
 		switch {
 		case t.seq, t.kind == .String, t.kind == .Usv_String, t.kind == .Bytes:
-			collections.append_slice(&a.params, []Abi_Kind{Abi_Kind.P, Abi_Kind.P})
+			collections.append_slice(&a.params, []Abi_Kind {Abi_Kind.P, Abi_Kind.P})
 		case t.kind == .Struct:
 			for f in t.decl.fields { collections.append(&a.params, abi_of_scalar(f.type)) }
 		case:
 			collections.append(&a.params, abi_of_scalar(t))
 		}
 	}
+
 	r := d.result
 	switch {
 	case r.kind == .Void:
 		if d.raises { a.status = true; collections.append(&a.results, Abi_Kind.I32) }
 	case r.kind == .String || r.kind == .Usv_String || r.kind == .Bytes:
 		a.out_string = true
-		collections.append_slice(&a.params, []Abi_Kind{Abi_Kind.P, Abi_Kind.P})
+		collections.append_slice(&a.params, []Abi_Kind {Abi_Kind.P, Abi_Kind.P})
 		collections.append(&a.results, Abi_Kind.P)
 	case r.kind == .Struct || d.raises:
 		a.ret_ptr = true
@@ -399,12 +429,14 @@ compute_abi :: proc(d: ^Decl) {
 // Whether a handle is (or derives from) `name`.
 handle_is :: proc(d: ^Decl, name: string) -> bool {
 	for h := d; h != nil; h = h.parent_decl { if h.name == name { return true } }
+
 	return false
 }
 
 // The handle that validates `d`: itself, or the nearest parent with a lookup.
 handle_checker :: proc(d: ^Decl) -> ^Decl {
 	for h := d; h != nil; h = h.parent_decl { if h.lookup != "" { return h } }
+
 	return nil
 }
 
@@ -424,7 +456,9 @@ mem_size :: proc(t: Type) -> int {
 mem_align :: proc(t: Type) -> int {
 	if t.kind == .Struct {
 		al := 1
+
 		for f in t.decl.fields { al = max(al, mem_size(f.type)) }
+
 		return al
 	}
 	return max(mem_size(t), 1)
@@ -433,13 +467,15 @@ mem_align :: proc(t: Type) -> int {
 // C layout of a struct: total size and each field's offset.
 struct_layout :: proc(d: ^Decl, offsets: ^collections.Array(int)) -> (size: int, align: int) {
 	align = 1
+
 	for f in d.fields {
-		s := mem_size(f.type)
+		s   := mem_size(f.type)
 		size = (size + s - 1) / s * s
 		if offsets != nil { collections.append(offsets, size) }
 		size += s
 		align = max(align, s)
 	}
+
 	size = (size + align - 1) / align * align
 	return
 }

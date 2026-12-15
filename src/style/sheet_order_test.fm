@@ -12,7 +12,7 @@
 sheet_order_after_detached_owners :: proc(t: ^testing.T) {
 	doc := dom.document_create(nil)
 	defer dom.document_destroy(doc)
-	html.parse_into(doc, doc.root, transmute([]byte)string(`<link id=l1 rel=stylesheet href=a.css><link id=l2 rel=stylesheet href=b.css><p id=a>a</p>`), 1 << 20)
+	html.parse_into(doc, doc.root, transmute([]byte) string(`<link id=l1 rel=stylesheet href=a.css><link id=l2 rel=stylesheet href=b.css><p id=a>a</p>`), 1 << 20)
 	s := settings_default()
 	e := engine_make(s)
 	settings_destroy(&s)
@@ -37,5 +37,5 @@ sheet_order_after_detached_owners :: proc(t: ^testing.T) {
 	st = compute_styles(e, doc, {})
 	defer styled_destroy(st)
 	c := style_of(st, dom.find_by_id(doc, "a"))
-	testing.expect(t, c != nil && c.color == [4]f32{0, 0, 1, 1})   // l2 comes after l1: blue
+	testing.expect(t, c != nil && c.color == [4]f32 {0, 0, 1, 1}) // l2 comes after l1: blue
 }

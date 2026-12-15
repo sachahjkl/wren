@@ -57,7 +57,9 @@ r_range :: proc(r: ^Reader) -> Range {
 @(private)
 in_scope :: proc(tx: ^Tx, store: u32) -> bool {
 	if tx.mode == .Version_Change { return true }
+
 	for s in collections.to_slice(&tx.scope) { if s == store { return true } }
+
 	return false
 }
 
@@ -70,11 +72,13 @@ tx_exec :: proc(c: ^Client, id: u64, req: []byte, reply: ^Writer) -> Error {
 	if !ok || tx.client != c || tx.state != .Active { return .Invalid_State }
 	undo_mark, redo_mark, reply_mark, changed := tx.undo.entries.count, tx.redo.data.count, reply.data.count, tx.x.changed
 	values_mark := tx.values.count
-	err := exec_request(tx, req, reply)
+	err         := exec_request(tx, req, reply)
 	if err != .None {
 		if tx.undo.entries.count > undo_mark { undo_rollback(tx.x.d, &tx.undo, undo_mark) }
 		_ = collections.resize(&tx.redo.data, redo_mark)
+
 		for v in collections.to_slice(&tx.values)[values_mark:] { memory.free(v.key, tx.x.d.allocator) }
+
 		_ = collections.resize(&tx.values, values_mark)
 		_ = collections.resize(&reply.data, reply_mark)
 		tx.x.changed = changed
@@ -84,14 +88,14 @@ tx_exec :: proc(c: ^Client, id: u64, req: []byte, reply: ^Writer) -> Error {
 
 @(private)
 exec_request :: proc(tx: ^Tx, req: []byte, reply: ^Writer) -> Error {
-	r := Reader{data = req}
+	r  := Reader {data = req}
 	op := Request_Op(r_u8(&r))
 	if r.bad || op == .None || op > max(Request_Op) { return .Data }
-	x := &tx.x
+	x  := &tx.x
 	db := x.db
 	if db == nil { return .Not_Found }
 	writes := false
-	ddl := false
+	ddl    := false
 	switch op {
 	case .None, .Get, .Count, .Get_All, .Cursor, .Peek_Key:
 	case .Put, .Gen_Key, .Delete, .Clear, .Index_Put: writes = true
@@ -111,16 +115,16 @@ exec_request :: proc(tx: ^Tx, req: []byte, reply: ^Writer) -> Error {
 	}
 	source :: proc(s: ^Store, r: ^Reader) -> (Source, bool) {
 		ix := u32(r_uv(r))
-		if ix == 0 { return Source{store = s}, true }
+		if ix == 0 { return Source { store = s }, true }
 		i := find_index(s, ix)
-		return Source{store = s, index = i}, i != nil
+		return Source {store = s, index = i}, i != nil
 	}
 
 	switch op {
 	case .None: return .Data
 	case .Get:
 		src, found_ix := source(s, &r)
-		rng := r_range(&r)
+		rng      := r_range(&r)
 		key_only := r_u8(&r) != 0
 		if r.bad { return .Data }
 		if !found_ix { return .Not_Found }
@@ -138,10 +142,10 @@ exec_request :: proc(tx: ^Tx, req: []byte, reply: ^Writer) -> Error {
 		w_uv(reply, u64(count_range(src, rng)))
 	case .Get_All:
 		src, found_ix := source(s, &r)
-		rng := r_range(&r)
-		mode := r_u8(&r)
-		flags := r_u8(&r)
-		limit := int(r_uv(&r))
+		rng    := r_range(&r)
+		mode   := r_u8(&r)
+		flags  := r_u8(&r)
+		limit  := int(r_uv(&r))
 		resume := flags & 4 != 0
 		cur_key, cur_pk: []byte
 		if resume { cur_key = r_bytes(&r); cur_pk = r_bytes(&r) }
@@ -151,7 +155,7 @@ exec_request :: proc(tx: ^Tx, req: []byte, reply: ^Writer) -> Error {
 		// the count comes first: written after the walk, at the place reserved
 		body: Writer
 		defer writer_destroy(&body)
-		ctx := Ctx{w = &body, d = x.d, mode = mode}
+		ctx := Ctx {w = &body, d = x.d, mode = mode}
 		visit :: proc(user: rawptr, key, pk: []byte, rec: ^Record) -> bool {
 			c := (^Ctx)(user)
 			if c.mode == 3 { w_bytes(c.w, key) }
@@ -167,8 +171,9 @@ exec_request :: proc(tx: ^Tx, req: []byte, reply: ^Writer) -> Error {
 		}
 		if flags & 2 != 0 {
 			// distinct keys only (the unique directions): one record per key, by cursor steps
-			q := Cursor_Request{range = rng, direction = .Prev_Unique if flags & 1 != 0 else .Next_Unique}
+			q := Cursor_Request { range = rng, direction = .Prev_Unique if flags & 1 != 0 else .Next_Unique }
 			if resume { q.has_cur, q.cur_key, q.cur_pk = true, cur_key, cur_pk }
+
 			for limit <= 0 || ctx.n < limit {
 				hit, found := cursor_step(src, q)
 				if !found { break }
@@ -185,22 +190,22 @@ exec_request :: proc(tx: ^Tx, req: []byte, reply: ^Writer) -> Error {
 			w_u8(reply, 1); w_bytes(reply, ctx.last_key); w_bytes(reply, ctx.last_pk)
 		} else {
 			w_u8(reply, 0)
-		}	case .Cursor:
+		} case .Cursor:
 		src, found_ix := source(s, &r)
 		q: Cursor_Request
 		q.range = r_range(&r)
-		dir := r_u8(&r)
+		dir    := r_u8(&r)
 		if dir > 3 { return .Data }
-		q.direction = Direction(dir)
-		q.has_cur = r_u8(&r) != 0
-		q.cur_key = r_bytes(&r)
-		q.cur_pk = r_bytes(&r)
-		q.has_target = r_u8(&r) != 0
-		q.target = r_bytes(&r)
+		q.direction     = Direction(dir)
+		q.has_cur       = r_u8(&r) != 0
+		q.cur_key       = r_bytes(&r)
+		q.cur_pk        = r_bytes(&r)
+		q.has_target    = r_u8(&r) != 0
+		q.target        = r_bytes(&r)
 		q.has_target_pk = r_u8(&r) != 0
-		q.target_pk = r_bytes(&r)
-		q.count = int(r_uv(&r))
-		key_only := r_u8(&r) != 0
+		q.target_pk     = r_bytes(&r)
+		q.count         = int(r_uv(&r))
+		key_only       := r_u8(&r) != 0
 		if r.bad { return .Data }
 		if !found_ix { return .Not_Found }
 		hit, found := cursor_step(src, q)
@@ -215,13 +220,15 @@ exec_request :: proc(tx: ^Tx, req: []byte, reply: ^Writer) -> Error {
 		key: []byte
 		if flags & 2 != 0 { key = r_bytes(&r); if key == nil { key = {} } }
 		value := r_bytes(&r)
-		n := int(r_uv(&r))
+		n     := int(r_uv(&r))
 		if r.bad || n > len(req) { return .Data }
 		ikeys := (memory.make_slice(Index_Key, int(n), context.temp_allocator) or_else nil)
-		for i in 0 ..< n {
+
+		for i in 0..<n {
 			ikeys[i].index = u32(r_uv(&r))
-			ikeys[i].key = r_bytes(&r)
+			ikeys[i].key   = r_bytes(&r)
 		}
+
 		if r.bad { return .Data }
 		k, err := exec_put(x, store_id, key if flags & 2 != 0 else nil, value, ikeys, flags & 1 != 0, flags & 4 != 0)
 		if err != .None { return err }
@@ -243,16 +250,18 @@ exec_request :: proc(tx: ^Tx, req: []byte, reply: ^Writer) -> Error {
 		return exec_clear(x, store_id)
 	case .Index_Put:
 		index := u32(r_uv(&r))
-		pk := r_bytes(&r)
-		n := int(r_uv(&r))
+		pk    := r_bytes(&r)
+		n     := int(r_uv(&r))
 		if r.bad || n > len(req) { return .Data }
 		keys := (memory.make_slice([]byte, int(n), context.temp_allocator) or_else nil)
-		for i in 0 ..< n { keys[i] = r_bytes(&r) }
+
+		for i in 0..<n { keys[i] = r_bytes(&r) }
+
 		if r.bad { return .Data }
 		return exec_index_put(x, store_id, index, pk, keys)
 	case .Create_Store:
-		name := r_str(&r)
-		kp := r_bytes(&r)
+		name  := r_str(&r)
+		kp    := r_bytes(&r)
 		flags := r_u8(&r)
 		if r.bad { return .Data }
 		sid, err := exec_create_store(x, name, kp, flags & 1 != 0)
@@ -264,8 +273,8 @@ exec_request :: proc(tx: ^Tx, req: []byte, reply: ^Writer) -> Error {
 		if r.bad { return .Data }
 		return exec_rename_store(x, store_id, name)
 	case .Create_Index:
-		name := r_str(&r)
-		kp := r_bytes(&r)
+		name  := r_str(&r)
+		kp    := r_bytes(&r)
 		flags := r_u8(&r)
 		if r.bad { return .Data }
 		iid, err := exec_create_index(x, store_id, name, kp, flags & 1 != 0, flags & 2 != 0)
@@ -277,7 +286,7 @@ exec_request :: proc(tx: ^Tx, req: []byte, reply: ^Writer) -> Error {
 		return exec_delete_index(x, store_id, index)
 	case .Rename_Index:
 		index := u32(r_uv(&r))
-		name := r_str(&r)
+		name  := r_str(&r)
 		if r.bad { return .Data }
 		return exec_rename_index(x, store_id, index, name)
 	}

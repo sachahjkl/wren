@@ -12,8 +12,8 @@
 // data: URLs (RFC 2397 as processed by the Fetch Standard)
 
 Data_URL :: struct {
-	mime: string,   // owned
-	body: []byte,   // owned
+	mime: string, // owned
+	body: []byte, // owned
 }
 
 data_url_destroy :: proc(d: ^Data_URL) {
@@ -26,7 +26,7 @@ data_url_destroy :: proc(d: ^Data_URL) {
 @(private) B64_SPACE :: 65
 @(private) B64_PAD :: 66
 @(private, rodata)
-b64_table := [256]u8{
+b64_table := [256]u8 {
 	65 = 1, 66 = 2, 67 = 3, 68 = 4, 69 = 5, 70 = 6, 71 = 7, 72 = 8,
 	73 = 9, 74 = 10, 75 = 11, 76 = 12, 77 = 13, 78 = 14, 79 = 15, 80 = 16,
 	81 = 17, 82 = 18, 83 = 19, 84 = 20, 85 = 21, 86 = 22, 87 = 23, 88 = 24,
@@ -45,23 +45,25 @@ forgiving_base64_decode :: proc(input: []byte, allocator: Allocator = context.al
 	res := (memory.make_slice(byte, len(input) / 4 * 3 + 3, allocator) or_else nil)
 	w, digits, quad, pad := 0, 0, 0, 0
 	acc: u32
+
 	for c in input {
 		v := b64_table[c]
 		switch v {
-		case 0:         memory.free(res, allocator); return nil, false
+		case 0: memory.free(res, allocator); return nil, false
 		case B64_SPACE: continue
-		case B64_PAD:   pad += 1; continue
+		case B64_PAD: pad += 1; continue
 		}
-		if pad > 0 { memory.free(res, allocator); return nil, false }   // a digit after '='
-		acc = acc << 6 | u32(v - 1)
+		if pad > 0 { memory.free(res, allocator); return nil, false } // a digit after '='
+		acc     = acc << 6 | u32(v - 1)
 		digits += 1
-		quad += 1
+		quad   += 1
 		if quad == 4 {
 			res[w], res[w + 1], res[w + 2] = u8(acc >> 16), u8(acc >> 8), u8(acc)
-			w += 3
+			w        += 3
 			quad, acc = 0, 0
 		}
 	}
+
 	// '=' only as the padding of a length that is a multiple of 4: one or two of them, at the end
 	if pad > 0 && ((digits + pad) % 4 != 0 || pad > 2) { memory.free(res, allocator); return nil, false }
 	switch quad {
@@ -80,20 +82,20 @@ process_data_url :: proc(u: url.URL, allocator: Allocator = context.allocator) -
 	comma := strings.index_byte(input, ',')
 	if comma < 0 { return {}, false }
 	header := strings.trim(input[:comma], "\t\n\r\f ")
-	body := transmute([]byte)url.percent_decode(input[comma + 1:])
+	body   := transmute([]byte) url.percent_decode(input[comma + 1:])
 
 	is_base64 := false
-	lower := base.ascii_lower(header)
+	lower     := base.ascii_lower(header)
 	if strings.has_suffix(lower, ";base64") {
 		is_base64 = true
-		header = strings.trim_right(header[:len(header) - len(";base64")], " ")
+		header    = strings.trim_right(header[:len(header) - len(";base64")], " ")
 	}
 	mime_str := header
-	if strings.has_prefix(mime_str, ";") { mime_str = (strings.concatenate([]string{"text/plain", mime_str}, context.temp_allocator) or_else "") }
+	if strings.has_prefix(mime_str, ";") { mime_str = (strings.concatenate([]string { "text/plain", mime_str }, context.temp_allocator) or_else "") }
 	m, mok := http.parse_mime(mime_str, context.temp_allocator)
 	if mok {
-		essence := (strings.concatenate([]string{m.type, "/", m.subtype}, context.temp_allocator) or_else "")
-		if cs, has := http.mime_param(m, "charset"); has { d.mime = (strings.concatenate([]string{essence, ";charset=", cs}, allocator) or_else "") } else { d.mime = (strings.clone(essence, allocator) or_else "") }
+		essence := (strings.concatenate([]string {m.type, "/", m.subtype}, context.temp_allocator) or_else "")
+		if cs, has := http.mime_param(m, "charset"); has { d.mime = (strings.concatenate([]string { essence, ";charset=", cs }, allocator) or_else "") } else { d.mime = (strings.clone(essence, allocator) or_else "") }
 	} else { d.mime = (strings.clone("text/plain;charset=US-ASCII", allocator) or_else "") }
 
 	if is_base64 {
@@ -111,7 +113,7 @@ process_data_url :: proc(u: url.URL, allocator: Allocator = context.allocator) -
 // file: URLs
 
 // The separator of the paths file_path_from_url makes (and the file: code joins).
-FILE_SEP     :: '\\' #if target.OS == .Windows else '/'
+FILE_SEP :: '\\' #if target.OS == .Windows else '/'
 #if target.OS == .Windows {
 	FILE_SEP_STR :: "\\"
 } else {
@@ -132,7 +134,7 @@ file_path_from_url :: proc(u: url.URL, allocator: Allocator = context.allocator)
 	} else {
 		// "/C:/x" -> "C:/x"
 		if len(p) >= 3 && p[0] == '/' && p[2] == ':' && ((p[1] >= 'a' && p[1] <= 'z') || (p[1] >= 'A' && p[1] <= 'Z')) { p = p[1:] }
-		if u.host != "" && u.host != "localhost" { p = (strings.concatenate([]string{"//", u.host, p}, context.temp_allocator) or_else "") }
+		if u.host != "" && u.host != "localhost" { p = (strings.concatenate([]string { "//", u.host, p }, context.temp_allocator) or_else "") }
 		if !file_path_safe(p) { return "", false }
 		out := (strings.replace_all(p, "/", "\\", allocator) or_else "")
 		return out, true
@@ -149,26 +151,32 @@ file_path_from_url :: proc(u: url.URL, allocator: Allocator = context.allocator)
 // Elsewhere only the first and the control characters apply: the system opens every other name as it is written.
 file_path_safe :: proc(p: string) -> bool {
 	#if target.OS != .Windows {
-		for c in transmute([]u8)p { if c < 0x20 || c == 0x7f { return false } }
+		for c in transmute([]u8) p { if c < 0x20 || c == 0x7f { return false } }
+
 		for seg in (strings.split(p, "/", context.temp_allocator) or_else nil) { if seg == "." || seg == ".." { return false } }
+
 		return true
 	}
-	for c, i in transmute([]u8)p {
+
+	for c, i in transmute([]u8) p {
 		if c < 0x20 || c == 0x7f || c == '<' || c == '>' || c == '"' || c == '|' || c == '?' || c == '*' { return false }
 		if c == ':' && !(i == 1 && ((p[0] >= 'a' && p[0] <= 'z') || (p[0] >= 'A' && p[0] <= 'Z'))) { return false }
 	}
+
 	rest := p
+
 	for len(rest) > 0 {
 		end := strings.index_any(rest, "/\\")
-		seg := end < 0 ? rest : rest[:end]
-		rest = end < 0 ? "" : rest[end + 1:]
+		seg := end < 0 ?rest: rest[:end]
+		rest = end < 0 ?"": rest[end + 1:]
 		if seg == "" { continue }
 		if seg == "." || seg == ".." { return false }
-		if len(p) >= 2 && p[1] == ':' && len(seg) == 2 && seg[1] == ':' { continue }   // the drive
+		if len(p) >= 2 && p[1] == ':' && len(seg) == 2 && seg[1] == ':' { continue } // the drive
 		last := seg[len(seg) - 1]
 		if last == '.' || last == ' ' { return false }
 		if is_device_name(seg) { return false }
 	}
+
 	return true
 }
 
@@ -178,7 +186,7 @@ file_path_safe :: proc(p: string) -> bool {
 is_device_name :: proc(seg: string) -> bool {
 	stem := seg
 	if i := strings.index_byte(stem, '.'); i >= 0 { stem = stem[:i] }
-	stem = strings.trim_right(stem, " ")
+	stem   = strings.trim_right(stem, " ")
 	upper := base.ascii_upper(stem)
 	switch upper {
 	case "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$": return true
@@ -214,23 +222,23 @@ mime_for_extension :: proc(path: string) -> string {
 	switch base.ascii_lower(path[dot + 1:]) {
 	case "html", "htm": return "text/html;charset=utf-8"
 	case "xhtml", "xht": return "application/xhtml+xml"
-	case "css":         return "text/css"
-	case "js", "mjs":   return "text/javascript"
-	case "json":        return "application/json"
-	case "wasm":        return "application/wasm"
-	case "txt":         return "text/plain;charset=utf-8"
-	case "svg":         return "image/svg+xml"
-	case "png":         return "image/png"
+	case "css": return "text/css"
+	case "js", "mjs": return "text/javascript"
+	case "json": return "application/json"
+	case "wasm": return "application/wasm"
+	case "txt": return "text/plain;charset=utf-8"
+	case "svg": return "image/svg+xml"
+	case "png": return "image/png"
 	case "jpg", "jpeg": return "image/jpeg"
-	case "gif":         return "image/gif"
-	case "webp":        return "image/webp"
-	case "ico":         return "image/x-icon"
-	case "woff2":       return "font/woff2"
-	case "woff":        return "font/woff"
-	case "ttf":         return "font/ttf"
-	case "xml":         return "application/xml"
-	case "mp3":         return "audio/mpeg"
-	case "mp4":         return "video/mp4"
+	case "gif": return "image/gif"
+	case "webp": return "image/webp"
+	case "ico": return "image/x-icon"
+	case "woff2": return "font/woff2"
+	case "woff": return "font/woff"
+	case "ttf": return "font/ttf"
+	case "xml": return "application/xml"
+	case "mp3": return "audio/mpeg"
+	case "mp4": return "video/mp4"
 	}
 	return "application/octet-stream"
 }

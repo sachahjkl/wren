@@ -28,7 +28,7 @@ H264_Backend :: enum u8 { Auto, Vaapi, Openh264, Off }
 h264_backend: H264_Backend
 
 @(private)
-h264_openh264_path: [512]u8   // a preference may name the library (media.h264.openh264_path); empty: the default search
+h264_openh264_path: [512]u8 // a preference may name the library (media.h264.openh264_path); empty: the default search
 @(private)
 h264_openh264_path_len: int
 @(private)
@@ -41,7 +41,7 @@ set_h264_openh264_path :: proc(path: string) {
 	defer sync.mutex_unlock(&h264_path_mu)
 	n := min(len(path), len(h264_openh264_path) - 1)
 	copy(h264_openh264_path[:n], path[:n])
-	h264_openh264_path[n] = 0
+	h264_openh264_path[n]  = 0
 	h264_openh264_path_len = n
 }
 
@@ -56,9 +56,9 @@ h264_configured_path :: proc() -> string {
 apply_h264_prefs :: proc(backend: string, openh264_path: string) {
 	b := H264_Backend.Auto
 	switch backend {
-	case "vaapi":    b = .Vaapi
+	case "vaapi": b = .Vaapi
 	case "openh264": b = .Openh264
-	case "off":      b = .Off
+	case "off": b = .Off
 	}
 	set_h264_backend(b)
 	set_h264_openh264_path(openh264_path)
@@ -66,11 +66,11 @@ apply_h264_prefs :: proc(backend: string, openh264_path: string) {
 
 h264_supported :: proc() -> Decoder_Support {
 	switch H264_Backend((^Atomic(u8))(rawptr(&h264_backend)).load(.Acquire)) {
-	case .Off:      return {}
+	case .Off: return {}
 	case .Openh264: return {supported = openh264_available()}
-	case .Vaapi:    return {supported = vaapi_available(), hardware = true}
+	case .Vaapi: return {supported = vaapi_available(), hardware = true}
 	case .Auto:
-		if vaapi_available() { return {supported = true, hardware = true} }
+		if vaapi_available() { return { supported = true, hardware = true } }
 		return {supported = openh264_available()}
 	}
 	return {}
@@ -82,7 +82,7 @@ h264_create :: proc(track: Track, prefer_gpu: bool) -> ^Video_Decoder {
 	try_vaapi := prefer_gpu && (b == .Auto || b == .Vaapi)
 	if try_vaapi {
 		if d := vaapi_h264_create(track); d != nil { return d }
-		if b == .Vaapi { return nil }   // asked for hardware only
+		if b == .Vaapi { return nil } // asked for hardware only
 	}
 	if b == .Auto || b == .Openh264 {
 		return openh264_create(track)
@@ -99,26 +99,26 @@ h264_create :: proc(track: Track, prefer_gpu: bool) -> ^Video_Decoder {
 
 @(private)
 Openh264_Vtable :: struct {
-	Initialize:            proc "c" (self: rawptr, param: ^SDecodingParam) -> i32,
-	Uninitialize:          proc "c" (self: rawptr) -> i32,
-	DecodeFrame:           rawptr,   // (deprecated, unused: its slot comes before DecodeFrameNoDelay all the same)
-	DecodeFrameNoDelay:    proc "c" (self: rawptr, src: [^]u8, src_len: i32, dst: ^[3][^]u8, info: ^SBufferInfo) -> i32,
-	DecodeFrame2:          rawptr,
-	FlushFrame:            proc "c" (self: rawptr, dst: ^[3][^]u8, info: ^SBufferInfo) -> i32,
-	DecodeParser:          rawptr,
-	DecodeFrameEx:         rawptr,
-	SetOption:             proc "c" (self: rawptr, opt: i32, value: rawptr) -> i32,
-	GetOption:             proc "c" (self: rawptr, opt: i32, value: rawptr) -> i32,
+	Initialize:         proc "c" (self: rawptr, param: ^SDecodingParam) -> i32,
+	Uninitialize:       proc "c" (self: rawptr) -> i32,
+	DecodeFrame:        rawptr, // (deprecated, unused: its slot comes before DecodeFrameNoDelay all the same)
+	DecodeFrameNoDelay: proc "c" (self: rawptr, src: [^]u8, src_len: i32, dst: ^[3][^]u8, info: ^SBufferInfo) -> i32,
+	DecodeFrame2:       rawptr,
+	FlushFrame:         proc "c" (self: rawptr, dst: ^[3][^]u8, info: ^SBufferInfo) -> i32,
+	DecodeParser:       rawptr,
+	DecodeFrameEx:      rawptr,
+	SetOption: proc "c" (self: rawptr, opt: i32, value: rawptr) -> i32,
+	GetOption: proc "c" (self: rawptr, opt: i32, value: rawptr) -> i32,
 }
 
 @(private)
 SDecodingParam :: struct {
 	pFileNameRestructed: cstring,
-	uiCpuLoad:           u32,
-	uiTargetDqLayer:     u8,
-	eEcActiveIdc:        i32,
-	bParseOnly:          bool,   // a C++ bool: one byte
-	sVideoProperty:      SVideoProperty,
+	uiCpuLoad:       u32,
+	uiTargetDqLayer: u8,
+	eEcActiveIdc:    i32,
+	bParseOnly:      bool, // a C++ bool: one byte
+	sVideoProperty:  SVideoProperty,
 }
 
 @(private)
@@ -128,7 +128,7 @@ SVideoProperty :: struct { size: u32, eVideoBsType: i32 }
 // until Linux ran a video: every call went to the method beside it) or a field short (SBufferInfo.pDst was: the decoder wrote past
 // the caller's struct) must not compile.
 @(private = "file") OPENH264_SLOT_BYTES :: size_of(rawptr)
-@(private = "file") OPENH264_NO_DELAY_SLOT :: 3   // Initialize, Uninitialize, DecodeFrame, then DecodeFrameNoDelay
+@(private = "file") OPENH264_NO_DELAY_SLOT :: 3 // Initialize, Uninitialize, DecodeFrame, then DecodeFrameNoDelay
 @(private = "file") OPENH264_SET_OPTION_SLOT :: 8
 @(private = "file") OPENH264_BUFFER_INFO_BYTES :: 72
 @(private = "file") OPENH264_DECODING_PARAM_BYTES :: 32
@@ -139,20 +139,20 @@ SVideoProperty :: struct { size: u32, eVideoBsType: i32 }
 
 @(private)
 SSysMEMBuffer :: struct {
-	iWidth:   i32,
-	iHeight:  i32,
-	iFormat:  i32,
-	iStride:  [2]i32,
+	iWidth:  i32,
+	iHeight: i32,
+	iFormat: i32,
+	iStride: [2]i32,
 }
 
 @(private)
 SBufferInfo :: struct {
-	iBufferStatus: i32,        // 1: a frame is ready in the output pointers
-	uiInBsTimeStamp:  u64,
+	iBufferStatus:     i32, // 1: a frame is ready in the output pointers
+	uiInBsTimeStamp:   u64,
 	uiOutYuvTimeStamp: u64,
 	// a union of a system-memory buffer description and a Dved one; the system one is what the decoder fills
-	UsrData:  SSysMEMBuffer,
-	pDst:     [3][^]u8,   // the picture's planes, which the decoder writes too (codec_def.h: past the union)
+	UsrData: SSysMEMBuffer,
+	pDst:    [3][^]u8, // the picture's planes, which the decoder writes too (codec_def.h: past the union)
 }
 
 // decoded frame output (dsErrorFree == 0 means no error for the whole picture)
@@ -177,7 +177,7 @@ openh264_ok: bool
 // The names tried in order: a Wren-managed copy (wrentool fetch openh264), then the system's by soname (newest first).
 // media.h264.openh264_path overrides the list with one path.
 @(private)
-OPENH264_SONAMES :: [6]string{
+OPENH264_SONAMES :: [6]string {
 	"build/openh264-linux/libopenh264.so.7",
 	"libopenh264.so.7", "libopenh264.so.6", "libopenh264.so.5", "libopenh264.so.2", "libopenh264.so",
 }
@@ -204,14 +204,14 @@ openh264_load :: proc() {
 		}
 	}
 	if h == nil { return }
-	create := posix.dlsym(h, "WelsCreateDecoder")
+	create  := posix.dlsym(h, "WelsCreateDecoder")
 	destroy := posix.dlsym(h, "WelsDestroyDecoder")
 	if create == nil || destroy == nil {
 		posix.dlclose(h)
 		return
 	}
-	openh264_lib.handle = h
-	openh264_lib.create = transmute(proc "c" (out: ^rawptr) -> i32)(create)
+	openh264_lib.handle  = h
+	openh264_lib.create  = transmute(proc "c" (out: ^rawptr) -> i32)(create)
 	openh264_lib.destroy = transmute(proc "c" (dec: rawptr))(destroy)
 	openh264_ok = true
 }
@@ -224,15 +224,15 @@ openh264_available :: proc() -> bool {
 
 @(private)
 Openh264_Decoder :: struct {
-	dec:    rawptr,                 // ISVCDecoder*
-	vt:     ^Openh264_Vtable,
-	track:  Track,
-	prefix: collections.Array(u8),            // avcC parameter sets as Annex B, prepended to keyframes
-	scratch: collections.Array(u8),           // the Annex B of one sample
+	dec:     rawptr, // ISVCDecoder*
+	vt:      ^Openh264_Vtable,
+	track:   Track,
+	prefix:  collections.Array(u8), // avcC parameter sets as Annex B, prepended to keyframes
+	scratch: collections.Array(u8), // the Annex B of one sample
 	// one picture at a time: the planes point into the decoder's own buffers (valid until the next decode)
-	pic:    Video_Frame,
+	pic:     Video_Frame,
 	has_pic: bool,
-	eos:    bool,
+	eos:     bool,
 }
 
 @(private)
@@ -241,18 +241,18 @@ openh264_create :: proc(track: Track) -> ^Video_Decoder {
 	dec: rawptr
 	if openh264_lib.create(&dec) != 0 || dec == nil { return nil }
 	// ISVCDecoder* points at its vtable pointer (C++ ABI).
-	vt := (^^Openh264_Vtable)(dec)^
-	o := (memory.new(Openh264_Decoder, base.process_allocator()) or_else nil)
-	o.dec = dec
-	o.vt = vt
-	o.track = track_clone(track)
+	vt      := (^^Openh264_Vtable)(dec)^
+	o       := (memory.new(Openh264_Decoder, base.process_allocator()) or_else nil)
+	o.dec    = dec
+	o.vt     = vt
+	o.track  = track_clone(track)
 	o.prefix = collections.array_make(u8, 64, base.process_allocator())
-	collections.append_slice(&o.prefix, avcc_annexb_header(track.config, context.temp_allocator))   // (copied: the prefix is the decoder's own)
+	collections.append_slice(&o.prefix, avcc_annexb_header(track.config, context.temp_allocator)) // (copied: the prefix is the decoder's own)
 	o.scratch = collections.array_make(u8, 4096, base.process_allocator())
-	param := SDecodingParam{
+	param := SDecodingParam {
 		uiTargetDqLayer = 0xff,
-		eEcActiveIdc = ERROR_CON_SLICE_COPY_CROSS_IDR_FREEZE_RES_CHANGE,
-		sVideoProperty = {size = size_of(SVideoProperty), eVideoBsType = VIDEO_BITSTREAM_AVC},
+		eEcActiveIdc    = ERROR_CON_SLICE_COPY_CROSS_IDR_FREEZE_RES_CHANGE,
+		sVideoProperty  = {size = size_of(SVideoProperty), eVideoBsType = VIDEO_BITSTREAM_AVC},
 	}
 	if o.vt.Initialize(o.dec, &param) != 0 {
 		openh264_lib.destroy(o.dec)
@@ -261,13 +261,13 @@ openh264_create :: proc(track: Track) -> ^Video_Decoder {
 		memory.free(o, base.process_allocator())
 		return nil
 	}
-	d := (memory.new(Video_Decoder, base.process_allocator()) or_else nil)
-	d.impl = o
-	d.name = "H.264 (openh264)"
-	d.push = openh264_push
-	d.pull = openh264_pull
-	d.flush = openh264_flush
-	d.drain = openh264_drain
+	d        := (memory.new(Video_Decoder, base.process_allocator()) or_else nil)
+	d.impl    = o
+	d.name    = "H.264 (openh264)"
+	d.push    = openh264_push
+	d.pull    = openh264_pull
+	d.flush   = openh264_flush
+	d.drain   = openh264_drain
 	d.destroy = openh264_destroy
 	return d
 }
@@ -278,23 +278,23 @@ openh264_feed :: proc(o: ^Openh264_Decoder, annexb: []u8, pts: i64) -> bool {
 	info: SBufferInfo
 	st := o.vt.DecodeFrameNoDelay(o.dec, raw_data(annexb), i32(len(annexb)), &dst, &info)
 	if st != DECODING_STATE_ERROR_FREE { return false }
-	if info.iBufferStatus != 1 { return false }   // no picture out of this access unit yet
+	if info.iBufferStatus != 1 { return false } // no picture out of this access unit yet
 	openh264_take(o, dst, info, pts)
 	return true
 }
 
 @(private)
 openh264_take :: proc(o: ^Openh264_Decoder, dst: [3][^]u8, info: SBufferInfo, pts: i64) {
-	b := info.UsrData
+	b    := info.UsrData
 	w, h := int(b.iWidth), int(b.iHeight)
 	if w <= 0 || h <= 0 { return }
 	cstride := int(b.iStride[1])
-	o.pic = Video_Frame{
+	o.pic = Video_Frame {
 		pts = Time(pts), format = .I420,
 		width = w, height = h, surface = {w, h},
-		color = color_of_cicp(1, 1, 1, false),   // H.264 in the browser: BT.709 limited unless VUI says otherwise (not parsed here)
-		planes = {dst[0][:int(b.iStride[0]) * h], dst[1][:cstride * ((h + 1) / 2)], dst[2][:cstride * ((h + 1) / 2)]},
-		strides = {int(b.iStride[0]), cstride, cstride},
+		color    = color_of_cicp(1, 1, 1, false), // H.264 in the browser: BT.709 limited unless VUI says otherwise (not parsed here)
+		planes   = {dst[0][:int(b.iStride[0]) * h], dst[1][:cstride * ((h + 1) / 2)], dst[2][:cstride * ((h + 1) / 2)]},
+		strides  = {int(b.iStride[0]), cstride, cstride},
 		rotation = o.track.rotation,
 		// no backend / release: the planes are the decoder's, overwritten by the next decode; the player copies on present
 	}
@@ -304,12 +304,12 @@ openh264_take :: proc(o: ^Openh264_Decoder, dst: [3][^]u8, info: SBufferInfo, pt
 @(private)
 openh264_push :: proc(d: ^Video_Decoder, s: ^Sample) -> bool {
 	o := (^Openh264_Decoder)(d.impl)
-	if o.has_pic { return false }   // take the picture first
+	if o.has_pic { return false } // take the picture first
 	if len(s.data) == 0 { return true }
 	collections.clear(&o.scratch)
 	key := .Keyframe in s.flags || h264_has_idr(s.data, max(o.track.nal_length_size, 1))
-	if !length_to_annexb(s.data, max(o.track.nal_length_size, 1), key ? collections.to_slice(&o.prefix) : nil, &o.scratch) {
-		return true   // corrupt sample dropped; the next keyframe recovers
+	if !length_to_annexb(s.data, max(o.track.nal_length_size, 1), key ?collections.to_slice(&o.prefix): nil, &o.scratch) {
+		return true // corrupt sample dropped; the next keyframe recovers
 	}
 	openh264_feed(o, collections.to_slice(&o.scratch), i64(s.pts))
 	return true
@@ -320,11 +320,11 @@ openh264_pull :: proc(d: ^Video_Decoder, out: ^Video_Frame) -> Pull_Result {
 	o := (^Openh264_Decoder)(d.impl)
 	if o.has_pic {
 		// Copy the planes into memory the player owns: the decoder reuses its buffers on the next decode.
-		out^ = openh264_clone_frame(o.pic)
+		out^      = openh264_clone_frame(o.pic)
 		o.has_pic = false
 		return .Frame
 	}
-	return o.eos ? .Error : .Need_Input
+	return o.eos ? .Error: .Need_Input
 }
 
 @(private)
@@ -332,22 +332,22 @@ Openh264_Frame_Owner :: struct { data: []u8 }
 
 @(private)
 openh264_clone_frame :: proc(src: Video_Frame) -> Video_Frame {
-	f := src
-	h := src.height
-	ch := (h + 1) / 2
+	f      := src
+	h      := src.height
+	ch     := (h + 1) / 2
 	y_size := src.strides[0] * h
 	u_size := src.strides[1] * ch
 	v_size := src.strides[2] * ch
-	total := y_size + u_size + v_size
-	buf := (memory.make_slice(u8, int(total), base.process_allocator()) or_else nil)
+	total  := y_size + u_size + v_size
+	buf    := (memory.make_slice(u8, int(total), base.process_allocator()) or_else nil)
 	copy(buf[:y_size], src.planes[0][:y_size])
 	copy(buf[y_size:y_size + u_size], src.planes[1][:u_size])
 	copy(buf[y_size + u_size:], src.planes[2][:v_size])
-	f.planes = {buf[:y_size], buf[y_size:y_size + u_size], buf[y_size + u_size:]}
-	owner := (memory.new(Openh264_Frame_Owner, base.process_allocator()) or_else nil)
+	f.planes   = {buf[:y_size], buf[y_size:y_size + u_size], buf[y_size + u_size:]}
+	owner     := (memory.new(Openh264_Frame_Owner, base.process_allocator()) or_else nil)
 	owner.data = buf
-	f.backend = owner
-	f.release = openh264_frame_release
+	f.backend  = owner
+	f.release  = openh264_frame_release
 	return f
 }
 
@@ -361,9 +361,10 @@ openh264_frame_release :: proc(f: ^Video_Frame) {
 
 @(private)
 openh264_flush :: proc(d: ^Video_Decoder) {
-	o := (^Openh264_Decoder)(d.impl)
+	o        := (^Openh264_Decoder)(d.impl)
 	o.has_pic = false
-	o.eos = false
+	o.eos     = false
+
 	// Drain the decoder's held pictures (if any) into nothing; openh264 has no explicit reset, FlushFrame empties it.
 	for {
 		dst: [3][^]u8
@@ -376,7 +377,7 @@ openh264_flush :: proc(d: ^Video_Decoder) {
 // No more input: the decoder has no reorder delay (DecodeFrameNoDelay), so nothing is held back.
 @(private)
 openh264_drain :: proc(d: ^Video_Decoder) {
-	o := (^Openh264_Decoder)(d.impl)
+	o    := (^Openh264_Decoder)(d.impl)
 	o.eos = true
 }
 

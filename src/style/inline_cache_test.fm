@@ -41,11 +41,13 @@ inline_cache_full_pass_matches_parsing :: proc(t: ^testing.T) {
 	testing.expect(t, cached.st.inline_rules.count == 3, "one rule per distinct style attribute")
 	testing.expect(t, plain.st.inline_rules.count == 0)
 	testing.expect_value(t, verify_styles(cached.eng, cached.doc, cached.st, context.temp_allocator), "")
-	for id in ([]string{"a", "b", "c", "d"}) {
+
+	for id in ([]string { "a", "b", "c", "d" }) {
 		x := style_of(cached.st, dom.find_by_id(cached.doc, id))
 		y := style_of(plain.st, dom.find_by_id(plain.doc, id))
 		testing.expectf(t, x != nil && y != nil && x.color == y.color && x.margin == y.margin && x.padding == y.padding && x.width == y.width && x.border_width == y.border_width, "#{}", id)
 	}
+
 	testing.expect(t, style_of(cached.st, dom.find_by_id(cached.doc, "d")).color == {0, 0, 1, 1}, "the invalid inline color is dropped")
 }
 
@@ -54,10 +56,12 @@ inline_cache_partial_restyles :: proc(t: ^testing.T) {
 	f := ic_load(IC_PAGE)
 	defer fixture_unload(f)
 	a := dom.find_by_id(f.doc, "a")
-	for v in ([]string{"color: green", "color: red; margin: 1px 2px; --k: 3px", "transform: rotate(10deg)", "", "color: green"}) {
+
+	for v in ([]string { "color: green", "color: red; margin: 1px 2px; --k: 3px", "transform: rotate(10deg)", "", "color: green" }) {
 		dom.set_attribute(f.doc, a, "style", v)
 		ic_restyle(t, f, v)
 	}
+
 	testing.expect(t, style_of(f.st, a).color == {0, 128.0 / 255, 0, 1})
 }
 
@@ -71,7 +75,7 @@ inline_cache_primed_rules :: proc(t: ^testing.T) {
 	_, _, ok_color := inline_declaration(f.eng, f.st, "color", "red")
 	_, _, ok_bogus := inline_declaration(f.eng, f.st, "width", "bogus")
 	testing.expect(t, ok_color && !ok_bogus)
-	parts := []Inline_Part{{"color", "red", false}, {"width", "bogus", false}, {"margin-left", "4px", true}, {"--q", "1px", false}}
+	parts := []Inline_Part {{"color", "red", false}, {"width", "bogus", false}, {"margin-left", "4px", true}, {"--q", "1px", false}}
 	inline_style_prime(f.eng, f.st, text, parts)
 	r, has := collections.map_get(&f.st.inline_rules, text)
 	testing.expect(t, has && r != nil && len(r.decls) == 2 && len(r.customs) == 1)
@@ -89,9 +93,10 @@ inline_cache_bounded :: proc(t: ^testing.T) {
 	f := ic_load(`<div id=a>x</div>`, entries = 2)
 	defer fixture_unload(f)
 	a := dom.find_by_id(f.doc, "a")
-	for i in 0 ..< 9 {
-		v := i % 2 == 0 ? "padding-top: 1px" : "padding-top: 2px; color: red"
-		if i >= 4 { v = i % 3 == 0 ? "width: 5px" : "height: 6px" }
+
+	for i in 0..<9 {
+		v := i % 2 == 0 ?"padding-top: 1px": "padding-top: 2px; color: red"
+		if i >= 4 { v = i % 3 == 0 ?"width: 5px": "height: 6px" }
 		dom.set_attribute(f.doc, a, "style", v)
 		ic_restyle(t, f, v)
 		testing.expect(t, f.st.inline_rules.count <= 2)

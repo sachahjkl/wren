@@ -8,13 +8,13 @@
 
 // The caller as WebAuthn sees it.
 Caller :: struct {
-	origin:        string,   // serialization of the caller's origin ("https://login.example.com")
-	opaque:        bool,
-	scheme:        string,
-	host:          string,   // effective domain: ASCII, lower case (no document.domain in this browser)
-	secure:        bool,     // a secure context
-	cross_origin:  bool,     // not same-origin with its ancestors (always false here: no nested documents yet)
-	top_origin:    string,   // serialization of the top-level origin when cross_origin
+	origin:       string, // serialization of the caller's origin ("https://login.example.com")
+	opaque:       bool,
+	scheme:       string,
+	host:         string, // effective domain: ASCII, lower case (no document.domain in this browser)
+	secure:       bool, // a secure context
+	cross_origin: bool, // not same-origin with its ancestors (always false here: no nested documents yet)
+	top_origin:   string, // serialization of the top-level origin when cross_origin
 }
 
 caller_of :: proc(o: url.Origin, secure: bool, allocator: Allocator = context.allocator) -> Caller {
@@ -24,7 +24,7 @@ caller_of :: proc(o: url.Origin, secure: bool, allocator: Allocator = context.al
 	if !o.opaque {
 		c.origin = url.origin_serialize(o, allocator)
 		c.scheme = o.scheme
-		c.host = o.host
+		c.host   = o.host
 	}
 	return c
 }
@@ -47,19 +47,21 @@ is_registrable_suffix_or_equal :: proc(suffix_string, host: string) -> bool {
 	// is caught by the first test; "io" by both)
 	if url.is_public_suffix(suffix) { return false }
 	ps := url.public_suffix(host)
-	if ps == suffix || strings.has_suffix(ps, (strings.concatenate([]string{".", suffix}, context.temp_allocator) or_else "")) { return false }
+	if ps == suffix || strings.has_suffix(ps, (strings.concatenate([]string { ".", suffix }, context.temp_allocator) or_else "")) { return false }
 	return true
 }
 
 // The URL host parser's canonical form of a domain string (IDNA to ASCII, lower case). ok = false when it is not a host.
 canonical_host :: proc(s: string) -> (string, bool) {
 	if s == "" { return "", false }
-	for i in 0 ..< len(s) {
+
+	for i in 0..<len(s) {
 		switch s[i] {
 		case '/', '\\', '?', '#', '@', ':', ' ', '\t', '\n', '\r': return "", false
 		}
 	}
-	u, ok := url.parse((strings.concatenate([]string{"https://", s, "/"}, context.temp_allocator) or_else ""), nil, context.temp_allocator)
+
+	u, ok := url.parse((strings.concatenate([]string {"https://", s, "/"}, context.temp_allocator) or_else ""), nil, context.temp_allocator)
 	if !ok || u.host_kind != .Domain || u.port >= 0 || u.path != "/" { return "", false }
 	return u.host, true
 }
@@ -81,20 +83,20 @@ resolve_rp_id :: proc(caller: Caller, requested: string, has_requested: bool, al
 client_data_json :: proc(kind: Ceremony_Kind, challenge: []byte, caller: Caller, allocator: Allocator = context.allocator) -> []byte {
 	b := strings.builder_make(128 + len(challenge) * 2, allocator)
 	strings.builder_write_string(&b, `{"type":`)
-	ccd_string(&b, kind == .Create ? "webauthn.create" : "webauthn.get")
+	ccd_string(&b, kind == .Create ?"webauthn.create": "webauthn.get")
 	strings.builder_write_string(&b, `,"challenge":`)
 	strings.builder_write_byte(&b, '"')
-	base64url_write(&b, challenge)   // the alphabet needs no escaping
+	base64url_write(&b, challenge) // the alphabet needs no escaping
 	strings.builder_write_byte(&b, '"')
 	strings.builder_write_string(&b, `,"origin":`)
 	ccd_string(&b, caller.origin)
-	strings.builder_write_string(&b, caller.cross_origin ? `,"crossOrigin":true` : `,"crossOrigin":false`)
+	strings.builder_write_string(&b, caller.cross_origin ?`,"crossOrigin":true`: `,"crossOrigin":false`)
 	if caller.cross_origin && caller.top_origin != "" {
 		strings.builder_write_string(&b, `,"topOrigin":`)
 		ccd_string(&b, caller.top_origin)
 	}
 	strings.builder_write_byte(&b, '}')
-	return transmute([]byte)strings.to_string(&b)
+	return transmute([]byte) strings.to_string(&b)
 }
 
 // §5.8.1.2 "serialize JSON string": U+0022 and U+005C escaped with a backslash, other code points below U+0020 as
@@ -103,7 +105,8 @@ client_data_json :: proc(kind: Ceremony_Kind, challenge: []byte, caller: Caller,
 ccd_string :: proc(b: ^strings.Builder, s: string) {
 	HEX := "0123456789abcdef"
 	strings.builder_write_byte(b, '"')
-	for i in 0 ..< len(s) {
+
+	for i in 0..<len(s) {
 		c := s[i]
 		switch {
 		case c == '"': strings.builder_write_string(b, `\"`)
@@ -114,6 +117,7 @@ ccd_string :: proc(b: ^strings.Builder, s: string) {
 		case: strings.builder_write_byte(b, c)
 		}
 	}
+
 	strings.builder_write_byte(b, '"')
 }
 
@@ -121,7 +125,7 @@ ccd_string :: proc(b: ^strings.Builder, s: string) {
 // (`default_discouraged` when user verification is discouraged).
 effective_timeout :: proc(s: ^Settings, given: u32, has: bool, uv: Requirement) -> u32 {
 	lo, hi := u32(s.timeout_min_ms), u32(max(s.timeout_max_ms, s.timeout_min_ms))
-	if !has { return uv == .Discouraged ? u32(s.timeout_default_discouraged_ms) : u32(s.timeout_default_ms) }
+	if !has { return uv == .Discouraged ?u32(s.timeout_default_discouraged_ms): u32(s.timeout_default_ms) }
 	return clamp(given, lo, hi)
 }
 

@@ -22,24 +22,24 @@ i18n :: #import "trame:i18n"
 #import "std:memory"
 #import "std:os"
 
-BOOKMARKS_BAR_PREFS := [1]config.Def{
+BOOKMARKS_BAR_PREFS := [1]config.Def {
 	{name = "browser.bookmarks.bar", kind = .Bool, default = {b = false},
 		description = "The bookmarks bar under the toolbar: what the bar's folder holds, its folders as menus (Ctrl+Shift+B; a right click on the toolbar)."},
 }
 
 register_bookmarks_bar_prefs :: proc(p: ^config.Prefs) { config.register(p, BOOKMARKS_BAR_PREFS[:]) }
 
-@(private = "file") BAR_ITEM_MAX_EM :: 11   // a bookmark's widest, title included
-@(private = "file") BAR_ICON_EM     :: 1.05
+@(private = "file") BAR_ITEM_MAX_EM :: 11 // a bookmark's widest, title included
+@(private = "file") BAR_ICON_EM :: 1.05
 
 // What the bar's menus are about (Bookmarks_View.bar).
 Bookmarks_Bar_State :: struct {
-	folder:   u64,     // the folder whose menu is open (0: none)
-	overflow: bool,    // the » menu is open
-	item:     u64,     // the bookmark whose right-click menu is open (0: none)
-	own_menu: bool,    // the bar's own menu is open (show or hide, a new folder)
-	fits:     int,     // how many of its items the bar showed last frame (the » menu lists the others)
-	key:      ui.Key,  // the bar's box
+	folder:   u64, // the folder whose menu is open (0: none)
+	overflow: bool, // the » menu is open
+	item:     u64, // the bookmark whose right-click menu is open (0: none)
+	own_menu: bool, // the bar's own menu is open (show or hide, a new folder)
+	fits:     int, // how many of its items the bar showed last frame (the » menu lists the others)
+	key:      ui.Key, // the bar's box
 }
 
 bookmarks_bar_shown :: proc(app: ^App) -> bool { return app.cfg.bookmarks_bar }
@@ -54,7 +54,9 @@ bookmarks_bar_toggle :: proc(app: ^App) {
 bar_items :: proc(app: ^App) -> []int {
 	out := collections.array_make(int, 0, context.temp_allocator)
 	if app.bms.toolbar == 0 { return collections.to_slice(&out) }
+
 	for b, i in collections.to_slice(&app.bms.items) { if b.parent == app.bms.toolbar { collections.append(&out, i) } }
+
 	return collections.to_slice(&out)
 }
 
@@ -70,11 +72,11 @@ Bar_Icon :: struct { tex: render.Texture }
 
 @(private = "file")
 bar_icon_draw :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
-	ic := (^Bar_Icon)(user)
-	r := b.rect
-	s := min(r.max.x - r.min.x, r.max.y - r.min.y)
-	c := draw.rect_center(r)
-	at := draw.Rect{{math.round(c.x - s * 0.5), math.round(c.y - s * 0.5)}, {}}
+	ic    := (^Bar_Icon)(user)
+	r     := b.rect
+	s     := min(r.max.x - r.min.x, r.max.y - r.min.y)
+	c     := draw.rect_center(r)
+	at    := draw.Rect {{math.round(c.x - s * 0.5), math.round(c.y - s * 0.5)}, {}}
 	at.max = at.min + {s, s}
 	draw.image(dc, ic.tex, at)
 }
@@ -82,57 +84,65 @@ bar_icon_draw :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 // The bar, when it is shown: one row across the page's column.
 bookmarks_bar :: proc(app: ^App, t: ^Tab) {
 	if !bookmarks_bar_shown(app) { return }
-	em := ui.font_size()
-	v := &app.bview
-	h := math.round(ui.dense(em * 2.1))
-	pad := math.round(em * 0.5)
+	em    := ui.font_size()
+	v     := &app.bview
+	h     := math.round(ui.dense(em * 2.1))
+	pad   := math.round(em * 0.5)
 	items := bar_items(app)
-	font := ui.top_style().font
+	font  := ui.top_style().font
 	// each item's width: icon, title (cut), padding
 	widths := (memory.make_slice(f32, len(items), context.temp_allocator) or_else nil)
+
 	for k, n in items {
-		b := app.bms.items.data[k]
-		title := b.title != "" ? b.title : default_tab_title(b.url)
+		b        := app.bms.items.data[k]
+		title    := b.title != "" ?b.title: default_tab_title(b.url)
 		widths[n] = math.round(min(em * BAR_ITEM_MAX_EM, em * (BAR_ICON_EM + 0.45) + ui.text_width(font, em, safe_label(title, 40)) + pad * 2))
 	}
+
 	hairline := chrome_hairline_color()
 	ui.next({width = ui.fill(), height = ui.px(h), axis = .X, cross = .Center, flags = {.Clip}})
 	bar: ^ui.Box
-	if ui.tags("panel") { bar = ui.build_box({.Clickable, .Draw_Background, .Draw_Side_Bottom}, "###bookmarks_bar") }
+	if ui.tags("panel") { bar = ui.build_box({ .Clickable, .Draw_Background, .Draw_Side_Bottom }, "###bookmarks_bar") }
 	bar.border = hairline
-	v.bar.key = bar.key
-	room := max(bar.rect.max.x - bar.rect.min.x, 0)   // (last frame's width: the bar keeps its size)
-	more_w := math.round(em * 2)
+	v.bar.key  = bar.key
+	room      := max(bar.rect.max.x - bar.rect.min.x, 0) // (last frame's width: the bar keeps its size)
+	more_w    := math.round(em * 2)
 	// how many fit (with the » button when not all do)
 	total: f32 = pad
+
 	for w in widths { total += w + BAR_ITEM_GAP }
+
 	fits := len(items)
 	if total > room && room > 0 {
 		x: f32 = pad
-		fits = 0
+		fits   = 0
+
 		for w in widths {
 			if x + w + BAR_ITEM_GAP > room - more_w - pad { break }
-			x += w + BAR_ITEM_GAP
+			x    += w + BAR_ITEM_GAP
 			fits += 1
 		}
 	}
-	v.bar.fits = fits
+	v.bar.fits        = fits
 	open_k, open_new := -1, false
 	if ui.parent(bar) {
 		slots := (memory.make_slice(f32, len(items), context.temp_allocator) or_else nil)
 		x: f32 = pad
-		for n in 0 ..< len(items) { slots[n] = x; x += widths[n] + BAR_ITEM_GAP }
+
+		for n in 0..<len(items) { slots[n] = x; x += widths[n] + BAR_ITEM_GAP }
+
 		hi := max(x - pad - BAR_ITEM_GAP, 0)
+
 		for k, n in items {
 			if n >= fits { break }
-			b := app.bms.items.data[k]
+			b   := app.bms.items.data[k]
 			key := ui.key_from_string(bar.key, fmt.temp("###bmbar_{}", b.id))
 			pos, dragging := ui.reorder_item_pos(key, slots[n], ui.mouse_pos().x - bar.rect.min.x, pad, hi - widths[n])
 			ui.next({fixed_x = pos, fixed_y = math.round((h - math.round(em * 1.8)) * 0.5), width = ui.px(widths[n]), height = ui.px(math.round(em * 1.8)),
-				axis = .X, cross = .Center, radius = em * CHROME_BUTTON_RADIUS})
+					axis = .X, cross = .Center, radius = em * CHROME_BUTTON_RADIUS})
 			btn: ^ui.Box
-			if ui.tags("ghost_button") { btn = ui.build_box({.Clickable, .Draw_Background, .Draw_Hot_Effects, .Clip}, fmt.temp("###bmbar_{}", b.id)) }
-			title := b.title != "" ? b.title : default_tab_title(b.url)
+			if ui.tags("ghost_button") { btn = ui.build_box({ .Clickable, .Draw_Background, .Draw_Hot_Effects, .Clip }, fmt.temp("###bmbar_{}", b.id)) }
+			title := b.title != "" ?b.title: default_tab_title(b.url)
 			ui.a11y_set(btn, {role = .Button, name = title})
 			if ui.parent(btn) {
 				ui.spacer(ui.px(pad))
@@ -140,7 +150,7 @@ bookmarks_bar :: proc(app: ^App, t: ^Tab) {
 					ui.next({width = ui.px(em * BAR_ICON_EM), height = ui.pct(1), font = app.lucide, font_size = em * BAR_ICON_EM, text_pad = 0})
 					ui.label(fmt.temp("{}###bmbar_ic_{}", lucide.FOLDER, b.id))
 				} else if tex := bar_icon_of(app, b.url); tex != 0 {
-					ic := ui.frame_new(Bar_Icon)
+					ic    := ui.frame_new(Bar_Icon)
 					ic.tex = tex
 					ui.next({width = ui.px(math.round(em * BAR_ICON_EM)), height = ui.pct(1)})
 					ui.custom(fmt.temp("###bmbar_ic_{}", b.id), bar_icon_draw, ic)
@@ -158,7 +168,7 @@ bookmarks_bar :: proc(app: ^App, t: ^Tab) {
 			case sig.clicked && b.folder:
 				v.bar.folder, v.bar.overflow = b.id, false
 				ui.menu_open("###bmbar_folder_menu", btn.rect)
-			case sig.clicked:            open_k, open_new = k, .Ctrl in sig.mods
+			case sig.clicked: open_k, open_new = k, .Ctrl in sig.mods
 			case sig.middle_clicked && !b.folder: open_k, open_new = k, true
 			case sig.right_clicked:
 				v.bar.item = b.id
@@ -167,7 +177,7 @@ bookmarks_bar :: proc(app: ^App, t: ^Tab) {
 			// dragged sideways: another place in the bar
 			if sig.dragging && len(items) > 1 {
 				press := ui.mouse_pos().x - sig.drag_delta.x - bar.rect.min.x
-				_ = ui.reorder_begin(btn.key, ui.reorder_moved(sig.drag_delta, .X, false), 4 * ui.scale(), press, slots[n])
+				_      = ui.reorder_begin(btn.key, ui.reorder_moved(sig.drag_delta, .X, false), 4 * ui.scale(), press, slots[n])
 			}
 			if ui.reorder_dragging(btn.key) {
 				if to := bar_drag_slot(pos, pad, em, widths, n); to != n {
@@ -176,9 +186,10 @@ bookmarks_bar :: proc(app: ^App, t: ^Tab) {
 				request_frames(app, 2)
 			}
 		}
+
 		if fits < len(items) {
 			ui.next({fixed_x = room - more_w - pad * 0.5, fixed_y = math.round((h - math.round(em * 1.8)) * 0.5), width = ui.px(more_w), height = ui.px(math.round(em * 1.8)),
-				radius = em * CHROME_BUTTON_RADIUS, text_pad = 0})
+					radius = em * CHROME_BUTTON_RADIUS, text_pad = 0})
 			if ui.tags("ghost_button") {
 				mb := ui.button("bmbar_more", "»")
 				tip(mb, i18n.tr("More bookmarks"))
@@ -224,12 +235,13 @@ bookmarks_bar_menu :: proc(app: ^App, pos: [2]f32) {
 @(private = "file")
 folder_menu_items :: proc(app: ^App, t: ^Tab, folder: u64, skip: int = 0) -> (done: bool) {
 	n, seen := 0, 0
+
 	for b, i in collections.to_slice(&app.bms.items) {
 		if b.parent != folder { continue }
 		seen += 1
 		if seen <= skip { continue }
-		n += 1
-		title := safe_label(b.title != "" ? b.title : default_tab_title(b.url), 60)
+		n     += 1
+		title := safe_label(b.title != "" ?b.title: default_tab_title(b.url), 60)
 		if b.folder {
 			if ui.menu_submenu(fmt.temp("{}###bmf_{}", title, b.id), icon = lucide.FOLDER) {
 				if folder_menu_items(app, t, b.id) { return true }
@@ -240,18 +252,24 @@ folder_menu_items :: proc(app: ^App, t: ^Tab, folder: u64, skip: int = 0) -> (do
 			return true
 		}
 	}
+
 	if n == 0 {
 		_ = ui.menu_item(fmt.temp("{}###bmf_empty_{}", i18n.tr("(empty)"), folder), disabled = true, icon = lucide.FOLDER)
 		return false
 	}
 	links := 0
+
 	for b in collections.to_slice(&app.bms.items) { if b.parent == folder && !b.folder { links += 1 } }
+
 	if links > 1 && skip == 0 {
 		ui.menu_separator()
 		if ui.menu_item(fmt.temp("{}###bmf_all_{}", i18n.tr("Open all in new tabs"), folder), icon = lucide.FOLDER).clicked {
 			urls := collections.array_make(string, 0, context.temp_allocator)
+
 			for b in collections.to_slice(&app.bms.items) { if b.parent == folder && !b.folder { collections.append(&urls, (strings.clone(b.url, context.temp_allocator) or_else "")) } }
+
 			for u in collections.to_slice(&urls) { tab_open(app, u, origin = .User) }
+
 			ui.menu_close()
 			return true
 		}
@@ -267,7 +285,7 @@ bookmarks_bar_menus :: proc(app: ^App) {
 		key := "###bmbar_folder_menu"
 		if ui.menu(key) {
 			// (the » menu: the items the bar does not show)
-			_ = folder_menu_items(app, t, v.bar.folder, v.bar.overflow ? v.bar.fits : 0)
+			_ = folder_menu_items(app, t, v.bar.folder, v.bar.overflow ?v.bar.fits: 0)
 		} else {
 			v.bar.folder, v.bar.overflow = 0, false
 		}
@@ -293,7 +311,7 @@ bookmarks_bar_menus :: proc(app: ^App) {
 				open_bookmarks(app)
 				ui.menu_close()
 			}
-			toolbar_menu_items(app, t)   // toolbar_menu.odin: the tabs, the address bar, the window's menu
+			toolbar_menu_items(app, t) // toolbar_menu.odin: the tabs, the address bar, the window's menu
 		} else {
 			v.bar.own_menu = false
 		}

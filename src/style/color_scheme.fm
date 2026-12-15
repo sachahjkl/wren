@@ -39,11 +39,11 @@ System_Color :: enum u8 {
 // A color resolved in each scheme (equal halves: it does not depend on the scheme).
 Scheme_Color :: struct { light, dark: css.Color }
 
-scheme_pick :: #force_inline proc(sc: Scheme_Color, s: Scheme) -> css.Color { return s == .Dark ? sc.dark : sc.light }
+scheme_pick :: #force_inline proc(sc: Scheme_Color, s: Scheme) -> css.Color { return s == .Dark ?sc.dark: sc.light }
 
 // The used color scheme of an element whose color-scheme is `v`, for a user who prefers dark (or not).
 used_scheme :: proc(v: Color_Scheme_Value, prefer_dark: bool) -> Scheme {
-	if .Light in v && .Dark in v { return prefer_dark ? .Dark : .Light }
+	if .Light in v && .Dark in v { return prefer_dark ? .Dark: .Light }
 	if .Dark in v { return .Dark }
 	return .Light
 }
@@ -54,12 +54,12 @@ used_scheme :: proc(v: Color_Scheme_Value, prefer_dark: bool) -> Scheme {
 // What the shell reads from the platform (Windows: the apps theme, the accent color, the selection colors). The style
 // package only stores it: preferences set to `system` and style.color_scheme = auto resolve against it.
 Os_Appearance :: struct {
-	known:          bool,
-	dark:           bool,         // the user's apps theme is dark
-	has_accent:     bool,
-	accent:         [Scheme]css.Color,   // the accent as Windows shows it on light and on dark surfaces
+	known:      bool,
+	dark:       bool, // the user's apps theme is dark
+	has_accent: bool,
+	accent:     [Scheme]css.Color, // the accent as Windows shows it on light and on dark surfaces
 	has_highlight:  bool,
-	highlight:      css.Color,    // selection background (GetSysColor(COLOR_HIGHLIGHT))
+	highlight:      css.Color, // selection background (GetSysColor(COLOR_HIGHLIGHT))
 	highlight_text: css.Color,
 }
 
@@ -101,14 +101,14 @@ preferred_scheme :: proc(s: ^Settings) -> Scheme {
 	case .Dark: return .Dark
 	case .Unknown:
 	}
-	return os_look.dark ? .Dark : .Light
+	return os_look.dark ? .Dark: .Light
 }
 
 ////////////////////////////////
 // System colors
 
 @(private)
-SYSTEM_COLOR_NAMES := [42]struct { name: string, c: System_Color }{
+SYSTEM_COLOR_NAMES := [42]struct { name: string, c: System_Color } {
 	{"canvas", .Canvas}, {"canvastext", .Canvas_Text}, {"linktext", .Link_Text}, {"visitedtext", .Visited_Text},
 	{"activetext", .Active_Text}, {"buttonface", .Button_Face}, {"buttontext", .Button_Text}, {"buttonborder", .Button_Border},
 	{"field", .Field}, {"fieldtext", .Field_Text}, {"highlight", .Highlight}, {"highlighttext", .Highlight_Text},
@@ -126,6 +126,7 @@ SYSTEM_COLOR_NAMES := [42]struct { name: string, c: System_Color }{
 
 system_color_by_name :: proc(lower_name: string) -> (System_Color, bool) {
 	for e in SYSTEM_COLOR_NAMES { if e.name == lower_name { return e.c, true } }
+
 	return {}, false
 }
 
@@ -135,7 +136,7 @@ system_color :: proc(user: rawptr, name: string, dark: bool) -> (css.Color, bool
 	sc, ok := system_color_by_name(name)
 	if !ok { return {}, false }
 	s := (^Settings)(user)
-	return s.colors[dark ? .Dark : .Light][sc], true
+	return s.colors[dark ? .Dark: .Light][sc], true
 }
 
 // The value of a system color for these settings.
@@ -145,31 +146,31 @@ settings_color :: proc(s: ^Settings, c: System_Color, scheme: Scheme) -> css.Col
 // platform's color (highlight, accent), else the second value; `auto` (text on accent): black or white, whichever
 // contrasts more with the accent.
 @(private)
-COLOR_KEYS := [System_Color]struct { key: string, light, dark: string, what: string }{
-	.Canvas             = {"background", "#ffffff", "#121212", "Background of pages that set none (Canvas)"},
-	.Canvas_Text        = {"text", "#000000", "#ffffff", "Text of pages (CanvasText)"},
-	.Link_Text          = {"link", "#0000ee", "#9e9eff", "Links (LinkText)"},
-	.Visited_Text       = {"visited", "#551a8b", "#d0adf0", "Visited links (VisitedText)"},
-	.Active_Text        = {"active_link", "#ff0000", "#ff0000", "Links being pressed (ActiveText)"},
-	.Button_Face        = {"button_face", "#efefef", "#6b6b6b", "Background of buttons (ButtonFace)"},
-	.Button_Text        = {"button_text", "#000000", "#ffffff", "Text of buttons (ButtonText)"},
-	.Button_Border      = {"button_border", "#767676", "#6b6b6b", "Borders of buttons (ButtonBorder)"},
-	.Field              = {"field", "#ffffff", "#3b3b3b", "Background of input fields (Field)"},
-	.Field_Text         = {"field_text", "#000000", "#ffffff", "Text of input fields (FieldText)"},
-	.Highlight          = {"highlight", "system", "system", "Background of selected text (Highlight)"},
-	.Highlight_Text     = {"highlight_text", "system", "system", "Selected text (HighlightText)"},
-	.Selected_Item      = {"selected_item", "system", "#99c8ff", "Background of selected items, in lists and menus (SelectedItem)"},
+COLOR_KEYS := [System_Color]struct { key: string, light, dark: string, what: string } {
+	.Canvas = {"background", "#ffffff", "#121212", "Background of pages that set none (Canvas)"},
+	.Canvas_Text = {"text", "#000000", "#ffffff", "Text of pages (CanvasText)"},
+	.Link_Text = {"link", "#0000ee", "#9e9eff", "Links (LinkText)"},
+	.Visited_Text = {"visited", "#551a8b", "#d0adf0", "Visited links (VisitedText)"},
+	.Active_Text = {"active_link", "#ff0000", "#ff0000", "Links being pressed (ActiveText)"},
+	.Button_Face = {"button_face", "#efefef", "#6b6b6b", "Background of buttons (ButtonFace)"},
+	.Button_Text = {"button_text", "#000000", "#ffffff", "Text of buttons (ButtonText)"},
+	.Button_Border = {"button_border", "#767676", "#6b6b6b", "Borders of buttons (ButtonBorder)"},
+	.Field = {"field", "#ffffff", "#3b3b3b", "Background of input fields (Field)"},
+	.Field_Text = {"field_text", "#000000", "#ffffff", "Text of input fields (FieldText)"},
+	.Highlight = {"highlight", "system", "system", "Background of selected text (Highlight)"},
+	.Highlight_Text = {"highlight_text", "system", "system", "Selected text (HighlightText)"},
+	.Selected_Item = {"selected_item", "system", "#99c8ff", "Background of selected items, in lists and menus (SelectedItem)"},
 	.Selected_Item_Text = {"selected_item_text", "system", "#3b3b3b", "Text of selected items (SelectedItemText)"},
-	.Mark               = {"mark", "#ffff00", "#ffff00", "Background of <mark> (Mark)"},
-	.Mark_Text          = {"mark_text", "#000000", "#000000", "Text of <mark> (MarkText)"},
-	.Gray_Text          = {"gray_text", "#808080", "#808080", "Disabled text (GrayText)"},
-	.Accent_Color       = {"accent", "system", "system", "Accent of checkboxes, radio buttons, sliders, progress bars (AccentColor)"},
-	.Accent_Color_Text  = {"accent_text", "auto", "auto", "Text on the accent color (AccentColorText)"},
+	.Mark = {"mark", "#ffff00", "#ffff00", "Background of <mark> (Mark)"},
+	.Mark_Text = {"mark_text", "#000000", "#000000", "Text of <mark> (MarkText)"},
+	.Gray_Text = {"gray_text", "#808080", "#808080", "Disabled text (GrayText)"},
+	.Accent_Color = {"accent", "system", "system", "Accent of checkboxes, radio buttons, sliders, progress bars (AccentColor)"},
+	.Accent_Color_Text = {"accent_text", "auto", "auto", "Text on the accent color (AccentColorText)"},
 }
 
 // Chromium's values where a preference says `system` and the platform tells nothing.
 @(private)
-FALLBACK_SYSTEM := [System_Color]u32{
+FALLBACK_SYSTEM := [System_Color]u32 {
 	.Highlight = 0x1967d2, .Highlight_Text = 0xffffff, .Selected_Item = 0x1967d2, .Selected_Item_Text = 0xffffff,
 	.Accent_Color = 0x0075ff,
 	.Canvas = 0, .Canvas_Text = 0, .Link_Text = 0, .Visited_Text = 0, .Active_Text = 0, .Button_Face = 0, .Button_Text = 0,
@@ -182,44 +183,47 @@ FALLBACK_SYSTEM := [System_Color]u32{
 // The page.color.* and page.color.dark.* preferences (built once, process-wide, kept for good).
 color_pref_defs :: proc() -> []config.Def {
 	sync.once_do(&color_prefs_once, proc() {
-		_ctx_0 := context; _ctx_0.allocator = base.permanent_allocator(); context = _ctx_0
-		for k, c in COLOR_KEYS {
-			i := int(c)
-			hint := ""
-			if k.light == "system" { hint = " `system` = the color Windows uses." }
-			if k.light == "auto" { hint = " `auto` = black or white, whichever contrasts more with the accent." }
-			color_prefs[i] = config.Def{
-				name = (strings.concatenate([]string{"page.color.", k.key}, context.allocator) or_else ""), kind = .String, default = {s = k.light},
-				description = (strings.concatenate([]string{k.what, " in the light color scheme (CSS color).", hint}, context.allocator) or_else ""),
+			_ctx_0 := context; _ctx_0.allocator = base.permanent_allocator(); context = _ctx_0
+
+			for k, c in COLOR_KEYS {
+				i    := int(c)
+				hint := ""
+				if k.light == "system" { hint = " `system` = the color Windows uses." }
+				if k.light == "auto" { hint = " `auto` = black or white, whichever contrasts more with the accent." }
+				color_prefs[i] = config.Def {
+					name = (strings.concatenate([]string {"page.color.", k.key}, context.allocator) or_else ""), kind = .String, default = {s = k.light},
+					description = (strings.concatenate([]string {k.what, " in the light color scheme (CSS color).", hint}, context.allocator) or_else ""),
+				}
+				color_prefs[len(System_Color) + i] = config.Def {
+					name = (strings.concatenate([]string {"page.color.dark.", k.key}, context.allocator) or_else ""), kind = .String, default = {s = k.dark},
+					description = (strings.concatenate([]string {k.what, " in the dark color scheme: pages that declare color-scheme: dark, or light dark when dark is preferred (CSS color).", hint}, context.allocator) or_else ""),
+				}
 			}
-			color_prefs[len(System_Color) + i] = config.Def{
-				name = (strings.concatenate([]string{"page.color.dark.", k.key}, context.allocator) or_else ""), kind = .String, default = {s = k.dark},
-				description = (strings.concatenate([]string{k.what, " in the dark color scheme: pages that declare color-scheme: dark, or light dark when dark is preferred (CSS color).", hint}, context.allocator) or_else ""),
-			}
-		}
-	})
+		})
 	return color_prefs[:]
 }
 
 @(private)
 contrast_text :: proc(bg: css.Color) -> css.Color {
-	lin :: proc(x: f32) -> f32 { return x <= 0.04045 ? x / 12.92 : f32(math.pow(f64((x + 0.055) / 1.055), 2.4)) }
+	lin :: proc(x: f32) -> f32 { return x <= 0.04045 ?x / 12.92: f32(math.pow(f64((x + 0.055) / 1.055), 2.4)) }
 	l := 0.2126 * lin(bg.r) + 0.7152 * lin(bg.g) + 0.0722 * lin(bg.b)
 	// Chromium's color_utils::IsDark (as Firefox's AccentColorText): the luminance whose contrast with black and with
 	// white is the same, 0.211692
-	return l < 0.211692 ? css.Color{1, 1, 1, 1} : css.Color{0, 0, 0, 1}
+	return l < 0.211692 ?css.Color {1, 1, 1, 1}: css.Color {0, 0, 0, 1}
 }
 
 // Fills s.colors from the preferences and the platform's appearance.
 @(private)
 colors_from_prefs :: proc(p: ^config.Prefs, s: ^Settings) {
 	look := os_look
+
 	for scheme in Scheme {
-		prefix := scheme == .Dark ? "page.color.dark." : "page.color."
+		prefix := scheme == .Dark ?"page.color.dark.": "page.color."
 		autos: [System_Color]bool
+
 		for k, c in COLOR_KEYS {
-			text := strings.trim_space(config.string_of(p, (strings.concatenate([]string{prefix, k.key}, context.temp_allocator) or_else "")))
-			fallback := scheme == .Dark ? k.dark : k.light
+			text     := strings.trim_space(config.string_of(p, (strings.concatenate([]string {prefix, k.key}, context.temp_allocator) or_else "")))
+			fallback := scheme == .Dark ?k.dark: k.light
 			switch {
 			case base.ascii_equal_fold(text, "auto"):
 				autos[c] = true
@@ -232,6 +236,7 @@ colors_from_prefs :: proc(p: ^config.Prefs, s: ^Settings) {
 				s.colors[scheme][c] = col
 			}
 		}
+
 		for c in System_Color {
 			if !autos[c] { continue }
 			#partial switch c {
@@ -259,9 +264,11 @@ system_value :: proc(look: Os_Appearance, c: System_Color, scheme: Scheme, so_fa
 @(private)
 parse_pref_color :: proc(text: string) -> (css.Color, bool) {
 	arena := context.temp_allocator
-	toks := css.tokenize(text, arena)
-	vals := collections.array_make(css.Value, 0, arena)
-	for t in toks { collections.array_append(&vals, css.Value{kind = .Token, tok = t}) }
+	toks  := css.tokenize(text, arena)
+	vals  := collections.array_make(css.Value, 0, arena)
+
+	for t in toks { collections.array_append(&vals, css.Value { kind = .Token, tok = t }) }
+
 	if cv, ok := css.parse_color(collections.array_to_slice(&vals), nil); ok && cv.kind == .Rgba { return cv.rgba, true }
 	if len(text) > 0 && (strings.contains(text, "(")) {
 		vs := css.parse_component_values(text, {max_nesting_depth = 32, max_rules = 1}, arena)
@@ -279,6 +286,7 @@ parse_color_scheme :: proc(vs: []css.Value) -> (Color_Scheme_Value, bool) {
 	if len(items) == 0 { return {}, false }
 	v: Color_Scheme_Value
 	names := 0
+
 	for it in items {
 		if it.kind != .Token || it.tok.kind != .Ident { return {}, false }
 		id := base.ascii_lower(it.tok.text)
@@ -293,9 +301,10 @@ parse_color_scheme :: proc(vs: []css.Value) -> (Color_Scheme_Value, bool) {
 		case "dark": v += {.Dark}; names += 1
 		case "initial", "inherit", "unset", "revert", "revert-layer", "default":
 			return {}, false
-		case: names += 1   // a scheme this browser does not know: allowed, and ignored
+		case: names += 1 // a scheme this browser does not know: allowed, and ignored
 		}
 	}
+
 	if names == 0 { return {}, false }
 	return v + {.Listed}, true
 }
@@ -305,11 +314,11 @@ parse_color_scheme :: proc(vs: []css.Value) -> (Color_Scheme_Value, bool) {
 // scheme is re-resolved.
 @(private)
 scheme_settle :: proc(cx: ^Cx, page_scheme: Color_Scheme_Value, prefer_dark: bool) {
-	c := cx.c
+	c      := cx.c
 	scheme := c.color_scheme
 	if cx.parent == nil && scheme == {} { scheme = page_scheme }
-	used := used_scheme(scheme, prefer_dark)
-	color := scheme_pick(c.color_pair, used)
+	used        := used_scheme(scheme, prefer_dark)
+	color       := scheme_pick(c.color_pair, used)
 	cx.cenv.dark = used == .Dark
 	// (what the element inherits is settled already, unless it sets a scheme or a color: the group stays shared)
 	if scheme != c.color_scheme || used != c.used_scheme || color != c.color {
@@ -329,20 +338,20 @@ apply_color :: proc(cx: ^Cx, vs: []css.Value) -> bool {
 		return true
 	}
 	// currentcolor inside a function (color-mix(in oklab, currentcolor 50%, transparent)) is the inherited color
-	inherited := cx.parent != nil ? cx.parent.color_pair : cx.initial.color_pair
-	env := cx.cenv
-	env.dark = false
+	inherited := cx.parent != nil ?cx.parent.color_pair: cx.initial.color_pair
+	env       := cx.cenv
+	env.dark   = false
 	env.current, env.has_current = inherited.light, true
 	light, ok := css.parse_color(vs, &env)
 	if !ok || light.kind != .Rgba { return false }
-	pair := Scheme_Color{light.rgba, light.rgba}
+	pair := Scheme_Color {light.rgba, light.rgba}
 	if scheme_sensitive(vs) || inherited.light != inherited.dark {
-		env.dark = true
+		env.dark    = true
 		env.current = inherited.dark
 		if dark, ok2 := css.parse_color(vs, &env); ok2 && dark.kind == .Rgba { pair.dark = dark.rgba }
 	}
 	c.color_pair = pair
-	c.color = scheme_pick(pair, c.used_scheme)
+	c.color      = scheme_pick(pair, c.used_scheme)
 	return true
 }
 
@@ -356,6 +365,7 @@ scheme_sensitive :: proc(vs: []css.Value) -> bool {
 		case .Function, .Block: if base.ascii_equal_fold(v.tok.text, "light-dark") || scheme_sensitive(v.children) { return true }
 		}
 	}
+
 	return false
 }
 
@@ -369,14 +379,17 @@ scheme_sensitive :: proc(vs: []css.Value) -> bool {
 page_color_scheme :: proc(doc: ^dom.Document, metas: ^collections.Array(base.Handle) = nil) -> (v: Color_Scheme_Value, found: bool) {
 	if metas != nil { collections.array_clear(metas) }
 	in_tree := collections.array_make(base.Handle, doc.metas.count, context.temp_allocator)
+
 	for h in collections.array_to_slice(&doc.metas) {
 		n := dom.get(doc, h)
 		if n == nil || n.kind != .Element || n.name != dom.META_NAME || !meta_in_tree(doc, n) { continue }
 		// in tree order (a page has one or two)
 		i := in_tree.count
 		collections.array_append(&in_tree, h)
-		for ; i > 0 && dom.tree_order_compare(doc, in_tree.data[i], in_tree.data[i - 1]) < 0; i -= 1 { in_tree.data[i], in_tree.data[i - 1] = in_tree.data[i - 1], in_tree.data[i] }
+
+		for; i > 0 && dom.tree_order_compare(doc, in_tree.data[i], in_tree.data[i - 1]) < 0; i -= 1 { in_tree.data[i], in_tree.data[i - 1] = in_tree.data[i - 1], in_tree.data[i] }
 	}
+
 	for h in collections.array_to_slice(&in_tree) {
 		n := dom.get(doc, h)
 		name, has_name := attr(n, "name")
@@ -390,6 +403,7 @@ page_color_scheme :: proc(doc: ^dom.Document, metas: ^collections.Array(base.Han
 		}
 		if metas == nil && found { break }
 	}
+
 	return
 }
 
@@ -402,6 +416,7 @@ meta_in_tree :: proc(doc: ^dom.Document, n: ^dom.Node) -> bool {
 		if p == nil || p.kind != .Element || p.name == dom.META_NAME { return false }
 		cur = p.parent
 	}
+
 	return false
 }
 
@@ -411,6 +426,7 @@ meta_in_tree :: proc(doc: ^dom.Document, n: ^dom.Node) -> bool {
 meta_scheme_changed :: proc(doc: ^dom.Document, s: ^Styled, entries: []dom.Journal_Entry) -> bool {
 	suspect := false
 	removal := false
+
 	check: for &en in entries {
 		switch en.kind {
 		case .Insert:
@@ -418,11 +434,13 @@ meta_scheme_changed :: proc(doc: ^dom.Document, s: ^Styled, entries: []dom.Journ
 			if n == nil || n.kind != .Element { continue }
 			stack := collections.array_make(base.Handle, 16, context.temp_allocator)
 			collections.array_append(&stack, en.node)
+
 			for stack.count > 0 {
-				x := (collections.array_pop(&stack) or_else {})
+				x  := (collections.array_pop(&stack) or_else {})
 				xn := dom.get(doc, x)
 				if xn == nil || xn.kind != .Element { continue }
 				if xn.name == "meta" { suspect = true; break check }
+
 				for ch := xn.first_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).next { collections.array_append(&stack, ch) }
 			}
 		case .Remove:
@@ -433,6 +451,7 @@ meta_scheme_changed :: proc(doc: ^dom.Document, s: ^Styled, entries: []dom.Journ
 		case .Text, .Reslot:
 		}
 	}
+
 	if !suspect && removal {
 		for h in collections.array_to_slice(&s.scheme_metas) { if !connected(doc, h) { suspect = true; break } }
 	}

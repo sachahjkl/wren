@@ -33,13 +33,13 @@ OffscreenCanvas_bitmapRenderer :: proc(c: ^Call, canvas: Api_OffscreenCanvas, al
 @(private)
 canvas_make_bitmap_renderer :: proc(c: ^Call, b: ^Canvas_Backing, alpha: bool) -> u64 {
 	if b.ctx_obj != nil {
-		return b.ctx_obj.kind == .Bitmap_Renderer ? b.ctx_handle : 0
+		return b.ctx_obj.kind == .Bitmap_Renderer ?b.ctx_handle: 0
 	}
-	p := c.page
+	p       := c.page
 	b.opaque = !alpha
 	canvas_backing_alloc(b)
 	o, h := canvas_new_object(p, c.owner, .Bitmap_Renderer)
-	o.backing, o.alpha = b, alpha
+	o.backing, o.alpha      = b, alpha
 	b.ctx_obj, b.ctx_handle = o, h
 	// start from a transparent (black when opaque) output per the spec
 	canvas2d.bitmap_reset_contents(&b.bmp)

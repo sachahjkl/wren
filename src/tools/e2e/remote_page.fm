@@ -74,9 +74,9 @@ what_a_page_does_to_the_answers :: proc(t: ^testing.T) {
 
 	// a page of tab 2 forges the answer of a question that waits in tab 1
 	targets, _ := api.targets(p.s)
-	tab1 := targets.tabs[0].id
-	tab2, _ := api.new_tab(p.s, page, wait = .Load)
-	p.s.tab = tab2
+	tab1       := targets.tabs[0].id
+	tab2, _    := api.new_tab(p.s, page, wait = .Load)
+	p.s.tab     = tab2
 	js(p.s, HOOK)
 	js(p.s, "1+1")
 	js(p.s, FORGER)
@@ -91,9 +91,9 @@ what_a_page_does_to_the_answers :: proc(t: ^testing.T) {
 	js(p.s, OWN_ANSWER_FIRST)
 	stop := p.s.on_failure
 	p.s.on_failure = nil
-	js(p.s, LINE_BREAK_VALUE)   // (its own answer is the first to be forged)
+	js(p.s, LINE_BREAK_VALUE) // (its own answer is the first to be forged)
 	reply, err := api.eval(p.s, "3+3")
-	why := api.last_failure().message
+	why        := api.last_failure().message
 	p.s.on_failure = stop
 	testing.expectf(t, err != .None && reply == "", "a forged value with a line break is an error: {}, got {:q}", int(err), reply)
 	testing.expectf(t, strings.contains(why, NOT_JSON) && !strings.contains(why, "\n") && !strings.contains(why, SMUGGLED), "... on one line, nothing of the forged object: {:q}", why)

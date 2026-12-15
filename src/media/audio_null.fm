@@ -13,15 +13,15 @@ AUDIO_RING_MIN_FRAMES :: 4096
 // device would play it, so the media clock follows the audio as usual and the video plays, in silence (as browsers do).
 
 Null_Audio :: struct {
-	out:      Audio_Output,
-	mu:       sync.Mutex,
-	capacity: int,      // frames the ring holds (half a second, like the device's)
-	written:  i64,      // frames taken since the last flush
-	played:   i64,      // of them, the frames the clock has gone through
-	frac:     f64,      // the part of a frame the clock has gone through
-	started:  bool,
-	at:       i64,      // the clock at the last update
-	test_clock: ^i64,   // a test's time (ns), read instead of mono_ns: what plays then does not depend on the machine
+	out:        Audio_Output,
+	mu:         sync.Mutex,
+	capacity:   int, // frames the ring holds (half a second, like the device's)
+	written:    i64, // frames taken since the last flush
+	played:     i64, // of them, the frames the clock has gone through
+	frac:       f64, // the part of a frame the clock has gone through
+	started:    bool,
+	at:         i64, // the clock at the last update
+	test_clock: ^i64, // a test's time (ns), read instead of mono_ns: what plays then does not depend on the machine
 }
 
 @(private = "file")
@@ -36,9 +36,9 @@ audio_output_silenced :: proc() -> bool {
 }
 
 null_audio_open :: proc(rate: int) -> ^Audio_Output {
-	n := (memory.new(Null_Audio, base.process_allocator()) or_else nil)
+	n         := (memory.new(Null_Audio, base.process_allocator()) or_else nil)
 	n.capacity = max(rate / 2, AUDIO_RING_MIN_FRAMES)
-	o := &n.out
+	o         := &n.out
 	o.impl, o.rate = n, rate
 	o.write, o.room, o.queued, o.position = null_audio_write, null_audio_room, null_audio_queued, null_audio_position
 	o.start, o.stop, o.flush, o.set_gain, o.failed, o.destroy = null_audio_start, null_audio_stop, null_audio_flush, null_audio_set_gain, null_audio_failed, null_audio_destroy
@@ -50,7 +50,7 @@ null_audio_open :: proc(rate: int) -> ^Audio_Output {
 null_audio_advance :: proc(n: ^Null_Audio) {
 	now := null_audio_now(n)
 	if n.started {
-		due := f64(now - n.at) * f64(n.out.rate) / 1e9 + n.frac
+		due   := f64(now - n.at) * f64(n.out.rate) / 1e9 + n.frac
 		whole := i64(due)
 		n.frac = due - f64(whole)
 		if n.played + whole >= n.written { n.played, n.frac = n.written, 0 } else { n.played += whole }
@@ -64,8 +64,8 @@ null_audio_write :: proc(o: ^Audio_Output, samples: []f32) -> int {
 	sync.mutex_lock(&n.mu)
 	defer sync.mutex_unlock(&n.mu)
 	null_audio_advance(n)
-	taken := min(len(samples) / 2, n.capacity - int(n.written - n.played))
-	taken = max(taken, 0)
+	taken     := min(len(samples) / 2, n.capacity - int(n.written - n.played))
+	taken      = max(taken, 0)
 	n.written += i64(taken)
 	return taken
 }

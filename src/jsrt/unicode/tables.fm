@@ -33,17 +33,17 @@ Sequence_Table :: struct {
 // where possible, falling back to explicit multi-char expansions in `Case_Full` for folding/upper that yield more
 // than one code point.
 Case_Entry :: struct {
-	code:        u32, // first code point of the run
-	count:       u32, // number of code points in the run
-	kind:        Case_Kind,
+	code:  u32, // first code point of the run
+	count: u32, // number of code points in the run
+	kind:  Case_Kind,
 	// Arithmetic parameters, meaning depends on kind (see case.odin).
-	a:           i32,
-	b:           i32,
+	a: i32,
+	b: i32,
 }
 
 Case_Kind :: enum u8 {
 	// c -> c + delta for upper; the inverse for lower. Simple one-to-one mapping run.
-	Delta_Upper,  // adding `a` lowercases; subtracting uppercases (QuickJS RUN_TYPE_U/L style)
+	Delta_Upper, // adding `a` lowercases; subtracting uppercases (QuickJS RUN_TYPE_U/L style)
 	Delta_Lower,
 	// Alternating upper/lower pairs (QuickJS RUN_TYPE_UL): even offset is upper, odd is lower.
 	Alternating,
@@ -67,9 +67,9 @@ Fold_Entry :: struct {
 
 // Canonical decomposition / composition data for normalization.
 Decomp_Entry :: struct {
-	code:    u32,
-	compat:  bool,  // true: compatibility (NFKC/NFKD) only
-	mapped:  []u32, // decomposition sequence
+	code:   u32,
+	compat: bool, // true: compatibility (NFKC/NFKD) only
+	mapped: []u32, // decomposition sequence
 }
 
 Combining_Entry :: struct {

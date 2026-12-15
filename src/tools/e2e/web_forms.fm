@@ -28,7 +28,7 @@ fmt :: #import "std:format"
 @(private = "file") ENCODINGS :: 3
 @(private = "file") INITIAL :: "name=;code=ABC12;age=30;when=2026-10-18;level=4;lang=fr;bio=Hello\nworld;news=yes;checked=1;index=2;options=5;elements=19;type=select-one;active=name;"
 @(private = "file") LANG_DEFAULT_INDEX :: 2
-@(private = "file") OPEN_CHECKS :: 2                    // of `open`
+@(private = "file") OPEN_CHECKS :: 2 // of `open`
 
 @(private = "file") EARLY_DOC :: `<!doctype html><form id=f action="/next"></form><script>document.getElementById("f").submit(); wrenTest.note("submitted")</script>`
 
@@ -37,11 +37,11 @@ Echo :: struct { done: bool, body: string, status: int }
 
 @(private = "file")
 Form :: struct {
-	t:           ^testing.T,
-	pr:          ^Probe,
-	f:           ^forms.Forms,
-	decoded:     html.Decoded,
-	timers:      int,
+	t:       ^testing.T,
+	pr:      ^Probe,
+	f:       ^forms.Forms,
+	decoded: html.Decoded,
+	timers:  int,
 	autofocused: bool,
 	submissions: collections.Array(^forms.Submission),
 	echo:        Echo,
@@ -53,19 +53,19 @@ keep_submission :: proc(user: rawptr, pg: ^page.Page, s: ^forms.Submission) { co
 // The page, its form focused, the guest running (two checks). When it cannot go on, nothing is left of it.
 @(private = "file")
 open :: proc(t: ^testing.T, fm: ^Form) -> bool {
-	fm.t = t
+	fm.t      = t
 	fm.timers = world.loop.timers.count
 	fm.submissions = collections.array_make(^forms.Submission, 0, context.allocator)
-	fm.pr = page_make(t, "forms", testenv.url(ADDRESS))
+	fm.pr         = page_make(t, "forms", testenv.url(ADDRESS))
 	source, herr := os.read_entire_file(FORMS_HTML, context.temp_allocator)
-	guest, gerr := os.read_entire_file(FORMS_WASM, context.temp_allocator)
+	guest, gerr  := os.read_entire_file(FORMS_WASM, context.temp_allocator)
 	testing.expect(t, herr == .None && gerr == .None, "cannot read the page and its guest")
 	fm.decoded, _ = html.decode_document(source, "utf-8", world.settings.html.default_encoding)
 	page.load_html(fm.pr.p, fm.decoded.text)
-	page.set_forms_embedder(fm.pr.p, page.Forms_Embedder{user = fm, navigate = keep_submission})
+	page.set_forms_embedder(fm.pr.p, page.Forms_Embedder {user = fm, navigate = keep_submission})
 	fm.f = page.page_forms(fm.pr.p)
 	fm.autofocused = forms.run_autofocus(fm.f)
-	_, ok, err := page.load_module(fm.pr.p, guest, "formstest")
+	_, ok, err    := page.load_module(fm.pr.p, guest, "formstest")
 	check(fm.pr, ok, fmt.temp("guest runs {}", err))
 	if !ok { shut(fm, 0); return false }
 	check(fm.pr, dom.text_content(fm.pr.p.doc, el(fm, "status")) == "guest ready", "guest found the form")
@@ -77,7 +77,9 @@ open :: proc(t: ^testing.T, fm: ^Form) -> bool {
 shut :: proc(fm: ^Form, min_checks: int, loc := #caller_location) {
 	close_page(fm.pr, min_checks = min_checks, loc = loc)
 	testing.expect(fm.t, fetch.in_flight(&world.loader) == 0 && world.loop.timers.count == fm.timers, "closing the page released its requests and timers", loc = loc)
+
 	for s in collections.to_slice(&fm.submissions) { forms.submission_destroy(s) }
+
 	collections.destroy(&fm.submissions)
 	memory.free(fm.decoded.text, context.allocator)
 }
@@ -102,7 +104,7 @@ fix :: proc(fm: ^Form) { call(fm, "fix") }
 @(private = "file")
 choose_file :: proc(fm: ^Form) -> int {
 	theme, _ := os.read_entire_file(THEME_CSS, context.temp_allocator)
-	list := []forms.File{{path = (strings.clone(THEME_CSS, context.allocator) or_else ""), name = (strings.clone("theme.css", context.allocator) or_else ""), mime = (strings.clone("text/css", context.allocator) or_else ""), size = i64(len(theme))}}
+	list     := []forms.File {{path = (strings.clone(THEME_CSS, context.allocator) or_else ""), name = (strings.clone("theme.css", context.allocator) or_else ""), mime = (strings.clone("text/css", context.allocator) or_else ""), size = i64(len(theme))}}
 	forms.set_files(fm.f, el(fm, "up"), list)
 	return len(theme)
 }
@@ -113,27 +115,27 @@ on_echo :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
 	_ctx_0 := context; _ctx_0.allocator = base.process_context().temp_allocator; context = _ctx_0
 	#partial switch ev.kind {
 	case .Response: e.status = ev.response.status
-	case .Done:     e.body, e.done = (strings.clone(string(ev.data), context.allocator) or_else ""), true
-	case .Failed:   e.body, e.done = (strings.clone(ev.detail, context.allocator) or_else ""), true
+	case .Done: e.body, e.done = (strings.clone(string(ev.data), context.allocator) or_else ""), true
+	case .Failed: e.body, e.done = (strings.clone(ev.detail, context.allocator) or_else ""), true
 	}
 }
 
 // What the shell does with a POST submission, minus the window: encode, then fetch as a navigation would.
 @(private = "file")
 perform :: proc(fm: ^Form, s: ^forms.Submission) -> string {
-	fm.echo = {}
+	fm.echo  = {}
 	headers := collections.array_make(fetch.Header_Pair, 0, context.temp_allocator)
 	if s.method == .Post {
 		ok, msg := forms.encode_submission(s, world.settings.forms)
 		testing.expectf(fm.t, ok, "encode failed: {}", msg)
 		if !ok { return "" }
-		collections.append(&headers, fetch.Header_Pair{"Content-Type", s.content_type})
+		collections.append(&headers, fetch.Header_Pair {"Content-Type", s.content_type})
 	}
 	fetch.start(&world.loader, {
-		request = {url = s.url, method = s.method == .Post ? "POST" : "GET", headers = collections.to_slice(&headers), body = s.body,
-			mode = .Navigate, credentials = .Include, destination = .Document, initiator = &fm.pr.p.env},
-		on_event = on_echo, user = rawptr(&fm.echo), scope = fm.pr.p.scope, collect = true,
-	})
+			request = {url = s.url, method = s.method == .Post ?"POST": "GET", headers = collections.to_slice(&headers), body = s.body,
+				mode = .Navigate, credentials = .Include, destination = .Document, initiator = &fm.pr.p.env},
+			on_event = on_echo, user = rawptr(&fm.echo), scope = fm.pr.p.scope, collect = true,
+		})
 	wait_until(fm.t, "the echo", &fm.echo, proc(e: ^Echo) -> bool { return e.done })
 	return fm.echo.body
 }
@@ -143,7 +145,7 @@ Wait_Submissions :: struct { fm: ^Form, want: int }
 
 @(private = "file")
 wait_submissions :: proc(fm: ^Form, want: int) -> bool {
-	return wait_until(fm.t, "a planned navigation", Wait_Submissions{fm, want}, proc(w: Wait_Submissions) -> bool { return w.fm.submissions.count >= w.want })
+	return wait_until(fm.t, "a planned navigation", Wait_Submissions { fm, want }, proc(w: Wait_Submissions) -> bool { return w.fm.submissions.count >= w.want })
 }
 
 @(test)
@@ -155,14 +157,16 @@ forms_a_submission_while_the_page_loads_waits_for_the_embedder :: proc(t: ^testi
 	fm: Form
 	fm.t = t
 	fm.submissions = collections.array_make(^forms.Submission, 0, context.allocator)
-	pr := open_page(t, "early", EARLY_DOC, testenv.url(EARLY_ADDRESS))
+	pr   := open_page(t, "early", EARLY_DOC, testenv.url(EARLY_ADDRESS))
 	fm.pr = pr
 	wait_note(pr, "submitted")
-	page.set_forms_embedder(pr.p, page.Forms_Embedder{user = &fm, navigate = keep_submission})
+	page.set_forms_embedder(pr.p, page.Forms_Embedder {user = &fm, navigate = keep_submission})
 	check(pr, wait_submissions(&fm, 1), "its navigation waited, and goes when the embedder comes")
 	check(pr, fm.submissions.count == 1, "one navigation")
 	close_page(pr, min_checks = 2)
+
 	for s in collections.to_slice(&fm.submissions) { forms.submission_destroy(s) }
+
 	collections.destroy(&fm.submissions)
 }
 
@@ -222,7 +226,7 @@ forms_validation :: proc(t: ^testing.T) {
 
 	fix(&fm)
 	date_days := forms.days_from_civil(2026, 10, 18)
-	fixed := status_attr(&fm, "data-fixed")
+	fixed     := status_attr(&fm, "data-fixed")
 	check(fm.pr, fixed == fmt.temp("name=Ada Byron;sel=4,9;age=38;date={};form=valid;", date_days), fmt.temp("selection, setRangeText, stepUp, valueAsDate: {:q}", fixed))
 
 	choose_file(&fm)
@@ -240,19 +244,23 @@ forms_form_data_with_fetch :: proc(t: ^testing.T) {
 	if !open(t, &fm) { return }
 	fix(&fm)
 	size := choose_file(&fm)
-	for enc in 0 ..< u32(ENCODINGS) { wasm.call_raw(fm.pr.p.instances.data[0], "send", {enc}) }
+
+	for enc in 0..<u32(ENCODINGS) { wasm.call_raw(fm.pr.p.instances.data[0], "send", { enc }) }
+
 	check(fm.pr, status_attr(&fm, "data-formdata") == "size=16;has-extra=1", fmt.temp("FormData from the form, formdata event, append/set: {:q}", status_attr(&fm, "data-formdata")))
 	wait_until(t, "the echoes", &fm, proc(fm: ^Form) -> bool {
-		return status_attr(fm, "data-echo-multipart") != "" && status_attr(fm, "data-echo-urlencoded") != "" && status_attr(fm, "data-echo-text") != "" || status_attr(fm, "data-echo-error") != ""
-	})
+			return status_attr(fm, "data-echo-multipart") != "" && status_attr(fm, "data-echo-urlencoded") != "" && status_attr(fm, "data-echo-text") != "" || status_attr(fm, "data-echo-error") != ""
+		})
 	mp := status_attr(&fm, "data-echo-multipart")
 	check(fm.pr, strings.contains(mp, "method=POST\ncontent-type=multipart/form-data; boundary=----WrenFormBoundary"), "multipart Content-Type with a random boundary")
-	lines := [12]string{"field name=Ada Byron\n", "field code=SET01\n", "field age=38\n", "field lang=en\n", "field news=yes\n", "field plan=pro\n",
+	lines := [12]string {"field name=Ada Byron\n", "field code=SET01\n", "field age=38\n", "field lang=en\n", "field news=yes\n", "field plan=pro\n",
 		"field bio=Hello\\r\\nworld\n", fmt.temp("file up=theme.css;text/css;{};", size), "field _charset_=UTF-8\n", "field action=send\n",
 		"field extra=from-formdata\n", "file blob=hello.txt;text/plain;5;hello\n"}
+
 	for line in lines {
 		check(fm.pr, strings.contains(mp, line), fmt.temp("multipart carries {:q}", strings.trim_space(line)))
 	}
+
 	check(fm.pr, strings.index_string(mp, "field name=") < strings.index_string(mp, "field code=") && strings.index_string(mp, "field action=") < strings.index_string(mp, "field extra="), "entries keep tree order")
 	ue := status_attr(&fm, "data-echo-urlencoded")
 	check(fm.pr, strings.contains(ue, "content-type=application/x-www-form-urlencoded\n") && strings.contains(ue, "field bio=Hello\\r\\nworld\n") && strings.contains(ue, "field up=theme.css\n"), "urlencoded body (files by name, CRLF newlines)")
@@ -283,7 +291,7 @@ forms_submission :: proc(t: ^testing.T) {
 	check(fm.pr, fm.echo.status == 200 && strings.contains(body, "field action=send\n") && strings.contains(body, fmt.temp("file up=theme.css;text/css;{};", size)), "the server received the multipart submission and the file")
 
 	// the GET button: formmethod / formaction, through a user click
-	forms.click(fm.f, el(&fm, "get"), forms.Click_Info{trusted = true})
+	forms.click(fm.f, el(&fm, "get"), forms.Click_Info {trusted = true})
 	wait_submissions(&fm, 2)
 	if fm.submissions.count < 2 { shut(&fm, 0); return }
 	s = fm.submissions.data[1]

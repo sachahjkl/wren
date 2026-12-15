@@ -20,17 +20,17 @@ time :: #import "std:temporal"
 #import "std:os"
 
 @(private = "file") ADDRESS :: "http://127.0.0.1:8765/js.html"
-@(private = "file") SETTLE_TURNS :: 200                  // pages that keep timers forever (the hostile ones) stop there; turns, not milliseconds: what is checked does not depend on the machine's speed
-@(private = "file") SETTLE_FARTHEST_MS :: 100            // a timer further than this is not one of these pages' (they have 0 ms ones): something else in the process's
-@(private = "file") FEW_NODES :: 200                     // what a page keeps once its detached nodes have gone
+@(private = "file") SETTLE_TURNS :: 200 // pages that keep timers forever (the hostile ones) stop there; turns, not milliseconds: what is checked does not depend on the machine's speed
+@(private = "file") SETTLE_FARTHEST_MS :: 100 // a timer further than this is not one of these pages' (they have 0 ms ones): something else in the process's
+@(private = "file") FEW_NODES :: 200 // what a page keeps once its detached nodes have gone
 @(private = "file") DEV_CONSOLE_BYTES :: 65536
 @(private = "file") SLOW_SCRIPT_MS :: 200
-@(private = "file") NOT_STOPPED_BEFORE_MS :: 100.0       // real time: the limit is on a real clock, and a loop of the engine has no other
+@(private = "file") NOT_STOPPED_BEFORE_MS :: 100.0 // real time: the limit is on a real clock, and a loop of the engine has no other
 @(private = "file") HOSTILE_SLOW_SCRIPT_MS :: 300
 @(private = "file") HOSTILE_HEAP_BYTES :: 64 << 20
 @(private = "file") FILLING_THE_HEAP_SLOW_SCRIPT_MS :: 60_000
 @(private = "file") DEEP_TREES_SLOW_SCRIPT_MS :: 20_000
-@(private = "file") BENCH_SLOW_SCRIPT_MS :: 300_000      // the benchmarks are one long script, of no interest to the limit
+@(private = "file") BENCH_SLOW_SCRIPT_MS :: 300_000 // the benchmarks are one long script, of no interest to the limit
 @(private = "file") BENCHES :: 9
 
 @(private = "file") HEAD :: `<!doctype html><head><script>
@@ -41,11 +41,13 @@ function is(want, what, ...got) { const line = got.map(String).join(" "); wrenTe
 @(private = "file")
 settle :: proc() -> int {
 	turns := 0
-	for ; turns < SETTLE_TURNS; turns += 1 {
+
+	for; turns < SETTLE_TURNS; turns += 1 {
 		next := host.next_timeout_ms(&world.loop)
 		if next < 0 || next > SETTLE_FARTHEST_MS { break }
 		host.loop_wait(&world.loop, next)
 	}
+
 	return turns
 }
 
@@ -66,18 +68,21 @@ live_nodes :: proc(pr: ^Probe) -> int { return pr.p.doc.nodes.count }
 @(private = "file")
 console_is :: proc(pr: ^Probe, text: string) -> bool {
 	for l in collections.to_slice(&pr.lines) { if l == text { return true } }
+
 	return false
 }
 
 @(private = "file")
 console_says :: proc(pr: ^Probe, part: string) -> bool {
 	for l in collections.to_slice(&pr.lines) { if strings.contains(l, part) { return true } }
+
 	return false
 }
 
 @(private = "file")
 console_clear :: proc(pr: ^Probe) {
 	for l in collections.to_slice(&pr.lines) { memory.free(l, context.allocator) }
+
 	collections.clear(&pr.lines)
 }
 
@@ -121,7 +126,9 @@ console.log("plain", {a: 1});
 	console_clear(pr)
 	page.js_console_eval(pr.p, `console.log("hi %s", "Ada", {k: [1, 2]}, new Map([[1, 2]]), document.getElementById("n"))`)
 	described := false
+
 	for l in collections.to_slice(&pr.lines) { if strings.has_prefix(l, "\x01dt:") && strings.contains(l, `"c":"Map"`) && strings.contains(l, `<div id=\"n\" class=\"c\">`) && strings.contains(l, `"k"`) { described = true } }
+
 	check(pr, described, "armed: the call is described (object, Map, DOM node) in a private line before its own")
 	console_clear(pr)
 	page.js_console_eval(pr.p, `1 + 1`)
@@ -201,8 +208,8 @@ document.getElementById("b").addEventListener("click", e => {
 });
 document.addEventListener("click", e => is("true 3", "the same wrapper bubbles up to the document", e === seen, e.eventPhase));
 </script></body>`)
-	b := dom.find_by_id(pr.p.doc, "b")
-	allowed := page.dispatch_event(pr.p, b, dom.Event{type = "click", bubbles = true, cancelable = true, x = 3, y = 4})
+	b       := dom.find_by_id(pr.p.doc, "b")
+	allowed := page.dispatch_event(pr.p, b, dom.Event {type = "click", bubbles = true, cancelable = true, x = 3, y = 4})
 	check(pr, !allowed, "preventDefault from JavaScript cancels the browser's default action")
 	run(pr, `is("click null 0 true", "a kept event keeps its state after the dispatch", seen.type, seen.currentTarget, seen.eventPhase, seen.defaultPrevented)`)
 	close_page(pr, min_checks = 4)
@@ -287,7 +294,9 @@ js_plain_wrappers_go_the_others_stay_the_same :: proc(t: ^testing.T) {
 	pins :: proc(pr: ^Probe, id: string) -> u32 { return dom.get(pr.p.doc, dom.find_by_id(pr.p.doc, id)).pins }
 	check(pr, pins(pr, "plain") == 0, "the plain wrapper of a connected node is collected (its node unpinned)")
 	kept := 0
-	for id in ([6]string{"e0", "e1", "e2", "e3", "e4", "e5"}) { if pins(pr, id) > 0 { kept += 1 } }
+
+	for id in ([6]string { "e0", "e1", "e2", "e3", "e4", "e5" }) { if pins(pr, id) > 0 { kept += 1 } }
+
 	check(pr, kept == 6, fmt.temp("the wrappers that carry something stay ({} of 6)", kept))
 	run(pr, `const li = document.getElementById("list").children;
 is("42 weak true mine true false 7 plain", "the same objects after the collection: property, WeakMap key, WeakRef target, prototype, [SameObject] value, extensibility, a detached tree's member",
@@ -302,11 +311,11 @@ js_bytecode_cache :: proc(t: ^testing.T) {
 	begin(t)
 	defer end()
 	source := `<!doctype html><body><script>wrenTest.note("cached run " + 6 * 7)</script></body>`
-	first := load(t, "bytecode cache, first", source)
+	first  := load(t, "bytecode cache, first", source)
 	close_page(first)
 	before := js.cache_stats()
-	pr := load(t, "bytecode cache, second", source)
-	after := js.cache_stats()
+	pr     := load(t, "bytecode cache, second", source)
+	after  := js.cache_stats()
 	check(pr, noted(pr, "cached run 42"), "the script runs again")
 	check(pr, after.memory_hits > before.memory_hits, "the second page runs it from the bytecode cache")
 	close_page(pr, min_checks = 2)
@@ -318,12 +327,12 @@ js_bytecode_cache_of_a_module :: proc(t: ^testing.T) {
 	begin(t)
 	defer end()
 	source := `<!doctype html><body><script type="module">wrenTest.note("module run " + 6 * 7 + " " + (import.meta.url.indexOf("js.html") > 0)); export const x = 1</script></body>`
-	first := load(t, "module cache, first", source)
+	first  := load(t, "module cache, first", source)
 	check(first, noted(first, "module run 42 true"), "the module runs")
 	close_page(first, min_checks = 1)
 	before := js.cache_stats()
-	pr := load(t, "module cache, second", source)
-	after := js.cache_stats()
+	pr     := load(t, "module cache, second", source)
+	after  := js.cache_stats()
 	check(pr, noted(pr, "module run 42 true"), "it runs again, import.meta.url included")
 	check(pr, after.memory_hits > before.memory_hits, "the second page reads its bytecode from the cache")
 	close_page(pr, min_checks = 2)
@@ -336,8 +345,8 @@ js_interruption_of_a_script_that_loops :: proc(t: ^testing.T) {
 	defer end()
 	world.settings.js.slow_script_ms = SLOW_SCRIPT_MS
 	start := time.monotonic_now()
-	pr := load(t, "interruption", `<!doctype html><body><script>wrenTest.note("before"); for (;;) {}</script><script>wrenTest.note("after")</script></body>`)
-	ms := time.duration_milliseconds(time.monotonic_since(start))
+	pr    := load(t, "interruption", `<!doctype html><body><script>wrenTest.note("before"); for (;;) {}</script><script>wrenTest.note("after")</script></body>`)
+	ms    := time.duration_milliseconds(time.monotonic_since(start))
 	pr.expect_uncaught = true
 	check(pr, noted(pr, "before") && noted(pr, "after"), "the loop is stopped, the next script runs")
 	check(pr, ms >= NOT_STOPPED_BEFORE_MS, fmt.temp("not stopped before javascript.slow_script_ms ({:.0f} ms)", ms))
@@ -349,7 +358,9 @@ js_interruption_of_a_script_that_loops :: proc(t: ^testing.T) {
 	pr = load(t, "interruption of a reaction", `<!doctype html><body><script>Promise.resolve().then(() => { for (;;) {} });</script><script>wrenTest.note("reaction stopped")</script></body>`)
 	pr.expect_uncaught = true
 	said := false
+
 	for l in collections.to_slice(&pr.lines) { if strings.contains(l, "slow_script_ms") && strings.contains(l, "promise reaction") { said = true } }
+
 	check(pr, noted(pr, "reaction stopped") && said, "a reaction that loops is stopped too, and the console says so")
 	close_page(pr, min_checks = 1)
 }
@@ -418,7 +429,7 @@ source(true, "element");
 source(false, "url");
 source(false, "kept");
 `)
-	js.collect(pr.p.js.inst)   // (before the load's tasks: what used to lose the event)
+	js.collect(pr.p.js.inst) // (before the load's tasks: what used to lose the event)
 	settle()
 	check(pr, noted(pr, "sourceopen url"), "a MediaSource held by its object URL gets sourceopen after a collection")
 	check(pr, noted(pr, "sourceopen element"), "and one whose revoked URL is still named by the src attribute")
@@ -462,7 +473,7 @@ a.addEventListener("x", () => { depth++; a.dispatchEvent(new Event("x")); });
 try { a.dispatchEvent(new Event("x")); } catch (e) {}
 wrenTest.check(depth > 0, "recursion through the browser (dispatchEvent from a listener) ends without a crash");
 </script></body>`)
-	pr.expect_uncaught = true   // the listener at the bottom ran out of stack
+	pr.expect_uncaught = true // the listener at the bottom ran out of stack
 	usable(pr, "recursion through the browser")
 	close_page(pr, min_checks = 2)
 }
@@ -522,11 +533,11 @@ let n = 0;
 function t() { n++; setTimeout(t, 0); setTimeout(t, 0); }
 t();
 </script></body>`)
-	pr.expect_uncaught = true   // (past timers.max_timers, setTimeout throws QuotaExceededError: the flood ends there)
+	pr.expect_uncaught = true // (past timers.max_timers, setTimeout throws QuotaExceededError: the flood ends there)
 	// load ran its turns under the flood (each one ends: the loop's time slice, host tests); a task the shell posts meanwhile (input,
 	// painting) runs at the very next turn
 	posted := false
-	host.post(&world.loop, proc(data: rawptr) { (^bool)(data)^ = true }, rawptr(&posted))   // (run by the wait below)
+	host.post(&world.loop, proc(data: rawptr) { (^bool)(data)^ = true }, rawptr(&posted)) // (run by the wait below)
 	host.loop_wait(&world.loop, 0)
 	check(pr, posted, "timers doubling at every run: a task posted meanwhile runs at the next turn")
 	run(pr, `is("true", "the timers did run in those turns", n >= 100)`)
@@ -563,8 +574,8 @@ js_hostile_compiled_native_flood :: proc(t: ^testing.T) {
 	begin(t)
 	defer end()
 	hostile()
-	world.settings.js.jit.call_threshold = 1
-	world.settings.js.jit.loop_threshold = 1
+	world.settings.js.jit.call_threshold     = 1
+	world.settings.js.jit.loop_threshold     = 1
 	world.settings.js.jit.background_threads = 0
 	pr := load(t, "compiled flood", HEAD + `<body><script>
 function flood() { const big = new Array(20000).fill("ab"); let n = 0; for (;;) { n += big.join(document.title).length; } }
@@ -799,7 +810,7 @@ setTimeout(() => setTimeout(() => { thenOrig.call(late, undefined, () => {}); wr
 await new Promise(r => setTimeout(r, 0));
 wrenTest.note("module done");
 </script></body>`)
-	pr.expect_uncaught = true   // the late rejection, unhandled for a while
+	pr.expect_uncaught = true // the late rejection, unhandled for a while
 	check(pr, !noted(pr, "stale handler ran"), "the handler cleared while it compiled does not run")
 	check(pr, noted(pr, "late handled") && noted(pr, "module done"), "the late handler and the module ran")
 	check(pr, !noted(pr, "patched has ran") && !noted(pr, "patched then ran"), "scripts' WeakSet.prototype.has and Promise.prototype.then are not called by the engine")

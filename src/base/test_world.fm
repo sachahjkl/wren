@@ -23,7 +23,7 @@ TEST_WORLD_TICK_MS :: 2.0
 Test_World :: struct {
 	on:       bool,
 	seed:     u64,
-	start_ms: f64,        // what the clock says at the first read: a recording's own date
+	start_ms: f64, // what the clock says at the first read: a recording's own date
 	started:  time.Monotonic_Instant,
 }
 
@@ -52,7 +52,7 @@ test_world_from_env :: proc() {
 test_world_parse :: proc(text: string) -> (seed: u64, start_ms: f64, ok: bool) {
 	comma := strings.index_byte(text, ',')
 	if comma < 0 { return }
-	seed = strconv.parse_u64(text[:comma], 10) or_return
+	seed     = strconv.parse_u64(text[:comma], 10) or_return
 	start_ms = strconv.parse_f64(text[comma + 1:]) or_return
 	return seed, start_ms, true
 }
@@ -68,10 +68,11 @@ test_world_random :: proc "contextless" (out: []byte) {
 	for i := 0; i < len(out); i += 8 {
 		world_draws += 1
 		z := test_world.seed + world_draws * SPLITMIX_GAMMA
-		z = (z ~ (z >> 30)) * SPLITMIX_MIX_1
-		z = (z ~ (z >> 27)) * SPLITMIX_MIX_2
+		z  = (z ~ (z >> 30)) * SPLITMIX_MIX_1
+		z  = (z ~ (z >> 27)) * SPLITMIX_MIX_2
 		z ~= z >> 31
-		for j in i ..< min(i + 8, len(out)) { out[j] = u8(z >> uint(8 * (j - i))) }
+
+		for j in i..<min(i + 8, len(out)) { out[j] = u8(z >> uint(8 * (j - i))) }
 	}
 }
 
@@ -82,4 +83,4 @@ wall_now :: proc() -> time.Instant {
 	return time.Instant(i128(i64(test_world.start_ms)) * i128(NS_PER_MS) + i128(time.monotonic_since(test_world.started)))
 }
 
-_ :: os   // (read only outside a release: test_world_from_env)
+_ :: os // (read only outside a release: test_world_from_env)

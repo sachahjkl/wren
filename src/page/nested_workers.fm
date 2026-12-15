@@ -27,19 +27,19 @@ fmt :: #import "std:format"
 #import "std:os"
 
 NESTED_MESSAGE :: 0
-NESTED_ERROR   :: 1
-NESTED_GONE    :: 2
+NESTED_ERROR :: 1
+NESTED_GONE :: 2
 
 // A Worker object in a worker's realm (the parent's thread).
 Nested_Worker :: struct {
-	link:       ^Worker_Link,   // the child's (a reference of its own)
+	link:       ^Worker_Link, // the child's (a reference of its own)
 	self:       u64,
 	owner:      u32,
-	terminated: bool,           // terminate() was called (or the object went away)
-	gone:       bool,           // the child ended
+	terminated: bool, // terminate() was called (or the object went away)
+	gone:       bool, // the child ended
 }
 
-nested_worker_vt := Object_VTable{
+nested_worker_vt := Object_VTable {
 	name = "Worker",
 	destroy = proc(p: ^Page, data: rawptr) {
 		n := (^Nested_Worker)(data)
@@ -69,16 +69,16 @@ nested_worker_request :: proc(p: ^Page, src, name: string, owner: u32, javascrip
 	if g.sw.version != 0 { log(p, .Error, "Worker: a service worker does not start workers"); return 0 }
 	u, ok := url.parse(src, &p.env.location, context.temp_allocator)
 	if !ok { log(p, .Error, fmt.temp("Worker: invalid URL {:q}", src)); return 0 }
-	l := link_make(g.link.ui_loop, p.settings.workers.max_pending_bytes)   // (this reference goes to the child's host)
-	link_retain(l)                                                         // the Worker object's
+	l := link_make(g.link.ui_loop, p.settings.workers.max_pending_bytes) // (this reference goes to the child's host)
+	link_retain(l) // the Worker object's
 	n := (memory.new(Nested_Worker, context.allocator) or_else nil)
 	n.link, n.owner = l, owner
 	n.self = object_create(p, &nested_worker_vt, n, owner)
 	collections.array_append(&g.children, n)
 	m := (memory.new(Worker_Msg, context.allocator) or_else nil)
-	m.kind, m.id = .Child_Create, nested_id(n)
+	m.kind, m.id    = .Child_Create, nested_id(n)
 	m.text, m.text2 = (strings.clone(u.href, context.allocator) or_else ""), (strings.clone(name, context.allocator) or_else "")
-	m.code = (javascript ? 1 : 0) | (module ? 2 : 0) | (image != nil ? 4 : 0)
+	m.code = (javascript ?1: 0) | (module ?2: 0) | (image != nil ?4: 0)
 	if image != nil { m.bytes = (memory.make_slice(byte, len(image), context.allocator) or_else nil); copy(m.bytes, image) }
 	link_send(g.link, false, m)
 	return n.self
@@ -86,12 +86,12 @@ nested_worker_request :: proc(p: ^Page, src, name: string, owner: u32, javascrip
 
 // terminate() (or the object released: `release`): the child stops at once; the interface thread is told.
 nested_terminate :: proc(p: ^Page, n: ^Nested_Worker, release: bool) {
-	first := !n.terminated
+	first       := !n.terminated
 	n.terminated = true
 	if first { link_halt(n.link) }
 	if p.worker == nil || (!first && !release) { return }
 	m := (memory.new(Worker_Msg, context.allocator) or_else nil)
-	m.kind, m.id, m.code = .Child_Terminate, nested_id(n), release ? 1 : 0
+	m.kind, m.id, m.code = .Child_Terminate, nested_id(n), release ?1: 0
 	link_send(p.worker.link, false, m)
 }
 
@@ -99,14 +99,16 @@ nested_terminate :: proc(p: ^Page, n: ^Nested_Worker, release: bool) {
 nested_event :: proc(p: ^Page, m: ^Worker_Msg) {
 	g := p.worker
 	n: ^Nested_Worker
+
 	for x in collections.array_to_slice(&g.children) { if nested_id(x) == m.id { n = x; break } }
+
 	if n == nil || n.self == 0 { return }
 	switch m.code {
 	case NESTED_MESSAGE:
 		if !n.terminated { deliver_message(p, n.self, m, n.owner) }
 	case NESTED_ERROR:
 		if n.terminated { return }
-		allowed := object_dispatch(p, n.self, dom.Event{type = "error", cancelable = true, data = m.text, text = m.text2})
+		allowed := object_dispatch(p, n.self, dom.Event {type = "error", cancelable = true, data = m.text, text = m.text2})
 		if !allowed { return }
 		// HTML "run a worker": an uncaught exception its Worker object did not cancel is reported in this realm
 		runtime := strings.has_prefix(m.text, "Uncaught") && !strings.has_prefix(m.text, "Uncaught SyntaxError")
@@ -119,7 +121,7 @@ nested_event :: proc(p: ^Page, m: ^Worker_Msg) {
 		}
 	case NESTED_GONE:
 		n.gone = true
-		js_worker_gone(p, n.self)   // its object may be collected now
+		js_worker_gone(p, n.self) // its object may be collected now
 	}
 }
 
@@ -128,14 +130,14 @@ nested_event :: proc(p: ^Page, m: ^Worker_Msg) {
 
 // Child_Create from the worker of `ph`: the child's host, started (or refused: an error event in the parent).
 nested_host_create :: proc(ph: ^Worker_Host, m: ^Worker_Msg) {
-	l := (^Worker_Link)(uintptr(m.id))
-	id := m.id
-	m.id = 0   // the reference is taken here
-	p := ph.page
+	l   := (^Worker_Link)(uintptr(m.id))
+	id  := m.id
+	m.id = 0 // the reference is taken here
+	p   := ph.page
 	javascript, module, has_image := m.code & 1 != 0, m.code & 2 != 0, m.code & 4 != 0
-	if ph.terminated || ph.state == .Exited || p.closed { link_release(l); return }   // nobody to start it for
-	ws := &p.settings.workers
-	why := worker_refused(p, javascript)
+	if ph.terminated || ph.state == .Exited || p.closed { link_release(l); return } // nobody to start it for
+	ws    := &p.settings.workers
+	why   := worker_refused(p, javascript)
 	u, ok := url.parse_absolute(m.text, context.temp_allocator)
 	switch {
 	case why != "":
@@ -155,8 +157,8 @@ nested_host_create :: proc(ph: ^Worker_Host, m: ^Worker_Msg) {
 	}
 	h := worker_host_new(p, u, m.text2, javascript, module, l, &ph.env)
 	h.parent, h.ref_held, h.ref_id, h.depth = ph, true, id, ph.depth + 1
-	h.storage_key = (strings.clone(ph.storage_key, context.allocator) or_else "")   // (a shared worker's child: its documents' storage key)
-	worker_host_load(h, has_image ? m.bytes : nil, &ph.env)
+	h.storage_key = (strings.clone(ph.storage_key, context.allocator) or_else "") // (a shared worker's child: its documents' storage key)
+	worker_host_load(h, has_image ?m.bytes: nil, &ph.env)
 }
 
 // An event for the parent's realm about its child `id`.
@@ -164,20 +166,20 @@ nested_host_create :: proc(ph: ^Worker_Host, m: ^Worker_Msg) {
 nested_send :: proc(ph: ^Worker_Host, id: u64, kind: i64, text, text2: string) {
 	f := (memory.new(Worker_Msg, context.allocator) or_else nil)
 	f.kind, f.id, f.code = .Child_Event, id, kind
-	f.text, f.text2 = (strings.clone(text, context.allocator) or_else ""), (strings.clone(text2, context.allocator) or_else "")
+	f.text, f.text2      = (strings.clone(text, context.allocator) or_else ""), (strings.clone(text2, context.allocator) or_else "")
 	link_send(ph.link, true, f)
 }
 
 // What the child of `h` sent goes to its parent's realm (its text, buffers and ports move along).
 nested_forward :: proc(h: ^Worker_Host, m: ^Worker_Msg, kind: i64) {
 	ph := h.parent
-	if ph == nil || ph.terminated || ph.state == .Exited { return }   // nobody hears it any more
+	if ph == nil || ph.terminated || ph.state == .Exited { return } // nobody hears it any more
 	f := (memory.new(Worker_Msg, context.allocator) or_else nil)
 	f.kind, f.id, f.code, f.size = .Child_Event, h.ref_id, kind, m.size
-	f.text, m.text = m.text, ""
-	f.text2, m.text2 = m.text2, ""
+	f.text, m.text       = m.text, ""
+	f.text2, m.text2     = m.text2, ""
 	f.buffers, m.buffers = m.buffers, nil
-	f.ports, m.ports = m.ports, nil
+	f.ports, m.ports     = m.ports, nil
 	if kind == NESTED_ERROR && f.text2 == "" { f.text2 = (strings.clone(h.url, context.allocator) or_else "") }
 	link_send(ph.link, true, f)
 }
@@ -209,7 +211,9 @@ nested_terminate_children :: proc(h: ^Worker_Host) {
 // `h` ended or goes: its children stop and no longer have a parent to answer to.
 nested_orphan :: proc(h: ^Worker_Host) {
 	kids := collections.array_make(^Worker_Host, 0, context.temp_allocator)
+
 	for x in collections.array_to_slice(&h.page.workers.hosts) { if x.parent == h { collections.array_append(&kids, x) } }
+
 	for x in collections.array_to_slice(&kids) {
 		x.parent, x.ref_held = nil, false
 		worker_terminate(x)

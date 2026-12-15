@@ -37,9 +37,9 @@ App_Stages :: bit_set[App_Stage; u8]
 
 // The App alone: made, the thread's. What the code reaches without an App (the painting, the hooks of other packages) is this one.
 app_make :: proc() -> ^App {
-	app := (memory.new(App, context.allocator) or_else nil)
+	app    := (memory.new(App, context.allocator) or_else nil)
 	the_app = app
-	page.bind(&app.pages)   // (this thread runs the App's pages)
+	page.bind(&app.pages) // (this thread runs the App's pages)
 	return app
 }
 
@@ -52,7 +52,7 @@ app_prefs_begin :: proc(app: ^App) {
 // Every package's definitions (the values layered before them apply now) and the shell's pure-data bindings.
 app_prefs_register :: proc(app: ^App) {
 	register_all_prefs(&app.prefs)
-	if app.private { private_prefs_apply(&app.prefs) }   // nothing written for later, no session restored
+	if app.private { private_prefs_apply(&app.prefs) } // nothing written for later, no session restored
 	app_prefs_bind_shell(app)
 }
 
@@ -66,10 +66,12 @@ app_settings_read :: proc(app: ^App) {
 app_prefs_init :: proc(app: ^App, values: []string = nil) -> (refused: string) {
 	app_prefs_begin(app)
 	app_prefs_register(app)
+
 	for v in values {
 		name, _, value := strings.partition(v, "=")
 		if config.set_from_string(&app.prefs, name, value, .User) != .None && refused == "" { refused = v }
 	}
+
 	return
 }
 
@@ -103,7 +105,7 @@ app_loop_end :: proc(app: ^App) {
 // The blocking pool: file and system calls off the loop's thread, their answers posted to the loop.
 app_pools_init :: proc(app: ^App, workers: int) {
 	host.blocking_init(&app.blocking, &app.loop, workers)
-	profile_writer_init(app)   // profile_writes.odin: the profile's files go to this pool
+	profile_writer_init(app) // profile_writes.odin: the profile's files go to this pool
 	app.made += {.Pools}
 }
 
@@ -154,22 +156,22 @@ app_windows_end :: proc(app: ^App) {
 app_ui_init :: proc(app: ^App) {
 	w := active_window(app)
 	ui.init(w.ui, &app.fonts, &app.theme)
-	themes := app.cfg.persist_profile && app.profile_dir != "" ? (strings.concatenate([]string{app.profile_dir, "/", THEMES_FILE}, context.temp_allocator) or_else "") : ""
+	themes := app.cfg.persist_profile && app.profile_dir != "" ? (strings.concatenate([]string {app.profile_dir, "/", THEMES_FILE}, context.temp_allocator) or_else ""): ""
 	prefs_page.themes_file_init(&app.themes_file, themes, ui.THEMES[:])
-	w.ui.icon_font = app.lucide
-	w.ui.menu_icon_font = app.lucide   // (the menus' icons are Lucide's: command_icons.odin)
-	views_start(app)   // views.odin: the program's views, before a window builds one
+	w.ui.icon_font      = app.lucide
+	w.ui.menu_icon_font = app.lucide // (the menus' icons are Lucide's: command_icons.odin)
+	views_start(app) // views.odin: the program's views, before a window builds one
 	views_attach(app, w.ui)
 	standard_settings_watch(app, &w.standard, w.ui)
-	licence_start(app)   // license_shell.odin: its store's tasks answer in this State
+	licence_start(app) // license_shell.odin: its store's tasks answer in this State
 	app.made += {.Ui}
 }
 
 app_ui_end :: proc(app: ^App) {
 	windows_destroy_ui(app)
-	views_end(app)   // (after the last build of every window)
+	views_end(app) // (after the last build of every window)
 	_ = ui.chores_stop()
-	prefs_page.changelog_destroy(&app.changelog)   // (the What's new page's state: settings_page.odin)
+	prefs_page.changelog_destroy(&app.changelog) // (the What's new page's state: settings_page.odin)
 	prefs_page.themes_file_destroy(&app.themes_file)
 	ui.theme_destroy(&app.theme)
 	app.made -= {.Ui}
@@ -178,12 +180,12 @@ app_ui_end :: proc(app: ^App) {
 // What the chrome reads and keeps: the window's look, the tab strip's settings and icons, the status bar, the developer tools,
 // the address bar's suggestions. Each follows its preferences from here on.
 app_interface_init :: proc(app: ^App) {
-	window_chrome_init(app)   // window_chrome.odin
-	chrome_style_init(app)   // chrome_style.odin
-	favicons_init(app)   // favicon.odin
-	hud_init(app)   // hud.odin
-	devtools_init(app)   // devtools.odin
-	urlbar_init(app)   // urlbar.odin: the address bar's suggestions
+	window_chrome_init(app) // window_chrome.odin
+	chrome_style_init(app) // chrome_style.odin
+	favicons_init(app) // favicon.odin
+	hud_init(app) // hud.odin
+	devtools_init(app) // devtools.odin
+	urlbar_init(app) // urlbar.odin: the address bar's suggestions
 	app.made += {.Interface}
 }
 
@@ -192,12 +194,12 @@ app_interface_end :: proc(app: ^App) {
 	devtools_destroy(app)
 	hud_destroy(app)
 	urlbar_destroy(app)
-	sidebar_destroy(&window_own(app).sidebar)   // tab_sidebar.odin
-	status_cache_destroy(&window_own(app).status)   // status_bar.odin
+	sidebar_destroy(&window_own(app).sidebar) // tab_sidebar.odin
+	status_cache_destroy(&window_own(app).status) // status_bar.odin
 	favicons_destroy(app)
 	window_chrome_destroy(app)
 	chrome_style_destroy(app)
-	palette_window_destroy(&window_own(app).palette)   // palette.odin (its table points into the registry)
+	palette_window_destroy(&window_own(app).palette) // palette.odin (its table points into the registry)
 	palette_table_destroy(&app.pal)
 	commands_destroy(&app.cmds)
 	app.made -= {.Interface}
@@ -209,9 +211,11 @@ app_free :: proc(app: ^App) {
 	if app.tab_ids.count > 0 {
 		windows_forget_tabs(app)
 		left := collections.array_make(^Tab, app.tab_ids.count, context.temp_allocator)
-		for _me0 in app.tab_ids.entries { if _me0.state != .Occupied do continue; t := _me0.value; collections.append(&left, t) }   // (freeing one changes the map)
+
+		for _me0 in app.tab_ids.entries { if _me0.state != .Occupied do continue; t := _me0.value; collections.append(&left, t) } // (freeing one changes the map)
+
 		for t in collections.to_slice(&left) {
-			if t.scope != nil { tab_free(app, t) } else { tab_bare_free(app, t) }   // (tab_new's, or tab_new_bare's)
+			if t.scope != nil { tab_free(app, t) } else { tab_bare_free(app, t) } // (tab_new's, or tab_new_bare's)
 		}
 	}
 	if .Interface in app.made { app_interface_end(app) }
@@ -226,7 +230,7 @@ app_free :: proc(app: ^App) {
 	if .Pools in app.made { app_pools_end(app) }
 	profile_writes_destroy(&app.recovery.writes)
 	user_stylesheet_destroy(app)
-	licence_stop(app)   // license_shell.odin (after the windows' toolkit states: no answer of its tasks comes any more)
+	licence_stop(app) // license_shell.odin (after the windows' toolkit states: no answer of its tasks comes any more)
 	if .Loop in app.made { app_loop_end(app) }
 	if .Prefs in app.made { app_prefs_end(app) }
 	collections.destroy(&app.tab_ids)

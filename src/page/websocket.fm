@@ -41,7 +41,7 @@ Websocket_Settings :: struct {
 	max_buffered: int,
 }
 
-WEBSOCKET_PREFS := [11]config.Def{
+WEBSOCKET_PREFS := [11]config.Def {
 	{name = "websocket.max_connections_total", kind = .Int, default = {i = 200}, bounded = true, min = 1, max = 65_536,
 		description = "WebSockets alive at once in the browser (all pages). Opening more fails with an error and a close event."},
 	{name = "websocket.max_connecting_per_host", kind = .Int, default = {i = 1}, bounded = true, min = 1, max = 256,
@@ -71,44 +71,44 @@ websocket_settings_from_prefs :: proc(p: ^config.Prefs) -> Websocket_Settings {
 	l := &s.limits
 	l.max_total = int(config.int_of(p, "websocket.max_connections_total"))
 	l.max_connecting_per_host = int(config.int_of(p, "websocket.max_connecting_per_host"))
-	l.handshake_timeout_ms = int(config.int_of(p, "websocket.handshake_timeout_ms"))
-	l.close_timeout_ms = int(config.int_of(p, "websocket.close_timeout_ms"))
-	l.keepalive_ms = int(config.int_of(p, "websocket.keepalive_interval_ms"))
-	l.max_message = int(config.int_of(p, "websocket.max_message_bytes"))
+	l.handshake_timeout_ms    = int(config.int_of(p, "websocket.handshake_timeout_ms"))
+	l.close_timeout_ms        = int(config.int_of(p, "websocket.close_timeout_ms"))
+	l.keepalive_ms  = int(config.int_of(p, "websocket.keepalive_interval_ms"))
+	l.max_message   = int(config.int_of(p, "websocket.max_message_bytes"))
 	l.receive_chunk = int(config.int_of(p, "websocket.receive_chunk_bytes"))
-	l.high_water = int(config.int_of(p, "websocket.receive_high_water_bytes"))
-	l.low_water = min(int(config.int_of(p, "websocket.receive_low_water_bytes")), l.high_water)
+	l.high_water    = int(config.int_of(p, "websocket.receive_high_water_bytes"))
+	l.low_water     = min(int(config.int_of(p, "websocket.receive_low_water_bytes")), l.high_water)
 	l.send_fragment = int(config.int_of(p, "websocket.send_fragment_bytes"))
-	s.max_buffered = int(config.int_of(p, "websocket.max_buffered_bytes"))
+	s.max_buffered  = int(config.int_of(p, "websocket.max_buffered_bytes"))
 	return s
 }
 
 WS_CONNECTING :: 0
-WS_OPEN       :: 1
-WS_CLOSING    :: 2
-WS_CLOSED     :: 3
+WS_OPEN :: 1
+WS_CLOSING :: 2
+WS_CLOSED :: 3
 
 Web_Socket :: struct {
-	page:         ^Page,
-	self:         u64,
-	owner:        u32,
-	href:         string,   // owned
-	origin:       string,   // owned
-	protocol:     string,   // owned
-	extensions:   string,   // owned
-	state:        i32,
-	sock:         base.Handle,
-	buffered:     i64,
-	was_clean:    bool,
-	timer:        base.Handle,   // a failure reported from a task
+	page:       ^Page,
+	self:       u64,
+	owner:      u32,
+	href:       string, // owned
+	origin:     string, // owned
+	protocol:   string, // owned
+	extensions: string, // owned
+	state:      i32,
+	sock:       base.Handle,
+	buffered:   i64,
+	was_clean:  bool,
+	timer:      base.Handle, // a failure reported from a task
 }
 
-websocket_vt := Object_VTable{name = "WebSocket", destroy = websocket_destroy}
+websocket_vt := Object_VTable {name = "WebSocket", destroy = websocket_destroy}
 
 @(private)
 websocket_destroy :: proc(p: ^Page, data: rawptr) {
 	w := (^Web_Socket)(data)
-	if w.sock != base.NIL_HANDLE { fetch.websocket_abort(p.loader, w.sock) }   // dropped like a collected socket
+	if w.sock != base.NIL_HANDLE { fetch.websocket_abort(p.loader, w.sock) } // dropped like a collected socket
 	if w.timer != base.NIL_HANDLE { host.clear_timer(p.loop, w.timer) }
 	memory.free_string(w.href, context.allocator); memory.free_string(w.origin, context.allocator); memory.free_string(w.protocol, context.allocator); memory.free_string(w.extensions, context.allocator)
 	memory.free_ptr(w, context.allocator)
@@ -122,15 +122,15 @@ websocket_create :: proc(p: ^Page, owner: u32, input: string, protocols: []strin
 	if !ok || !fetch.websocket_protocols_valid(protocols) { return 0 }
 	w := (memory.new(Web_Socket, context.allocator) or_else nil)
 	w.page, w.owner = p, owner
-	w.href = (strings.clone(u.href, context.allocator) or_else "")
+	w.href   = (strings.clone(u.href, context.allocator) or_else "")
 	w.origin = url.origin_serialize(url.origin_of(u, context.temp_allocator))
-	w.self = object_create(p, &websocket_vt, w, owner)
+	w.self   = object_create(p, &websocket_vt, w, owner)
 	sock, err, detail := fetch.websocket_connect(p.loader, {
-		url = w.href, protocols = protocols, initiator = &p.env, on_event = websocket_event, user = w, scope = p.scope,
-		limits = p.settings.websocket.limits,
-	})
+			url = w.href, protocols = protocols, initiator = &p.env, on_event = websocket_event, user = w, scope = p.scope,
+			limits = p.settings.websocket.limits,
+		})
 	if err != .None {
-		log(p, .Error, (strings.concatenate([]string{"WebSocket ", w.href, ": ", detail}, context.temp_allocator) or_else ""))
+		log(p, .Error, (strings.concatenate([]string {"WebSocket ", w.href, ": ", detail}, context.temp_allocator) or_else ""))
 		websocket_fail_later(w)
 	} else {
 		w.sock = sock
@@ -146,62 +146,62 @@ websocket_fail_later :: proc(w: ^Web_Socket) {
 	if w.state < WS_CLOSING { w.state = WS_CLOSING }
 	if w.timer != base.NIL_HANDLE { return }
 	w.timer = host.set_timer(w.page.loop, 0, 0, proc(data: rawptr) {
-		ws := (^Web_Socket)(data)
-		ws.timer = base.NIL_HANDLE
-		websocket_finish(ws, 1006, "", false, true)
-	}, w, w.page.scope)
+			ws      := (^Web_Socket)(data)
+			ws.timer = base.NIL_HANDLE
+			websocket_finish(ws, 1006, "", false, true)
+		}, w, w.page.scope)
 }
 
 @(private)
 websocket_finish :: proc(w: ^Web_Socket, code: u16, reason: string, clean, with_error: bool) {
 	p, self := w.page, w.self
 	if w.state == WS_CLOSED { return }
-	w.state = WS_CLOSED
-	w.sock = base.NIL_HANDLE
+	w.state     = WS_CLOSED
+	w.sock      = base.NIL_HANDLE
 	w.was_clean = clean
 	if w.timer != base.NIL_HANDLE { host.clear_timer(p.loop, w.timer); w.timer = base.NIL_HANDLE }
 	if with_error {
-		object_dispatch(p, self, dom.Event{type = "error"})
+		object_dispatch(p, self, dom.Event {type = "error"})
 		if websocket_get(p, self) != w { return }
 	}
-	object_dispatch(p, self, dom.Event{type = "close", code = i64(code), text = reason})
+	object_dispatch(p, self, dom.Event {type = "close", code = i64(code), text = reason})
 }
 
 @(private)
 websocket_event :: proc(user: rawptr, sock: base.Handle, ev: ^fetch.Socket_Event) {
-	w := (^Web_Socket)(user)
+	w       := (^Web_Socket)(user)
 	p, self := w.page, w.self
 	switch ev.kind {
 	case .Open:
 		w.state = WS_OPEN
 		memory.free_string(w.protocol, context.allocator); w.protocol = (strings.clone(ev.protocol, context.allocator) or_else "")
 		memory.free_string(w.extensions, context.allocator); w.extensions = (strings.clone(ev.extensions, context.allocator) or_else "")
-		object_dispatch(p, self, dom.Event{type = "open"})
+		object_dispatch(p, self, dom.Event {type = "open"})
 	case .Message:
-		if w.state != WS_OPEN { return }   // messages after close() are dropped, as specified
+		if w.state != WS_OPEN { return } // messages after close() are dropped, as specified
 		if !ev.binary {
-			object_dispatch(p, self, dom.Event{type = "message", data = string(ev.data)})
+			object_dispatch(p, self, dom.Event {type = "message", data = string(ev.data)})
 			return
 		}
-		if !object_has_listener(p, self, "message") { return }   // nobody would own the buffer
+		if !object_has_listener(p, self, "message") { return } // nobody would own the buffer
 		b := buffer_create(p, ev.data, w.owner)
 		if b == 0 {
-			log(p, .Error, (strings.concatenate([]string{"WebSocket ", w.href, ": message dropped, the page memory limit (page.max_fetch_bytes) is reached"}, context.temp_allocator) or_else ""))
+			log(p, .Error, (strings.concatenate([]string {"WebSocket ", w.href, ": message dropped, the page memory limit (page.max_fetch_bytes) is reached"}, context.temp_allocator) or_else ""))
 			websocket_fail_later(w)
 			return
 		}
-		object_dispatch(p, self, dom.Event{type = "message", object = b})
+		object_dispatch(p, self, dom.Event {type = "message", object = b})
 	case .Sent:
 		w.buffered = max(w.buffered - i64(ev.sent), 0)
 	case .Closing:
 		if w.state == WS_OPEN { w.state = WS_CLOSING }
 	case .Closed:
 		if !ev.clean {
-			log(p, .Error, (strings.concatenate([]string{"WebSocket ", w.href, ": closed without the server's close frame: ", fetch.websocket_error_text(ev.net_code, 0)}, context.temp_allocator) or_else ""))
+			log(p, .Error, (strings.concatenate([]string {"WebSocket ", w.href, ": closed without the server's close frame: ", fetch.websocket_error_text(ev.net_code, 0)}, context.temp_allocator) or_else ""))
 		}
 		websocket_finish(w, ev.code, ev.reason, ev.clean, !ev.clean)
 	case .Failed:
-		log(p, .Error, (strings.concatenate([]string{"WebSocket ", w.href, ": ", ev.detail}, context.temp_allocator) or_else ""))
+		log(p, .Error, (strings.concatenate([]string {"WebSocket ", w.href, ": ", ev.detail}, context.temp_allocator) or_else ""))
 		websocket_finish(w, 1006, "", false, true)
 	}
 }
@@ -210,14 +210,14 @@ websocket_event :: proc(user: rawptr, sock: base.Handle, ev: ^fetch.Socket_Event
 websocket_send :: proc(w: ^Web_Socket, data: []byte, binary: bool) -> i32 {
 	if w.state == WS_CONNECTING { return i32(Net_Api_Error.Invalid_State) }
 	payload := data
-	if !binary && !utf8.is_valid_string(string(data)) { payload = transmute([]byte)usv_string(string(data)) }
+	if !binary && !utf8.is_valid_string(string(data)) { payload = transmute([]byte) usv_string(string(data)) }
 	n := i64(len(payload))
 	if w.state != WS_OPEN {
-		w.buffered += n   // discarded, but counted (the specification wants scripts to see it grow)
+		w.buffered += n // discarded, but counted (the specification wants scripts to see it grow)
 		return 0
 	}
 	if w.buffered + n > i64(w.page.settings.websocket.max_buffered) {
-		log(w.page, .Error, (strings.concatenate([]string{"WebSocket ", w.href, ": the send buffer is full (websocket.max_buffered_bytes)"}, context.temp_allocator) or_else ""))
+		log(w.page, .Error, (strings.concatenate([]string {"WebSocket ", w.href, ": the send buffer is full (websocket.max_buffered_bytes)"}, context.temp_allocator) or_else ""))
 		w.buffered += n
 		websocket_fail_later(w)
 		return 0
@@ -231,7 +231,7 @@ websocket_send :: proc(w: ^Web_Socket, data: []byte, binary: bool) -> i32 {
 websocket_close :: proc(w: ^Web_Socket, code: int, reason: string) -> i32 {
 	switch fetch.websocket_close_check(code, code >= 0, reason) {
 	case .Invalid_Access: return i32(Net_Api_Error.Invalid_Access)
-	case .Syntax:         return i32(Net_Api_Error.Syntax)
+	case .Syntax: return i32(Net_Api_Error.Syntax)
 	case .Ok:
 	}
 	switch w.state {
@@ -241,8 +241,8 @@ websocket_close :: proc(w: ^Web_Socket, code: int, reason: string) -> i32 {
 		websocket_fail_later(w)
 		return 0
 	}
-	w.state = WS_CLOSING
-	wire: u16 = code >= 0 ? u16(code) : (reason != "" ? 1000 : net.WINHTTP_WEB_SOCKET_EMPTY_CLOSE_STATUS)
+	w.state   = WS_CLOSING
+	wire: u16 = code >= 0 ?u16(code): (reason != "" ?1000: net.WINHTTP_WEB_SOCKET_EMPTY_CLOSE_STATUS)
 	if !fetch.websocket_close(w.page.loader, w.sock, wire, reason) { websocket_fail_later(w) }
 	return 0
 }
@@ -250,6 +250,8 @@ websocket_close :: proc(w: ^Web_Socket, code: int, reason: string) -> i32 {
 @(private)
 usv_string :: proc(s: string) -> string {
 	sb := strings.builder_make(0, context.temp_allocator)
-	for r in s { strings.builder_write_rune(&sb, rune(r)) }   // iteration yields U+FFFD for each invalid sequence
+
+	for r in s { strings.builder_write_rune(&sb, rune(r)) } // iteration yields U+FFFD for each invalid sequence
+
 	return strings.to_string(&sb)
 }

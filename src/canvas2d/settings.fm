@@ -6,30 +6,30 @@ config :: #import "trame:config"
 // reads them into its Settings.
 
 Settings :: struct {
-	enabled:             bool,
-	max_dimension:       int,
-	max_pixels:          int,
-	max_page_bytes:      int,
+	enabled:        bool,
+	max_dimension:  int,
+	max_pixels:     int,
+	max_page_bytes: int,
 	max_image_cache_bytes: int,
-	max_image_data_bytes: int,
-	max_save_depth:      int,
-	max_dashes:          int,
-	max_layer_bytes:     int,
-	max_path_points:     int,
-	max_text_bytes:      int,
-	samples:             int,
-	flatness:            f64,
-	jpeg_quality:        f64,
+	max_image_data_bytes:  int,
+	max_save_depth:        int,
+	max_dashes:      int,
+	max_layer_bytes: int,
+	max_path_points: int,
+	max_text_bytes:  int,
+	samples:         int,
+	flatness:        f64,
+	jpeg_quality:    f64,
 	glyph_cache_entries: int,
-	filters:             bool,
-	smooth_default:      bool,
-	gpu_enabled:         bool,
-	gpu_min_pixels:      int,
-	gpu_max_insts:       int,
-	gpu_read_penalty:    int,
+	filters:        bool,
+	smooth_default: bool,
+	gpu_enabled:    bool,
+	gpu_min_pixels: int,
+	gpu_max_insts:  int,
+	gpu_read_penalty: int,
 }
 
-PREFS := [21]config.Def{
+PREFS := [21]config.Def {
 	{name = "canvas.enabled", kind = .Bool, default = {b = true},
 		description = "Give pages the 2D canvas (canvas.getContext(\"2d\"), OffscreenCanvas, Path2D, ImageData). Off: getContext returns null, as in a browser without canvas support."},
 	{name = "canvas.max_dimension", kind = .Int, default = {i = 16384}, bounded = true, min = 1, max = MAX_SIDE, value_kind = .Length,
@@ -77,38 +77,38 @@ PREFS := [21]config.Def{
 register_prefs :: proc(p: ^config.Prefs) { config.register(p, PREFS[:]) }
 
 settings_from_prefs :: proc(p: ^config.Prefs) -> Settings {
-	return Settings{
-		enabled = config.bool_of(p, "canvas.enabled"),
-		max_dimension = int(config.int_of(p, "canvas.max_dimension")),
-		max_pixels = int(config.int_of(p, "canvas.max_pixels")),
+	return Settings {
+		enabled        = config.bool_of(p, "canvas.enabled"),
+		max_dimension  = int(config.int_of(p, "canvas.max_dimension")),
+		max_pixels     = int(config.int_of(p, "canvas.max_pixels")),
 		max_page_bytes = int(config.int_of(p, "canvas.max_page_bytes")),
 		max_image_cache_bytes = int(config.int_of(p, "canvas.image_cache_bytes")),
-		max_image_data_bytes = int(config.int_of(p, "canvas.max_image_data_bytes")),
-		max_save_depth = int(config.int_of(p, "canvas.max_save_depth")),
-		max_dashes = int(config.int_of(p, "canvas.max_dashes")),
+		max_image_data_bytes  = int(config.int_of(p, "canvas.max_image_data_bytes")),
+		max_save_depth        = int(config.int_of(p, "canvas.max_save_depth")),
+		max_dashes      = int(config.int_of(p, "canvas.max_dashes")),
 		max_layer_bytes = int(config.int_of(p, "canvas.max_layer_bytes")),
 		max_path_points = int(config.int_of(p, "canvas.max_path_points")),
-		max_text_bytes = int(config.int_of(p, "canvas.max_text_bytes")),
-		samples = int(config.int_of(p, "canvas.antialias.samples")),
-		flatness = f64(config.float_of(p, "canvas.flatness")),
-		jpeg_quality = f64(config.float_of(p, "canvas.encode.jpeg_quality")),
+		max_text_bytes  = int(config.int_of(p, "canvas.max_text_bytes")),
+		samples         = int(config.int_of(p, "canvas.antialias.samples")),
+		flatness        = f64(config.float_of(p, "canvas.flatness")),
+		jpeg_quality    = f64(config.float_of(p, "canvas.encode.jpeg_quality")),
 		glyph_cache_entries = int(config.int_of(p, "canvas.text.max_cached_glyphs")),
-		filters = config.bool_of(p, "canvas.filters"),
+		filters        = config.bool_of(p, "canvas.filters"),
 		smooth_default = config.bool_of(p, "canvas.image_smoothing"),
-		gpu_enabled = config.bool_of(p, "canvas.gpu.enabled"),
+		gpu_enabled    = config.bool_of(p, "canvas.gpu.enabled"),
 		gpu_min_pixels = int(config.int_of(p, "canvas.gpu.min_pixels")),
-		gpu_max_insts = int(config.int_of(p, "canvas.gpu.max_instances")),
+		gpu_max_insts  = int(config.int_of(p, "canvas.gpu.max_instances")),
 		gpu_read_penalty = int(config.int_of(p, "canvas.gpu.read_penalty")),
 	}
 }
 
 // The drawing options a context is made with.
 options_of :: proc(s: ^Settings) -> Options {
-	return Options{
+	return Options {
 		samples = s.samples, flatness = s.flatness, max_states = s.max_save_depth, max_dashes = s.max_dashes,
 		max_layer_bytes = s.max_layer_bytes, max_bytes = s.max_layer_bytes, smooth_default = s.smooth_default,
 		max_path_points = s.max_path_points, text_bytes = s.max_text_bytes,
 		filters = s.filters,
-		gpu = Gpu_Options{max_insts = s.gpu_max_insts, max_shape_edges = s.max_path_points * 2, glyph_cache_entries = s.glyph_cache_entries, read_penalty = s.gpu_read_penalty},
+		gpu     = Gpu_Options {max_insts = s.gpu_max_insts, max_shape_edges = s.max_path_points * 2, glyph_cache_entries = s.glyph_cache_entries, read_penalty = s.gpu_read_penalty},
 	}
 }

@@ -12,20 +12,22 @@ fmt :: #import "std:format"
 // lets the next build show it. A procedure that replaces a field's whole text and speaks of the address field fails, an alias of the field included: the writers that came
 // before each had a rule of their own (a home tab's "about:home", what is being typed overwritten).
 
-ADDRESS_LINT_DIRS :: [2]string{"src/browser", "src/tools/e2e"}
+ADDRESS_LINT_DIRS :: [2]string {"src/browser", "src/tools/e2e"}
 ADDRESS_WRITER :: "address_sync"
-ADDRESS_WRITES :: [2]string{"ui.line_edit_set(", "ui.line_edit_clear("}
-ADDRESS_NAMES :: [2]string{".address", "window_address("}
+ADDRESS_WRITES :: [2]string {"ui.line_edit_set(", "ui.line_edit_clear("}
+ADDRESS_NAMES :: [2]string {".address", "window_address("}
 
 @(private = "file")
 any_of :: proc(text: string, words: []string) -> bool {
 	for w in words { if strings.contains(text, w) { return true } }
+
 	return false
 }
 
 @(private = "file")
 scan_address_decls :: proc(a: ^parser.Ast, head: u32, src: string, found: ^collections.Array(string)) {
 	writes, names := ADDRESS_WRITES, ADDRESS_NAMES
+
 	for cur := head; cur != parser.NO_NODE; cur = a.nodes[cur].next {
 		n := a.nodes[cur]
 		#partial switch n.kind {
@@ -36,7 +38,7 @@ scan_address_decls :: proc(a: ^parser.Ast, head: u32, src: string, found: ^colle
 			name := ast_tok_text(a, n.token)
 			if name == "" || name == ADDRESS_WRITER { continue }
 			start := min(int(n.span_start), len(src))
-			end := min(int(n.span_end), len(src))
+			end   := min(int(n.span_end), len(src))
 			if start >= end { continue }
 			text := src[start:end]
 			if any_of(text, writes[:]) && any_of(text, names[:]) {
@@ -47,7 +49,7 @@ scan_address_decls :: proc(a: ^parser.Ast, head: u32, src: string, found: ^colle
 			name := ast_tok_text(a, n.token)
 			if name == "" || name == ADDRESS_WRITER { continue }
 			start := min(int(n.span_start), len(src))
-			end := min(int(n.span_end), len(src))
+			end   := min(int(n.span_end), len(src))
 			if start >= end { continue }
 			text := src[start:end]
 			if any_of(text, writes[:]) && any_of(text, names[:]) {
@@ -73,23 +75,28 @@ address_writers :: proc(path, src: string, parse_buf: ^[]u8 = nil) -> []string {
 }
 
 lint_address :: proc(log: string = "") -> bool {
-	out := strings.builder_make(0, context.allocator)
+	out  := strings.builder_make(0, context.allocator)
 	hits := 0
 	parse_buf: []u8
+
 	for dir in ADDRESS_LINT_DIRS {
 		entries, err := os.read_directory(dir, context.temp_allocator)
 		if err != .None { fmt.write(&out, "{} cannot be read\n", dir); hits += 1; continue }
+
 		for e in entries {
 			if e.type == .Directory || !strings.has_suffix(e.name, ".fm") { continue }
 			data, rerr := read_file_bytes(context.temp_allocator, e.fullpath)
 			if rerr != .None { continue }
+
 			for name in address_writers(e.fullpath, string(data), &parse_buf) {
 				fmt.write(&out, "{}: {} writes the address field: only {} does (change the tab, the next build shows it)\n", e.fullpath, name, ADDRESS_WRITER)
 				hits += 1
 			}
 		}
+
 		memory.free_all(context.temp_allocator)
 	}
+
 	if hits > 0 { tooling.say(log, strings.to_string(&out)) }
 	return hits == 0
 }

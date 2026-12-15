@@ -23,24 +23,24 @@ fmt :: #import "std:format"
 #import "std:os"
 
 Persisted_Scroll :: struct {
-	path: string,   // owned
-	pos:  [2]f32,   // CSS px
+	path: string, // owned
+	pos:  [2]f32, // CSS px
 }
 
 Persisted_Control :: struct {
-	path:    string,   // owned
-	key:     string,   // owned: "tag type name", checked again at restore
-	what:    Persisted_What,
-	value:   string,   // owned (.Value)
-	on:      bool,     // .Checked, .Selected
+	path:  string, // owned
+	key:   string, // owned: "tag type name", checked again at restore
+	what:  Persisted_What,
+	value: string, // owned (.Value)
+	on:    bool, // .Checked, .Selected
 }
 
 Persisted_What :: enum u8 { Value, Checked, Selected }
 
 Persisted_State :: struct {
 	saved:      bool,
-	scroll:     [2]f32,                   // the document's, CSS px
-	zoom:       f32,                      // 0: unknown
+	scroll:     [2]f32, // the document's, CSS px
+	zoom:       f32, // 0: unknown
 	containers: collections.Array(Persisted_Scroll),
 	controls:   collections.Array(Persisted_Control),
 }
@@ -54,14 +54,17 @@ persisted_destroy :: proc(ps: ^Persisted_State) {
 
 persisted_clear :: proc(ps: ^Persisted_State) {
 	for c in collections.array_to_slice(&ps.containers) { memory.free_string(c.path, context.allocator) }
+
 	collections.array_clear(&ps.containers)
+
 	for c in collections.array_to_slice(&ps.controls) { memory.free_string(c.path, context.allocator); memory.free_string(c.key, context.allocator); memory.free_string(c.value, context.allocator) }
+
 	collections.array_clear(&ps.controls)
 	ps.saved, ps.scroll, ps.zoom = false, {}, 0
 }
 
 persisted_add_container :: proc(ps: ^Persisted_State, path: string, pos: [2]f32) {
-	collections.array_append(&ps.containers, Persisted_Scroll{path = (strings.clone(path, context.allocator) or_else ""), pos = pos})
+	collections.array_append(&ps.containers, Persisted_Scroll {path = (strings.clone(path, context.allocator) or_else ""), pos = pos})
 }
 
 ////////////////////////////////
@@ -72,22 +75,28 @@ element_path :: proc(d: ^dom.Document, h: base.Handle, allocator: Allocator = co
 	n := dom.get(d, h)
 	if n == nil || n.kind != .Element { return "" }
 	if id, ok := dom.get_attribute(d, h, "id"); ok && id != "" && dom.find_by_id(d, id) == h {
-		return (strings.concatenate([]string{"#", id}, allocator) or_else "")
+		return (strings.concatenate([]string {"#", id}, allocator) or_else "")
 	}
 	idx := collections.array_make(int, 16, context.temp_allocator)
+
 	for cur := h; cur != base.NIL_HANDLE && cur != d.root; {
 		cn := dom.get(d, cur)
 		if cn == nil { return "" }
 		i := 0
-		if cn.parent == base.NIL_HANDLE { return "" }   // not in the document
+		if cn.parent == base.NIL_HANDLE { return "" } // not in the document
+
 		for s := cn.prev; s != base.NIL_HANDLE; s = dom.get(d, s).prev {
 			if sn := dom.get(d, s); sn != nil && sn.kind == .Element { i += 1 }
 		}
+
 		collections.array_append(&idx, i)
 		cur = cn.parent
 	}
+
 	sb := strings.builder_make(0, allocator)
+
 	for k := idx.count - 1; k >= 0; k -= 1 { fmt.write(&sb, "/{}", idx.data[k]) }
+
 	return strings.to_string(&sb)
 }
 
@@ -95,24 +104,28 @@ element_path :: proc(d: ^dom.Document, h: base.Handle, allocator: Allocator = co
 element_from_path :: proc(d: ^dom.Document, path: string) -> base.Handle {
 	if strings.has_prefix(path, "#") { return dom.find_by_id(d, path[1:]) }
 	if !strings.has_prefix(path, "/") { return base.NIL_HANDLE }
-	cur := d.root
+	cur  := d.root
 	rest := path[1:]
+
 	for part in strings.split_iterator(&rest, "/") {
 		want, ok := strconv.parse_int(part)
 		if !ok || want < 0 { return base.NIL_HANDLE }
 		n := dom.get(d, cur)
 		if n == nil { return base.NIL_HANDLE }
 		found := base.NIL_HANDLE
-		i := 0
+		i     := 0
+
 		for c := n.first_child; c != base.NIL_HANDLE; c = dom.get(d, c).next {
 			cn := dom.get(d, c)
 			if cn == nil || cn.kind != .Element { continue }
 			if i == want { found = c; break }
 			i += 1
 		}
+
 		if found == base.NIL_HANDLE { return base.NIL_HANDLE }
 		cur = found
 	}
+
 	return cur if cur != d.root else base.NIL_HANDLE
 }
 
@@ -123,7 +136,7 @@ element_from_path :: proc(d: ^dom.Document, path: string) -> base.Handle {
 control_key :: proc(d: ^dom.Document, h: base.Handle) -> string {
 	n := dom.get(d, h)
 	if n == nil { return "" }
-	t, _ := dom.get_attribute(d, h, "type")
+	t, _    := dom.get_attribute(d, h, "type")
 	name, _ := dom.get_attribute(d, h, "name")
 	return fmt.temp("{} {} {}", n.name, base.ascii_lower(t), name)
 }
@@ -140,16 +153,17 @@ autocomplete_off :: proc(f: ^forms.Forms, h: base.Handle) -> bool {
 // Records the controls the user (or a script) changed. Returns how many.
 persisted_capture_controls :: proc(p: ^Page, ps: ^Persisted_State) -> int {
 	if p == nil || p.closed || p.formctl == nil { return 0 }
-	f := page_forms(p)
-	d := p.doc
+	f     := page_forms(p)
+	d     := p.doc
 	count := 0
+
 	for _me in f.controls.entries { if _me.state != .Occupied do continue; h := _me.key; c := _me.value
 		n := dom.get(d, h)
 		if n == nil || n.kind != .Element || !dom.is_connected(d, h) { continue }
-		if c.vault_filled { continue }   // (a value of the Vault is never kept: docs/bitwarden.md 3.3)
+		if c.vault_filled { continue } // (a value of the Vault is never kept: docs/bitwarden.md 3.3)
 		what: Persisted_What
 		value := ""
-		on := false
+		on    := false
 		#partial switch c.kind {
 		case .Input:
 			t := forms.input_type_of(n)
@@ -175,20 +189,22 @@ persisted_capture_controls :: proc(p: ^Page, ps: ^Persisted_State) -> int {
 		if c.kind != .Option && autocomplete_off(f, h) { continue }
 		path := element_path(d, h)
 		if path == "" { continue }
-		collections.array_append(&ps.controls, Persisted_Control{path = (strings.clone(path, context.allocator) or_else ""), key = (strings.clone(control_key(d, h), context.allocator) or_else ""), what = what, value = (strings.clone(value, context.allocator) or_else ""), on = on})
+		collections.array_append(&ps.controls, Persisted_Control {path = (strings.clone(path, context.allocator) or_else ""), key = (strings.clone(control_key(d, h), context.allocator) or_else ""), what = what, value = (strings.clone(value, context.allocator) or_else ""), on = on})
 		count += 1
 	}
+
 	return count
 }
 
 // Puts the recorded controls back (no event fires, as in HTML). Returns how many were restored.
 persisted_restore_controls :: proc(p: ^Page, ps: ^Persisted_State) -> int {
 	if p == nil || p.closed || p.formctl == nil || ps.controls.count == 0 { return 0 }
-	f := page_forms(p)
-	d := p.doc
+	f    := page_forms(p)
+	d    := p.doc
 	done := 0
+
 	// options last: a select's own value change would undo them
-	for pass in 0 ..< 2 {
+	for pass in 0..<2 {
 		for &c in collections.array_to_slice(&ps.controls) {
 			if (c.what == .Selected) != (pass == 1) { continue }
 			h := element_from_path(d, c.path)
@@ -200,5 +216,6 @@ persisted_restore_controls :: proc(p: ^Page, ps: ^Persisted_State) -> int {
 			}
 		}
 	}
+
 	return done
 }

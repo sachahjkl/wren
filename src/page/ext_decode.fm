@@ -22,11 +22,11 @@ Ext_Contexts :: bit_set[Ext_Kind; u8]
 // (the conformance cases call it).
 Ext_Method :: struct {
 	name:       string,
-	permission: string,         // "" : none
+	permission: string, // "" : none
 	contexts:   Ext_Contexts,
-	action:     bool,           // the manifest must have an action
+	action:     bool, // the manifest must have an action
 	invoke:     proc(x: ^Ext_Call),
-	check:      proc(args: json.Array) -> string,   // "" : the arguments decode; else the error
+	check:      proc(args: json.Array) -> string, // "" : the arguments decode; else the error
 }
 
 // An event, or a member the realm answers itself ([Local]: runtime.getURL, i18n.getMessage, runtime.id).
@@ -55,18 +55,18 @@ Ext_Param_Spec :: struct {
 
 ext_json_kind :: proc(v: json.Value) -> Ext_Json_Kind {
 	switch _ in v {
-	case nil, json.Null:            return .Null
-	case json.Boolean:              return .Bool
-	case json.Integer, json.Float:  return .Number
-	case json.String:               return .String
-	case json.Array:                return .Array
-	case json.Object:               return .Object
+	case nil, json.Null: return .Null
+	case json.Boolean: return .Bool
+	case json.Integer, json.Float: return .Number
+	case json.String: return .String
+	case json.Array: return .Array
+	case json.Object: return .Object
 	}
 	return .Null
 }
 
 @(private = "file")
-EXT_JSON_KIND_NAMES := [Ext_Json_Kind]string{.Null = "null", .Bool = "boolean", .Number = "number", .String = "string", .Array = "array", .Object = "object"}
+EXT_JSON_KIND_NAMES := [Ext_Json_Kind]string {.Null = "null", .Bool = "boolean", .Number = "number", .String = "string", .Array = "array", .Object = "object"}
 
 // Puts each argument in the slot of its parameter, as Chrome does: an optional parameter is left out when the argument
 // there does not have its kind (tabs.update(props) is tabs.update(undefined, props)); null in place of an optional one
@@ -90,7 +90,9 @@ ext_match :: proc(args: json.Array, params: []Ext_Param_Spec, out: []json.Value)
 		out[pi] = nil
 		return step(args, ai, params, pi + 1, out)
 	}
+
 	for &o in out { o = nil }
+
 	return step(args, 0, params, 0, out)
 }
 
@@ -127,7 +129,7 @@ ext_missing_property :: proc(err: ^string, name: string) -> bool {
 @(private = "file")
 ext_number :: proc(v: json.Value) -> (f64, bool) {
 	#partial switch n in v {
-	case json.Float:   return n, true
+	case json.Float: return n, true
 	case json.Integer: return f64(n), true
 	}
 	return 0, false
@@ -192,27 +194,33 @@ ext_dec_object :: proc(v: json.Value, out: ^json.Object, err: ^string) -> bool {
 ext_dec_enum :: proc(v: json.Value, values: []string, out: ^string, err: ^string) -> bool {
 	s, ok := v.(json.String)
 	if !ok { return ext_type_error(err, "string", v) }
+
 	for x in values {
 		if x == s { out^ = s; return true }
 	}
+
 	b := strings.builder_make(0, context.temp_allocator)
+
 	for x, i in values {
 		if i > 0 { strings.builder_write_string(&b, ", ") }
 		strings.builder_write_byte(&b, '"')
 		strings.builder_write_string(&b, x)
 		strings.builder_write_byte(&b, '"')
 	}
+
 	err^ = fmt.temp("Value must be one of {}.", strings.to_string(&b))
 	return false
 }
 
-ext_dec_list :: proc(v: json.Value, out: ^[]$T, dec: proc(v: json.Value, out: ^T, err: ^string) -> bool, err: ^string) -> bool {
+ext_dec_list :: proc(v: json.Value, out: ^[] $T, dec: proc(v: json.Value, out: ^T, err: ^string) -> bool, err: ^string) -> bool {
 	list, ok := v.(json.Array)
 	if !ok { return ext_type_error(err, "array", v) }
 	items := (memory.make_slice(T, json.array_len(&list), context.temp_allocator) or_else nil)
+
 	for e, i in json.array_slice(&list) {
 		if !dec(e, &items[i], err) { return ext_at_index(err, i) }
 	}
+
 	out^ = items
 	return true
 }

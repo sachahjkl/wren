@@ -12,30 +12,30 @@ fmt :: #import "std:format"
 #import "std:os"
 
 @(private = "file") AUTOSCROLL_PAGE :: "/site/autoscroll.html"
-@(private = "file") AUTOSCROLL_SIZE :: [2]int{900, 700}
+@(private = "file") AUTOSCROLL_SIZE :: [2]int {900, 700}
 @(private = "file") AUTOSCROLL_PREF :: "scrolling.autoscroll.enabled=true"
-@(private = "file") LEAST_SCROLL_RANGE :: 1000.0   // how tall the page is, beyond its window
+@(private = "file") LEAST_SCROLL_RANGE :: 1000.0 // how tall the page is, beyond its window
 @(private = "file") AT_THE_TOP :: 1.0
 // Page points: the press, low on the page; the pointer held far below it, near the edge, just past the dead zone.
-@(private = "file") ANCHOR :: e2e.Point{450, 400}
-@(private = "file") FAR_BELOW :: e2e.Point{450, 650}
-@(private = "file") NEAR_THE_EDGE :: e2e.Point{450, 690}
-@(private = "file") PAST_THE_DEAD_ZONE :: e2e.Point{450, 420}
-@(private = "file") MOVED_AT_LEAST :: 2.0          // px: it scrolled
-@(private = "file") FASTER_BY_AT_LEAST :: 1.0      // px over SPEED_FRAMES
+@(private = "file") ANCHOR :: e2e.Point {450, 400}
+@(private = "file") FAR_BELOW :: e2e.Point {450, 650}
+@(private = "file") NEAR_THE_EDGE :: e2e.Point {450, 690}
+@(private = "file") PAST_THE_DEAD_ZONE :: e2e.Point {450, 420}
+@(private = "file") MOVED_AT_LEAST :: 2.0 // px: it scrolled
+@(private = "file") FASTER_BY_AT_LEAST :: 1.0 // px over SPEED_FRAMES
 @(private = "file") SPEED_FRAMES :: 10
-@(private = "file") STOPPED_WITHIN :: 2.0          // px: it no longer scrolls
+@(private = "file") STOPPED_WITHIN :: 2.0 // px: it no longer scrolls
 @(private = "file") ESCAPE_FRAMES :: 3
-@(private = "file") WATCHED_FRAMES :: 10           // how long a pointer far away is given to scroll a page it should not
+@(private = "file") WATCHED_FRAMES :: 10 // how long a pointer far away is given to scroll a page it should not
 
 // A page that scrolls both ways, a panel on it that scrolls down only: the press below the panel, then in it.
 @(private = "file") AUTOSCROLL_2D_PAGE :: "/site/autoscroll-2d.html"
-@(private = "file") ON_THE_PAGE :: e2e.Point{300, 500}
-@(private = "file") RIGHT_OF_THE_PAGE_ANCHOR :: e2e.Point{600, 500}
-@(private = "file") IN_THE_PANEL :: e2e.Point{300, 200}
-@(private = "file") BELOW_THE_PANEL_ANCHOR :: e2e.Point{300, 300}   // slow: the panel is far from its end when looked at
-@(private = "file") RIGHT_OF_THE_PANEL_ANCHOR :: e2e.Point{600, 200}
-@(private = "file") UNMOVED_WITHIN :: 1.0          // px: an axis the pointer did not ask for
+@(private = "file") ON_THE_PAGE :: e2e.Point {300, 500}
+@(private = "file") RIGHT_OF_THE_PAGE_ANCHOR :: e2e.Point {600, 500}
+@(private = "file") IN_THE_PANEL :: e2e.Point {300, 200}
+@(private = "file") BELOW_THE_PANEL_ANCHOR :: e2e.Point {300, 300} // slow: the panel is far from its end when looked at
+@(private = "file") RIGHT_OF_THE_PANEL_ANCHOR :: e2e.Point {600, 200}
+@(private = "file") UNMOVED_WITHIN :: 1.0 // px: an axis the pointer did not ask for
 
 @(private = "file")
 scroll_y :: proc(s: ^e2e.Session, loc := #caller_location) -> f64 { return e2e.eval_f64(s, "window.scrollY", loc) }
@@ -44,14 +44,14 @@ scroll_y :: proc(s: ^e2e.Session, loc := #caller_location) -> f64 { return e2e.e
 @(private = "file")
 frames_moved :: proc(s: ^e2e.Session, loc := #caller_location) -> f64 {
 	script := fmt.temp("new Promise((ok) => {{ window.scrollTo(0, 0); let n = 0, y0 = 0; const step = () => {{ if (n === 1) y0 = window.scrollY; if (n++ === {}) ok(window.scrollY - y0); else requestAnimationFrame(step); }}; requestAnimationFrame(step); }})", SPEED_FRAMES)
-	f, _ := strconv.parse_f64(e2e.eval(s, script, await = true, loc = loc))
+	f, _   := strconv.parse_f64(e2e.eval(s, script, await = true, loc = loc))
 	return f
 }
 
 @(test)
 autoscroll_end_to_end :: proc(t: ^testing.T) {
-	url := e2e.url(e2e.test_server(t), AUTOSCROLL_PAGE)
-	s := e2e.start(t, {size = AUTOSCROLL_SIZE, prefs = {AUTOSCROLL_PREF}, url = url})
+	url   := e2e.url(e2e.test_server(t), AUTOSCROLL_PAGE)
+	s     := e2e.start(t, {size = AUTOSCROLL_SIZE, prefs = {AUTOSCROLL_PREF}, url = url})
 	range := e2e.eval_f64(s, "document.documentElement.scrollHeight - window.innerHeight")
 	testing.expectf(t, range > LEAST_SCROLL_RANGE, "the page is tall enough to scroll: {}", range)
 	y0 := scroll_y(s)
@@ -82,7 +82,7 @@ autoscroll_end_to_end :: proc(t: ^testing.T) {
 	// a middle click on a link opens a new tab (autoscroll never starts over a link): a real press and release, the mouse's path
 	e2e.eval(s, "window.scrollTo(0, 0); 'ok'")
 	e2e.wait_js(s, "window.scrollY == 0")
-	link := e2e.Point{
+	link := e2e.Point {
 		e2e.eval_f64(s, `(() => { const r = document.getElementById("lnk").getBoundingClientRect(); return Math.round(r.left + r.width / 2) })()`),
 		e2e.eval_f64(s, `(() => { const r = document.getElementById("lnk").getBoundingClientRect(); return Math.round(r.top + r.height / 2) })()`),
 	}
@@ -97,7 +97,7 @@ autoscroll_end_to_end :: proc(t: ^testing.T) {
 @(test)
 autoscroll_both_axes :: proc(t: ^testing.T) {
 	url := e2e.url(e2e.test_server(t), AUTOSCROLL_2D_PAGE)
-	s := e2e.start(t, {size = AUTOSCROLL_SIZE, prefs = {AUTOSCROLL_PREF}, url = url})
+	s   := e2e.start(t, {size = AUTOSCROLL_SIZE, prefs = {AUTOSCROLL_PREF}, url = url})
 
 	// on the page: right scrolls it sideways, not down
 	e2e.press(s, ON_THE_PAGE, button = .Middle)

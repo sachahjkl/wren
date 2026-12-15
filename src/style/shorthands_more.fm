@@ -10,19 +10,21 @@
 // Expansion of the shorthands with list values or a richer grammar: font, background (every layer), white-space,
 // text-wrap, font-variant, transition, animation, overscroll-behavior, columns and the grid shorthands.
 
-@(private) COMMA_VALUE := css.Value{kind = .Token, tok = {kind = .Comma}}
-@(private) SLASH_VALUE := css.Value{kind = .Token, tok = {kind = .Delim, text = "/"}}
+@(private) COMMA_VALUE := css.Value {kind = .Token, tok = {kind = .Comma}}
+@(private) SLASH_VALUE := css.Value {kind = .Token, tok = {kind = .Delim, text = "/"}}
 
 @(private)
-ident_v :: proc(s: string) -> css.Value { return css.Value{kind = .Token, tok = {kind = .Ident, text = s}} }
+ident_v :: proc(s: string) -> css.Value { return css.Value { kind = .Token, tok = { kind = .Ident, text = s } } }
 
 @(private)
 idents :: proc(a: Allocator, names: ..string) -> []css.Value {
 	out := (memory.make_slice(css.Value, len(names) * 2 - 1, a) or_else nil)
+
 	for n, i in names {
 		if i > 0 { out[i * 2 - 1] = WS_VALUE }
 		out[i * 2] = ident_v(n)
 	}
+
 	return out
 }
 
@@ -30,20 +32,24 @@ idents :: proc(a: Allocator, names: ..string) -> []css.Value {
 @(private)
 comma_join :: proc(layers: [][]css.Value, a: Allocator) -> []css.Value {
 	out := collections.array_make(css.Value, 0, a)
+
 	for l, i in layers {
 		if i > 0 { collections.array_append(&out, COMMA_VALUE) }
 		collections.append_slice(&out, l)
 	}
+
 	return collections.array_to_slice(&out)
 }
 
 @(private)
 split_at_slash :: proc(items: []css.Value) -> [][]css.Value {
-	out := collections.array_make([]css.Value, 0, context.temp_allocator)
+	out   := collections.array_make([]css.Value, 0, context.temp_allocator)
 	start := 0
+
 	for it, i in items {
 		if is_delim(it, "/") { collections.array_append(&out, items[start:i]); start = i + 1 }
 	}
+
 	collections.array_append(&out, items[start:])
 	return collections.array_to_slice(&out)
 }
@@ -52,17 +58,19 @@ split_at_slash :: proc(items: []css.Value) -> [][]css.Value {
 // font
 
 @(private)
-FONT_SYSTEM := [6]string{"caption", "icon", "menu", "message-box", "small-caption", "status-bar"}
+FONT_SYSTEM := [6]string {"caption", "icon", "menu", "message-box", "small-caption", "status-bar"}
 
 @(private)
 expand_font :: proc(input: []css.Value, a: Allocator) -> ([]Longhand, bool) {
-	vs := css.trim_values(input)
+	vs  := css.trim_values(input)
 	res := collections.array_make(Longhand, 0, a)
 	if id := css.ident_of(vs); id != "" {
 		for s in FONT_SYSTEM {
 			if s != id { continue }
-			collections.append_slice(&res, []Longhand{Longhand{.Font_Style, INITIAL_KW[:]}, Longhand{.Font_Variant_Caps, INITIAL_KW[:]}, Longhand{.Font_Weight, INITIAL_KW[:]}, Longhand{.Font_Stretch, INITIAL_KW[:]}, Longhand{.Font_Size, idents(a, "medium")}, Longhand{.Line_Height, INITIAL_KW[:]}, Longhand{.Font_Family, idents(a, "system-ui")}})
-			for p in FONT_RESETS { collections.array_append(&res, Longhand{p, INITIAL_KW[:]}) }
+			collections.append_slice(&res, []Longhand {Longhand {.Font_Style, INITIAL_KW[:]}, Longhand {.Font_Variant_Caps, INITIAL_KW[:]}, Longhand {.Font_Weight, INITIAL_KW[:]}, Longhand {.Font_Stretch, INITIAL_KW[:]}, Longhand {.Font_Size, idents(a, "medium")}, Longhand {.Line_Height, INITIAL_KW[:]}, Longhand {.Font_Family, idents(a, "system-ui")}})
+
+			for p in FONT_RESETS { collections.array_append(&res, Longhand { p, INITIAL_KW[:] }) }
+
 			return collections.array_to_slice(&res), true
 		}
 	}
@@ -70,6 +78,7 @@ expand_font :: proc(input: []css.Value, a: Allocator) -> ([]Longhand, bool) {
 	skip_ws :: proc(vs: []css.Value, i: ^int) { for i^ < len(vs) && css.is_ws_value(vs[i^]) { i^ += 1 } }
 	style, variant, weight, stretch: []css.Value
 	skip_ws(vs, &i)
+
 	for i < len(vs) {
 		v := vs[i]
 		if v.kind == .Token && v.tok.kind == .Ident {
@@ -81,9 +90,9 @@ expand_font :: proc(input: []css.Value, a: Allocator) -> ([]Longhand, bool) {
 			case "italic": style = vs[i:i + 1]; i += 1; skip_ws(vs, &i); continue
 			case "oblique":
 				style = vs[i:i + 1]
-				i += 1
+				i    += 1
 				skip_ws(vs, &i)
-				if i < len(vs) && vs[i].kind == .Token && vs[i].tok.kind == .Dimension { i += 1; skip_ws(vs, &i) }   // oblique <angle>
+				if i < len(vs) && vs[i].kind == .Token && vs[i].tok.kind == .Dimension { i += 1; skip_ws(vs, &i) } // oblique <angle>
 				continue
 			case "bold", "bolder", "lighter": weight = vs[i:i + 1]; i += 1; skip_ws(vs, &i); continue
 			}
@@ -91,9 +100,10 @@ expand_font :: proc(input: []css.Value, a: Allocator) -> ([]Longhand, bool) {
 		if v.kind == .Token && v.tok.kind == .Number { weight = vs[i:i + 1]; i += 1; skip_ws(vs, &i); continue }
 		break
 	}
+
 	if i >= len(vs) { return nil, false }
 	size := vs[i:i + 1]
-	i += 1
+	i    += 1
 	skip_ws(vs, &i)
 	line: []css.Value
 	if i < len(vs) && is_delim(vs[i], "/") {
@@ -101,19 +111,21 @@ expand_font :: proc(input: []css.Value, a: Allocator) -> ([]Longhand, bool) {
 		skip_ws(vs, &i)
 		if i >= len(vs) { return nil, false }
 		line = vs[i:i + 1]
-		i += 1
+		i   += 1
 		skip_ws(vs, &i)
 	}
 	if i >= len(vs) { return nil, false }
 	family := vs[i:]
-	collections.array_append(&res, Longhand{.Font_Style, or_initial(style)})
-	collections.array_append(&res, Longhand{.Font_Variant_Caps, or_initial(variant)})
-	collections.array_append(&res, Longhand{.Font_Weight, or_initial(weight)})
-	collections.array_append(&res, Longhand{.Font_Stretch, or_initial(stretch)})
-	collections.array_append(&res, Longhand{.Font_Size, size})
-	collections.array_append(&res, Longhand{.Line_Height, or_initial(line)})
-	collections.array_append(&res, Longhand{.Font_Family, family})
-	for p in FONT_RESETS { collections.array_append(&res, Longhand{p, INITIAL_KW[:]}) }
+	collections.array_append(&res, Longhand {.Font_Style, or_initial(style)})
+	collections.array_append(&res, Longhand {.Font_Variant_Caps, or_initial(variant)})
+	collections.array_append(&res, Longhand {.Font_Weight, or_initial(weight)})
+	collections.array_append(&res, Longhand {.Font_Stretch, or_initial(stretch)})
+	collections.array_append(&res, Longhand {.Font_Size, size})
+	collections.array_append(&res, Longhand {.Line_Height, or_initial(line)})
+	collections.array_append(&res, Longhand {.Font_Family, family})
+
+	for p in FONT_RESETS { collections.array_append(&res, Longhand { p, INITIAL_KW[:] }) }
+
 	return collections.array_to_slice(&res), true
 }
 
@@ -126,13 +138,14 @@ expand_background :: proc(input: []css.Value, a: Allocator) -> ([]Longhand, bool
 	if len(layers) == 0 { return nil, false }
 	Layer :: struct { color, image: []css.Value, repeat, pos, size, boxes: collections.Array(css.Value), attach: []css.Value }
 	parse_layer :: proc(vs: []css.Value, a: Allocator) -> (l: Layer, ok: bool) {
-		items := split_items(vs, a)
+		items   := split_items(vs, a)
 		l.repeat = collections.array_make(css.Value, 0, a)
-		l.pos = collections.array_make(css.Value, 0, a)
-		l.size = collections.array_make(css.Value, 0, a)
-		l.boxes = collections.array_make(css.Value, 0, a)
+		l.pos    = collections.array_make(css.Value, 0, a)
+		l.size   = collections.array_make(css.Value, 0, a)
+		l.boxes  = collections.array_make(css.Value, 0, a)
 		in_size := false
 		if len(items) == 0 { return }
+
 		for it, i in items {
 			if is_delim(it, "/") {
 				if in_size || l.pos.count == 0 { return }
@@ -143,13 +156,13 @@ expand_background :: proc(input: []css.Value, a: Allocator) -> ([]Longhand, bool
 			case .Function:
 				switch base.ascii_lower(it.tok.text) {
 				case "url", "image", "image-set", "-webkit-image-set", "cross-fade", "element",
-				     "linear-gradient", "radial-gradient", "conic-gradient", "repeating-linear-gradient", "repeating-radial-gradient", "repeating-conic-gradient",
-				     "-webkit-linear-gradient", "-webkit-radial-gradient", "-webkit-repeating-linear-gradient", "-webkit-repeating-radial-gradient",
-				     "-moz-linear-gradient", "-moz-radial-gradient", "-o-linear-gradient", "-webkit-gradient":
+					"linear-gradient", "radial-gradient", "conic-gradient", "repeating-linear-gradient", "repeating-radial-gradient", "repeating-conic-gradient",
+					"-webkit-linear-gradient", "-webkit-radial-gradient", "-webkit-repeating-linear-gradient", "-webkit-repeating-radial-gradient",
+					"-moz-linear-gradient", "-moz-radial-gradient", "-o-linear-gradient", "-webkit-gradient":
 					if l.image != nil { return }
 					l.image = items[i:i + 1]
 				case "calc", "min", "max", "clamp":
-					collections.array_append(in_size ? &l.size : &l.pos, it)
+					collections.array_append(in_size ? & l.size: &l.pos, it)
 				case:
 					if l.color != nil { return }
 					l.color = items[i:i + 1]
@@ -162,7 +175,7 @@ expand_background :: proc(input: []css.Value, a: Allocator) -> ([]Longhand, bool
 				case .Hash:
 					if l.color != nil { return }
 					l.color = items[i:i + 1]
-				case .Dimension, .Percentage, .Number: collections.array_append(in_size ? &l.size : &l.pos, it)
+				case .Dimension, .Percentage, .Number: collections.array_append(in_size ? & l.size: &l.pos, it)
 				case .Ident:
 					switch base.ascii_lower(it.tok.text) {
 					case "none":
@@ -188,44 +201,47 @@ expand_background :: proc(input: []css.Value, a: Allocator) -> ([]Longhand, bool
 			case: return
 			}
 		}
+
 		if l.boxes.count > 2 || l.repeat.count > 2 { return }
 		return l, true
 	}
-	n := len(layers)
-	images := (memory.make_slice([]css.Value, int(n), a) or_else nil)
-	repeats := (memory.make_slice([]css.Value, int(n), a) or_else nil)
+	n         := len(layers)
+	images    := (memory.make_slice([]css.Value, int(n), a) or_else nil)
+	repeats   := (memory.make_slice([]css.Value, int(n), a) or_else nil)
 	positions := (memory.make_slice([]css.Value, int(n), a) or_else nil)
-	sizes := (memory.make_slice([]css.Value, int(n), a) or_else nil)
-	origins := (memory.make_slice([]css.Value, int(n), a) or_else nil)
-	clips := (memory.make_slice([]css.Value, int(n), a) or_else nil)
+	sizes     := (memory.make_slice([]css.Value, int(n), a) or_else nil)
+	origins   := (memory.make_slice([]css.Value, int(n), a) or_else nil)
+	clips     := (memory.make_slice([]css.Value, int(n), a) or_else nil)
 	attachments := (memory.make_slice([]css.Value, int(n), a) or_else nil)
 	color: []css.Value
+
 	for layer, k in layers {
 		l, ok := parse_layer(layer, a)
 		if !ok { return nil, false }
-		if l.color != nil && k != n - 1 { return nil, false }   // only the bottom layer has a color
+		if l.color != nil && k != n - 1 { return nil, false } // only the bottom layer has a color
 		if k == n - 1 { color = l.color }
-		images[k] = l.image != nil ? l.image : idents(a, "none")
-		repeats[k] = l.repeat.count > 0 ? join_items(collections.array_to_slice(&l.repeat), a) : idents(a, "repeat")
-		positions[k] = l.pos.count > 0 ? join_items(collections.array_to_slice(&l.pos), a) : join_items(([]css.Value{{kind = .Token, tok = {kind = .Percentage}}, {kind = .Token, tok = {kind = .Percentage}}}), a)
-		sizes[k] = l.size.count > 0 ? join_items(collections.array_to_slice(&l.size), a) : idents(a, "auto")
+		images[k]    = l.image != nil ?l.image: idents(a, "none")
+		repeats[k]   = l.repeat.count > 0 ?join_items(collections.array_to_slice(&l.repeat), a): idents(a, "repeat")
+		positions[k] = l.pos.count > 0 ?join_items(collections.array_to_slice(&l.pos), a): join_items(([]css.Value {{kind = .Token, tok = {kind = .Percentage}}, {kind = .Token, tok = {kind = .Percentage}}}), a)
+		sizes[k]     = l.size.count > 0 ?join_items(collections.array_to_slice(&l.size), a): idents(a, "auto")
 		switch l.boxes.count {
 		case 0: origins[k], clips[k] = idents(a, "padding-box"), idents(a, "border-box")
 		case 1: origins[k], clips[k] = collections.array_to_slice(&l.boxes)[0:1], collections.array_to_slice(&l.boxes)[0:1]
 		case: origins[k], clips[k] = collections.array_to_slice(&l.boxes)[0:1], collections.array_to_slice(&l.boxes)[1:2]
 		}
-		if is_ident(origins[k][0], "text") { origins[k] = idents(a, "border-box") }   // `text` is a clip only
-		attachments[k] = l.attach != nil ? l.attach : idents(a, "scroll")
+		if is_ident(origins[k][0], "text") { origins[k] = idents(a, "border-box") } // `text` is a clip only
+		attachments[k] = l.attach != nil ?l.attach: idents(a, "scroll")
 	}
+
 	res := collections.array_make(Longhand, 0, a)
-	collections.array_append(&res, Longhand{.Background_Color, or_initial(color)})
-	collections.array_append(&res, Longhand{.Background_Image, comma_join(images, a)})
-	collections.array_append(&res, Longhand{.Background_Repeat, comma_join(repeats, a)})
-	collections.array_append(&res, Longhand{.Background_Position, comma_join(positions, a)})
-	collections.array_append(&res, Longhand{.Background_Size, comma_join(sizes, a)})
-	collections.array_append(&res, Longhand{.Background_Origin, comma_join(origins, a)})
-	collections.array_append(&res, Longhand{.Background_Clip, comma_join(clips, a)})
-	collections.array_append(&res, Longhand{.Background_Attachment, comma_join(attachments, a)})
+	collections.array_append(&res, Longhand {.Background_Color, or_initial(color)})
+	collections.array_append(&res, Longhand {.Background_Image, comma_join(images, a)})
+	collections.array_append(&res, Longhand {.Background_Repeat, comma_join(repeats, a)})
+	collections.array_append(&res, Longhand {.Background_Position, comma_join(positions, a)})
+	collections.array_append(&res, Longhand {.Background_Size, comma_join(sizes, a)})
+	collections.array_append(&res, Longhand {.Background_Origin, comma_join(origins, a)})
+	collections.array_append(&res, Longhand {.Background_Clip, comma_join(clips, a)})
+	collections.array_append(&res, Longhand {.Background_Attachment, comma_join(attachments, a)})
 	return collections.array_to_slice(&res), true
 }
 
@@ -233,11 +249,11 @@ expand_background :: proc(input: []css.Value, a: Allocator) -> ([]Longhand, bool
 // The others
 
 @(private)
-WRAP_STYLES := [4]string{"auto", "balance", "stable", "pretty"}
+WRAP_STYLES := [4]string {"auto", "balance", "stable", "pretty"}
 @(private)
-COLLAPSES := [6]string{"collapse", "preserve", "preserve-breaks", "preserve-spaces", "break-spaces", "discard"}
+COLLAPSES := [6]string {"collapse", "preserve", "preserve-breaks", "preserve-spaces", "break-spaces", "discard"}
 @(private)
-FONT_VARIANT_OTHER := [31]string{
+FONT_VARIANT_OTHER := [31]string {
 	"none", "common-ligatures", "no-common-ligatures", "discretionary-ligatures", "no-discretionary-ligatures",
 	"historical-ligatures", "no-historical-ligatures", "contextual", "no-contextual", "lining-nums", "oldstyle-nums",
 	"proportional-nums", "tabular-nums", "diagonal-fractions", "stacked-fractions", "ordinal", "slashed-zero",
@@ -245,18 +261,19 @@ FONT_VARIANT_OTHER := [31]string{
 	"super", "text", "emoji", "unicode",
 }
 @(private)
-FONT_VARIANT_CAPS := [6]string{"small-caps", "all-small-caps", "petite-caps", "all-petite-caps", "unicase", "titling-caps"}
+FONT_VARIANT_CAPS := [6]string {"small-caps", "all-small-caps", "petite-caps", "all-petite-caps", "unicase", "titling-caps"}
 
 @(private)
 in_list :: proc(s: string, list: []string) -> bool {
 	for x in list { if x == s { return true } }
+
 	return false
 }
 
 expand_shorthand_more :: proc(s: Short, vs: []css.Value, a: Allocator) -> ([]Longhand, bool) {
-	res := collections.array_make(Longhand, 0, a)
+	res   := collections.array_make(Longhand, 0, a)
 	items := split_items(css.trim_values(vs), a)
-	emit :: proc(res: ^collections.Array(Longhand), p: Prop, v: []css.Value) { collections.array_append(res, Longhand{p, v}) }
+	emit :: proc(res: ^collections.Array(Longhand), p: Prop, v: []css.Value) { collections.array_append(res, Longhand { p, v }) }
 	#partial switch s {
 	case .White_Space:
 		// CSS Text 4: white-space = white-space-collapse || text-wrap-mode, plus the legacy keywords
@@ -272,6 +289,7 @@ expand_shorthand_more :: proc(s: Short, vs: []css.Value, a: Allocator) -> ([]Lon
 		}
 		if len(items) < 1 || len(items) > 2 { return nil, false }
 		col, wrap: []css.Value
+
 		for it, i in items {
 			id := ident_lower(it)
 			switch {
@@ -280,11 +298,13 @@ expand_shorthand_more :: proc(s: Short, vs: []css.Value, a: Allocator) -> ([]Lon
 			case: return nil, false
 			}
 		}
+
 		emit(&res, .White_Space_Collapse, or_initial(col))
 		emit(&res, .Text_Wrap_Mode, or_initial(wrap))
 	case .Text_Wrap:
 		if len(items) < 1 || len(items) > 2 { return nil, false }
 		mode, style: []css.Value
+
 		for it, i in items {
 			id := ident_lower(it)
 			switch {
@@ -293,6 +313,7 @@ expand_shorthand_more :: proc(s: Short, vs: []css.Value, a: Allocator) -> ([]Lon
 			case: return nil, false
 			}
 		}
+
 		emit(&res, .Text_Wrap_Mode, or_initial(mode))
 		emit(&res, .Text_Wrap_Style, or_initial(style))
 	case .Font_Variant:
@@ -304,6 +325,7 @@ expand_shorthand_more :: proc(s: Short, vs: []css.Value, a: Allocator) -> ([]Lon
 	case .Columns:
 		if len(items) < 1 || len(items) > 2 { return nil, false }
 		width, count: []css.Value
+
 		for it, i in items {
 			switch {
 			case is_ident(it, "auto"): continue
@@ -311,11 +333,13 @@ expand_shorthand_more :: proc(s: Short, vs: []css.Value, a: Allocator) -> ([]Lon
 			case: if width != nil { return nil, false }; width = items[i:i + 1]
 			}
 		}
+
 		emit(&res, .Column_Width, or_initial(width))
 		emit(&res, .Column_Count, or_initial(count))
 	case .Column_Rule:
 		if len(items) < 1 || len(items) > 3 { return nil, false }
 		width, rule_style, color: []css.Value
+
 		for it, i in items {
 			one := items[i:i + 1]
 			switch {
@@ -325,6 +349,7 @@ expand_shorthand_more :: proc(s: Short, vs: []css.Value, a: Allocator) -> ([]Lon
 			case: return nil, false
 			}
 		}
+
 		emit(&res, .Column_Rule_Width, or_initial(width))
 		emit(&res, .Column_Rule_Style, or_initial(rule_style))
 		emit(&res, .Column_Rule_Color, or_initial(color))
@@ -337,7 +362,7 @@ expand_shorthand_more :: proc(s: Short, vs: []css.Value, a: Allocator) -> ([]Lon
 		parts := split_at_slash(items)
 		if len(parts) > 2 || len(parts[0]) == 0 { return nil, false }
 		start := parts[0]
-		end := len(parts) == 2 ? parts[1] : grid_line_default_end(start, a)
+		end   := len(parts) == 2 ?parts[1]: grid_line_default_end(start, a)
 		if len(end) == 0 { return nil, false }
 		props := short_longhands(s)
 		emit(&res, props[0], join_items(start, a))
@@ -345,9 +370,13 @@ expand_shorthand_more :: proc(s: Short, vs: []css.Value, a: Allocator) -> ([]Lon
 	case .Grid_Area:
 		parts := split_at_slash(items)
 		if len(parts) > 4 { return nil, false }
+
 		for p in parts { if len(p) == 0 { return nil, false } }
+
 		vals: [4][]css.Value
+
 		for p, i in parts { vals[i] = p }
+
 		// row-start / column-start / row-end / column-end; missing ones copy a lone name or become auto
 		if len(parts) < 2 { vals[1] = grid_line_default_end(vals[0], a) }
 		if len(parts) < 3 { vals[2] = grid_line_default_end(vals[0], a) }
@@ -376,22 +405,25 @@ grid_line_default_end :: proc(start: []css.Value, a: Allocator) -> []css.Value {
 expand_grid_template :: proc(items: []css.Value, a: Allocator) -> ([]Longhand, bool) {
 	res := collections.array_make(Longhand, 0, a)
 	if len(items) == 1 && is_ident(items[0], "none") {
-		collections.append_slice(&res, []Longhand{Longhand{.Grid_Template_Rows, idents(a, "none")}, Longhand{.Grid_Template_Columns, idents(a, "none")}, Longhand{.Grid_Template_Areas, idents(a, "none")}})
+		collections.append_slice(&res, []Longhand {Longhand {.Grid_Template_Rows, idents(a, "none")}, Longhand {.Grid_Template_Columns, idents(a, "none")}, Longhand {.Grid_Template_Areas, idents(a, "none")}})
 		return collections.array_to_slice(&res), true
 	}
 	parts := split_at_slash(items)
 	if len(parts) > 2 { return nil, false }
 	has_strings := false
+
 	for it in parts[0] { if tok_is(it, .String) { has_strings = true; break } }
+
 	if !has_strings {
 		if len(parts) != 2 || len(parts[0]) == 0 || len(parts[1]) == 0 { return nil, false }
-		collections.append_slice(&res, []Longhand{Longhand{.Grid_Template_Rows, join_items(parts[0], a)}, Longhand{.Grid_Template_Columns, join_items(parts[1], a)}, Longhand{.Grid_Template_Areas, idents(a, "none")}})
+		collections.append_slice(&res, []Longhand {Longhand {.Grid_Template_Rows, join_items(parts[0], a)}, Longhand {.Grid_Template_Columns, join_items(parts[1], a)}, Longhand {.Grid_Template_Areas, idents(a, "none")}})
 		return collections.array_to_slice(&res), true
 	}
-	rows := collections.array_make(css.Value, 0, a)
-	areas := collections.array_make(css.Value, 0, a)
+	rows      := collections.array_make(css.Value, 0, a)
+	areas     := collections.array_make(css.Value, 0, a)
 	row_items := parts[0]
-	i := 0
+	i         := 0
+
 	for i < len(row_items) {
 		if is_line_names(row_items[i]) { collections.array_append(&rows, row_items[i]); i += 1; continue }
 		if !tok_is(row_items[i], .String) { return nil, false }
@@ -405,14 +437,15 @@ expand_grid_template :: proc(items: []css.Value, a: Allocator) -> ([]Longhand, b
 			collections.array_append(&rows, ident_v("auto"))
 		}
 	}
-	cols := len(parts) == 2 ? join_items(parts[1], a) : idents(a, "none")
+
+	cols := len(parts) == 2 ?join_items(parts[1], a): idents(a, "none")
 	if len(parts) == 2 {
 		for it in parts[1] { if it.kind == .Function && base.ascii_equal_fold(it.tok.text, "repeat") {
-			args := css.split_commas(it.children, context.temp_allocator)
-			if len(args) > 0 { switch css.ident_of(args[0]) { case "auto-fill", "auto-fit": return nil, false } }
-		} }
+				args := css.split_commas(it.children, context.temp_allocator)
+				if len(args) > 0 { switch css.ident_of(args[0]) { case "auto-fill", "auto-fit": return nil, false } }
+			}}
 	}
-	collections.append_slice(&res, []Longhand{Longhand{.Grid_Template_Rows, join_items(collections.array_to_slice(&rows), a)}, Longhand{.Grid_Template_Columns, cols}, Longhand{.Grid_Template_Areas, join_items(collections.array_to_slice(&areas), a)}})
+	collections.append_slice(&res, []Longhand {Longhand {.Grid_Template_Rows, join_items(collections.array_to_slice(&rows), a)}, Longhand {.Grid_Template_Columns, cols}, Longhand {.Grid_Template_Areas, join_items(collections.array_to_slice(&areas), a)}})
 	return collections.array_to_slice(&res), true
 }
 
@@ -422,10 +455,12 @@ expand_grid :: proc(items: []css.Value, a: Allocator) -> ([]Longhand, bool) {
 	parts := split_at_slash(items)
 	auto_flow_in :: proc(vs: []css.Value) -> (found, dense: bool, rest: []css.Value) {
 		k := 0
+
 		for k < len(vs) && (is_ident(vs[k], "auto-flow") || is_ident(vs[k], "dense")) {
 			if is_ident(vs[k], "auto-flow") { found = true } else { dense = true }
 			k += 1
 		}
+
 		if !found { return false, false, vs }
 		return true, dense, vs[k:]
 	}
@@ -433,23 +468,23 @@ expand_grid :: proc(items: []css.Value, a: Allocator) -> ([]Longhand, bool) {
 	if len(parts) == 2 {
 		if found, dense, rest := auto_flow_in(parts[1]); found {
 			if len(parts[0]) == 0 { return nil, false }
-			collections.append_slice(&res, []Longhand{Longhand{.Grid_Template_Rows, join_items(parts[0], a)}, Longhand{.Grid_Template_Columns, idents(a, "none")}, Longhand{.Grid_Template_Areas, idents(a, "none")}})
-			collections.append_slice(&res, []Longhand{Longhand{.Grid_Auto_Rows, idents(a, "auto")}, Longhand{.Grid_Auto_Columns, len(rest) > 0 ? join_items(rest, a) : idents(a, "auto")}})
-			collections.array_append(&res, Longhand{.Grid_Auto_Flow, dense ? idents(a, "column", "dense") : idents(a, "column")})
+			collections.append_slice(&res, []Longhand {Longhand {.Grid_Template_Rows, join_items(parts[0], a)}, Longhand {.Grid_Template_Columns, idents(a, "none")}, Longhand {.Grid_Template_Areas, idents(a, "none")}})
+			collections.append_slice(&res, []Longhand {Longhand {.Grid_Auto_Rows, idents(a, "auto")}, Longhand {.Grid_Auto_Columns, len(rest) > 0 ?join_items(rest, a): idents(a, "auto")}})
+			collections.array_append(&res, Longhand {.Grid_Auto_Flow, dense ?idents(a, "column", "dense"): idents(a, "column")})
 			return collections.array_to_slice(&res), true
 		}
 		if found, dense, rest := auto_flow_in(parts[0]); found {
 			if len(parts[1]) == 0 { return nil, false }
-			collections.append_slice(&res, []Longhand{Longhand{.Grid_Template_Rows, idents(a, "none")}, Longhand{.Grid_Template_Columns, join_items(parts[1], a)}, Longhand{.Grid_Template_Areas, idents(a, "none")}})
-			collections.append_slice(&res, []Longhand{Longhand{.Grid_Auto_Rows, len(rest) > 0 ? join_items(rest, a) : idents(a, "auto")}, Longhand{.Grid_Auto_Columns, idents(a, "auto")}})
-			collections.array_append(&res, Longhand{.Grid_Auto_Flow, dense ? idents(a, "row", "dense") : idents(a, "row")})
+			collections.append_slice(&res, []Longhand {Longhand {.Grid_Template_Rows, idents(a, "none")}, Longhand {.Grid_Template_Columns, join_items(parts[1], a)}, Longhand {.Grid_Template_Areas, idents(a, "none")}})
+			collections.append_slice(&res, []Longhand {Longhand {.Grid_Auto_Rows, len(rest) > 0 ?join_items(rest, a): idents(a, "auto")}, Longhand {.Grid_Auto_Columns, idents(a, "auto")}})
+			collections.array_append(&res, Longhand {.Grid_Auto_Flow, dense ?idents(a, "row", "dense"): idents(a, "row")})
 			return collections.array_to_slice(&res), true
 		}
 	}
 	tpl, ok := expand_grid_template(items, a)
 	if !ok { return nil, false }
 	collections.append_slice(&res, tpl)
-	collections.append_slice(&res, []Longhand{Longhand{.Grid_Auto_Rows, idents(a, "auto")}, Longhand{.Grid_Auto_Columns, idents(a, "auto")}, Longhand{.Grid_Auto_Flow, idents(a, "row")}})
+	collections.append_slice(&res, []Longhand {Longhand {.Grid_Auto_Rows, idents(a, "auto")}, Longhand {.Grid_Auto_Columns, idents(a, "auto")}, Longhand {.Grid_Auto_Flow, idents(a, "row")}})
 	return collections.array_to_slice(&res), true
 }
 
@@ -477,17 +512,19 @@ is_easing_value :: proc(v: css.Value) -> bool {
 @(private)
 expand_transition :: proc(vs: []css.Value, a: Allocator) -> ([]Longhand, bool) {
 	layers := css.split_commas(css.trim_values(vs), a)
-	n := len(layers)
+	n      := len(layers)
 	if n == 0 { return nil, false }
-	props := (memory.make_slice([]css.Value, int(n), a) or_else nil)
-	durs := (memory.make_slice([]css.Value, int(n), a) or_else nil)
-	eases := (memory.make_slice([]css.Value, int(n), a) or_else nil)
+	props  := (memory.make_slice([]css.Value, int(n), a) or_else nil)
+	durs   := (memory.make_slice([]css.Value, int(n), a) or_else nil)
+	eases  := (memory.make_slice([]css.Value, int(n), a) or_else nil)
 	delays := (memory.make_slice([]css.Value, int(n), a) or_else nil)
-	behs := (memory.make_slice([]css.Value, int(n), a) or_else nil)
+	behs   := (memory.make_slice([]css.Value, int(n), a) or_else nil)
+
 	for layer, k in layers {
 		items := split_items(layer, a)
 		if len(items) == 0 { return nil, false }
 		prop, dur, ease, delay, beh: []css.Value
+
 		for it, i in items {
 			switch {
 			case is_time_value(it):
@@ -505,21 +542,23 @@ expand_transition :: proc(vs: []css.Value, a: Allocator) -> ([]Longhand, bool) {
 			case: return nil, false
 			}
 		}
-		props[k] = prop != nil ? prop : idents(a, "all")
-		durs[k] = dur != nil ? dur : time_zero(a)
-		eases[k] = ease != nil ? ease : idents(a, "ease")
-		delays[k] = delay != nil ? delay : time_zero(a)
-		behs[k] = beh != nil ? beh : idents(a, "normal")
+
+		props[k]  = prop != nil ?prop: idents(a, "all")
+		durs[k]   = dur != nil ?dur: time_zero(a)
+		eases[k]  = ease != nil ?ease: idents(a, "ease")
+		delays[k] = delay != nil ?delay: time_zero(a)
+		behs[k]   = beh != nil ?beh: idents(a, "normal")
 	}
+
 	res := collections.array_make(Longhand, 0, a)
-	collections.append_slice(&res, []Longhand{Longhand{.Transition_Property, comma_join(props, a)}, Longhand{.Transition_Duration, comma_join(durs, a)}, Longhand{.Transition_Timing_Function, comma_join(eases, a)}, Longhand{.Transition_Delay, comma_join(delays, a)}, Longhand{.Transition_Behavior, comma_join(behs, a)}})
+	collections.append_slice(&res, []Longhand {Longhand {.Transition_Property, comma_join(props, a)}, Longhand {.Transition_Duration, comma_join(durs, a)}, Longhand {.Transition_Timing_Function, comma_join(eases, a)}, Longhand {.Transition_Delay, comma_join(delays, a)}, Longhand {.Transition_Behavior, comma_join(behs, a)}})
 	return collections.array_to_slice(&res), true
 }
 
 @(private)
 time_zero :: proc(a: Allocator) -> []css.Value {
-	v := (memory.make_slice(css.Value, 1, a) or_else nil)
-	v[0] = css.Value{kind = .Token, tok = css.Token{kind = .Dimension, num = 0, is_int = true, text = "s"}}
+	v   := (memory.make_slice(css.Value, 1, a) or_else nil)
+	v[0] = css.Value {kind = .Token, tok = css.Token {kind = .Dimension, num = 0, is_int = true, text = "s"}}
 	return v
 }
 
@@ -528,17 +567,21 @@ time_zero :: proc(a: Allocator) -> []css.Value {
 @(private)
 expand_animation :: proc(vs: []css.Value, a: Allocator) -> ([]Longhand, bool) {
 	layers := css.split_commas(css.trim_values(vs), a)
-	n := len(layers)
+	n      := len(layers)
 	if n == 0 { return nil, false }
 	cols: [9][][]css.Value
+
 	for &c in cols { c = (memory.make_slice([]css.Value, int(n), a) or_else nil) }
-	DEFAULTS := [9]string{"none", "", "ease", "", "1", "normal", "none", "running", "replace"}
+
+	DEFAULTS := [9]string {"none", "", "ease", "", "1", "normal", "none", "running", "replace"}
+
 	for layer, k in layers {
 		items := split_items(layer, a)
 		if len(items) == 0 { return nil, false }
-		got: [9][]css.Value   // name, duration, easing, delay, count, direction, fill, play, composition
+		got: [9][]css.Value // name, duration, easing, delay, count, direction, fill, play, composition
+
 		for it, i in items {
-			v := items[i:i + 1]
+			v  := items[i:i + 1]
 			id := ident_lower(it)
 			switch {
 			case id == "auto" && got[1] == nil: got[1] = v; continue
@@ -556,7 +599,8 @@ expand_animation :: proc(vs: []css.Value, a: Allocator) -> ([]Longhand, bool) {
 			if id == "none" && got[6] == nil { got[6] = v; continue }
 			return nil, false
 		}
-		for c in 0 ..< 9 {
+
+		for c in 0..<9 {
 			switch {
 			case got[c] != nil: cols[c][k] = got[c]
 			case c == 1: cols[c][k] = idents(a, "auto")
@@ -566,10 +610,13 @@ expand_animation :: proc(vs: []css.Value, a: Allocator) -> ([]Longhand, bool) {
 			}
 		}
 	}
-	props := [9]Prop{.Animation_Name, .Animation_Duration, .Animation_Timing_Function, .Animation_Delay, .Animation_Iteration_Count, .Animation_Direction, .Animation_Fill_Mode, .Animation_Play_State, .Animation_Composition}
-	res := collections.array_make(Longhand, 0, a)
-	for c in 0 ..< 9 { collections.array_append(&res, Longhand{props[c], comma_join(cols[c], a)}) }
+
+	props := [9]Prop {.Animation_Name, .Animation_Duration, .Animation_Timing_Function, .Animation_Delay, .Animation_Iteration_Count, .Animation_Direction, .Animation_Fill_Mode, .Animation_Play_State, .Animation_Composition}
+	res   := collections.array_make(Longhand, 0, a)
+
+	for c in 0..<9 { collections.array_append(&res, Longhand { props[c], comma_join(cols[c], a) }) }
+
 	// (reset by the shorthand, which cannot set them: CSS Animations 2)
-	collections.append_slice(&res, []Longhand{Longhand{.Animation_Timeline, idents(a, "auto")}, Longhand{.Animation_Range_Start, idents(a, "normal")}, Longhand{.Animation_Range_End, idents(a, "normal")}})
+	collections.append_slice(&res, []Longhand {Longhand {.Animation_Timeline, idents(a, "auto")}, Longhand {.Animation_Range_Start, idents(a, "normal")}, Longhand {.Animation_Range_End, idents(a, "normal")}})
 	return collections.array_to_slice(&res), true
 }

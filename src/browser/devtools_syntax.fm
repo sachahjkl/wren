@@ -15,20 +15,20 @@ Syn_Class :: enum u8 { Plain, Keyword, String, Number, Comment, Punct, Tag, Attr
 syn_color :: proc(c: Syn_Class) -> draw.Color {
 	dark := the_app.dtc.dark
 	switch c {
-	case .Plain:   return the_app.dtc.text
-	case .Keyword: return dark ? draw.Color{0.78, 0.55, 0.88, 1} : draw.Color{0.55, 0.20, 0.65, 1}
-	case .String:  return dark ? draw.Color{0.60, 0.80, 0.48, 1} : draw.Color{0.10, 0.50, 0.15, 1}
-	case .Number:  return dark ? draw.Color{0.82, 0.68, 0.45, 1} : draw.Color{0.70, 0.35, 0.00, 1}
-	case .Comment: return dark ? draw.Color{0.45, 0.52, 0.45, 1} : draw.Color{0.40, 0.50, 0.40, 1}
-	case .Punct:   return dark ? draw.Color{0.62, 0.64, 0.68, 1} : draw.Color{0.40, 0.42, 0.46, 1}
-	case .Tag:     return dark ? draw.Color{0.92, 0.45, 0.50, 1} : draw.Color{0.70, 0.12, 0.25, 1}
-	case .Attr:    return dark ? draw.Color{0.88, 0.68, 0.40, 1} : draw.Color{0.62, 0.35, 0.05, 1}
-	case .Func:    return dark ? draw.Color{0.45, 0.70, 0.95, 1} : draw.Color{0.10, 0.35, 0.75, 1}
-	case .Prop:    return dark ? draw.Color{0.55, 0.78, 0.92, 1} : draw.Color{0.05, 0.40, 0.65, 1}
-	case .Value:   return dark ? draw.Color{0.85, 0.70, 0.50, 1} : draw.Color{0.55, 0.30, 0.10, 1}
-	case .Name:    return dark ? draw.Color{0.72, 0.62, 0.90, 1} : draw.Color{0.40, 0.25, 0.70, 1}
-	case .Atom:    return dark ? draw.Color{0.95, 0.60, 0.40, 1} : draw.Color{0.75, 0.30, 0.05, 1}
-	case .Error:   return the_app.dtc.bad
+	case .Plain: return the_app.dtc.text
+	case .Keyword: return dark ?draw.Color {0.78, 0.55, 0.88, 1}: draw.Color {0.55, 0.20, 0.65, 1}
+	case .String: return dark ?draw.Color {0.60, 0.80, 0.48, 1}: draw.Color {0.10, 0.50, 0.15, 1}
+	case .Number: return dark ?draw.Color {0.82, 0.68, 0.45, 1}: draw.Color {0.70, 0.35, 0.00, 1}
+	case .Comment: return dark ?draw.Color {0.45, 0.52, 0.45, 1}: draw.Color {0.40, 0.50, 0.40, 1}
+	case .Punct: return dark ?draw.Color {0.62, 0.64, 0.68, 1}: draw.Color {0.40, 0.42, 0.46, 1}
+	case .Tag: return dark ?draw.Color {0.92, 0.45, 0.50, 1}: draw.Color {0.70, 0.12, 0.25, 1}
+	case .Attr: return dark ?draw.Color {0.88, 0.68, 0.40, 1}: draw.Color {0.62, 0.35, 0.05, 1}
+	case .Func: return dark ?draw.Color {0.45, 0.70, 0.95, 1}: draw.Color {0.10, 0.35, 0.75, 1}
+	case .Prop: return dark ?draw.Color {0.55, 0.78, 0.92, 1}: draw.Color {0.05, 0.40, 0.65, 1}
+	case .Value: return dark ?draw.Color {0.85, 0.70, 0.50, 1}: draw.Color {0.55, 0.30, 0.10, 1}
+	case .Name: return dark ?draw.Color {0.72, 0.62, 0.90, 1}: draw.Color {0.40, 0.25, 0.70, 1}
+	case .Atom: return dark ?draw.Color {0.95, 0.60, 0.40, 1}: draw.Color {0.75, 0.30, 0.05, 1}
+	case .Error: return the_app.dtc.bad
 	}
 	return the_app.dtc.text
 }
@@ -36,9 +36,9 @@ syn_color :: proc(c: Syn_Class) -> draw.Color {
 @(private = "file")
 syn_class_of :: proc(c: syntax.Class, lang: Syn_Lang) -> Syn_Class {
 	switch c {
-	case .Plain:   return .Plain
+	case .Plain: return .Plain
 	case .Comment: return .Comment
-	case .Str:     return .String
+	case .Str: return .String
 	case .Keyword:
 		if lang == .HTML { return .Tag }
 		if lang == .JSON { return .Atom }
@@ -58,33 +58,35 @@ syn_class_of :: proc(c: syntax.Class, lang: Syn_Lang) -> Syn_Class {
 syn_runs :: proc(line: string, lang: Syn_Lang, in_comment: bool = false) -> []Dt_Run {
 	out := collections.array_make(Dt_Run, 16, context.temp_allocator)
 	if lang == .Plain || line == "" {
-		if line != "" { collections.append(&out, Dt_Run{line, the_app.dtc.text}) }
+		if line != "" { collections.append(&out, Dt_Run { line, the_app.dtc.text }) }
 		return collections.to_slice(&out)
 	}
 	name: string
 	#partial switch lang {
 	case .JSON: name = "json"
-	case .JS:   name = "js"
-	case .CSS:  name = "css"
+	case .JS: name = "js"
+	case .CSS: name = "css"
 	case .HTML: name = "html"
 	}
 	l, ok := syntax.language(name)
 	if !ok {
-		collections.append(&out, Dt_Run{line, the_app.dtc.text})
+		collections.append(&out, Dt_Run {line, the_app.dtc.text})
 		return collections.to_slice(&out)
 	}
 	sp := collections.array_make(syntax.Span, 16, context.temp_allocator)
 	syntax.spans(line, l, &sp)
 	pos := 0
+
 	for s in collections.to_slice(&sp) {
-		if s.start > pos { collections.append(&out, Dt_Run{line[pos:s.start], the_app.dtc.text}) }
+		if s.start > pos { collections.append(&out, Dt_Run { line[pos:s.start], the_app.dtc.text }) }
 		a := max(s.start, pos)
 		if s.end > a {
-			collections.append(&out, Dt_Run{line[a:s.end], syn_color(syn_class_of(s.class, lang))})
+			collections.append(&out, Dt_Run {line[a:s.end], syn_color(syn_class_of(s.class, lang))})
 			pos = s.end
 		}
 	}
-	if pos < len(line) { collections.append(&out, Dt_Run{line[pos:], the_app.dtc.text}) }
+
+	if pos < len(line) { collections.append(&out, Dt_Run { line[pos:], the_app.dtc.text }) }
 	return collections.to_slice(&out)
 }
 

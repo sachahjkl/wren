@@ -68,8 +68,8 @@ kernel32_srv :: #foreign "system:Kernel32.lib"
 @(private)
 Conn_Sys :: struct {
 	pipe:      win.HANDLE,
-	out_event: win.HANDLE,   // the outbox has lines, or the loop asks for the end
-	write_ev:  win.HANDLE,   // the overlapped writes of the client's thread
+	out_event: win.HANDLE, // the outbox has lines, or the loop asks for the end
+	write_ev:  win.HANDLE, // the overlapped writes of the client's thread
 }
 
 @(private)
@@ -87,7 +87,7 @@ start :: proc(loop: ^host.Loop, name: string, max_message, max_clients: int, han
 	// the loop is the caller's, kept until stop (rawptr: on purpose)
 	srv = {loop = (^host.Loop)(rawptr(loop)), handler = handler, on_close = on_close, user = user, max_message = max_message, max_clients = max_clients}
 	srv.pipe_name = tkbase.utf8_to_wstring(pipe_path(name), base.process_allocator())
-	sddl := (strings.concatenate([]string{"D:P(A;;GA;;;", current_user_sid(), ")"}, context.temp_allocator) or_else "")
+	sddl         := (strings.concatenate([]string {"D:P(A;;GA;;;", current_user_sid(), ")"}, context.temp_allocator) or_else "")
 	if sddl == "D:P(A;;GA;;;)" || !ConvertStringSecurityDescriptorToSecurityDescriptorW(tkbase.utf8_to_wstring(sddl, context.temp_allocator), 1, &srv.sd, nil) {
 		code := win.GetLastError()
 		delete_wstring(srv.pipe_name)
@@ -120,7 +120,9 @@ delete_wstring :: proc(w: win.wstring) { memory.free_ptr((^u8)(rawptr(w)), base.
 @(private)
 stop_threads :: proc() {
 	sync.mutex_lock(&srv.mu)
+
 	for c in collections.array_to_slice(&srv.conns) { if c.thread != nil { SetThreadPriority(win.HANDLE(c.thread.handle), 2) } }
+
 	sync.mutex_unlock(&srv.mu)
 	SetThreadPriority(win.HANDLE(srv.accept.handle), 2)
 	win.SetEvent(srv.stop_event)
@@ -144,7 +146,7 @@ event_close :: proc(ev: win.HANDLE) { win.CloseHandle(ev) }
 
 @(private)
 create_instance :: proc(first: bool) -> win.HANDLE {
-	sa := win.SECURITY_ATTRIBUTES{nLength = size_of(win.SECURITY_ATTRIBUTES), lpSecurityDescriptor = srv.sd, bInheritHandle = false}
+	sa   := win.SECURITY_ATTRIBUTES {nLength = size_of(win.SECURITY_ATTRIBUTES), lpSecurityDescriptor = srv.sd, bInheritHandle = false}
 	open := PIPE_ACCESS_DUPLEX | win.FILE_FLAG_OVERLAPPED
 	if first { open |= FILE_FLAG_FIRST_PIPE_INSTANCE }
 	return CreateNamedPipeW(srv.pipe_name, open, PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
@@ -154,10 +156,11 @@ create_instance :: proc(first: bool) -> win.HANDLE {
 @(private)
 accept_main :: proc(_: ^thread.Thread) {
 	context = base.process_context()
-	ev := win.CreateEventW(nil, true, false, nil)
+	ev     := win.CreateEventW(nil, true, false, nil)
 	defer win.CloseHandle(ev)
-	pipe := srv.first_pipe
+	pipe     := srv.first_pipe
 	failures := 0
+
 	// The server must always have an instance waiting: the loop only ends when it is asked to stop. A client that connects and
 	// goes at once (a security query, a probe) makes ConnectNamedPipe fail with ERROR_NO_DATA, and a new instance may not be
 	// made for a moment (out of resources): neither is a reason to stop listening, which would remove the pipe for good.
@@ -168,12 +171,12 @@ accept_main :: proc(_: ^thread.Thread) {
 			continue
 		}
 		win.ResetEvent(ev)
-		ov := win.OVERLAPPED{hEvent = ev}
+		ov        := win.OVERLAPPED {hEvent = ev}
 		connected := true
 		if !ConnectNamedPipe(pipe, &ov) {
 			switch win.GetLastError() {
 			case ERROR_IO_PENDING:
-				handles := [2]win.HANDLE{ev, srv.stop_event}
+				handles := [2]win.HANDLE {ev, srv.stop_event}
 				if win.WaitForMultipleObjects(2, &handles[0], false, win.INFINITE) != win.WAIT_OBJECT_0 {
 					CancelIoEx(pipe, &ov)
 					n: win.DWORD
@@ -183,16 +186,16 @@ accept_main :: proc(_: ^thread.Thread) {
 				}
 				n: win.DWORD
 				connected = bool(GetOverlappedResult(pipe, &ov, &n, false))
-			case ERROR_PIPE_CONNECTED:   // the client came between the creation and the call
-			case: connected = false          // ERROR_NO_DATA: it came and went before we listened
+			case ERROR_PIPE_CONNECTED: // the client came between the creation and the call
+			case: connected = false // ERROR_NO_DATA: it came and went before we listened
 			}
 		}
 		if !connected {
 			failures += 1
-			next := create_instance(false)   // (before the old one goes: the name never disappears)
+			next     := create_instance(false) // (before the old one goes: the name never disappears)
 			win.CloseHandle(pipe)
 			pipe = next
-			if failures > PIPE_FAILURES_BEFORE_WAIT && win.WaitForSingleObject(srv.stop_event, PIPE_FAILURE_WAIT_MS) == win.WAIT_OBJECT_0 {   // (no spin if it keeps failing)
+			if failures > PIPE_FAILURES_BEFORE_WAIT && win.WaitForSingleObject(srv.stop_event, PIPE_FAILURE_WAIT_MS) == win.WAIT_OBJECT_0 { // (no spin if it keeps failing)
 				if pipe != win.INVALID_HANDLE_VALUE { win.CloseHandle(pipe) }
 				return
 			}
@@ -200,9 +203,9 @@ accept_main :: proc(_: ^thread.Thread) {
 		}
 		failures = 0
 		if !room_for_client() {
-			win.CloseHandle(pipe)   // turned away: the client sees the pipe close
+			win.CloseHandle(pipe) // turned away: the client sees the pipe close
 		} else {
-			c := (memory.new(Conn, base.process_allocator()) or_else nil)
+			c     := (memory.new(Conn, base.process_allocator()) or_else nil)
 			c.pipe = pipe
 			c.out_event = win.CreateEventW(nil, false, false, nil)
 			conn_start(c)
@@ -221,24 +224,25 @@ client_there :: proc(c: ^Conn) -> bool {
 @(private)
 client_main :: proc(t: ^thread.Thread) {
 	context = base.process_context()
-	c := (^Conn)(t.data)
+	c      := (^Conn)(t.data)
 	defer { conn_done(c); win.CloseHandle(c.pipe) }
 	if srv.client_hold != nil { srv.client_hold() }
-	read_ev := win.CreateEventW(nil, true, false, nil)
+	read_ev   := win.CreateEventW(nil, true, false, nil)
 	c.write_ev = win.CreateEventW(nil, true, false, nil)
 	defer { win.CloseHandle(read_ev); win.CloseHandle(c.write_ev) }
 	buf := (memory.make_slice(byte, 64 << 10, base.process_allocator()) or_else nil)
 	defer memory.free_slice(buf, base.process_allocator())
 	pending := collections.array_make(byte, 0, base.process_allocator())
 	defer collections.array_destroy(&pending)
-	ov := win.OVERLAPPED{hEvent = read_ev}
+	ov      := win.OVERLAPPED {hEvent = read_ev}
 	reading := false
-	handles := [3]win.HANDLE{read_ev, c.out_event, srv.stop_event}
+	handles := [3]win.HANDLE {read_ev, c.out_event, srv.stop_event}
 	defer if reading {
 		CancelIoEx(c.pipe, &ov)
 		n: win.DWORD
 		GetOverlappedResult(c.pipe, &ov, &n, true)
 	}
+
 	for {
 		if !reading {
 			win.ResetEvent(read_ev)
@@ -250,13 +254,13 @@ client_main :: proc(t: ^thread.Thread) {
 		case win.WAIT_OBJECT_0:
 			n: win.DWORD
 			reading = false
-			if !GetOverlappedResult(c.pipe, &ov, &n, false) || n == 0 { return }   // the client closed
+			if !GetOverlappedResult(c.pipe, &ov, &n, false) || n == 0 { return } // the client closed
 			collections.append_slice(&pending, buf[:n])
 			if !take_lines(c, &pending) { return }
 		case win.WAIT_OBJECT_0 + 1:
 			if !flush_outbox(c) || conn_closing(c) { return }
 		case:
-			return   // the server stops
+			return // the server stops
 		}
 	}
 }
@@ -265,12 +269,13 @@ client_main :: proc(t: ^thread.Thread) {
 @(private)
 write_all :: proc(c: ^Conn, data: []byte) -> bool {
 	rest := data
+
 	for len(rest) > 0 {
 		win.ResetEvent(c.write_ev)
-		ov := win.OVERLAPPED{hEvent = c.write_ev}
+		ov    := win.OVERLAPPED {hEvent = c.write_ev}
 		chunk := min(len(rest), 1 << 20)
 		if !win.WriteFile(c.pipe, raw_data(rest), win.DWORD(chunk), nil, &ov) && win.GetLastError() != ERROR_IO_PENDING { return false }
-		handles := [2]win.HANDLE{c.write_ev, srv.stop_event}
+		handles := [2]win.HANDLE {c.write_ev, srv.stop_event}
 		if win.WaitForMultipleObjects(2, &handles[0], false, win.INFINITE) != win.WAIT_OBJECT_0 {
 			CancelIoEx(c.pipe, &ov)
 			n: win.DWORD
@@ -281,6 +286,7 @@ write_all :: proc(c: ^Conn, data: []byte) -> bool {
 		if !GetOverlappedResult(c.pipe, &ov, &n, false) || n == 0 { return false }
 		rest = rest[n:]
 	}
+
 	return true
 }
 
@@ -311,7 +317,7 @@ full_path :: proc(p: string) -> string {
 	n := GetFullPathNameW(w, len(buf), win.LPWSTR(&buf[0]), nil)
 	if n == 0 || int(n) >= len(buf) { return p }
 	s, err := tkbase.utf16_to_utf8(buf[:n], context.temp_allocator)
-	return err == nil ? s : p
+	return err == nil ?s: p
 }
 
 _ :: runtime

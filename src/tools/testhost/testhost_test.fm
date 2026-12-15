@@ -13,12 +13,13 @@ fmt :: #import "std:format"
 @(private = "file")
 has :: proc(problems: collections.Array(string), what: string) -> bool {
 	for p in collections.to_slice(&problems) { if strings.contains(p, what) { return true } }
+
 	return false
 }
 
 @(test)
 a_section_that_ran_what_it_declares_passes :: proc(t: ^testing.T) {
-	s := Section{begun = DECLARED_TESTS, ended = DECLARED_TESTS, checks = DECLARED_CHECKS, finished = true}
+	s := Section {begun = DECLARED_TESTS, ended = DECLARED_TESTS, checks = DECLARED_CHECKS, finished = true}
 	problems, skips := judge(&s, tests = DECLARED_TESTS, min_checks = DECLARED_CHECKS)
 	testing.expectf(t, problems.count == 0, "{}", fmt.temp("[len={}]", problems.count))
 	testing.expect_value(t, skips.count, 0)
@@ -26,14 +27,14 @@ a_section_that_ran_what_it_declares_passes :: proc(t: ^testing.T) {
 
 @(test)
 a_section_that_ran_nothing_fails :: proc(t: ^testing.T) {
-	s := Section{finished = true}
+	s := Section {finished = true}
 	problems, _ := judge(&s, tests = DECLARED_TESTS)
 	testing.expect(t, has(problems, "it ran no test"))
 }
 
 @(test)
 a_section_that_ended_early_fails :: proc(t: ^testing.T) {
-	s := Section{begun = DECLARED_TESTS - 1, ended = DECLARED_TESTS - 2, test_open = "stuck"}
+	s := Section {begun = DECLARED_TESTS - 1, ended = DECLARED_TESTS - 2, test_open = "stuck"}
 	problems, _ := judge(&s, tests = DECLARED_TESTS)
 	testing.expect(t, has(problems, "still open"))
 	testing.expect(t, has(problems, "ended early"))
@@ -41,14 +42,14 @@ a_section_that_ended_early_fails :: proc(t: ^testing.T) {
 
 @(test)
 a_section_that_ran_more_than_it_declares_fails :: proc(t: ^testing.T) {
-	s := Section{begun = DECLARED_TESTS + 1, ended = DECLARED_TESTS + 1, finished = true}
+	s := Section {begun = DECLARED_TESTS + 1, ended = DECLARED_TESTS + 1, finished = true}
 	problems, _ := judge(&s, tests = DECLARED_TESTS)
 	testing.expect(t, has(problems, "it declares"))
 }
 
 @(test)
 fewer_checks_than_declared_fail :: proc(t: ^testing.T) {
-	s := Section{checks = DECLARED_CHECKS - 1, finished = true}
+	s := Section {checks = DECLARED_CHECKS - 1, finished = true}
 	problems, _ := judge(&s, min_checks = DECLARED_CHECKS)
 	testing.expect(t, has(problems, "checks at least"))
 }
@@ -57,8 +58,8 @@ fewer_checks_than_declared_fail :: proc(t: ^testing.T) {
 @(test)
 a_skip_holds_only_when_the_machine_says_so :: proc(t: ^testing.T) {
 	skip_list := collections.array_make(Skip, 0, context.temp_allocator)
-	collections.append(&skip_list, Skip{reason = .WebglAdapter, why = "null"})
-	s := Section{skipped = true, finished = true, skips = skip_list}
+	collections.append(&skip_list, Skip {reason = .WebglAdapter, why = "null"})
+	s := Section {skipped = true, finished = true, skips = skip_list}
 	problems, skips := judge(&s, tests = DECLARED_TESTS, verify_skip = proc(_: page.Test_Skip_Reason) -> (Skip_Verdict, string) { return .Absent, "none" })
 	testing.expect_value(t, problems.count, 0)
 	testing.expect_value(t, skips.count, 1)

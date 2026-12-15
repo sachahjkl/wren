@@ -31,7 +31,7 @@ hidden_self :: proc(src: ^Source, h: base.Handle, n: ^dom.Node) -> (gone, invisi
 	if src.styled != nil {
 		cs := style.style_of(src.styled, h)
 		if cs == nil || cs.display == .None { return true, true }
-		if cs.visibility != .Visible { return false, true }   // (its children may be visible again)
+		if cs.visibility != .Visible { return false, true } // (its children may be visible again)
 	} else if _, ok := attr(src, h, "hidden"); ok {
 		return true, true
 	}
@@ -40,8 +40,9 @@ hidden_self :: proc(src: ^Source, h: base.Handle, n: ^dom.Node) -> (gone, invisi
 
 // Whitespace collapsed to single spaces, trimmed.
 collapse :: proc(s: string, allocator: Allocator = context.temp_allocator) -> string {
-	b := strings.builder_make(0, allocator)
+	b     := strings.builder_make(0, allocator)
 	space := false
+
 	for r in s {
 		if r == ' ' || r == '\t' || r == '\n' || r == '\r' || r == '\f' || r == 0xA0 {
 			space = strings.builder_len(&b) > 0
@@ -50,6 +51,7 @@ collapse :: proc(s: string, allocator: Allocator = context.temp_allocator) -> st
 		if space { strings.builder_write_byte(&b, ' '); space = false }
 		strings.builder_write_rune(&b, rune(u32(r)))
 	}
+
 	return strings.to_string(&b)
 }
 
@@ -76,6 +78,7 @@ has_global_aria :: proc(n: ^dom.Node) -> bool {
 		case "aria-label", "aria-labelledby", "aria-describedby", "aria-live", "aria-owns", "aria-controls": return true
 		}
 	}
+
 	return false
 }
 
@@ -121,6 +124,7 @@ control_value :: proc(src: ^Source, h: base.Handle, n: ^dom.Node) -> string {
 			}
 			c = cn.next
 		}
+
 		return ""
 	}
 	v, _ := attr(src, h, "value")
@@ -149,17 +153,19 @@ text_alternative :: proc(src: ^Source, h: base.Handle, role: Role, traversal, re
 	if !referenced {
 		if ids, ok := attr(src, h, "aria-labelledby"); ok {
 			b := strings.builder_make(0, context.temp_allocator)
+
 			for id in (strings.fields(ids, context.temp_allocator) or_else nil) {
 				ref := dom.find_by_id(src.doc, id)
 				if ref == base.NIL_HANDLE { continue }
 				rn := dom.get(src.doc, ref)
 				if rn == nil { continue }
 				t, _ := text_alternative(src, ref, role_of(src, ref, rn), true, true, visited)
-				t = collapse(t)
+				t     = collapse(t)
 				if t == "" { continue }
 				if strings.builder_len(&b) > 0 { strings.builder_write_byte(&b, ' ') }
 				strings.builder_write_string(&b, t)
 			}
+
 			if s := strings.to_string(&b); s != "" { return s, false }
 		}
 	}
@@ -181,6 +187,7 @@ text_alternative :: proc(src: ^Source, h: base.Handle, role: Role, traversal, re
 	// F: from its content
 	if role != .Unknown && name_from_content(role) || traversal {
 		b := strings.builder_make(0, context.temp_allocator)
+
 		for c := n.first_child; c != base.NIL_HANDLE; {
 			cn := dom.get(src.doc, c)
 			if cn == nil { break }
@@ -189,11 +196,12 @@ text_alternative :: proc(src: ^Source, h: base.Handle, role: Role, traversal, re
 				t = cn.text
 			} else if cn.kind == .Element {
 				t, _ = text_alternative(src, c, role_of(src, c, cn), true, referenced, visited)
-				if block_level(src, c) { t = (strings.concatenate([]string{" ", t, " "}, context.temp_allocator) or_else "") }
+				if block_level(src, c) { t = (strings.concatenate([]string { " ", t, " " }, context.temp_allocator) or_else "") }
 			}
 			strings.builder_write_string(&b, t)
 			c = cn.next
 		}
+
 		if s := collapse(strings.to_string(&b)); s != "" { return s, false }
 	}
 	// G: the tooltip
@@ -272,6 +280,7 @@ child_text :: proc(src: ^Source, n: ^dom.Node, tag: string, visited: ^collection
 		}
 		c = cn.next
 	}
+
 	return ""
 }
 
@@ -283,7 +292,7 @@ label_text :: proc(src: ^Source, h: base.Handle, visited: ^collections.Map(base.
 		ln := dom.get(src.doc, l)
 		if ln == nil { return }
 		t, _ := text_alternative(src, l, .Label, true, false, visited)
-		t = collapse(t)
+		t     = collapse(t)
 		if t == "" { return }
 		if strings.builder_len(b) > 0 { strings.builder_write_byte(b, ' ') }
 		strings.builder_write_string(b, t)
@@ -296,6 +305,7 @@ label_text :: proc(src: ^Source, h: base.Handle, visited: ^collections.Map(base.
 		}
 	}
 	n := dom.get(src.doc, h)
+
 	for n != nil && n.parent != base.NIL_HANDLE {
 		pn := dom.get(src.doc, n.parent)
 		if pn == nil || pn.kind != .Element { break }
@@ -305,6 +315,7 @@ label_text :: proc(src: ^Source, h: base.Handle, visited: ^collections.Map(base.
 		}
 		n = pn
 	}
+
 	return strings.to_string(&b)
 }
 
@@ -312,17 +323,19 @@ label_text :: proc(src: ^Source, h: base.Handle, visited: ^collections.Map(base.
 description_of :: proc(src: ^Source, h: base.Handle, name_from_title: bool) -> string {
 	if ids, ok := attr(src, h, "aria-describedby"); ok {
 		visited := collections.map_make(base.Handle, bool, 8, context.temp_allocator)
-		b := strings.builder_make(0, context.temp_allocator)
+		b       := strings.builder_make(0, context.temp_allocator)
+
 		for id in (strings.fields(ids, context.temp_allocator) or_else nil) {
 			ref := dom.find_by_id(src.doc, id)
-			rn := dom.get(src.doc, ref) if ref != base.NIL_HANDLE else nil
+			rn  := dom.get(src.doc, ref) if ref != base.NIL_HANDLE else nil
 			if rn == nil { continue }
 			t, _ := text_alternative(src, ref, role_of(src, ref, rn), true, true, &visited)
-			t = collapse(t)
+			t     = collapse(t)
 			if t == "" { continue }
 			if strings.builder_len(&b) > 0 { strings.builder_write_byte(&b, ' ') }
 			strings.builder_write_string(&b, t)
 		}
+
 		if s := strings.to_string(&b); s != "" { return s }
 	}
 	if v, ok := attr(src, h, "aria-description"); ok && strings.trim_space(v) != "" { return strings.trim_space(v) }

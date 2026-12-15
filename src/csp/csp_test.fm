@@ -23,7 +23,7 @@ allowed :: proc(policy: string, kind: Directive_Kind, target: string, doc: strin
 parsing :: proc(t: ^testing.T) {
 	p := parse_policy("default-src 'self'; script-src 'self' https://cdn.example.com *.trusted.org:8443/lib/ 'nonce-abc123' 'sha256-AbC+/=' ; img-src data: https: ; bogus ??? ; default-src 'none'", .Enforce)
 	defer policy_destroy(&p)
-	testing.expect_value(t, p.directives.count, 4)   // default-src, script-src, img-src, bogus (the second default-src is ignored)
+	testing.expect_value(t, p.directives.count, 4) // default-src, script-src, img-src, bogus (the second default-src is ignored)
 	testing.expect_value(t, p.directives.data[0].name, "default-src")
 	testing.expect_value(t, p.directives.data[0].sources.data[0].keyword, Keyword.Self)
 	ss := p.directives.data[1].sources
@@ -96,7 +96,7 @@ none_empty_and_fallbacks :: proc(t: ^testing.T) {
 multiple_policies_and_report_only :: proc(t: ^testing.T) {
 	l: Policy_List
 	defer list_destroy(&l)
-	parse_header(&l, "default-src 'self', script-src https://a.test", .Enforce)   // two policies in one header
+	parse_header(&l, "default-src 'self', script-src https://a.test", .Enforce) // two policies in one header
 	parse_header(&l, "connect-src 'none'", .Report_Only)
 	testing.expect_value(t, l.policies.count, 3)
 	self := url.origin_of(U("https://app.example/"), context.temp_allocator)

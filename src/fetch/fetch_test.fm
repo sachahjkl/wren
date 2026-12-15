@@ -70,7 +70,7 @@ hsts_is_bounded :: proc(t: ^testing.T) {
 	testing.expect(t, hsts_should_upgrade(&h, "long.org", 1) && hsts_should_upgrade(&h, "new.org", 1))
 	testing.expect(t, hsts_note(&h, "new.org", "max-age=99999999999999999", 0), "a huge max-age is cut, not overflowed")
 	testing.expect_value(t, (collections.get(&h.hosts, "new.org") or_else {}).expires_ms, i64(1_000_000))
-	testing.expect_value(t, h.hosts.count, 2)   // an update takes no room
+	testing.expect_value(t, h.hosts.count, 2) // an update takes no room
 }
 
 @(test)
@@ -81,7 +81,7 @@ hsts_persistence :: proc(t: ^testing.T) {
 	hsts_note(&h, "gone.org", "max-age=1", 0)
 	path := "build/hsts_test.txt"
 	defer os.remove(path)
-	testing.expect(t, os.write_entire_file(path, transmute([]byte)hsts_serialize(&h, 5000, context.temp_allocator)) == .None)   // gone.org expired by 5000 ms
+	testing.expect(t, os.write_entire_file(path, transmute([]byte) hsts_serialize(&h, 5000, context.temp_allocator)) == .None) // gone.org expired by 5000 ms
 	h2 := hsts_make()
 	defer hsts_destroy(&h2)
 	n, ok := hsts_load(&h2, path, 5000)
@@ -94,12 +94,12 @@ hsts_persistence :: proc(t: ^testing.T) {
 referrer_policies :: proc(t: ^testing.T) {
 	ref :: proc(src, dst: string, p: Referrer_Policy) -> string {
 		v, ok := determine_referrer(U(src), U(dst), p, 4096, context.temp_allocator)
-		return ok ? v : "<none>"
+		return ok ?v: "<none>"
 	}
 	same_src := "https://a.example/page/x?q=1#frag"
 	testing.expect_value(t, ref(same_src, "https://a.example/other", .Strict_Origin_When_Cross_Origin), "https://a.example/page/x?q=1")
 	testing.expect_value(t, ref(same_src, "https://b.example/other", .Strict_Origin_When_Cross_Origin), "https://a.example/")
-	testing.expect_value(t, ref(same_src, "http://b.example/other", .Strict_Origin_When_Cross_Origin), "<none>")   // downgrade
+	testing.expect_value(t, ref(same_src, "http://b.example/other", .Strict_Origin_When_Cross_Origin), "<none>") // downgrade
 	testing.expect_value(t, ref(same_src, "https://b.example/", .No_Referrer), "<none>")
 	testing.expect_value(t, ref(same_src, "https://b.example/", .Origin), "https://a.example/")
 	testing.expect_value(t, ref(same_src, "http://b.example/", .Origin), "https://a.example/")
@@ -109,10 +109,10 @@ referrer_policies :: proc(t: ^testing.T) {
 	testing.expect_value(t, ref(same_src, "http://b.example/", .Unsafe_Url), "https://a.example/page/x?q=1")
 	testing.expect_value(t, ref(same_src, "http://b.example/", .No_Referrer_When_Downgrade), "<none>")
 	testing.expect_value(t, ref(same_src, "https://b.example/", .Origin_When_Cross_Origin), "https://a.example/")
-	testing.expect_value(t, ref("https://u:p@a.example:8443/p", "https://a.example:8443/q", .Strict_Origin_When_Cross_Origin), "https://a.example:8443/p")   // credentials stripped
-	testing.expect_value(t, ref("file:///x.html", "https://b.example/", .Unsafe_Url), "<none>")                    // nothing to send from file:
-	long := (strings.concatenate([]string{"https://a.example/", (strings.repeat("p", 5000, context.temp_allocator) or_else "")}, context.temp_allocator) or_else "")
-	testing.expect_value(t, ref(long, "https://a.example/z", .Strict_Origin_When_Cross_Origin), "https://a.example/")   // > 4096: origin only
+	testing.expect_value(t, ref("https://u:p@a.example:8443/p", "https://a.example:8443/q", .Strict_Origin_When_Cross_Origin), "https://a.example:8443/p") // credentials stripped
+	testing.expect_value(t, ref("file:///x.html", "https://b.example/", .Unsafe_Url), "<none>") // nothing to send from file:
+	long := (strings.concatenate([]string {"https://a.example/", (strings.repeat("p", 5000, context.temp_allocator) or_else "")}, context.temp_allocator) or_else "")
+	testing.expect_value(t, ref(long, "https://a.example/z", .Strict_Origin_When_Cross_Origin), "https://a.example/") // > 4096: origin only
 
 	testing.expect_value(t, parse_referrer_policy("origin, no-referrer"), Referrer_Policy.No_Referrer)
 	testing.expect_value(t, parse_referrer_policy("bogus, origin"), Referrer_Policy.Origin)
@@ -122,7 +122,7 @@ referrer_policies :: proc(t: ^testing.T) {
 @(test)
 cors_checks :: proc(t: ^testing.T) {
 	origin := O("https://app.example/page")
-	ok, _ := cors_check(origin, false, H("Access-Control-Allow-Origin: *\r\n"))
+	ok, _  := cors_check(origin, false, H("Access-Control-Allow-Origin: *\r\n"))
 	testing.expect(t, ok)
 	ok, _ = cors_check(origin, true, H("Access-Control-Allow-Origin: *\r\n"))
 	testing.expect(t, !ok, "wildcard is refused with credentials")
@@ -140,15 +140,15 @@ cors_checks :: proc(t: ^testing.T) {
 	testing.expect(t, !ok, "two values are refused")
 	// opaque origins (file: documents, redirect-tainted requests) serialise to "null"
 	opaque := url.new_opaque_origin()
-	ok, _ = cors_check(opaque, false, H("Access-Control-Allow-Origin: null\r\n"))
+	ok, _   = cors_check(opaque, false, H("Access-Control-Allow-Origin: null\r\n"))
 	testing.expect(t, ok)
 }
 
 @(test)
 preflight_validation :: proc(t: ^testing.T) {
 	origin := O("https://app.example/")
-	good := H("Access-Control-Allow-Origin: https://app.example\r\nAccess-Control-Allow-Methods: PUT, DELETE\r\nAccess-Control-Allow-Headers: X-Token, Content-Type\r\nAccess-Control-Max-Age: 600\r\n")
-	v := check_preflight_response(origin, false, 204, good, "PUT", {"x-token"}, 5)
+	good   := H("Access-Control-Allow-Origin: https://app.example\r\nAccess-Control-Allow-Methods: PUT, DELETE\r\nAccess-Control-Allow-Headers: X-Token, Content-Type\r\nAccess-Control-Max-Age: 600\r\n")
+	v      := check_preflight_response(origin, false, 204, good, "PUT", {"x-token"}, 5)
 	testing.expect(t, v.ok, v.reason)
 	testing.expect_value(t, v.max_age_s, 600)
 	v = check_preflight_response(origin, false, 204, good, "PATCH", {}, 5)
@@ -161,7 +161,7 @@ preflight_validation :: proc(t: ^testing.T) {
 	testing.expect(t, v.ok, "safelisted methods never need listing")
 
 	star := H("Access-Control-Allow-Origin: https://app.example\r\nAccess-Control-Allow-Methods: *\r\nAccess-Control-Allow-Headers: *\r\n")
-	v = check_preflight_response(origin, false, 200, star, "DELETE", {"x-a", "x-b"}, 5)
+	v     = check_preflight_response(origin, false, 200, star, "DELETE", {"x-a", "x-b"}, 5)
 	testing.expect(t, v.ok, "* covers everything without credentials")
 	v = check_preflight_response(origin, false, 200, star, "DELETE", {"authorization"}, 5)
 	testing.expect(t, !v.ok, "* never covers Authorization")
@@ -183,14 +183,14 @@ preflight_cache_behaviour :: proc(t: ^testing.T) {
 	testing.expect(t, !preflight_cache_allows(&c, "https://a", "https://b/x", true, "PUT", {"x-token"}, NOW + 1000), "credentials mode is part of the key")
 	testing.expect(t, !preflight_cache_allows(&c, "https://other", "https://b/x", false, "PUT", {"x-token"}, NOW + 1000))
 	testing.expect(t, !preflight_cache_allows(&c, "https://a", "https://b/x", false, "PUT", {"x-token"}, NOW + 61_000), "expired")
-	preflight_cache_store(&c, "https://a", "https://b/y", false, {"PUT"}, {}, 0, NOW, 7200, 1000)   // max-age 0: not cached
+	preflight_cache_store(&c, "https://a", "https://b/y", false, {"PUT"}, {}, 0, NOW, 7200, 1000) // max-age 0: not cached
 	testing.expect_value(t, c.entries.count, 0)
 }
 
 @(test)
 response_header_filtering :: proc(t: ^testing.T) {
 	raw := H("Content-Type: text/plain\r\nSet-Cookie: a=1\r\nX-Secret: 1\r\nX-Shown: 2\r\nAccess-Control-Expose-Headers: X-Shown\r\nCache-Control: no-store\r\n")
-	b := filter_basic_response_headers(raw, context.temp_allocator)
+	b   := filter_basic_response_headers(raw, context.temp_allocator)
 	testing.expect(t, !http.has_header(b, "set-cookie"))
 	testing.expect(t, http.has_header(b, "x-secret"))
 	c := filter_cors_response_headers(raw, false, context.temp_allocator)
@@ -211,7 +211,7 @@ data_urls :: proc(t: ^testing.T) {
 	testing.expect_value(t, string(d.body), "Hello World!")
 	testing.expect_value(t, d.mime, "text/plain;charset=utf-8")
 
-	d2, ok2 := process_data_url(U("data:;base64,SGVsbG8gV29ybGQ"))   // no padding, no type
+	d2, ok2 := process_data_url(U("data:;base64,SGVsbG8gV29ybGQ")) // no padding, no type
 	testing.expect(t, ok2)
 	defer data_url_destroy(&d2)
 	testing.expect_value(t, string(d2.body), "Hello World")
@@ -273,10 +273,10 @@ file_urls_and_access :: proc(t: ^testing.T) {
 
 @(test)
 destination_checks :: proc(t: ^testing.T) {
-	wasm, _ := http.parse_mime("application/wasm", context.temp_allocator)
+	wasm, _   := http.parse_mime("application/wasm", context.temp_allocator)
 	html_m, _ := http.parse_mime("text/html", context.temp_allocator)
-	css, _ := http.parse_mime("text/css", context.temp_allocator)
-	_, ok := check_destination_mime(.Script, wasm, true, false)
+	css, _    := http.parse_mime("text/css", context.temp_allocator)
+	_, ok     := check_destination_mime(.Script, wasm, true, false)
 	testing.expect(t, ok)
 	_, ok = check_destination_mime(.Script, html_m, true, false)
 	testing.expect(t, !ok, "a module must be application/wasm")
@@ -330,14 +330,15 @@ hsts_and_preflight_stores_can_be_emptied :: proc(t: ^testing.T) {
 @(test)
 forgiving_base64_cases :: proc(t: ^testing.T) {
 	Case :: struct { in_: string, out: string, ok: bool }
-	cases := []Case{
+	cases := []Case {
 		{"", "", true}, {"YQ", "a", true}, {"YQ==", "a", true}, {"YWI", "ab", true}, {"YWI=", "ab", true},
 		{"YWJj", "abc", true}, {" Y W\tJ\nj\r\f", "abc", true}, {"aGVsbG8gd29ybGQ=", "hello world", true},
 		{"YQ=", "", false}, {"YQ===", "", false}, {"Y", "", false}, {"YQ==YQ==", "", false}, {"YW*j", "", false},
 		{"=", "", false}, {"YWJjZA", "abcd", true}, {"+/+/", "\xfb\xff\xbf", true},
 	}
+
 	for c in cases {
-		got, ok := forgiving_base64_decode(transmute([]byte)c.in_, context.temp_allocator)
+		got, ok := forgiving_base64_decode(transmute([]byte) c.in_, context.temp_allocator)
 		testing.expectf(t, ok == c.ok && (!ok || string(got) == c.out), "{:q}: {} {:q}", c.in_, ok, string(got))
 	}
 }

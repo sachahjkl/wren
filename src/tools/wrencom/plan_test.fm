@@ -58,7 +58,7 @@ install_commands_wait :: proc(t: ^testing.T) {
 	expect_plan(t, {"--install"}, .Wait, {"--install"})
 	expect_plan(t, {"--profile", "p", "--uninstall", "--purge"}, .Wait, {"--profile", "p", "--uninstall", "--purge"})
 	expect_plan(t, {"--installs"}, .Detach, {"--installs"})
-	expect_plan(t, {"--desktop-integration=status"}, .Detach, {"--desktop-integration=status"})   // (the old integration flag is no longer a console command)
+	expect_plan(t, {"--desktop-integration=status"}, .Detach, {"--desktop-integration=status"}) // (the old integration flag is no longer a console command)
 }
 
 @(test)
@@ -66,7 +66,7 @@ cli_flag_forces_the_wait_and_is_not_forwarded :: proc(t: ^testing.T) {
 	expect_plan(t, {"--cli"}, .Wait, {})
 	expect_plan(t, {"--cli", "https://example.org/"}, .Wait, {"https://example.org/"})
 	expect_plan(t, {"https://example.org/", "--cli"}, .Wait, {"https://example.org/"})
-	expect_plan(t, {"--cli", "ctl", "help"}, .Wait, {"ctl", "help"})   // (ctl is the first argument wren.exe sees)
+	expect_plan(t, {"--cli", "ctl", "help"}, .Wait, {"ctl", "help"}) // (ctl is the first argument wren.exe sees)
 }
 
 @(test)
@@ -88,12 +88,13 @@ target_is_the_exe_beside_the_com :: proc(t: ^testing.T) {
 // The command line is read back by CommandLineToArgvW, as wren.exe reads its own.
 @(test)
 command_line_round_trips :: proc(t: ^testing.T) {
-	cases := [3][]string{
+	cases := [3][]string {
 		{},
 		{"ctl", "help"},
 		{"plain", "with space", "", "quo\"te", `back\slash`, `trailing\`, `trailing space\ `, `q\"uote`, `\\"x`, "tab\tx", `C:\Program Files\Wren\`, "é 日本"},
 	}
 	exe := `C:\Program Files\Wren\wren.exe`
+
 	for args in cases {
 		line := command_line(exe, args)
 		argc: win.c_int
@@ -103,9 +104,10 @@ command_line_round_trips :: proc(t: ^testing.T) {
 		defer win.LocalFree(rawptr(argv))
 		testing.expect_value(t, int(argc), len(args) + 1)
 		if int(argc) != len(args) + 1 { continue }
-		for i in 0 ..< int(argc) {
+
+		for i in 0..<int(argc) {
 			s, _ := tkbase.wstring_to_utf8(win.wstring(argv[i]), -1, context.temp_allocator)
-			want := i == 0 ? exe : args[i - 1]
+			want := i == 0 ?exe: args[i - 1]
 			testing.expectf(t, s == want, "argument {}: {:q}, want {:q} (line {})", i, s, want, line)
 		}
 	}

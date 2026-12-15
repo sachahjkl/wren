@@ -22,6 +22,7 @@ hit_test :: proc(s: ^Session, at: Point, loc := #caller_location) -> Hit {
 
 // What each frame of a drag held drew, since the last call of `drag_samples_reset` (browser.frame.drag_probe=true).
 drag_samples :: proc(s: ^Session) -> []Drag_Sample { return browser.control_drag_samples(s.test.temp_allocator) }
+
 drag_samples_reset :: proc(s: ^Session) { browser.control_drag_samples_reset() }
 
 // From now on the window makes what it tells a screen reader, whether or not one reads it.
@@ -33,7 +34,7 @@ a11y_capture :: proc(s: ^Session, loc := #caller_location) {
 
 // What the window's last frame tells a screen reader: the chrome's nodes, its page's, its frames'.
 a11y_tree :: proc(s: ^Session, loc := #caller_location) -> []A11y_Entry {
-	back := s.test.temp_allocator
+	back   := s.test.temp_allocator
 	context = s.ctx
 	enter(s, loc)
 	return browser.control_a11y_tree(s.app, back)

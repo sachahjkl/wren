@@ -19,7 +19,7 @@ read_forward :: proc(vm: ^VM, pos: int) -> (c: u32, width: int, ok: bool) {
 		if sz == 0 { return 0, 0, false }
 		return u32(r), sz, true
 	case .UTF16:
-		u := vm.input.units
+		u  := vm.input.units
 		hi := u[pos]
 		if vm.unicode_mode && hi >= 0xD800 && hi <= 0xDBFF && pos + 1 < vm.n {
 			lo := u[pos + 1]
@@ -40,11 +40,13 @@ read_back :: proc(vm: ^VM, pos: int) -> (c: u32, width: int) {
 	case .UTF8:
 		// Step back over continuation bytes.
 		i := pos - 1
+
 		for i > 0 && (vm.input.bytes[i] & 0xC0) == 0x80 { i -= 1 }
+
 		r, sz := utf8.decode_rune(vm.input.bytes[i:])
-		return u32(r), sz == 0 ? 1 : sz
+		return u32(r), sz == 0 ?1: sz
 	case .UTF16:
-		u := vm.input.units
+		u  := vm.input.units
 		lo := u[pos - 1]
 		if vm.unicode_mode && lo >= 0xDC00 && lo <= 0xDFFF && pos - 2 >= 0 {
 			hi := u[pos - 2]
@@ -80,7 +82,7 @@ is_word_char :: proc(vm: ^VM, c: u32) -> bool {
 @(private)
 at_word_boundary :: proc(vm: ^VM, pos: int) -> bool {
 	before := false
-	after := false
+	after  := false
 	if pos > 0 {
 		pc, _ := read_back(vm, pos)
 		before = is_word_char(vm, pc)
@@ -102,6 +104,7 @@ match_back_ref :: proc(vm: ^VM, n: int, pos: ^int, fold: bool) -> bool {
 	// Walk the captured span and the current position code point by code point.
 	i := s
 	p := pos^
+
 	for i < e {
 		if p >= vm.n { return false }
 		rc, rw, rok := read_forward_at(vm, i)
@@ -118,6 +121,7 @@ match_back_ref :: proc(vm: ^VM, n: int, pos: ^int, fold: bool) -> bool {
 		i += rw
 		p += pw
 	}
+
 	pos^ = p
 	return true
 }
@@ -144,10 +148,10 @@ run_sub :: proc(vm: ^VM, sub_start: int, pos: int, behind: bool) -> bool {
 	copy(snap, vm.caps)
 	defer memory.free(snap, vm.allocator)
 
-	saved_stack := vm.stack
+	saved_stack  := vm.stack
 	saved_guards := vm.guards
-	vm.stack = collections.array_make(Backtrack, 0, vm.allocator)
-	vm.guards = collections.array_make(int, 0, vm.allocator)
+	vm.stack      = collections.array_make(Backtrack, 0, vm.allocator)
+	vm.guards     = collections.array_make(int, 0, vm.allocator)
 
 	st: Exec_Status
 	if behind {
@@ -158,9 +162,10 @@ run_sub :: proc(vm: ^VM, sub_start: int, pos: int, behind: bool) -> bool {
 
 	// Clean up the sub's backtrack stack.
 	for &bt in collections.to_slice(&vm.stack) { memory.free(bt.caps, vm.allocator) }
+
 	collections.destroy(&vm.stack)
 	collections.destroy(&vm.guards)
-	vm.stack = saved_stack
+	vm.stack  = saved_stack
 	vm.guards = saved_guards
 
 	if st == .Match {

@@ -24,9 +24,9 @@ Resize_Quality :: enum u8 {
 resize_quality_from :: proc "contextless" (s: string) -> Resize_Quality {
 	switch s {
 	case "pixelated": return .Pixelated
-	case "medium":    return .Medium
-	case "high":      return .High
-	case:             return .Low
+	case "medium": return .Medium
+	case "high": return .High
+	case: return .Low
 	}
 }
 
@@ -37,13 +37,13 @@ bitmap_resize_to :: proc(src: ^Bitmap, dst_w, dst_h: int, quality: Resize_Qualit
 	if src.w == dst_w && src.h == dst_h { return bitmap_clone(src, max_bytes, allocator) }
 	out, ok = bitmap_create(dst_w, dst_h, max_bytes, allocator)
 	if !ok { return }
-	if src.w <= 0 || src.h <= 0 { return out, true }   // a 0-area source resizes to transparent
+	if src.w <= 0 || src.h <= 0 { return out, true } // a 0-area source resizes to transparent
 
 	switch quality {
 	case .Pixelated: resize_nearest(src, &out)
-	case .Low:       resize_bilinear(src, &out)
-	case .Medium:    resize_medium(src, &out)
-	case .High:      resize_triangle(src, &out)
+	case .Low: resize_bilinear(src, &out)
+	case .Medium: resize_medium(src, &out)
+	case .High: resize_triangle(src, &out)
 	}
 	bitmap_touch_all(&out)
 	return out, true
@@ -53,9 +53,11 @@ bitmap_resize_to :: proc(src: ^Bitmap, dst_w, dst_h: int, quality: Resize_Qualit
 resize_nearest :: proc "contextless" (src, out: ^Bitmap) {
 	sx_ratio := f64(src.w) / f64(out.w)
 	sy_ratio := f64(src.h) / f64(out.h)
-	for dy in 0 ..< out.h {
+
+	for dy in 0..<out.h {
 		sy := clamp(int((f64(dy) + 0.5) * sy_ratio), 0, src.h - 1)
-		for dx in 0 ..< out.w {
+
+		for dx in 0..<out.w {
 			sx := clamp(int((f64(dx) + 0.5) * sx_ratio), 0, src.w - 1)
 			copy(out.pix[(dy * out.w + dx) * 4:][:4], src.pix[(sy * src.w + sx) * 4:][:4])
 		}
@@ -66,14 +68,16 @@ resize_nearest :: proc "contextless" (src, out: ^Bitmap) {
 resize_bilinear :: proc "contextless" (src, out: ^Bitmap) {
 	sx_ratio := f64(src.w) / f64(out.w)
 	sy_ratio := f64(src.h) / f64(out.h)
-	for dy in 0 ..< out.h {
+
+	for dy in 0..<out.h {
 		fy := (f64(dy) + 0.5) * sy_ratio - 0.5
 		iy := int(math.floor(fy))
 		ty := f32(fy - f64(iy))
-		for dx in 0 ..< out.w {
-			fx := (f64(dx) + 0.5) * sx_ratio - 0.5
-			ix := int(math.floor(fx))
-			tx := f32(fx - f64(ix))
+
+		for dx in 0..<out.w {
+			fx  := (f64(dx) + 0.5) * sx_ratio - 0.5
+			ix  := int(math.floor(fx))
+			tx  := f32(fx - f64(ix))
 			c00 := fetch_clamped(src, ix, iy)
 			c10 := fetch_clamped(src, ix + 1, iy)
 			c01 := fetch_clamped(src, ix, iy + 1)
@@ -91,17 +95,19 @@ resize_bilinear :: proc "contextless" (src, out: ^Bitmap) {
 resize_medium :: proc(src, out: ^Bitmap) {
 	// how many halvings keep the level at or above the destination on both axes
 	level := 0
-	w, h := src.w, src.h
+	w, h  := src.w, src.h
+
 	for (w + 1) / 2 >= out.w && (h + 1) / 2 >= out.h && (w > 1 || h > 1) {
-		w, h = max((w + 1) / 2, 1), max((h + 1) / 2, 1)
+		w, h   = max((w + 1) / 2, 1), max((h + 1) / 2, 1)
 		level += 1
 	}
+
 	if level == 0 { resize_bilinear(src, out); return }
 	m, mok := mip_build(src, 0, 0, src.w, src.h, level + 1, context.temp_allocator)
 	if !mok || level >= len(m.levels) { resize_bilinear(src, out); return }
-	lvl := m.levels[level]
+	lvl    := m.levels[level]
 	lw, lh := m.sizes[level][0], m.sizes[level][1]
-	tmp := Bitmap{w = lw, h = lh, pix = lvl}
+	tmp    := Bitmap {w = lw, h = lh, pix = lvl}
 	resize_bilinear(&tmp, out)
 }
 
@@ -119,25 +125,29 @@ resize_triangle :: proc(src, out: ^Bitmap) {
 
 @(private = "file")
 resize_axis_h :: proc "contextless" (src: ^Bitmap, mid: []f32, dw: int) {
-	ratio := f64(src.w) / f64(dw)
-	scale := max(ratio, 1.0)              // tent radius grows when shrinking
+	ratio   := f64(src.w) / f64(dw)
+	scale   := max(ratio, 1.0) // tent radius grows when shrinking
 	support := scale
-	inv := 1.0 / scale
-	for dx in 0 ..< dw {
+	inv     := 1.0 / scale
+
+	for dx in 0..<dw {
 		center := (f64(dx) + 0.5) * ratio
-		lo := max(int(math.floor(center - support)), 0)
-		hi := min(int(math.ceiling(center + support)), src.w - 1)
-		for y in 0 ..< src.h {
+		lo     := max(int(math.floor(center - support)), 0)
+		hi     := min(int(math.ceiling(center + support)), src.w - 1)
+
+		for y in 0..<src.h {
 			acc: [4]f32
 			wsum: f32
-			for sx in lo ..= hi {
+
+			for sx in lo..=hi {
 				t := f32(math.absolute((f64(sx) + 0.5 - center) * inv))
 				if t >= 1 { continue }
-				wt := 1 - t
-				p := src.pix[(y * src.w + sx) * 4:][:4]
-				acc += [4]f32{f32(p[0]), f32(p[1]), f32(p[2]), f32(p[3])} * wt
+				wt   := 1 - t
+				p    := src.pix[(y * src.w + sx) * 4:][:4]
+				acc  += [4]f32 {f32(p[0]), f32(p[1]), f32(p[2]), f32(p[3])} * wt
 				wsum += wt
 			}
+
 			o := mid[(y * dw + dx) * 4:][:4]
 			if wsum > 0 { acc /= wsum }
 			o[0], o[1], o[2], o[3] = acc[0], acc[1], acc[2], acc[3]
@@ -147,25 +157,29 @@ resize_axis_h :: proc "contextless" (src: ^Bitmap, mid: []f32, dw: int) {
 
 @(private = "file")
 resize_axis_v :: proc "contextless" (mid: []f32, mw, sh: int, out: ^Bitmap) {
-	ratio := f64(sh) / f64(out.h)
-	scale := max(ratio, 1.0)
+	ratio   := f64(sh) / f64(out.h)
+	scale   := max(ratio, 1.0)
 	support := scale
-	inv := 1.0 / scale
-	for dy in 0 ..< out.h {
+	inv     := 1.0 / scale
+
+	for dy in 0..<out.h {
 		center := (f64(dy) + 0.5) * ratio
-		lo := max(int(math.floor(center - support)), 0)
-		hi := min(int(math.ceiling(center + support)), sh - 1)
-		for dx in 0 ..< out.w {
+		lo     := max(int(math.floor(center - support)), 0)
+		hi     := min(int(math.ceiling(center + support)), sh - 1)
+
+		for dx in 0..<out.w {
 			acc: [4]f32
 			wsum: f32
-			for sy in lo ..= hi {
+
+			for sy in lo..=hi {
 				t := f32(math.absolute((f64(sy) + 0.5 - center) * inv))
 				if t >= 1 { continue }
-				wt := 1 - t
-				p := mid[(sy * mw + dx) * 4:][:4]
-				acc += [4]f32{p[0], p[1], p[2], p[3]} * wt
+				wt   := 1 - t
+				p    := mid[(sy * mw + dx) * 4:][:4]
+				acc  += [4]f32 {p[0], p[1], p[2], p[3]} * wt
 				wsum += wt
 			}
+
 			if wsum > 0 { acc /= wsum }
 			store(out, dx, dy, acc)
 		}
@@ -175,7 +189,7 @@ resize_axis_v :: proc "contextless" (mid: []f32, mw, sh: int, out: ^Bitmap) {
 @(private = "file")
 fetch_clamped :: proc "contextless" (b: ^Bitmap, x, y: int) -> [4]f32 {
 	cx, cy := clamp(x, 0, b.w - 1), clamp(y, 0, b.h - 1)
-	p := b.pix[(cy * b.w + cx) * 4:][:4]
+	p      := b.pix[(cy * b.w + cx) * 4:][:4]
 	return {f32(p[0]), f32(p[1]), f32(p[2]), f32(p[3])}
 }
 
@@ -183,7 +197,7 @@ fetch_clamped :: proc "contextless" (b: ^Bitmap, x, y: int) -> [4]f32 {
 store :: proc "contextless" (b: ^Bitmap, x, y: int, c: [4]f32) {
 	p := b.pix[(y * b.w + x) * 4:][:4]
 	// premultiplied: a channel may not exceed alpha, and all are 0..255
-	a := clamp(c[3] + 0.5, 0, 255)
+	a   := clamp(c[3] + 0.5, 0, 255)
 	p[0] = u8(clamp(c[0] + 0.5, 0, a))
 	p[1] = u8(clamp(c[1] + 0.5, 0, a))
 	p[2] = u8(clamp(c[2] + 0.5, 0, a))

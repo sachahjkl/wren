@@ -6,7 +6,7 @@
 lucide :: #import "trame:lucide"
 
 @(private = "file")
-COMMAND_ICONS :: [114][2]string{
+COMMAND_ICONS :: [114][2]string {
 	{"tab.new", lucide.PLUS}, {"tab.reopen_closed", lucide.ROTATE_CCW}, {"tab.close", lucide.X},
 	{"tab.close_others", lucide.X}, {"tab.duplicate", lucide.COPY}, {"tab.next", lucide.ARROW_RIGHT},
 	{"tab.previous", lucide.ARROW_LEFT}, {"tab.move_right", lucide.CHEVRON_RIGHT}, {"tab.move_left", lucide.CHEVRON_LEFT},
@@ -63,5 +63,6 @@ command_icon :: proc(name: string) -> string {
 		if key == name { return e[1] }
 		if len(key) > 0 && key[len(key) - 1] == '.' && len(name) > len(key) && name[:len(key)] == key { return e[1] }
 	}
+
 	return ""
 }

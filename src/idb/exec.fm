@@ -18,17 +18,17 @@ Exec :: struct {
 	redo:     ^Writer,
 	settings: ^Settings,
 	quota:    i64,
-	changed:  bool,    // some op was emitted
-	values:   ^collections.Array(Value_Ref),   // the values the transaction put, to find them in the journal once it is written (nil: not tracked)
+	changed:  bool, // some op was emitted
+	values:   ^collections.Array(Value_Ref), // the values the transaction put, to find them in the journal once it is written (nil: not tracked)
 }
 
 @(private)
 emit :: proc(x: ^Exec, op: Op) -> Error {
-	o := op
+	o   := op
 	o.db = x.db.name
 	// encoded first: applying may release what the op points into (a record deleted by key)
 	mark := x.redo.data.count
-	vp := op_encode(x.redo, o)
+	vp   := op_encode(x.redo, o)
 	if e := apply(x.d, o, x.undo); e != .None {
 		_ = collections.resize(&x.redo.data, mark)
 		return e
@@ -38,7 +38,7 @@ emit :: proc(x: ^Exec, op: Op) -> Error {
 		if s := find_store(x.db, o.store); s != nil {
 			if cur, found := ordered_get(&s.records, o.key); found {
 				rec := (^Record)(cur)
-				if rec.value != nil { collections.append(x.values, Value_Ref{store = o.store, key = (slice.clone(o.key, x.d.allocator) or_else nil), ptr = raw_data(rec.value), rel = vp, len = rec.vlen}) }
+				if rec.value != nil { collections.append(x.values, Value_Ref { store = o.store, key = (slice.clone(o.key, x.d.allocator) or_else nil), ptr = raw_data(rec.value), rel = vp, len = rec.vlen }) }
 			}
 		}
 	}
@@ -53,7 +53,7 @@ exec_generate_key :: proc(x: ^Exec, store_id: u32, allocator: Allocator = contex
 	if !s.auto_increment { return nil, .Data }
 	if s.gen > KEY_GEN_LIMIT { return nil, .Constraint }
 	k := key_of_number(s.gen, allocator)
-	if e := emit(x, Op{kind = .Key_Gen, store = s.id, gen = s.gen + 1}); e != .None { memory.free(k, allocator); return nil, e }
+	if e := emit(x, Op { kind = .Key_Gen, store = s.id, gen = s.gen + 1 }); e != .None { memory.free(k, allocator); return nil, e }
 	return k, .None
 }
 
@@ -74,23 +74,24 @@ exec_put :: proc(x: ^Exec, store_id: u32, key: []byte, value: []byte, ikeys: []I
 		if !s.auto_increment { return nil, .Data }
 		if s.gen > KEY_GEN_LIMIT { return nil, .Constraint }
 		generated = key_of_number(s.gen, x.d.allocator)
-		k = generated
-		if e := emit(x, Op{kind = .Key_Gen, store = s.id, gen = s.gen + 1}); e != .None { return nil, e }
+		k         = generated
+		if e := emit(x, Op { kind = .Key_Gen, store = s.id, gen = s.gen + 1 }); e != .None { return nil, e }
 	} else {
 		if !key_valid(k) { return nil, .Data }
 		if len(k) > x.settings.max_key_bytes { return nil, .Too_Large }
 		// a key the script took from the generator (peeked before it injected it into the value): the generator moves on
 		if from_generator {
 			if n, is_num := key_number(k); !is_num || !s.auto_increment || n != s.gen || s.gen > KEY_GEN_LIMIT { return nil, .Data }
-			if e := emit(x, Op{kind = .Key_Gen, store = s.id, gen = s.gen + 1}); e != .None { return nil, e }
+			if e := emit(x, Op { kind = .Key_Gen, store = s.id, gen = s.gen + 1 }); e != .None { return nil, e }
 		} else if n, is_num := key_number(k); is_num && s.auto_increment && n >= s.gen {
 			next := math.floor(n) + 1
-			if math.floor(n) >= KEY_GEN_LIMIT { next = KEY_GEN_LIMIT * 2 }   // "past 2^53": the next generated key fails
-			if e := emit(x, Op{kind = .Key_Gen, store = s.id, gen = next}); e != .None { return nil, e }
+			if math.floor(n) >= KEY_GEN_LIMIT { next = KEY_GEN_LIMIT * 2 } // "past 2^53": the next generated key fails
+			if e := emit(x, Op { kind = .Key_Gen, store = s.id, gen = next }); e != .None { return nil, e }
 		}
 	}
 	existing, found := ordered_get(&s.records, k)
 	if found && no_overwrite { return nil, .Constraint }
+
 	// index keys: well formed, and unique where the index says so
 	for ik in ikeys {
 		ix := find_index(s, ik.index)
@@ -98,12 +99,15 @@ exec_put :: proc(x: ^Exec, store_id: u32, key: []byte, value: []byte, ikeys: []I
 		if !key_valid(ik.key) || len(ik.key) > x.settings.max_key_bytes { return nil, .Data }
 		if ix.unique && index_has_other(ix, ik.key, k) { return nil, .Constraint }
 	}
+
 	// the quota: what the new record adds, less what it replaces
 	delta := i64(len(k) + len(value) + RECORD_OVERHEAD)
+
 	for ik in ikeys { delta += i64(len(ik.key) + KEY_OVERHEAD) }
+
 	if found { delta -= record_cost((^Record)(existing)) }
 	if delta > 0 && x.d.bytes + delta > x.quota { return nil, .Quota }
-	if e := emit(x, Op{kind = .Put, store = s.id, key = k, value = value, ikeys = ikeys}); e != .None { return nil, e }
+	if e := emit(x, Op { kind = .Put, store = s.id, key = k, value = value, ikeys = ikeys }); e != .None { return nil, e }
 	cur, _ := ordered_get(&s.records, k)
 	return (^Record)(cur).key, .None
 }
@@ -112,6 +116,7 @@ exec_put :: proc(x: ^Exec, store_id: u32, key: []byte, value: []byte, ikeys: []I
 @(private)
 index_has_other :: proc(ix: ^Index, ikey, pk: []byte) -> bool {
 	p := ordered_seek(&ix.entries, ikey)
+
 	for pos_valid(&ix.entries, p) {
 		k, v := pos_entry(&ix.entries, p)
 		if !bytes_has_prefix(k, ikey) { return false }
@@ -120,6 +125,7 @@ index_has_other :: proc(ix: ^Index, ikey, pk: []byte) -> bool {
 		if bytes_equal(k[:len(k) - len(rec.key)], ikey) && !bytes_equal(rec.key, pk) { return true }
 		pos_next(&ix.entries, &p)
 	}
+
 	return false
 }
 
@@ -127,16 +133,18 @@ index_has_other :: proc(ix: ^Index, ikey, pk: []byte) -> bool {
 exec_delete_range :: proc(x: ^Exec, store_id: u32, r: Range) -> Error {
 	s := find_store(x.db, store_id)
 	if s == nil { return .Not_Found }
-	src := Source{store = s}
+	src    := Source {store = s}
 	doomed := collections.array_make([]byte, 0, context.temp_allocator)
 	scan(src, r, false, -1, proc(user: rawptr, key, pk: []byte, rec: ^Record) -> bool {
-		list := (^collections.Array([]byte))(user)
-		collections.append(list, pk)
-		return true
-	}, &doomed)
+			list := (^collections.Array([]byte))(user)
+			collections.append(list, pk)
+			return true
+		}, &doomed)
+
 	for k in collections.to_slice(&doomed) {
-		if e := emit(x, Op{kind = .Delete, store = s.id, key = k}); e != .None { return e }
+		if e := emit(x, Op { kind = .Delete, store = s.id, key = k }); e != .None { return e }
 	}
+
 	return .None
 }
 
@@ -144,7 +152,7 @@ exec_clear :: proc(x: ^Exec, store_id: u32) -> Error {
 	s := find_store(x.db, store_id)
 	if s == nil { return .Not_Found }
 	if s.records.count == 0 { return .None }
-	return emit(x, Op{kind = .Store_Clear, store = s.id})
+	return emit(x, Op {kind = .Store_Clear, store = s.id})
 }
 
 // Index entries for an existing record (populating a new index): unique violations are a ConstraintError.
@@ -156,61 +164,69 @@ exec_index_put :: proc(x: ^Exec, store_id, index_id: u32, pk: []byte, ikeys: [][
 	if len(ikeys) == 0 { return .None }
 	list := (memory.make_slice(Index_Key, len(ikeys), context.temp_allocator) or_else nil)
 	delta: i64
+
 	for k, i in ikeys {
 		if !key_valid(k) || len(k) > x.settings.max_key_bytes { return .Data }
 		if ix.unique && index_has_other(ix, k, pk) { return .Constraint }
-		list[i] = Index_Key{index_id, k}
-		delta += i64(len(k) + KEY_OVERHEAD)
+		list[i] = Index_Key {index_id, k}
+		delta  += i64(len(k) + KEY_OVERHEAD)
 	}
+
 	if x.d.bytes + delta > x.quota { return .Quota }
-	return emit(x, Op{kind = .Index_Put, store = store_id, key = pk, ikeys = list})
+	return emit(x, Op {kind = .Index_Put, store = store_id, key = pk, ikeys = list})
 }
 
 // Schema changes (versionchange transactions only; the caller checks).
 
 exec_create_store :: proc(x: ^Exec, name: string, key_path: []byte, auto_increment: bool) -> (id: u32, err: Error) {
 	for s in collections.to_slice(&x.db.stores) { if s.name == name { return 0, .Constraint } }
+
 	if x.db.stores.count >= x.settings.max_objects { return 0, .Quota }
 	id = x.db.next_store_id
-	e := emit(x, Op{kind = .Store_Create, store = id, name = name, key_path = key_path, flags = 1 if auto_increment else 0})
+	e := emit(x, Op { kind = .Store_Create, store = id, name = name, key_path = key_path, flags = 1 if auto_increment else 0 })
 	return id, e
 }
 
-exec_delete_store :: proc(x: ^Exec, id: u32) -> Error { return emit(x, Op{kind = .Store_Delete, store = id}) }
+exec_delete_store :: proc(x: ^Exec, id: u32) -> Error { return emit(x, Op { kind = .Store_Delete, store = id }) }
 
 exec_rename_store :: proc(x: ^Exec, id: u32, name: string) -> Error {
 	for s in collections.to_slice(&x.db.stores) { if s.name == name && s.id != id { return .Constraint } }
-	return emit(x, Op{kind = .Store_Rename, store = id, name = name})
+
+	return emit(x, Op {kind = .Store_Rename, store = id, name = name})
 }
 
 exec_create_index :: proc(x: ^Exec, store_id: u32, name: string, key_path: []byte, unique, multi: bool) -> (id: u32, err: Error) {
 	s := find_store(x.db, store_id)
 	if s == nil { return 0, .Not_Found }
+
 	for ix in collections.to_slice(&s.indexes) { if ix.name == name { return 0, .Constraint } }
+
 	if s.indexes.count >= x.settings.max_objects { return 0, .Quota }
-	id = x.db.next_index_id
+	id        = x.db.next_index_id
 	flags: u8 = (1 if unique else 0) | (2 if multi else 0)
-	e := emit(x, Op{kind = .Index_Create, store = store_id, index = id, name = name, key_path = key_path, flags = flags})
+	e        := emit(x, Op {kind = .Index_Create, store = store_id, index = id, name = name, key_path = key_path, flags = flags})
 	return id, e
 }
 
 exec_delete_index :: proc(x: ^Exec, store_id, index_id: u32) -> Error {
-	return emit(x, Op{kind = .Index_Delete, store = store_id, index = index_id})
+	return emit(x, Op {kind = .Index_Delete, store = store_id, index = index_id})
 }
 
 exec_rename_index :: proc(x: ^Exec, store_id, index_id: u32, name: string) -> Error {
 	s := find_store(x.db, store_id)
 	if s == nil { return .Not_Found }
+
 	for ix in collections.to_slice(&s.indexes) { if ix.name == name && ix.id != index_id { return .Constraint } }
-	return emit(x, Op{kind = .Index_Rename, store = store_id, index = index_id, name = name})
+
+	return emit(x, Op {kind = .Index_Rename, store = store_id, index = index_id, name = name})
 }
 
 ////////////////////////////////
 // Reads
 
 Range :: struct {
-	lower, upper:           []byte,
-	has_lower, has_upper:   bool,
+	lower, upper:         []byte,
+	has_lower, has_upper: bool,
 	lower_open, upper_open: bool,
 }
 
@@ -229,7 +245,7 @@ range_has :: proc(r: Range, key: []byte) -> bool {
 // A store or one of its indexes: what a read walks.
 Source :: struct {
 	store: ^Store,
-	index: ^Index,   // nil: the store's records
+	index: ^Index, // nil: the store's records
 }
 
 @(private)
@@ -249,7 +265,7 @@ seek_after_key :: proc(s: Source, key: []byte) -> Pos {
 	if s.index == nil { return ordered_seek(o, key, true) }
 	tmp := (memory.make_slice(byte, len(key) + 1, context.temp_allocator) or_else nil)
 	copy(tmp, key)
-	tmp[len(key)] = 0xFF   // above the first byte of any primary key (a tag, 0x50 at most)
+	tmp[len(key)] = 0xFF // above the first byte of any primary key (a tag, 0x50 at most)
 	return ordered_seek(o, tmp)
 }
 
@@ -259,7 +275,7 @@ seek_from_key :: proc(s: Source, key: []byte) -> Pos { return ordered_seek(sourc
 // The last entry before position `p` (ok false when there is none).
 @(private)
 before :: proc(o: ^Ordered, p: Pos) -> (Pos, bool) {
-	q := p
+	q  := p
 	ok := pos_prev(o, &q)
 	return q, ok
 }
@@ -286,23 +302,23 @@ in_range :: proc(s: Source, r: Range, p: Pos) -> (key, pk: []byte, rec: ^Record,
 	o := source_entries(s)
 	if !pos_valid(o, p) { return }
 	comp, v := pos_entry(o, p)
-	rec = (^Record)(v)
-	key = entry_key(s, comp, rec)
-	pk = rec.key
+	rec      = (^Record)(v)
+	key      = entry_key(s, comp, rec)
+	pk       = rec.key
 	return key, pk, rec, range_has(r, key)
 }
 
 Cursor_Request :: struct {
-	range:      Range,
-	direction:  Direction,
-	has_cur:    bool,
-	cur_key:    []byte,   // the key of the entry the cursor is on (the index key; the primary key for a store)
-	cur_pk:     []byte,
-	has_target: bool,     // continue(key)
-	target:     []byte,
-	has_target_pk: bool,  // continuePrimaryKey(key, primaryKey)
-	target_pk:  []byte,
-	count:      int,      // advance(count): this many steps (1 for continue)
+	range:         Range,
+	direction:     Direction,
+	has_cur:       bool,
+	cur_key:       []byte, // the key of the entry the cursor is on (the index key; the primary key for a store)
+	cur_pk:        []byte,
+	has_target:    bool, // continue(key)
+	target:        []byte,
+	has_target_pk: bool, // continuePrimaryKey(key, primaryKey)
+	target_pk:     []byte,
+	count:         int, // advance(count): this many steps (1 for continue)
 }
 
 Cursor_Hit :: struct { key, pk: []byte, rec: ^Record }
@@ -311,11 +327,12 @@ Cursor_Hit :: struct { key, pk: []byte, rec: ^Record }
 // cursor stays right when its records change meanwhile.
 cursor_step :: proc(s: Source, q: Cursor_Request) -> (hit: Cursor_Hit, found: bool) {
 	forward := q.direction == .Next || q.direction == .Next_Unique
-	unique := q.direction == .Next_Unique || q.direction == .Prev_Unique
-	o := source_entries(s)
+	unique  := q.direction == .Next_Unique || q.direction == .Prev_Unique
+	o       := source_entries(s)
 	cur_key, cur_pk, have := q.cur_key, q.cur_pk, q.has_cur
 	steps := max(q.count, 1)
-	for i in 0 ..< steps {
+
+	for i in 0..<steps {
 		p: Pos
 		ok: bool
 		if !have {
@@ -325,7 +342,7 @@ cursor_step :: proc(s: Source, q: Cursor_Request) -> (hit: Cursor_Hit, found: bo
 				p = seek_after_key(s, cur_key)
 			} else {
 				comp := composite_key(cur_key, cur_pk, context.temp_allocator)
-				p = ordered_seek(o, comp, true)
+				p     = ordered_seek(o, comp, true)
 			}
 			ok = pos_valid(o, p)
 		} else {
@@ -365,9 +382,10 @@ cursor_step :: proc(s: Source, q: Cursor_Request) -> (hit: Cursor_Hit, found: bo
 			fp := seek_from_key(s, k)
 			if fk, fpk, frec, fin := in_range(s, q.range, fp); fin { k, pk, rec = fk, fpk, frec }
 		}
-		hit = Cursor_Hit{k, pk, rec}
+		hit = Cursor_Hit {k, pk, rec}
 		cur_key, cur_pk, have = k, pk, true
 	}
+
 	return hit, true
 }
 
@@ -376,9 +394,10 @@ less_pos :: proc(a, b: Pos) -> bool { return a.block < b.block || (a.block == b.
 
 // Calls `visit` for each entry of the range, forwards or backwards, up to `limit` (< 0: all) until it returns false.
 scan :: proc(s: Source, r: Range, backwards: bool, limit: int, visit: proc(user: rawptr, key, pk: []byte, rec: ^Record) -> bool, user: rawptr) {
-	o := source_entries(s)
+	o     := source_entries(s)
 	p, ok := range_start(s, r, !backwards)
-	n := 0
+	n     := 0
+
 	for ok && (limit < 0 || n < limit) {
 		k, pk, rec, inside := in_range(s, r, p)
 		if !inside { return }
@@ -402,6 +421,7 @@ scan_resume :: proc(s: Source, r: Range, backwards: bool, limit: int, has_cur: b
 		if s.index == nil { p, ok = before(o, seek_from_key(s, cur_key)) } else { p, ok = before(o, ordered_seek(o, composite_key(cur_key, cur_pk, context.temp_allocator))) }
 	}
 	n := 0
+
 	for ok && (limit < 0 || n < limit) {
 		k, pk, rec, inside := in_range(s, r, p)
 		if !inside { return }
@@ -413,7 +433,7 @@ scan_resume :: proc(s: Source, r: Range, backwards: bool, limit: int, has_cur: b
 
 // The first record of the range (get, getKey): by key for a store, by index key then primary key for an index.
 first_in_range :: proc(s: Source, r: Range) -> (hit: Cursor_Hit, found: bool) {
-	return cursor_step(s, Cursor_Request{range = r, direction = .Next})
+	return cursor_step(s, Cursor_Request {range = r, direction = .Next})
 }
 
 count_range :: proc(s: Source, r: Range) -> (n: int) {

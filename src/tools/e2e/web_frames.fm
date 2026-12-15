@@ -19,9 +19,9 @@ time :: #import "std:temporal"
 #import "std:collections"
 #import "std:os"
 
-@(private = "file") SAME  :: "http://127.0.0.1:8765"   // the parent's origin
-@(private = "file") OTHER :: "http://127.0.0.1:8767"   // another origin of the same site
-@(private = "file") SITE2 :: "http://localhost:8765"   // another site
+@(private = "file") SAME :: "http://127.0.0.1:8765" // the parent's origin
+@(private = "file") OTHER :: "http://127.0.0.1:8767" // another origin of the same site
+@(private = "file") SITE2 :: "http://localhost:8765" // another site
 @(private = "file") LOG :: `<script>function log(s) { wrenTest.note(String(s)) }</script>`
 // A self-post goes behind every message posted to the page before it: what a frame was going to say, it has said by then.
 @(private = "file") SETTLE :: `addEventListener("message", e => { if (e.data === "settled") log("settled"); }); postMessage("settled", "*");`
@@ -41,12 +41,14 @@ said :: proc(pr: ^Probe, text: string) -> bool { return said_at(pr, text) >= 0 }
 @(private = "file")
 said_part :: proc(pr: ^Probe, part: string) -> bool {
 	for n in collections.to_slice(&pr.section.notes) { if strings.contains(n, part) { return true } }
+
 	return false
 }
 
 @(private = "file")
 said_at :: proc(pr: ^Probe, text: string) -> int {
 	for n, i in collections.to_slice(&pr.section.notes) { if n == text { return i } }
+
 	return -1
 }
 
@@ -54,6 +56,7 @@ said_at :: proc(pr: ^Probe, text: string) -> int {
 @(private = "file")
 console_says :: proc(pr: ^Probe, part: string) -> bool {
 	for l in collections.to_slice(&pr.lines) { if strings.contains(l, part) { return true } }
+
 	return false
 }
 
@@ -61,20 +64,22 @@ console_says :: proc(pr: ^Probe, part: string) -> bool {
 @(private = "file")
 doc :: proc(origin: string, body: string, headers: ..string) -> string {
 	sb := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_string(&sb, testenv.url((strings.concatenate([]string{origin, "/frames/doc?body="}, context.temp_allocator) or_else "")))
+	strings.builder_write_string(&sb, testenv.url((strings.concatenate([]string {origin, "/frames/doc?body="}, context.temp_allocator) or_else "")))
 	strings.builder_write_string(&sb, enc(body))
+
 	for h in headers {
-	strings.builder_write_string(&sb, "&h=")
-	strings.builder_write_string(&sb, enc(h))
+		strings.builder_write_string(&sb, "&h=")
+		strings.builder_write_string(&sb, enc(h))
 	}
+
 	return strings.to_string(&sb)
 }
 
 @(private = "file")
 load :: proc(t: ^testing.T, source: string, address := SAME + "/frames/doc", csp: string = "") -> ^Probe {
 	pr := page_make(t, "frames", testenv.url(address))
-	if csp != "" { page.apply_response_headers(pr.p, {csp}, {}, "") }
-	page_load(pr, (strings.concatenate([]string{LOG, source}, context.temp_allocator) or_else ""))
+	if csp != "" { page.apply_response_headers(pr.p, { csp }, {}, "") }
+	page_load(pr, (strings.concatenate([]string {LOG, source}, context.temp_allocator) or_else ""))
 	return pr
 }
 
@@ -105,17 +110,19 @@ child_of :: proc(p: ^page.Page, index: int = 0) -> ^page.Page {
 // Replaces each %s of `t` by the next argument (fmt would read the braces of JavaScript as its own).
 @(private = "file")
 fill :: proc(t: string, args: ..string) -> string {
-	sb := strings.builder_make(0, context.temp_allocator)
+	sb   := strings.builder_make(0, context.temp_allocator)
 	rest := t
-	k := 0
+	k    := 0
+
 	for {
-	i := strings.index_string(rest, "%s")
-	if i < 0 || k >= len(args) { strings.builder_write_string(&sb, rest); break }
-	strings.builder_write_string(&sb, rest[:i])
-	strings.builder_write_string(&sb, args[k])
-	k += 1
-	rest = rest[i + 2:]
+		i := strings.index_string(rest, "%s")
+		if i < 0 || k >= len(args) { strings.builder_write_string(&sb, rest); break }
+		strings.builder_write_string(&sb, rest[:i])
+		strings.builder_write_string(&sb, args[k])
+		k   += 1
+		rest = rest[i + 2:]
 	}
+
 	return strings.to_string(&sb)
 }
 
@@ -196,9 +203,9 @@ document.body.appendChild(stays);
 	check(pr, c != nil && strings.contains(page.serialize_html(c.doc, c.body, false), `<span data-a="1"`), "what was written is in the frame's own DOM (seen from the browser's side)")
 	// the frame's own styles and layout follow what the parent wrote
 	if c != nil {
-		st := frame_styles(c)
+		st      := frame_styles(c)
 		span, _ := page.query_first(c, "span")
-		cs := style.style_of(st, span)
+		cs      := style.style_of(st, span)
 		check(pr, cs != nil && rgb_of(cs) == {1, 2, 3}, "the frame's styles compute after a write from the parent")
 	}
 	close_page(pr, min_checks = 17)
@@ -264,9 +271,9 @@ frames_encoding_of_nested_documents :: proc(t: ^testing.T) {
 	begin(t)
 	defer end()
 	serve(t)
-	undeclared := (strings.concatenate([]string{doc(SAME, "<p id=e>é</p>"), "&type=", enc("text/html")}, context.temp_allocator) or_else "")
-	text := (strings.concatenate([]string{testenv.url(SAME + "/frames/text?body="), enc("é"), "&type=", enc("text/plain; charset=windows-1251")}, context.temp_allocator) or_else "")
-	xml := (strings.concatenate([]string{testenv.url(SAME + "/frames/text?body="), enc("<Foo>é</Foo>"), "&type=", enc("application/xml")}, context.temp_allocator) or_else "")
+	undeclared := (strings.concatenate([]string {doc(SAME, "<p id=e>é</p>"), "&type=", enc("text/html")}, context.temp_allocator) or_else "")
+	text       := (strings.concatenate([]string {testenv.url(SAME + "/frames/text?body="), enc("é"), "&type=", enc("text/plain; charset=windows-1251")}, context.temp_allocator) or_else "")
+	xml        := (strings.concatenate([]string {testenv.url(SAME + "/frames/text?body="), enc("<Foo>é</Foo>"), "&type=", enc("application/xml")}, context.temp_allocator) or_else "")
 	pr := load(t, fill(`<body><iframe id=h src="%s"></iframe><iframe id=t src="%s"></iframe><iframe id=x src="%s"></iframe><script>
 addEventListener("load", () => {
   const h = document.getElementById("h").contentDocument, x = document.getElementById("t").contentDocument;
@@ -842,7 +849,7 @@ addEventListener("message", e => {
   if (e.data === "reach") { let r; try { r = parent.document.getElementById("mine").textContent; } catch (e) { r = e.name; } parent.postMessage("child reads " + r, "*"); }
 });
 </script>`, setter))
-	keyed := doc(OTHER, fill(`<script>%s addEventListener("message", () => parent.postMessage("keyed " + set(document.domain), "*"));</script>`, setter), "Origin-Agent-Cluster: ?1")
+	keyed     := doc(OTHER, fill(`<script>%s addEventListener("message", () => parent.postMessage("keyed " + set(document.domain), "*"));</script>`, setter), "Origin-Agent-Cluster: ?1")
 	sandboxed := doc(SAME, fill(`<script>%s parent.postMessage("sandboxed " + set(document.domain), "*");</script>`, setter))
 	pr := load(t, fill(`<body><p id=mine>mine</p><iframe id=f src="%s"></iframe><iframe id=k src="%s"></iframe><iframe sandbox=allow-scripts src="%s"></iframe><script>%s
 const f = document.getElementById("f"), k = document.getElementById("k");
@@ -912,7 +919,7 @@ addEventListener("load", () => {
 	check(pr, wait_note(pr, "same reached"), "allow-same-origin keeps the origin: reachable")
 	check(pr, wait_note(pr, "no realm undefined undefined") && wait_note(pr, "sandbox checked"), "allow-same-origin without allow-scripts: the frame has no realm to reach")
 	check(pr, wait_note(pr, "kept 7 true true undefined"), "what the parent sets on the window of a frame without a realm stays there for it")
-	page.images_sync(child_of(pr.p, 1))   // (what a frame of the shell starts)
+	page.images_sync(child_of(pr.p, 1)) // (what a frame of the shell starts)
 	wait_note(pr, "the image failed")
 	run(pr, SETTLE)
 	wait_note(pr, "settled")
@@ -949,7 +956,7 @@ addEventListener("message", e => {
 @(private = "file")
 html_attr :: proc(s: string) -> string {
 	r, _ := strings.replace_all(s, "&", "&amp;", context.temp_allocator)
-	r, _ = strings.replace_all(r, `"`, "&quot;", context.temp_allocator)
+	r, _  = strings.replace_all(r, `"`, "&quot;", context.temp_allocator)
 	return r
 }
 
@@ -1022,12 +1029,14 @@ frames_styles_of_nested_documents :: proc(t: ^testing.T) {
 	// without scripts (sandboxed, or nothing to run): its <style> applies all the same
 	pr = load(t, `<body><iframe sandbox srcdoc="<style>body{font-size:23px}</style><p>x</p>"></iframe><iframe srcdoc="<style>body{font-size:23px}</style><p>x</p>"></iframe><script>addEventListener("load", () => log("window load"))</script></body>`)
 	check(pr, wait_note(pr, "window load"), "loaded")
-	for i in 0 ..< 2 {
-		c := child_of(pr.p, i)
+
+	for i in 0..<2 {
+		c  := child_of(pr.p, i)
 		st := frame_styles(c)
-		cs := c.body != base.NIL_HANDLE ? style.style_of(st, c.body) : nil
-		check(pr, cs != nil && cs.font_size == FONT_SIZE_IN_FRAME, fmt.temp("the <style> of a srcdoc document applies ({}, font-size {})", i == 0 ? "sandboxed" : "no script", cs != nil ? cs.font_size : -1))
+		cs := c.body != base.NIL_HANDLE ?style.style_of(st, c.body): nil
+		check(pr, cs != nil && cs.font_size == FONT_SIZE_IN_FRAME, fmt.temp("the <style> of a srcdoc document applies ({}, font-size {})", i == 0 ?"sandboxed": "no script", cs != nil ?cs.font_size: -1))
 	}
+
 	close_page(pr, min_checks = 3)
 }
 
@@ -1167,7 +1176,7 @@ frames_message_ports_with_a_worker :: proc(t: ^testing.T) {
   postMessage({kind: "mine"}, [ch.port2]);
   port.postMessage("worker ready " + e.ports.length);
 };`
-	src := (strings.concatenate([]string{testenv.url(SAME + "/jsload/gen?ms=0&code="), enc(worker_js)}, context.temp_allocator) or_else "")
+	src := (strings.concatenate([]string {testenv.url(SAME + "/jsload/gen?ms=0&code="), enc(worker_js)}, context.temp_allocator) or_else "")
 	pr := load(t, fill(`<body><script>
 const w = new Worker("%s");
 const ch = new MessageChannel();
@@ -1221,11 +1230,11 @@ addEventListener("message", e => log("msg " + e.origin));
 for (const id of ["deny", "so", "so2", "fa", "fa2"]) document.getElementById(id).addEventListener("load", () => log("load " + id));
 addEventListener("load", () => log("window load"));
 </script></body>`,
-		doc(OTHER, shown, "X-Frame-Options: DENY"),
-		doc(OTHER, shown, "X-Frame-Options: SAMEORIGIN"),
-		doc(SAME, shown, "X-Frame-Options: SAMEORIGIN"),
-		doc(OTHER, shown, "Content-Security-Policy: frame-ancestors 'none'", "X-Frame-Options: ALLOWALL"),
-		doc(SITE2, shown, fill("Content-Security-Policy: frame-ancestors %s", testenv.url(SAME)), "X-Frame-Options: DENY")))
+			doc(OTHER, shown, "X-Frame-Options: DENY"),
+			doc(OTHER, shown, "X-Frame-Options: SAMEORIGIN"),
+			doc(SAME, shown, "X-Frame-Options: SAMEORIGIN"),
+			doc(OTHER, shown, "Content-Security-Policy: frame-ancestors 'none'", "X-Frame-Options: ALLOWALL"),
+			doc(SITE2, shown, fill("Content-Security-Policy: frame-ancestors %s", testenv.url(SAME)), "X-Frame-Options: DENY")))
 	check(pr, wait_note(pr, "window load"), "the parent's load is not stuck on refused frames")
 	check(pr, said(pr, "load deny") && said(pr, "load so") && said(pr, "load fa"), "a refused frame still fires load at its container")
 	check(pr, console_says(pr, "it set 'X-Frame-Options' to 'deny'"), "the console says why (X-Frame-Options)")
@@ -1233,7 +1242,9 @@ addEventListener("load", () => log("window load"));
 	check(pr, wait_note(pr, fill("msg %s", testenv.url(SAME))), "X-Frame-Options: SAMEORIGIN from the same origin is shown")
 	check(pr, wait_note(pr, fill("msg %s", testenv.url(SITE2))), "frame-ancestors naming the parent overrides X-Frame-Options")
 	count := 0
+
 	for l in collections.to_slice(&pr.section.notes) { if strings.has_prefix(l, "msg ") { count += 1 } }
+
 	check(pr, count == 2, fmt.temp("only the allowed documents ran ({} messages)", count))
 	close_page(pr, min_checks = 7)
 
@@ -1244,7 +1255,7 @@ document.getElementById("x").addEventListener("load", () => log("x load"));
 	check(pr, wait_note(pr, "x load"), "a frame refused by the parent's frame-src still fires load")
 	run(pr, SETTLE)
 	wait_note(pr, "settled")
-	check(pr, !said_part(pr, "csp msg shown"),"the parent's CSP frame-src refuses another origin")
+	check(pr, !said_part(pr, "csp msg shown"), "the parent's CSP frame-src refuses another origin")
 	close_page(pr, min_checks = 2)
 }
 
@@ -1256,7 +1267,7 @@ frames_navigation :: proc(t: ^testing.T) {
 	defer end()
 	serve(t)
 	second := doc(OTHER, `<script>parent.postMessage("second " + name, "*")</script>`)
-	first := doc(OTHER, fill(`<script>parent.postMessage("first " + name, "*"); setTimeout(() => { location.href = "%s" }, 0)</script>`, second))
+	first  := doc(OTHER, fill(`<script>parent.postMessage("first " + name, "*"); setTimeout(() => { location.href = "%s" }, 0)</script>`, second))
 	pr := load(t, fill(`<body><iframe id=f name=target src="%s"></iframe><script>
 let loads = 0;
 const f = document.getElementById("f");
@@ -1324,8 +1335,8 @@ const s = frame("srcdoc"); s.srcdoc = %s; document.body.appendChild(s);
 const a = frame("allowed"); a.src = "%s"; document.body.appendChild(a);
 const r = frame("refused"); r.src = "%s"; r.onload = () => log("refused " + (r.contentDocument === null)); document.body.appendChild(r);
 log("attribute " + (s.csp === policy && s.getAttribute("csp") === policy));
-</script></body>`, (strings.concatenate([]string{"`", probe[:len(probe) - len("</script>")], "<\\/script>`"}, context.temp_allocator) or_else ""), doc(SAME, probe, "Allow-CSP-From: *"), doc(SAME, probe)))
-	check(pr, wait_note(pr, "attribute true"), "iframe.csp reflects the csp attribute")   // (it was read at once: on a loaded machine the page had not said it yet)
+</script></body>`, (strings.concatenate([]string {"`", probe[:len(probe) - len("</script>")], "<\\/script>`"}, context.temp_allocator) or_else ""), doc(SAME, probe, "Allow-CSP-From: *"), doc(SAME, probe)))
+	check(pr, wait_note(pr, "attribute true"), "iframe.csp reflects the csp attribute") // (it was read at once: on a loaded machine the page had not said it yet)
 	check(pr, wait_note(pr, "srcdoc SecurityError"), "a srcdoc document takes the required policy: its sandbox directive forbids document.domain")
 	check(pr, wait_note(pr, "allowed SecurityError"), "a response with Allow-CSP-From: * takes the required policy and its sandbox")
 	check(pr, wait_note(pr, "refused true"), "a response that does not take the required policy is refused: an error document of an opaque origin")
@@ -1340,9 +1351,9 @@ frames_nesting :: proc(t: ^testing.T) {
 	begin(t)
 	defer end()
 	serve(t)
-	inner := doc(SITE2, `<script>parent.postMessage("inner top " + (top === parent.parent) + " " + (parent !== top), "*"); top.postMessage("inner to top", "*")</script>`)
+	inner  := doc(SITE2, `<script>parent.postMessage("inner top " + (top === parent.parent) + " " + (parent !== top), "*"); top.postMessage("inner to top", "*")</script>`)
 	middle := doc(OTHER, fill(`<iframe src="%s"></iframe><script>addEventListener("message", e => parent.postMessage("middle relays " + e.data + " " + (e.source === frames[0]), "*"))</script>`, inner))
-	pr := load(t, fill(`<body><iframe src="%s"></iframe><script>addEventListener("message", e => log("top got " + e.data + " " + e.origin))</script></body>`, middle))
+	pr     := load(t, fill(`<body><iframe src="%s"></iframe><script>addEventListener("message", e => log("top got " + e.data + " " + e.origin))</script></body>`, middle))
 	check(pr, wait_note(pr, fill("top got middle relays inner top true true true %s", testenv.url(OTHER))), "a frame's frame: top, parent, frames[0] as source")
 	check(pr, wait_note(pr, fill("top got inner to top %s", testenv.url(SITE2))), "top.postMessage from a nested frame")
 	c := child_of(pr.p)
@@ -1381,10 +1392,10 @@ frames_measurements :: proc(t: ^testing.T) {
 	wait_note(pr, "warm")
 	close_page(pr)
 	drain()
-	keep := base.poison_quarantine_limit(0)   // (private bytes count what is freed otherwise)
+	keep := base.poison_quarantine_limit(0) // (private bytes count what is freed otherwise)
 	defer base.poison_quarantine_limit(keep)
 	before := int(base.process_memory().private)
-	t0 := time.monotonic_now()
+	t0     := time.monotonic_now()
 	pr = load(t, fill(`<body><script>
 let n = 0;
 addEventListener("message", () => { if (++n === %s) log("all frames ran"); });
@@ -1396,16 +1407,18 @@ for (let i = 0; i < %s; i++) {
 }
 log("inserted in " + (performance.now() - t).toFixed(2) + " ms");
 </script></body>`, fmt.temp("{}", MEASURED_FRAMES), fmt.temp("{}", MEASURED_FRAMES)))
-	ok := wait_note(pr, "all frames ran")
-	ms := time.duration_milliseconds(time.monotonic_since(t0))
+	ok    := wait_note(pr, "all frames ran")
+	ms    := time.duration_milliseconds(time.monotonic_since(t0))
 	after := int(base.process_memory().private)
+
 	for l in collections.to_slice(&pr.section.notes) { if strings.has_prefix(l, "inserted in") { _ = os.write_standard_output(fmt.temp("measure: {} srcdoc frames {} (synchronous part: navigables, realms)\n", MEASURED_FRAMES, l)) } }
-	_ = os.write_standard_output(fmt.temp("measure: {} srcdoc frames with a script each, until all ran: {:.1f} ms ({:.2f} ms per frame){}\n", MEASURED_FRAMES, ms, ms / MEASURED_FRAMES, ok ? "" : " (not all ran)"))
+
+	_ = os.write_standard_output(fmt.temp("measure: {} srcdoc frames with a script each, until all ran: {:.1f} ms ({:.2f} ms per frame){}\n", MEASURED_FRAMES, ms, ms / MEASURED_FRAMES, ok ?"": " (not all ran)"))
 	_ = os.write_standard_output(fmt.temp("measure: private bytes +{:.1f} MiB for {} frames ({:.2f} MiB per frame, document and JavaScript realm)\n", f64(after - before) / (1 << 20), MEASURED_FRAMES, f64(after - before) / (1 << 20) / MEASURED_FRAMES))
 	close_page(pr)
 	drain()
 	t1 := time.monotonic_now()
-	pr = load(t, fill(`<body><iframe src="%s"></iframe><script>addEventListener("message", e => log("cross " + e.data))</script></body>`, doc(OTHER, `<script>parent.postMessage("up", "*")</script>`)))
+	pr  = load(t, fill(`<body><iframe src="%s"></iframe><script>addEventListener("message", e => log("cross " + e.data))</script></body>`, doc(OTHER, `<script>parent.postMessage("up", "*")</script>`)))
 	wait_note(pr, "cross up")
 	_ = os.write_standard_output(fmt.temp("measure: one cross-origin frame over the test server, page start to its first message: {:.1f} ms\n", time.duration_milliseconds(time.monotonic_since(t1))))
 	close_page(pr)

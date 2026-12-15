@@ -12,7 +12,7 @@ config :: #import "trame:config"
 // The web documents Wren is registered for unless the preference says otherwise.
 DEFAULT_FILE_TYPES :: ".htm,.html,.xhtml,.svg,.webp,.avif"
 
-PREFS := [4]config.Def{
+PREFS := [4]config.Def {
 	{name = "browser.desktop_integration.register_browser", kind = .Bool, default = {b = true},
 		description = "Integrating with the desktop also registers Wren as a program that can open web addresses (http, https) and the file types below: Windows lists it in Settings > Apps > Default apps (it never makes itself the default: the user picks), a freedesktop.org desktop lists it in the default browser setting. Off: only the menu entry and its icon. Applied the next time the integration is installed or repaired."},
 	{name = "browser.desktop_integration.desktop_shortcut", kind = .Bool, default = {b = false},
@@ -29,11 +29,11 @@ register_prefs :: proc(p: ^config.Prefs) { config.register(p, PREFS[:]) }
 options_apply_prefs :: proc(o: ^tk.Integration_Options, p: ^config.Prefs) {
 	o.register_browser = config.bool_of(p, "browser.desktop_integration.register_browser")
 	// (the toolkit's standard settings, which prefs_page.install_follow applies to the installed copy)
-	o.start_menu = config.bool_of(p, "general.menu")
-	o.autostart = config.bool_of(p, "general.autostart")
+	o.start_menu       = config.bool_of(p, "general.menu")
+	o.autostart        = config.bool_of(p, "general.autostart")
 	o.desktop_shortcut = config.bool_of(p, "browser.desktop_integration.desktop_shortcut")
-	o.add_to_path = config.bool_of(p, "browser.desktop_integration.add_to_path")
-	o.file_types = file_types_of(config.string_of(p, "browser.desktop_integration.file_types"))
+	o.add_to_path      = config.bool_of(p, "browser.desktop_integration.add_to_path")
+	o.file_types       = file_types_of(config.string_of(p, "browser.desktop_integration.file_types"))
 }
 
 // The extensions of browser.desktop_integration.file_types, with their dot, those a file name cannot have left out
@@ -41,10 +41,12 @@ options_apply_prefs :: proc(o: ^tk.Integration_Options, p: ^config.Prefs) {
 file_types_of :: proc(list: string) -> []string {
 	exts := tk.split_list(list)
 	norm := collections.array_make(string, 0, context.temp_allocator)
+
 	for e in exts {
 		n := tk.normalize_extension(e)
 		if n == "" || strings.contains_any(n, "\\/:*?\"<>|") { continue }
 		collections.append(&norm, n)
 	}
+
 	return collections.to_slice(&norm)
 }

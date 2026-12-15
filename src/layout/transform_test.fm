@@ -13,7 +13,7 @@ fmt :: #import "std:format"
 // box queries, transformed overflow, rounded clips, and the refresh path for paint-only changes.
 
 @(private = "file")
-tx_load :: proc(src: string, vw: f32 = FIXTURE_VP_W, vh: f32 = FIXTURE_VP_H) -> ^Fixture { return fixture_load(src, vw, vh, {timeline = true}) }
+tx_load :: proc(src: string, vw: f32 = FIXTURE_VP_W, vh: f32 = FIXTURE_VP_H) -> ^Fixture { return fixture_load(src, vw, vh, { timeline = true }) }
 
 @(private = "file")
 tx_tick :: proc(f: ^Fixture, ms: f64) {
@@ -41,11 +41,11 @@ el :: proc(f: ^Fixture, id: string) -> base.Handle { return dom.find_by_id(f.doc
 @(private = "file")
 bx :: proc(f: ^Fixture, id: string) -> ^Box {
 	bi := box_index(&f.l, el(f, id))
-	return bi == NONE ? nil : &f.l.boxes.data[bi]
+	return bi == NONE ? nil: &f.l.boxes.data[bi]
 }
 
 @(private = "file")
-hit :: proc(f: ^Fixture, x, y: f32) -> base.Handle { return hit_test(&f.l, {x, y}, f.vp, 0).node }
+hit :: proc(f: ^Fixture, x, y: f32) -> base.Handle { return hit_test(&f.l, { x, y }, f.vp, 0).node }
 
 @(private = "file")
 close :: proc(a, b: Vec2, eps: f32 = 0.05) -> bool { return math.absolute(a.x - b.x) <= eps && math.absolute(a.y - b.y) <= eps }
@@ -94,7 +94,7 @@ transform_nested_matrices :: proc(t: ^testing.T) {
 	testing.expectf(t, close(r.quad[0], {100, 10}), "inner top-left: {}", fmt.temp("[{}, {}]", r.quad[0][0], r.quad[0][1]))
 	testing.expectf(t, close(r.quad[2], {80, 30}), "inner bottom-right: {}", fmt.temp("[{}, {}]", r.quad[2][0], r.quad[2][1]))
 	testing.expect(t, hit(f, 90, 20) == el(f, "i"), "the inner box where it shows")
-	testing.expect(t, hit(f, 5, 5) != el(f, "i") , "not where it is laid out")
+	testing.expect(t, hit(f, 5, 5) != el(f, "i"), "not where it is laid out")
 	// scrolled document: the matrices follow
 	r2, _ := box_of(&f.l, el(f, "i"), f.vp, 0)
 	testing.expect(t, close(r2.quad[0], r.quad[0]))
@@ -115,7 +115,7 @@ transform_hit_rotated_45 :: proc(t: ^testing.T) {
 	d := f32(50 * math.SQRT_TWO)
 	testing.expectf(t, close(b.bounds.min, {150 - d, 150 - d}, 0.1) && close(b.bounds.max, {150 + d, 150 + d}, 0.1), "bounds {}", "<Rect>")
 	testing.expectf(t, close(b.border.min, {100, 100}), "local rect stays the layout rect: {}", "<Rect>")
-	p := box_point_to_local(b, {150, 150 - d + 1})   // just below the top vertex
+	p := box_point_to_local(b, {150, 150 - d + 1}) // just below the top vertex
 	// the top vertex is the top-left corner turned 45 degrees clockwise
 	testing.expectf(t, close(p, {100.7, 100.7}, 0.2) && rect_contains(b.border, p), "point to local {}", fmt.temp("[{}, {}]", p[0], p[1]))
 }
@@ -150,7 +150,7 @@ transform_wheel_on_rotated_scroller :: proc(t: ^testing.T) {
 // The wheel towards the end moves the content of a slightly rotated scroller up on screen, as without a transform.
 @(test)
 transform_wheel_direction :: proc(t: ^testing.T) {
-	for xf in ([]string{"none", "scale(0.9) rotate(4deg)"}) {
+	for xf in ([]string { "none", "scale(0.9) rotate(4deg)" }) {
 		src := fmt.temp(`<body style="margin:0"><div id=sc style="margin:40px;width:220px;height:150px;overflow:auto;transform:{}">
 <div style="height:60px"></div><div id=a style="height:60px"></div><div style="height:400px"></div></div></body>`, xf)
 		f := tx_load(src)
@@ -187,24 +187,28 @@ transform_refresh_path :: proc(t: ^testing.T) {
 	testing.expect(t, f.l.last_pass == .Refresh)
 
 	// hover with paint-only effects: refreshed; with a size change: laid out
-	tx_state(f, style.State{hover = el(f, "h")}, 600)
+	tx_state(f, style.State {hover = el(f, "h")}, 600)
 	testing.expectf(t, f.l.last_pass == .Refresh, "paint-only hover refreshes: {}", (proc "contextless" (_v: Pass_Kind) -> string { #partial switch _v { case .None: return "None"; case .Full: return "Full"; case .Refresh: return "Refresh"; case .Incremental: return "Incremental"; }; return "" })(f.l.last_pass))
 	testing.expect(t, bx(f, "h").cs.background_color.r > 0.9, "the new background is seen")
 	found := false
+
 	for &it in collections.to_slice(&f.l.items) { if it.node == el(f, "h") && it.kind == .Box { found = it.cs.background_color.r > 0.9 } }
+
 	testing.expect(t, found, "display items see it too")
-	tx_state(f, style.State{hover = el(f, "u")}, 650)
+	tx_state(f, style.State {hover = el(f, "u")}, 650)
 	testing.expectf(t, f.l.last_pass == .Refresh, "a color change of underlined text refreshes: {}", (proc "contextless" (_v: Pass_Kind) -> string { #partial switch _v { case .None: return "None"; case .Full: return "Full"; case .Refresh: return "Refresh"; case .Incremental: return "Incremental"; }; return "" })(f.l.last_pass))
 	blue := false
+
 	for &it in collections.to_slice(&f.l.items) { if it.kind == .Text && it.node == el(f, "u") { blue = f.l.boxes.data[it.deco_box].cs.text_decoration_color.b > 0.9 && it.cs.color.b > 0.9 } }
+
 	testing.expect(t, blue, "text and underline take the new color")
 	full = f.l.passes[.Full]
-	tx_state(f, style.State{hover = el(f, "w")}, 700)
+	tx_state(f, style.State {hover = el(f, "w")}, 700)
 	testing.expect(t, f.l.last_pass == .Full && f.l.passes[.Full] == full + 1, "a hover that changes a size lays out")
 	testing.expect(t, math.absolute(bx(f, "w").size.x - 300) < 0.01)
 
 	// a layout-tier animation lays out at every change
-	_ = dom.set_attribute(f.doc, el(f, "g"), "style", "animation: grow 1s linear")
+	_    = dom.set_attribute(f.doc, el(f, "g"), "style", "animation: grow 1s linear")
 	old := f.st
 	f.st = style.compute_styles(f.eng, f.doc, {})
 	style.timeline_restyled(f.tl, f.doc, old, f.st, 800)
@@ -224,11 +228,12 @@ transform_refresh_path :: proc(t: ^testing.T) {
 // testing, wheel scrolling and selection must skip them, not index the spatial index with int(NaN).
 @(test)
 extreme_matrices_hit_nothing :: proc(t: ^testing.T) {
-	for tr in ([]string{"matrix(1e20,0,0,1e-20,0,0)", "matrix(1e39,0,0,1,0,0)", "matrix(1e15,0,0,1e15,0,0) matrix(1e15,0,0,1e15,0,0) matrix(1e15,1,1,1e15,0,0)", "scale(1e-30)"}) {
+	for tr in ([]string { "matrix(1e20,0,0,1e-20,0,0)", "matrix(1e39,0,0,1,0,0)", "matrix(1e15,0,0,1e15,0,0) matrix(1e15,0,0,1e15,0,0) matrix(1e15,1,1,1e15,0,0)", "scale(1e-30)" }) {
 		f := tx_load(fmt.temp(`<body style="margin:0"><div style="transform:{};height:300px">text <b>bold</b></div><p>below</p></body>`, tr))
 		defer fixture_unload(f)
-		for y in ([]f32{0, 5, 150, 299, 400, 599}) {
-			for x in ([]f32{0, 10, 400, 799}) {
+
+		for y in ([]f32 { 0, 5, 150, 299, 400, 599 }) {
+			for x in ([]f32 { 0, 10, 400, 799 }) {
 				_ = hit_test(&f.l, {x, y}, f.vp, 0)
 				_ = scroll_wheel(&f.l, {x, y}, {0, 40}, f.vp, 0)
 			}

@@ -31,13 +31,13 @@ js_image :: #import "wb:js/image"
 #import "std:memory"
 
 Js_Realm :: struct {
-	inst:            ^wasm.Instance,
-	failed:          bool,       // the engine could not start: scripts do not run on this page
-	pending_key:     js.Key,     // the bytecode cache key of the script being compiled (Engine_storeBytecode)
+	inst:        ^wasm.Instance,
+	failed:      bool, // the engine could not start: scripts do not run on this page
+	pending_key: js.Key, // the bytecode cache key of the script being compiled (Engine_storeBytecode)
 	has_pending_key: bool,
-	interrupt:       ^i32,       // the engine's interrupt flag, in its memory
-	soft_fired:      int,        // slow-script interruptions already reported
-	gc_nodes:        int,        // the document's live nodes after the last collection the DOM asked for (js_after_task)
+	interrupt:       ^i32, // the engine's interrupt flag, in its memory
+	soft_fired:      int, // slow-script interruptions already reported
+	gc_nodes:        int, // the document's live nodes after the last collection the DOM asked for (js_after_task)
 }
 
 // A collection when the document's live nodes grew this many times over since the last one the DOM asked for, and are at
@@ -62,7 +62,7 @@ js_on_realm: proc(p: ^Page, inst: ^wasm.Instance)
 js_on_realm_started: proc(p: ^Page)
 
 // The engine image pages run.
-js_engine_image :: proc() -> []byte { return js_image_override != nil ? js_image_override : js_image.IMAGE }
+js_engine_image :: proc() -> []byte { return js_image_override != nil ?js_image_override: js_image.IMAGE }
 
 // The image runs on the engine without epoch checks (wasm/poll.odin), but for a sampling profile of the engine (WREN_WASM_PROFILE): a sample falls at a check, and those are at function entries.
 js_polled :: proc() -> bool { return os.get_env("WREN_WASM_PROFILE", context.temp_allocator) == "" }
@@ -75,9 +75,9 @@ js_engine_once: sync.Once
 @(private)
 js_engine_ids :: proc() {
 	sync.once_do(&js_engine_once, proc() {
-		js_engine_version = js.image_version(js_engine_image(), base.process_allocator())
-		js_engine_digest, js_engine_digest_known = wasm.digest(js_engine_image())
-	})
+			js_engine_version = js.image_version(js_engine_image(), base.process_allocator())
+			js_engine_digest, js_engine_digest_known = wasm.digest(js_engine_image())
+		})
 }
 
 // The engine version of cache keys (the image's digest).
@@ -90,7 +90,7 @@ js_version :: proc() -> string {
 @(private)
 js_image_digest :: proc() -> ^wasm.Digest {
 	js_engine_ids()
-	return js_engine_digest_known ? &js_engine_digest : nil
+	return js_engine_digest_known ? & js_engine_digest: nil
 }
 
 // The engine's compiled code read ahead at the process's start (js_startup), on a thread of its own: the image's digest,
@@ -101,7 +101,7 @@ js_image_digest :: proc() -> ^wasm.Digest {
 Js_Read_Ahead_State :: enum u32 { Off, Running, Done }
 
 Js_Read_Ahead :: struct {
-	state: sync.Futex,     // a Js_Read_Ahead_State
+	state: sync.Futex, // a Js_Read_Ahead_State
 	th:    ^host.Thread,
 }
 
@@ -118,10 +118,10 @@ js_first_realm_ms :: proc() -> f64 { return f64(intrinsics.atomic_load(&js_first
 js_read_ahead_start :: proc() {
 	js_read_ahead.state.store(u32(Js_Read_Ahead_State.Running), .Release)
 	js_read_ahead.th = host.thread_start(proc(_: rawptr) {
-		_ = wasm.read_ahead(js_engine_image(), js_image_digest(), {polled = js_polled()})
-		js_read_ahead.state.store(u32(Js_Read_Ahead_State.Done), .Release)
-		sync.futex_broadcast(&js_read_ahead.state)
-	}, nil, name = "wren-js-read-ahead")
+			_ = wasm.read_ahead(js_engine_image(), js_image_digest(), {polled = js_polled()})
+			js_read_ahead.state.store(u32(Js_Read_Ahead_State.Done), .Release)
+			sync.futex_broadcast(&js_read_ahead.state)
+		}, nil, name = "wren-js-read-ahead")
 	if js_read_ahead.th == nil { js_read_ahead.state.store(u32(Js_Read_Ahead_State.Off), .Release) }
 }
 
@@ -137,21 +137,21 @@ js_read_ahead_wait :: proc() {
 
 // Whether this page runs scripts (javascript.enabled, per site).
 js_enabled :: proc(p: ^Page) -> bool {
-	if p.frames != nil && !sandbox_allows(p.frames.sandbox, .Scripts) { return false }   // a sandboxed frame (frames.odin)
+	if p.frames != nil && !sandbox_allows(p.frames.sandbox, .Scripts) { return false } // a sandboxed frame (frames.odin)
 	return js.enabled_for(&p.settings.js, p.env.location.host)
 }
 
 // The page's realm, created on first use; nil when scripts are off or the engine failed to start.
 js_realm :: proc(p: ^Page) -> ^Js_Realm {
-	if p.js != nil { return p.js.failed ? nil : p.js }
+	if p.js != nil { return p.js.failed ? nil: p.js }
 	if p.closed || !js_enabled(p) { return nil }
 	at := base.span_now()
 	defer base.span_add(.Realm, at, p.env.location.href, copy_label = true, work = page_work(p, .Arrival))
-	r := (memory.new(Js_Realm, context.allocator) or_else nil)
+	r   := (memory.new(Js_Realm, context.allocator) or_else nil)
 	p.js = r
 	base.on_close(p.scope, proc(data: rawptr) { memory.free_ptr((^Js_Realm)(data), context.allocator) }, r)
 
-	opt := p.worker != nil ? p.settings.workers.wasm : p.settings.wasm
+	opt  := p.worker != nil ?p.settings.workers.wasm: p.settings.wasm
 	slow := p.settings.js.slow_script_ms
 	if slow > 0 {
 		opt.soft_call_ms = slow
@@ -161,7 +161,7 @@ js_realm :: proc(p: ^Page) -> ^Js_Realm {
 		if opt.max_call_ms > 0 && opt.max_call_ms < slow * 4 { opt.max_call_ms = slow * 4 }
 	}
 	// (a worker terminated while it starts: nothing went wrong, a page may well do that at once)
-	stopping := proc(opt: ^wasm.Options) -> bool { return opt.stop != nil && bool(intrinsics.atomic_load(opt.stop)) }
+	stopping  := proc(opt: ^wasm.Options) -> bool { return opt.stop != nil && bool(intrinsics.atomic_load(opt.stop)) }
 	waited_at := time.monotonic_now()
 	js_read_ahead_wait()
 	opt.polled = js_polled()
@@ -174,7 +174,7 @@ js_realm :: proc(p: ^Page) -> ^Js_Realm {
 		return nil
 	}
 	inst.lenient = true
-	js_profile_begin(p, inst)   // (WREN_WASM_PROFILE: js_profile.odin)
+	js_profile_begin(p, inst) // (WREN_WASM_PROFILE: js_profile.odin)
 	if js_on_realm != nil { js_on_realm(p, inst) }
 	inst.index = u32(p.instances.count)
 	collections.array_append(&p.instances, inst)
@@ -182,12 +182,12 @@ js_realm :: proc(p: ^Page) -> ^Js_Realm {
 
 	seed: u64
 	wasm.random_bytes(([^]u8)(&seed)[:8])
-	kind := p.worker != nil ? js.Realm_Kind.Worker : js.Realm_Kind.Window
-	start := js.Start_Options{
+	kind := p.worker != nil ?js.Realm_Kind.Worker: js.Realm_Kind.Window
+	start := js.Start_Options {
 		kind = kind, seed = seed, max_heap_bytes = p.settings.js.max_heap_bytes, gc_threshold = p.settings.js.gc_threshold_bytes, gc_growth_percent = p.settings.js.gc_heap_growth_percent, gc_min_growth = p.settings.js.gc_min_growth_bytes,
 		expose_unimplemented = p.settings.js.expose_unimplemented, unimplemented_throw = p.settings.js.unimplemented_throw,
 		no_touch_handlers = kind == .Window && !p.settings.js.touch_handlers,
-		frames = true,
+		frames    = true,
 		test_host = kind == .Window && p.test_host != nil,
 	}
 	if g := p.worker; g != nil {
@@ -200,24 +200,24 @@ js_realm :: proc(p: ^Page) -> ^Js_Realm {
 	}
 	if p.settings.js.jit.enabled { js.jit_configure(inst, p.settings.js.jit) }
 	if base.spans_enabled() { wasm.call_raw(inst, "wj_spans_on") }
-	js_profile_ticks(inst)   // (WREN_JS_PROFILE_TIME: js_profile.odin)
+	js_profile_ticks(inst) // (WREN_JS_PROFILE_TIME: js_profile.odin)
 	if addr := js.interrupt_address(inst); addr != 0 {
 		if b := wasm.guest_bytes(inst, u64(addr), 4); b != nil {
-			r.interrupt = (^i32)(raw_data(b))
+			r.interrupt    = (^i32)(raw_data(b))
 			inst.soft_flag = r.interrupt
 		}
 	}
-	js_load_realm_started(p, r)   // rejections, modules, eval policy (js_load_realm.odin)
-	ext_realm_started(p, r)   // an extension context gets chrome.* (ext_realm.odin)
-	js_prelude(p)   // (WREN_JS_PRELUDE: js_profile.odin)
-	if the_pages.dev_console_max > 0 && p.worker == nil { dev_console_arm(p, the_pages.dev_console_max) }   // the developer tools are open: console messages carry their objects (devtools_api.odin)
+	js_load_realm_started(p, r) // rejections, modules, eval policy (js_load_realm.odin)
+	ext_realm_started(p, r) // an extension context gets chrome.* (ext_realm.odin)
+	js_prelude(p) // (WREN_JS_PRELUDE: js_profile.odin)
+	if the_pages.dev_console_max > 0 && p.worker == nil { dev_console_arm(p, the_pages.dev_console_max) } // the developer tools are open: console messages carry their objects (devtools_api.odin)
 	if js_on_realm_started != nil && p.worker == nil { js_on_realm_started(p) }
 	return r
 }
 
 @(private)
 js_call :: proc(user: rawptr, inst: ^wasm.Instance, name: cstring, argv: []u32) -> wasm.Call_Result {
-	p := (^Page)(user)
+	p   := (^Page)(user)
 	res := call_export(p, inst, name, argv)
 	if res == .Trapped {
 		// (an isolated world's engine stops alone: the page's scripts go on)
@@ -254,8 +254,8 @@ js_after_task :: proc(p: ^Page, r: ^Js_Realm, what: string) {
 	}
 	// the nodes scripts dropped go back with their wrappers: their handle indices are reused, the document's arrays stay its size
 	if p.doc != nil && p.worker == nil && p.objects.depth == 0 && !r.failed && !r.inst.dead {
-		live := p.doc.nodes.count
-		r.gc_nodes = min(r.gc_nodes, live)   // (the document shrank: growth counts from there)
+		live      := p.doc.nodes.count
+		r.gc_nodes = min(r.gc_nodes, live) // (the document shrank: growth counts from there)
 		if live >= JS_GC_NODES_FLOOR && live > JS_GC_NODES_GROWTH * r.gc_nodes {
 			js.collect(r.inst)
 			r.gc_nodes = p.doc.nodes.count
@@ -291,13 +291,13 @@ js_run_in :: proc(p: ^Page, r: ^Js_Realm, source: []byte, url: string, line: i32
 	scope := host.work_enter(p.loop, script_work(p, url))
 	defer host.work_leave(p.loop, scope)
 	flags: js.Eval_Flags
-	if module { flags += {.Module} }
-	if print_result { flags += {.Print_Result} }
-	if muted { flags += {.Muted} }
+	if module { flags += { .Module } }
+	if print_result { flags += { .Print_Result } }
+	if muted { flags += { .Muted } }
 	defer js_after_task(p, r, url)
 	if !print_result && js.cacheable(len(source)) {
 		// (muted errors are the run's, not the bytecode's: a script of another origin finds what the compile threads made of it)
-		key := js.key_of(js_version(), transmute(i32)(flags - {.Muted}), url, source)
+		key  := js.key_of(js_version(), transmute(i32)(flags - {.Muted}), url, source)
 		code := js.lookup(key, context.temp_allocator)
 		if code == nil {
 			compile_ahead_wait(p, key)
@@ -307,7 +307,7 @@ js_run_in :: proc(p: ^Page, r: ^Js_Realm, source: []byte, url: string, line: i32
 			st := js.eval_bytecode(r.inst, code, flags, js_call, p)
 			if st != .Bad_Bytecode { return st }
 		}
-		r.pending_key = key
+		r.pending_key     = key
 		r.has_pending_key = true
 		st := js.eval_script(r.inst, source, url, line, flags + {.Want_Bytecode}, js_call, p)
 		r.has_pending_key = false
@@ -320,10 +320,12 @@ js_run_in :: proc(p: ^Page, r: ^Js_Realm, source: []byte, url: string, line: i32
 // then each isolated world's. True when some ran.
 js_checkpoint :: proc(p: ^Page) -> bool {
 	ran := js_checkpoint_realm(p, p.js)
-	for i := 0; i < p.worlds.count; i += 1 {   // (a job may close a world: the list is read again each turn)
+
+	for i := 0; i < p.worlds.count; i += 1 { // (a job may close a world: the list is read again each turn)
 		if js_checkpoint_realm(p, &p.worlds.data[i].realm) { ran = true }
 		if p.closed { break }
 	}
+
 	return ran
 }
 
@@ -332,26 +334,26 @@ js_checkpoint_realm :: proc(p: ^Page, r: ^Js_Realm) -> bool {
 	if r == nil || r.failed || r.inst == nil || r.inst.dead { return false }
 	p.objects.depth += 1
 	ran := js.run_jobs(r.inst, proc(user: rawptr, inst: ^wasm.Instance, name: cstring, argv: []u32) -> wasm.Call_Result {
-		res := wasm.call_raw(inst, name, argv)
-		if res != .Ok { guest_failed((^Page)(user), inst) }
-		return res
-	}, p)
+			res := wasm.call_raw(inst, name, argv)
+			if res != .Ok { guest_failed((^Page)(user), inst) }
+			return res
+		}, p)
 	p.objects.depth -= 1
-	if !r.failed { js_after_task(p, r, "a promise reaction or a microtask") }   // (a long async function is stopped here, not in a script)
+	if !r.failed { js_after_task(p, r, "a promise reaction or a microtask") } // (a long async function is stopped here, not in a script)
 	return ran > 0
 }
 
 // The wrapper interface of a node (index into the engine's table, js_interfaces_generated.odin).
 js_node_interface :: proc(p: ^Page, n: ^dom.Node) -> u32 {
 	switch n.kind {
-	case .Text: return n.xml == .CDATA ? JS_IFACE_CDATASection : JS_IFACE_Text
-	case .Comment: return n.xml == .Processing_Instruction ? JS_IFACE_ProcessingInstruction : JS_IFACE_Comment
+	case .Text: return n.xml == .CDATA ?JS_IFACE_CDATASection: JS_IFACE_Text
+	case .Comment: return n.xml == .Processing_Instruction ?JS_IFACE_ProcessingInstruction: JS_IFACE_Comment
 	case .Document: return JS_IFACE_Document
 	case .Doctype: return JS_IFACE_DocumentType
 	case .Fragment:
 		if .Is_Shadow in n.flags { return JS_IFACE_ShadowRoot }
-		if n.xml >= .Created { return JS_IFACE_XMLDocument }   // createDocument's (DOMParser's XML documents are Documents)
-		return (.As_Document in n.flags) ? JS_IFACE_Document : JS_IFACE_DocumentFragment
+		if n.xml >= .Created { return JS_IFACE_XMLDocument } // createDocument's (DOMParser's XML documents are Documents)
+		return (.As_Document in n.flags) ?JS_IFACE_Document: JS_IFACE_DocumentFragment
 	case .Element:
 	}
 	// the namespace the parser or createElementNS gave the element
@@ -367,7 +369,7 @@ js_node_interface :: proc(p: ^Page, n: ^dom.Node) -> u32 {
 // Process start: the bytecode cache shared by every realm (memory, and the profile's js-cache folder unless
 // `profile_dir` is ""). Process end: js_shutdown (after every page is closed).
 js_startup :: proc(prefs: ^config.Prefs, profile_dir: string) {
-	js_image_from_env()   // (WREN_JS_IMAGE: js_profile.odin)
+	js_image_from_env() // (WREN_JS_IMAGE: js_profile.odin)
 	js_code_from_env()
 	s := js.settings_from_prefs(prefs, profile_dir)
 	defer js.settings_destroy(&s)
@@ -375,14 +377,14 @@ js_startup :: proc(prefs: ^config.Prefs, profile_dir: string) {
 	js_read_ahead_start()
 }
 
-js_shutdown :: proc() {   // (every App's compile threads stopped first: they store into the cache, js_load_compile.odin)
+js_shutdown :: proc() { // (every App's compile threads stopped first: they store into the cache, js_load_compile.odin)
 	host.thread_join(js_read_ahead.th)
 	js_read_ahead = {}
 	js.cache_stop()
 	memory.free_string(js_engine_version, base.process_allocator())
-	js_engine_version = ""
+	js_engine_version      = ""
 	js_engine_digest_known = false
-	js_engine_once = {}
+	js_engine_once         = {}
 }
 
 // Shows the completion value of `source` in the console ("run JavaScript" from the tab's console). In a window the value goes
@@ -392,10 +394,10 @@ js_console_eval :: proc(p: ^Page, source: string) -> bool {
 	if !p.settings.js.console_eval { log(p, .Warn, "javascript.console_eval is off"); return false }
 	if js_realm(p) == nil { log(p, .Warn, "JavaScript is off for this page"); return false }
 	if p.worker == nil {
-		call := (strings.concatenate([]string{"console[Symbol.for(\"wren.devtools\")].eval(", base.json_quote(source), ")"}, context.temp_allocator) or_else "")
-		return js_run(p, transmute([]byte)call, "console", 1, trusted = true) == .Ok
+		call := (strings.concatenate([]string {"console[Symbol.for(\"wren.devtools\")].eval(", base.json_quote(source), ")"}, context.temp_allocator) or_else "")
+		return js_run(p, transmute([]byte) call, "console", 1, trusted = true) == .Ok
 	}
-	st := js_run(p, transmute([]byte)source, "console", 1, print_result = true, trusted = true)
+	st := js_run(p, transmute([]byte) source, "console", 1, print_result = true, trusted = true)
 	return st == .Ok
 }
 _ :: strings

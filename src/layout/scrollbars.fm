@@ -27,9 +27,9 @@
 // scrollbar-width: thin, for overlay bars: this much of their width.
 @(private) OVERLAY_THIN_FACTOR :: 0.5
 // Fallback colors of classic bars (the preferences' defaults: Chrome on Windows, light scheme).
-@(private) CLASSIC_THUMB :: css.Color{0.757, 0.757, 0.757, 1}
-@(private) CLASSIC_TRACK :: css.Color{0.945, 0.945, 0.945, 1}
-@(private) CLASSIC_ARROW :: css.Color{0.314, 0.314, 0.314, 1}
+@(private) CLASSIC_THUMB :: css.Color {0.757, 0.757, 0.757, 1}
+@(private) CLASSIC_TRACK :: css.Color {0.945, 0.945, 0.945, 1}
+@(private) CLASSIC_ARROW :: css.Color {0.314, 0.314, 0.314, 1}
 // A classic bar's thumb leaves this much of the bar's thickness on each side; its arrow is a triangle this much of it
 // high and twice as wide (Chrome on Windows: a 15 px bar, a thumb 2 px in, an arrow 8 px wide and 4 px high).
 @(private) CLASSIC_THUMB_INSET :: 0.135
@@ -42,10 +42,10 @@ Bar_Axes :: bit_set[Bar_Axis; u8]
 // Thickness (device px) of the bars of a box, or of the page (the root element's style): the room classic bars take
 // (whole pixels), the width overlay bars are drawn with; 0: scrollbar-width: none.
 bar_thickness :: proc(set: ^Settings, cs: ^style.Computed, scale: f32) -> f32 {
-	sw := cs != nil ? cs.scrollbar_width : .Auto
+	sw := cs != nil ?cs.scrollbar_width: .Auto
 	if sw == .None { return 0 }
-	if set.scrollbar_overlay { return set.scrollbar_width * scale * (sw == .Thin ? OVERLAY_THIN_FACTOR : 1) }
-	return math.round((sw == .Thin ? set.classic_thin : set.classic_width) * scale)
+	if set.scrollbar_overlay { return set.scrollbar_width * scale * (sw == .Thin ?OVERLAY_THIN_FACTOR: 1) }
+	return math.round((sw == .Thin ?set.classic_thin: set.classic_width) * scale)
 }
 
 // Whether box `b` may get a gutter: classic bars, a block-level box that scrolls, or clips with a stable gutter (not the
@@ -68,7 +68,7 @@ may_gutter :: proc(l: ^Layout, b: ^Box) -> bool {
 gutter_of :: proc(c: ^Ctx, b: ^Box) -> (g: [4]f32) {
 	if !may_gutter(c.l, b) { return }
 	cs := b.cs
-	w := bar_thickness(c.set, cs, c.scale)
+	w  := bar_thickness(c.set, cs, c.scale)
 	if w <= 0 { return }
 	shown := (collections.get(&c.l.bars, b.node) or_else {})
 	// scrollbar-gutter applies to the boxes that may scroll (overflow hidden, scroll, auto), not to clip
@@ -84,7 +84,7 @@ gutter_of :: proc(c: ^Ctx, b: ^Box) -> (g: [4]f32) {
 root_style :: proc(l: ^Layout) -> ^style.Computed {
 	if l.boxes.count == 0 { return nil }
 	r := l.boxes.data[0].first
-	return r != NONE ? l.boxes.data[r].cs : nil
+	return r != NONE ?l.boxes.data[r].cs: nil
 }
 
 // The page's bars for the extent the last pass found: x the vertical bar's width, y the horizontal bar's height.
@@ -92,7 +92,7 @@ root_style :: proc(l: ^Layout) -> ^style.Computed {
 doc_bars_wanted :: proc(l: ^Layout) -> (bars: Vec2) {
 	if l.settings.scrollbar_overlay || !l.settings.document_scrollbar || l.doc_bars_off { return }
 	cs := root_style(l)
-	w := bar_thickness(&l.settings, cs, l.scale)
+	w  := bar_thickness(&l.settings, cs, l.scale)
 	// (a viewport too small for a bar's two arrows has none, as in Blink: a tiny frame)
 	if w <= 0 || min(l.viewport.x, l.viewport.y) < 2 * w { return }
 	stable := cs != nil && cs.scrollbar_gutter != .Auto
@@ -109,13 +109,14 @@ bars_settle :: proc(l: ^Layout, may_remove: bool) -> bool {
 	if !l.valid { return false }
 	collections.clear(&l.bar_dirty)
 	doc := doc_bars_wanted(l)
-	if !may_remove { doc = {max(doc.x, l.doc_bars.x), max(doc.y, l.doc_bars.y)} }
-	changed := doc != l.doc_bars
+	if !may_remove { doc = { max(doc.x, l.doc_bars.x), max(doc.y, l.doc_bars.y) } }
+	changed   := doc != l.doc_bars
 	l.doc_bars = doc
 	if l.settings.scrollbar_overlay {
 		collections.clear(&l.bars)
 		return changed
 	}
+
 	for &b, bi in collections.to_slice(&l.boxes) {
 		if .Scroll not_in b.flags || .Dead in b.flags || !may_gutter(l, &b) { continue }
 		if b.cs.overflow_x != .Auto && b.cs.overflow_y != .Auto { continue }
@@ -125,8 +126,8 @@ bars_settle :: proc(l: ^Layout, may_remove: bool) -> bool {
 		empty := b.size.x - b.gutter[1] - b.gutter[3] <= 0 || b.size.y - b.gutter[0] - b.gutter[2] <= 0
 		if !empty && bar_thickness(&l.settings, b.cs, l.scale) > 0 {
 			mn, ms := scroll_limits(&b, l.fin.data[bi].overflow, padding_rect(&b))
-			if b.cs.overflow_x == .Auto && (ms.x > BAR_MIN_OVERFLOW || mn.x < -BAR_MIN_OVERFLOW) { need += {.X} }
-			if b.cs.overflow_y == .Auto && (ms.y > BAR_MIN_OVERFLOW || mn.y < -BAR_MIN_OVERFLOW) { need += {.Y} }
+			if b.cs.overflow_x == .Auto && (ms.x > BAR_MIN_OVERFLOW || mn.x < -BAR_MIN_OVERFLOW) { need += { .X } }
+			if b.cs.overflow_y == .Auto && (ms.y > BAR_MIN_OVERFLOW || mn.y < -BAR_MIN_OVERFLOW) { need += { .Y } }
 		}
 		if !may_remove { need += had }
 		if need == had { continue }
@@ -134,10 +135,14 @@ bars_settle :: proc(l: ^Layout, may_remove: bool) -> bool {
 		collections.append(&l.bar_dirty, i32(bi))
 		changed = true
 	}
+
 	// those of elements that no longer have a box are forgotten
 	gone := collections.array_make(base.Handle, 4, context.temp_allocator)
+
 	for _me0 in l.bars.entries { if _me0.state != .Occupied do continue; node := _me0.key; if live_box(l, node) == NONE { collections.append(&gone, node) } }
+
 	for node in collections.to_slice(&gone) { collections.remove(&l.bars, node) }
+
 	return changed
 }
 
@@ -145,37 +150,37 @@ bars_settle :: proc(l: ^Layout, may_remove: bool) -> bool {
 set_doc_bars_off :: proc(l: ^Layout, off: bool) {
 	if l.doc_bars_off == off { return }
 	l.doc_bars_off = off
-	l.valid = false
+	l.valid        = false
 }
 
 // The page's scroll port: the viewport less its bars.
-doc_port :: #force_inline proc(l: ^Layout, viewport: Vec2) -> Vec2 { return {max(viewport.x - l.doc_bars.x, 0), max(viewport.y - l.doc_bars.y, 0)} }
+doc_port :: #force_inline proc(l: ^Layout, viewport: Vec2) -> Vec2 { return { max(viewport.x - l.doc_bars.x, 0), max(viewport.y - l.doc_bars.y, 0) } }
 
 // The parts of a classic bar whose track is `bar` (the whole bar, viewport or layout coordinates): its arrow buttons at
 // the start and at the end, each a square of its thickness, and the rail between them, where the thumb runs. A bar too
 // short for both arrows is all rail.
 classic_parts :: proc(bar: Rect, vertical: bool) -> (start, end, rail: Rect) {
-	ax := vertical ? 1 : 0
-	a := bar.max[1 - ax] - bar.min[1 - ax]
+	ax := vertical ?1: 0
+	a  := bar.max[1 - ax] - bar.min[1 - ax]
 	if bar.max[ax] - bar.min[ax] < 2 * a { return {}, {}, bar }
 	start, end, rail = bar, bar, bar
-	start.max[ax] = bar.min[ax] + a
-	end.min[ax] = bar.max[ax] - a
+	start.max[ax]    = bar.min[ax] + a
+	end.min[ax]      = bar.max[ax] - a
 	rail.min[ax], rail.max[ax] = start.max[ax], end.min[ax]
 	return
 }
 
 // The arrow of a classic bar's button: a triangle pointing toward the start of the bar (up, left) or, `to_end`, its end.
 classic_arrow :: proc(button: Rect, vertical, to_end: bool) -> [3]Vec2 {
-	ax := vertical ? 1 : 0
-	mid := (button.min + button.max) * 0.5
-	h := math.round((button.max[1 - ax] - button.min[1 - ax]) * CLASSIC_ARROW_HEIGHT)
-	d: f32 = to_end ? 1 : -1
+	ax    := vertical ?1: 0
+	mid   := (button.min + button.max) * 0.5
+	h     := math.round((button.max[1 - ax] - button.min[1 - ax]) * CLASSIC_ARROW_HEIGHT)
+	d: f32 = to_end ?1: -1
 	tip, left, right := mid, mid, mid
-	tip[ax] += d * h * 0.5
-	left[ax] -= d * h * 0.5
-	right[ax] = left[ax]
-	left[1 - ax] -= h
+	tip[ax]       += d * h * 0.5
+	left[ax]      -= d * h * 0.5
+	right[ax]      = left[ax]
+	left[1 - ax]  -= h
 	right[1 - ax] += h
 	return {tip, left, right}
 }
@@ -183,14 +188,14 @@ classic_arrow :: proc(button: Rect, vertical, to_end: bool) -> [3]Vec2 {
 // The thumb of a bar along `rail`: `port` of `port + range` is in view, `t` (0..1) how far it is scrolled.
 @(private)
 bar_thumb :: proc(l: ^Layout, rail: Rect, vertical: bool, port, range, t: f32) -> Rect {
-	ax := vertical ? 1 : 0
-	length := rail.max[ax] - rail.min[ax]
-	th := min(max(length * port / max(port + range, 1), l.settings.scrollbar_min_thumb * l.scale), length)
-	r := rail
+	ax       := vertical ?1: 0
+	length   := rail.max[ax] - rail.min[ax]
+	th       := min(max(length * port / max(port + range, 1), l.settings.scrollbar_min_thumb * l.scale), length)
+	r        := rail
 	r.min[ax] = rail.min[ax] + (length - th) * clamp(t, 0, 1)
 	r.max[ax] = r.min[ax] + th
 	if !l.settings.scrollbar_overlay {
-		inset := math.round((rail.max[1 - ax] - rail.min[1 - ax]) * CLASSIC_THUMB_INSET)
+		inset         := math.round((rail.max[1 - ax] - rail.min[1 - ax]) * CLASSIC_THUMB_INSET)
 		r.min[1 - ax] += inset
 		r.max[1 - ax] -= inset
 	}

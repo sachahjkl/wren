@@ -32,7 +32,7 @@ AGAIN_TXT :: "build/wpt/again.txt"
 AGAIN_MD :: "build/wpt/again.md"
 TEST_CA_FILE :: "build/wpt/testca.pem"
 // What the tests of the measured folders load from elsewhere in WPT.
-SHARED_PATTERNS := []string{"/resources/", "/common/", "/interfaces/", "/images/", "/fonts/", "/dom/common.js", "/dom/events/resources/",
+SHARED_PATTERNS := []string {"/resources/", "/common/", "/interfaces/", "/images/", "/fonts/", "/dom/common.js", "/dom/events/resources/",
 	"/html/resources/", "/fetch/api/resources/", "/fetch/resources/", "/xhr/resources/", "/encoding/resources/",
 	"/service-workers/service-worker/resources/", "/workers/support/", "/webidl/resources/", "/dom/constants.js",
 	"/trusted-types/support/", "/storage/buckets/resources/", "/loading/resources/", "/webrtc/RTCPeerConnection-helper.js",
@@ -41,7 +41,7 @@ SHARED_PATTERNS := []string{"/resources/", "/common/", "/interfaces/", "/images/
 	"/css/css-conditional/container-queries/support/cq-testcommon.js", "/css/css-typed-om/resources/testhelper.js",
 	"/css/css-transitions/support/helper.js", "/html/semantics/popovers/resources/popover-utils.js",
 	"/web-animations/testcommon.js", "/web-animations/resources/", "/css/css-animations/support/", "/css/css-transitions/support/",
-	"/css/reference/"}   // (the references reftests of many folders share)
+	"/css/reference/"} // (the references reftests of many folders share)
 // The base port's offset of the WPT origin (tools/testserver/ports.go).
 WPT_PORT_OFFSET :: 3
 // wptserve's host and the names under it and its alternate host (tools/testserver/wpt.go: WPTHostsPref), all this machine.
@@ -64,16 +64,16 @@ EDGE_SWEEP_LIMIT :: 30 * time.Second
 EDGE_TICK :: 100 * time.Millisecond
 EDGE_KILL_WAIT :: 200 * time.Millisecond
 EDGE_SWEEP_SLICE :: 500 * time.Millisecond
-EDGE_PROGRAMS := []string{"C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe", "C:/Program Files/Microsoft/Edge/Application/msedge.exe"}
+EDGE_PROGRAMS := []string {"C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe", "C:/Program Files/Microsoft/Edge/Application/msedge.exe"}
 EDGE_RESULT_OPEN :: `<pre id="wren-wpt-result">`
 EDGE_RESULT_CLOSE :: "</pre>"
-HARNESS_STATUSES := []string{"OK", "ERROR", "TIMEOUT", "PRECONDITION_FAILED"}
-SUBTEST_STATUSES := []string{"PASS", "FAIL", "TIMEOUT", "NOTRUN", "PRECONDITION_FAILED"}
+HARNESS_STATUSES := []string {"OK", "ERROR", "TIMEOUT", "PRECONDITION_FAILED"}
+SUBTEST_STATUSES := []string {"PASS", "FAIL", "TIMEOUT", "NOTRUN", "PRECONDITION_FAILED"}
 
 // The flags of a whole run, as opposed to those of one pass over the tests (`Options`).
 Run_Flags :: struct {
 	fetch_only, update_manifest, no_server, edge, fast_timeouts, no_fast_timeouts: bool,
-	other_root: string,   // -root: another checkout, not verified
+	other_root: string, // -root: another checkout, not verified
 	jobs_set:   bool,
 }
 flags: Run_Flags
@@ -84,7 +84,9 @@ checkout_patterns :: proc(allocator: Allocator = context.temp_allocator) -> (pat
 	if !good { return nil, false }
 	out := collections.array_make(string, 0, allocator)
 	collections.append_slice(&out, SHARED_PATTERNS)
+
 	for s in collections.to_slice(&suites) { collections.append(&out, fmt.to_string("/{}/", s.folder, allocator = allocator)) }
+
 	return collections.to_slice(&out), true
 }
 
@@ -93,6 +95,7 @@ tree_hashes :: proc(dir: string, out: ^collections.Array(string), prefix: int) {
 	entries, err := os.read_directory(dir, context.allocator)
 	if err != .None { return }
 	defer os.file_info_slice_destroy(entries, context.allocator)
+
 	for e in entries {
 		if e.name == ".git" { continue }
 		if e.type == .Directory { tree_hashes(e.fullpath, out, prefix); continue }
@@ -117,7 +120,9 @@ checkout_hashes :: proc() -> []string {
 write_manifest :: proc(lines: []string) -> bool {
 	b := strings.builder_make(0, context.allocator)
 	fmt.write(&b, "# web-platform-tests {}: SHA-256 of every file fetched by build/wpt -fetch\n", WPT_COMMIT)
+
 	for l in lines { fmt.write(&b, "{}\n", l) }
+
 	if os.write_entire_file(MANIFEST_FILE, transmute([]u8)(strings.to_string(&b))) != .None { return false }
 	_ = os.write_standard_output(fmt.to_string("{} rewritten ({} files)\n", MANIFEST_FILE, len(lines)))
 	return true
@@ -136,7 +141,7 @@ ensure_checkout :: proc() -> bool {
 	}
 	git :: proc(args: ..string) -> bool {
 		cmd := collections.array_make(string, 0, context.temp_allocator)
-		collections.append_slice(&cmd, []string{"git", "-C", CHECKOUT_DIR})
+		collections.append_slice(&cmd, []string {"git", "-C", CHECKOUT_DIR})
 		collections.append_slice(&cmd, args)
 		return tooling.run({command = collections.to_slice(&cmd), env = {fmt.temp("GIT_CEILING_DIRECTORIES={}", abs_path(OUT_DIR))}}) == 0
 	}
@@ -165,24 +170,29 @@ ensure_checkout :: proc() -> bool {
 		if err != .None { _ = os.write_standard_error(fmt.to_string("wpt: {} is missing: run wpt -update-manifest\n", MANIFEST_FILE)); return false }
 		pinned: collections.Map(string, bool)
 		first := true
-		text := string(data)
+		text  := string(data)
+
 		for raw in strings.lines_iterator(&text) {
 			l := strings.trim_right(raw, "\r")
 			if first && !strings.contains(l, WPT_COMMIT) { _ = os.write_standard_error(fmt.to_string("wpt: {} is for another commit: run wpt -update-manifest\n", MANIFEST_FILE)); return false }
 			first = false
 			if l != "" && l[0] != '#' { collections.set(&pinned, l, true) }
 		}
+
 		differences := 0
 		MANIFEST_DIFFERENCES_SHOWN :: 10
+
 		for l in lines {
 			if collections.has(&pinned, l) { collections.remove(&pinned, l); continue }
 			differences += 1
 			if differences <= MANIFEST_DIFFERENCES_SHOWN { _ = os.write_standard_error(fmt.to_string("  not in the manifest: {}\n", l)) }
 		}
+
 		for _me0 in pinned.entries { if _me0.state != .Occupied do continue; l := _me0.key;
 			differences += 1
 			if differences <= MANIFEST_DIFFERENCES_SHOWN { _ = os.write_standard_error(fmt.to_string("  not in the checkout: {}\n", l)) }
 		}
+
 		if differences > 0 { _ = os.write_standard_error(fmt.to_string("wpt: the WPT checkout does not match {} ({} differences)\n", MANIFEST_FILE, differences)); return false }
 		_ = os.write_standard_output(fmt.to_string("verified {} files against {}\n", len(lines), MANIFEST_FILE))
 	}
@@ -208,15 +218,15 @@ run_main :: proc() -> int {
 		if base == 0 { _ = os.write_standard_error(fmt.to_string("wpt: {}\n", why)); return 1 }
 		opts.server = fmt.to_string("http://{}:{}", WPT_HOST, base + WPT_PORT_OFFSET)
 		// the authority of its https origin, trusted by the children only (as wptrunner hands its browsers WPT's own)
-		if os.write_entire_file(TEST_CA_FILE, transmute([]u8)testserver.ca_pem(context.temp_allocator)) != .None { _ = os.write_standard_error(fmt.to_string("wpt: cannot write {}\n", TEST_CA_FILE)); return 1 }
-		collections.append_slice(&opts.prefs_args, []string{"--pref", fmt.to_string("network.tls.extra_ca_file={}", abs_path(TEST_CA_FILE))})
+		if os.write_entire_file(TEST_CA_FILE, transmute([]u8) testserver.ca_pem(context.temp_allocator)) != .None { _ = os.write_standard_error(fmt.to_string("wpt: cannot write {}\n", TEST_CA_FILE)); return 1 }
+		collections.append_slice(&opts.prefs_args, []string {"--pref", fmt.to_string("network.tls.extra_ca_file={}", abs_path(TEST_CA_FILE))})
 	}
 	// wptserve's names, resolved by the browser itself to the server on this machine, and nothing else reached (tools/testserver/wpt.go)
-	collections.append_slice(&opts.prefs_args, []string{"--pref", "network.hosts=" + WPT_HOSTS, "--pref", "network.loopback_only=true"})
+	collections.append_slice(&opts.prefs_args, []string {"--pref", "network.hosts=" + WPT_HOSTS, "--pref", "network.loopback_only=true"})
 	if opts.md == "" { opts.md = REPORT_MD }
 	if opts.results == "" { opts.results = RESULTS_TXT }
 	// media tests call play() without a gesture (the harness of other browsers runs with autoplay allowed too)
-	collections.append_slice(&opts.prefs_args, []string{"--pref", "media.autoplay.policy=allow-all"})
+	collections.append_slice(&opts.prefs_args, []string {"--pref", "media.autoplay.policy=allow-all"})
 	if os.exists(EDGE_RESULTS) && !flags.edge && opts.reference == "" { opts.reference = EDGE_RESULTS }
 	if flags.edge { return edge_main() }
 
@@ -225,7 +235,7 @@ run_main :: proc() -> int {
 	fast := (opts.quick || flags.fast_timeouts) && !opts.update && opts.only == "" && !flags.no_fast_timeouts
 	if fast {
 		opts.timeout_cap_ms = int(FAST_CAP_FACTOR * f64(opts.timeout_ms))
-		opts.idle_ms = FAST_IDLE_MS
+		opts.idle_ms        = FAST_IDLE_MS
 	}
 	status := parent_main()
 	if status != 1 || opts.update { return status }
@@ -233,36 +243,40 @@ run_main :: proc() -> int {
 	// A second chance for a test that failed among the others (out of time, or its script stopped by a time limit): it runs again with more time, and only a test that regresses twice counts.
 	// (Which tests time out under load changes from one run to the next.)
 	// (one that ran out of its limit from history is not counted against the most: that limit was this run's choice, the test gets its whole limit again)
-	paths := (slice.clone(collections.to_slice(&regressed_paths), context.allocator) or_else nil)
-	most := (opts.quick || flags.fast_timeouts) ? SECOND_CHANCE_MOST_FAST : SECOND_CHANCE_MOST
+	paths   := (slice.clone(collections.to_slice(&regressed_paths), context.allocator) or_else nil)
+	most    := (opts.quick || flags.fast_timeouts) ?SECOND_CHANCE_MOST_FAST: SECOND_CHANCE_MOST
 	not_cut := 0
+
 	for p in paths {
 		if collections.has(&cut_short, p) { collections.set(&retimed, p, true) } else { not_cut += 1 }
 	}
+
 	if len(paths) == 0 || not_cut > most { return status }
 	opts.quick = false
 	opts.timeout_cap_ms = 0
 	opts.history_limits = false
-	opts.idle_ms = IDLE_MS_DEFAULT
-	opts.timeout_ms *= SECOND_CHANCE_TIME_FACTOR
+	opts.idle_ms        = IDLE_MS_DEFAULT
+	opts.timeout_ms    *= SECOND_CHANCE_TIME_FACTOR
 	opts.jobs = SECOND_CHANCE_JOBS
 	opts.results, opts.md = AGAIN_TXT, AGAIN_MD
 	opts.quiet = true
-	collections.append_slice(&opts.prefs_args, []string{"--pref", fmt.to_string("javascript.slow_script_ms={}", SECOND_CHANCE_SCRIPT_MS)})
+	collections.append_slice(&opts.prefs_args, []string {"--pref", fmt.to_string("javascript.slow_script_ms={}", SECOND_CHANCE_SCRIPT_MS)})
 	again := proc(list: []string) -> int {
 		collections.clear(&opts.only_paths)
+
 		for p in list { collections.set(&opts.only_paths, p, true) }
+
 		collections.clear(&regressed_paths)
 		return parent_main()
 	}
 	status = again(paths)
 	still := (slice.clone(collections.to_slice(&regressed_paths), context.allocator) or_else nil)
-	_ = os.write_standard_output(fmt.to_string("again, two at a time: {} of {} tests pass (a timeout under load, -fast-timeouts or a limit from history)\n", len(paths) - len(still), len(paths)))
+	_      = os.write_standard_output(fmt.to_string("again, two at a time: {} of {} tests pass (a timeout under load, -fast-timeouts or a limit from history)\n", len(paths) - len(still), len(paths)))
 	// (what is left truly alone: a script stopped by a wall-clock limit of the engine, with the other test beside it)
 	if status != 0 && len(still) > 0 && len(still) <= most {
 		opts.jobs = 1
-		status = again(still)
-		_ = os.write_standard_output(fmt.to_string("again, alone: {} test(s), {}\n", len(still), status == 0 ? "they pass" : "still failing"))
+		status    = again(still)
+		_         = os.write_standard_output(fmt.to_string("again, alone: {} test(s), {}\n", len(still), status == 0 ?"they pass": "still failing"))
 	}
 	if status != 0 { _ = os.write_standard_output(last_regressions) }
 	return status
@@ -272,37 +286,43 @@ run_main :: proc() -> int {
 // timeout. Written to build/wpt/edge_results.txt (the expectations' format), which later runs of Wren add to their table.
 @(private = "file")
 Edge_Run :: struct {
-	process:       tooling.Process,
-	test:          Test,
-	dom, profile:  string,
+	process:      tooling.Process,
+	test:         Test,
+	dom, profile: string,
 	limit_seconds: f64,
 	alive:         bool,
 }
 
 edge_main :: proc() -> int {
 	edge := ""
+
 	for candidate in EDGE_PROGRAMS { if os.exists(candidate) { edge = candidate; break } }
+
 	if edge == "" { _ = os.write_standard_error("wpt: Microsoft Edge not found\n"); return 1 }
 	suites, ok := read_suites(opts.suites)
 	if !ok { return 2 }
 	tests := collections.array_make(Test, 0, context.allocator)
 	_ra_0 := discover(collections.to_slice(&suites)); for t in collections.to_slice(&_ra_0) { if !t.is_reftest && (opts.only == "" || strings.has_prefix(t.path, opts.only) || strings.has_prefix(t.path[1:], opts.only)) { collections.append(&tests, t) } }
-	slots := opts.jobs
-	folder := fmt.to_string("{}/wren_wpt_edge_{}", tooling_temp(), os.pid())
-	_ = os.make_directory_all(folder)
+
+	slots   := opts.jobs
+	folder  := fmt.to_string("{}/wren_wpt_edge_{}", tooling_temp(), os.pid())
+	_        = os.make_directory_all(folder)
 	running := (memory.make_slice(Edge_Run, slots, context.allocator) or_else nil)
 	results := collections.map_make(string, string, 0, context.allocator)
-	pending: collections.Array(string)   // throwaway profiles and outputs, removed once Edge's helper processes let go of them
+	pending: collections.Array(string) // throwaway profiles and outputs, removed once Edge's helper processes let go of them
 	sweep :: proc(pending: ^collections.Array(string)) {
 		for i := pending.count - 1; i >= 0; i -= 1 {
 			if os.remove_all(pending.data[i]) == .None && !os.exists(pending.data[i]) { collections.unordered_remove(pending, i) }
 		}
 	}
+
 	any_alive :: proc(rs: []Edge_Run) -> bool {
 		for r in rs { if r.alive { return true } }
+
 		return false
 	}
 	next, started := 0, 0
+
 	for next < tests.count || any_alive(running) {
 		for &r in running {
 			if !r.alive { continue }
@@ -315,40 +335,49 @@ edge_main :: proc() -> int {
 			if !done { continue }
 			collections.set(&results, r.test.path, edge_result(r.test.path, r.dom))
 			tooling.release(&r.process)
-			collections.append_slice(&pending, []string{r.profile, r.dom})
+			collections.append_slice(&pending, []string {r.profile, r.dom})
 			r.alive = false
 		}
+
 		for &r in running {
 			if r.alive || next >= tests.count { continue }
-			t := tests.data[next]
-			next += 1
-			started += 1
-			budget := opts.timeout_ms * (t.long ? LONG_TIMEOUT_FACTOR : 1)
-			r.test = t
+			t        := tests.data[next]
+			next     += 1
+			started  += 1
+			budget   := opts.timeout_ms * (t.long ?LONG_TIMEOUT_FACTOR: 1)
+			r.test    = t
 			r.profile = fmt.to_string("{}/p{}", folder, started)
-			r.dom = fmt.to_string("{}/d{}.html", folder, started)
+			r.dom     = fmt.to_string("{}/d{}.html", folder, started)
 			r.limit_seconds = f64(budget) / 1000 + EDGE_MARGIN_SECONDS
-			p, why := tooling.spawn({command = {edge, "--headless=new", "--disable-gpu", "--no-first-run", "--disable-extensions", EDGE_HOST_RULES, "--ignore-certificate-errors", fmt.temp("--user-data-dir={}", r.profile), fmt.temp("--virtual-time-budget={}", budget), "--dump-dom", test_url(t.path)}, log = r.dom})
+			p, why         := tooling.spawn({command = {edge, "--headless=new", "--disable-gpu", "--no-first-run", "--disable-extensions", EDGE_HOST_RULES, "--ignore-certificate-errors", fmt.temp("--user-data-dir={}", r.profile), fmt.temp("--virtual-time-budget={}", budget), "--dump-dom", test_url(t.path)}, log = r.dom})
 			if why != "" { _ = os.write_standard_error(fmt.to_string("wpt: Edge does not start: {}\n", why)); return 1 }
 			r.process, r.alive = p, true
 		}
+
 		_ = os.write_standard_error(fmt.to_string("{}/{}\r", started, tests.count))
 		if pending.count > 4 * slots { sweep(&pending) }
 		threads.sleep(time.Duration(i64(EDGE_TICK) / 1_000_000) * time.Millisecond)
 		memory.free_all(context.temp_allocator)
 	}
+
 	sweep_began := time.monotonic_now()
+
 	for pending.count > 0 && time.monotonic_since(sweep_began) < EDGE_SWEEP_LIMIT {
 		sweep(&pending)
 		threads.sleep(time.Duration(i64(EDGE_SWEEP_SLICE) / 1_000_000) * time.Millisecond)
 	}
-	_ = os.remove_all(folder)
+
+	_      = os.remove_all(folder)
 	names := collections.array_make(string, 0, context.allocator)
+
 	for _me0 in results.entries { if _me0.state != .Occupied do continue; k := _me0.key; collections.append(&names, k) }
+
 	slice.sort(collections.to_slice(&names))
 	b := strings.builder_make(0, context.allocator)
 	fmt.write(&b, "{}\n", "# web-platform-tests in Edge (build/wpt -edge): the reference of the table")
+
 	for k in collections.to_slice(&names) { fmt.write(&b, "{}\n", (collections.get(&results, k) or_else {})) }
+
 	if os.write_entire_file(EDGE_RESULTS, transmute([]u8)(strings.to_string(&b))) != .None { return 1 }
 	_ = os.write_standard_output(fmt.to_string("Edge results: {} ({} tests)\n", EDGE_RESULTS, tests.count))
 	return 0
@@ -364,8 +393,8 @@ tooling_temp :: proc() -> string {
 @(private = "file")
 edge_result :: proc(path, dom: string) -> string {
 	data, _ := os.read_entire_file(dom, context.temp_allocator)
-	html := string(data)
-	b := strings.builder_make(0, context.allocator)
+	html    := string(data)
+	b       := strings.builder_make(0, context.allocator)
 	if open := strings.index_string(html, EDGE_RESULT_OPEN); open >= 0 {
 		rest := html[open + len(EDGE_RESULT_OPEN):]
 		if close := strings.index_string(rest, EDGE_RESULT_CLOSE); close >= 0 {
@@ -374,7 +403,7 @@ edge_result :: proc(path, dom: string) -> string {
 			val, perr := json.parse(text, allocator = context.temp_allocator)
 			if obj, is_obj := val.(json.Object); perr.kind == .None && is_obj {
 				st_val, has_st := json.object_get(&obj, "status")
-				rstatus := -1
+				rstatus        := -1
 				if has_st {
 					if iv, ok := st_val.(json.Integer); ok { rstatus = int(iv) }
 					else if fv, ok := st_val.(json.Float); ok { rstatus = int(fv) }
@@ -393,18 +422,20 @@ edge_result :: proc(path, dom: string) -> string {
 										if iv, is_i := sv.(json.Integer); is_i { ss = int(iv) }
 										else if fv, is_f := sv.(json.Float); is_f { ss = int(fv) }
 									}
-									collections.append(&subs, Sub{sn, ss})
+									collections.append(&subs, Sub {sn, ss})
 								}
 							}
 						}
 					}
 					tests_slice := collections.to_slice(&subs)
 					slice.sort_by(tests_slice, proc(x, y: Sub) -> bool { return x.name < y.name })
+
 					for t, i in tests_slice {
 						if i > 0 && tests_slice[i - 1].name == t.name { continue }
-						status := t.status >= 0 && t.status < len(SUBTEST_STATUSES) ? SUBTEST_STATUSES[t.status] : "FAIL"
+						status := t.status >= 0 && t.status < len(SUBTEST_STATUSES) ?SUBTEST_STATUSES[t.status]: "FAIL"
 						fmt.write(&b, "\n\t{}: {}", escape(t.name), status)
 					}
+
 					return strings.to_string(&b)
 				}
 			}
@@ -416,8 +447,10 @@ edge_result :: proc(path, dom: string) -> string {
 @(private = "file")
 html_decoded :: proc(s: string) -> string {
 	out := s
-	for pair in ([][2]string{{"&lt;", "<"}, {"&gt;", ">"}, {"&quot;", "\""}, {"&#39;", "'"}, {"&amp;", "&"}}) {
+
+	for pair in ([][2]string { { "&lt;", "<" }, { "&gt;", ">" }, { "&quot;", "\"" }, { "&#39;", "'" }, { "&amp;", "&" } }) {
 		out, _ = strings.replace_all(out, pair[0], pair[1], context.temp_allocator)
 	}
+
 	return out
 }

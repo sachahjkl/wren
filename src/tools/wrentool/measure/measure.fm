@@ -32,24 +32,30 @@ Sample :: struct {
 // `samples` from the start of the navigation, `cycles_per_ms` the counter's rate. The moment the idle window starts and its index in `samples`, the first at or after `from_ms`.
 settled_find :: proc(samples: []Sample, from_ms, cycles_per_ms: f64) -> (index: int, ok: bool) {
 	end := 0
-	for i in 0 ..< len(samples) {
+
+	for i in 0..<len(samples) {
 		if samples[i].ms < from_ms { continue }
 		end = max(end, i)
+
 		for end < len(samples) && samples[end].ms - samples[i].ms < SETTLED_IDLE_MS { end += 1 }
+
 		if end == len(samples) { return 0, false }
 		busy := f64(samples[end].cycles - samples[i].cycles) / cycles_per_ms
 		if busy > SETTLED_BUSY_SHARE * (samples[end].ms - samples[i].ms) { continue }
 		// (a window can hold the last of the work within its share: settled is when that has ended)
 		index = i
+
 		for index + 1 < end && f64(samples[index + 1].cycles - samples[index].cycles) / cycles_per_ms > SETTLED_BUSY_SHARE * (samples[index + 1].ms - samples[index].ms) { index += 1 }
+
 		return index, true
 	}
+
 	return 0, false
 }
 
 Frame :: struct {
 	ms:     f64,
-	pixels: []u8,   // RGBA, every frame of a load the same size
+	pixels: []u8, // RGBA, every frame of a load the same size
 }
 
 @(private)
@@ -60,39 +66,48 @@ differs :: #force_inline proc(a, b: []u8, i: int) -> bool {
 // Which cells move: the count of each cell's spaced changes.
 @(private)
 moving_cells :: proc(frames: []Frame, load_ms: f64, allocator: Allocator = context.temp_allocator) -> []bool {
-	cells := len(frames[0].pixels) / 4
+	cells  := len(frames[0].pixels) / 4
 	moving := (memory.make_slice(bool, int(cells), allocator) or_else nil)
 	Cell :: struct { at: int, count: int, last_ms: f64 }
 	state := (memory.make_slice(Cell, int(cells), context.temp_allocator) or_else nil)
-	for c in 0 ..< cells { state[c].last_ms = frames[0].ms - VISUAL_MOVING_GAP_MS }
+
+	for c in 0..<cells { state[c].last_ms = frames[0].ms - VISUAL_MOVING_GAP_MS }
+
 	for f, n in frames {
-		for c in 0 ..< cells {
+		for c in 0..<cells {
 			s := &state[c]
 			if !differs(f.pixels, frames[s.at].pixels, c * 4) { continue }
 			s.at = n
 			if f.ms < load_ms || f.ms - s.last_ms < VISUAL_MOVING_GAP_MS { continue }
 			s.last_ms = f.ms
-			s.count += 1
+			s.count  += 1
 			if s.count >= VISUAL_MOVING_CHANGES { moving[c] = true }
 		}
 	}
+
 	return moving
 }
 
 // When the viewport was ready, and the share of its cells left out as moving. 0 without frames.
 visual_ready :: proc(frames: []Frame, load_ms: f64) -> (ms, moving_share: f64) {
 	if len(frames) == 0 { return 0, 0 }
-	moving := moving_cells(frames, load_ms)
-	last := frames[len(frames) - 1].pixels
-	cells := len(last) / 4
+	moving   := moving_cells(frames, load_ms)
+	last     := frames[len(frames) - 1].pixels
+	cells    := len(last) / 4
 	left_out := 0
+
 	for m in moving { if m { left_out += 1 } }
+
 	moving_share = f64(left_out) / f64(cells)
+
 	for n := len(frames) - 1; n >= 0; n -= 1 {
 		changed := 0
-		for c in 0 ..< cells { if !moving[c] && differs(frames[n].pixels, last, c * 4) { changed += 1 } }
+
+		for c in 0..<cells { if !moving[c] && differs(frames[n].pixels, last, c * 4) { changed += 1 } }
+
 		if f64(changed) / f64(cells) >= VISUAL_CHANGE_SHARE { return frames[min(n + 1, len(frames) - 1)].ms, moving_share }
 	}
+
 	return frames[0].ms, moving_share
 }
 
@@ -103,7 +118,7 @@ spread :: proc(values: []f64) -> Spread {
 	v := (slice.clone(values, context.temp_allocator) or_else nil)
 	slice.sort(v)
 	n := len(v)
-	return {n % 2 == 1 ? v[n / 2] : (v[n / 2 - 1] + v[n / 2]) / 2, v[0], v[n - 1]}
+	return {n % 2 == 1 ?v[n / 2]: (v[n / 2 - 1] + v[n / 2]) / 2, v[0], v[n - 1]}
 }
 
 // What two series of one binary say of the metric: the larger of the distance between their medians and of how far a run strays from its own median, in % of the
@@ -121,5 +136,5 @@ Verdict :: enum { Nothing, Gain, Moved }
 verdict :: proc(ready_a, ready_b, settled_a, settled_b, cpu_a, cpu_b: Spread) -> Verdict {
 	sooner := ready_b.most < ready_a.least || settled_b.most < settled_a.least
 	if !sooner { return .Nothing }
-	return cpu_b.least > cpu_a.most ? .Moved : .Gain
+	return cpu_b.least > cpu_a.most ? .Moved: .Gain
 }

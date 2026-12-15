@@ -17,7 +17,7 @@ fmt :: #import "std:format"
 Sw_Hook :: struct {
 	// true: the hook took the task (it calls respond or fall_back later, on this thread)
 	intercept: proc(t: ^Task) -> bool,
-	active:    ^int,   // registrations that can answer (nil or 0: the hook is never asked)
+	active:    ^int, // registrations that can answer (nil or 0: the hook is never asked)
 }
 
 // The hook of this thread's loaders (an App's run on the thread of its loop: the page package installs its own there).
@@ -40,22 +40,30 @@ sw_takes :: #force_inline proc(t: ^Task) -> bool {
 sw_respond :: proc(l: ^Loader, h: base.Handle, status: int, headers: string, body: []byte) {
 	t := base.pool_get(&l.tasks, h)
 	if t == nil { return }
-	raw := http.headers_make(context.temp_allocator)
+	raw  := http.headers_make(context.temp_allocator)
 	rest := headers
+
 	for len(rest) > 0 {
 		end := 0
+
 		for end < len(rest) && rest[end] != '\n' { end += 1 }
+
 		line := rest[:end]
-		rest = rest[min(end + 1, len(rest)):]
+		rest  = rest[min(end + 1, len(rest)):]
 		if len(line) > 0 && line[len(line) - 1] == '\r' { line = line[:len(line) - 1] }
 		colon := -1
+
 		for c, i in line { if c == ':' { colon = i; break } }
+
 		if colon <= 0 { continue }
 		v := line[colon + 1:]
+
 		for len(v) > 0 && v[0] == ' ' { v = v[1:] }
+
 		http.append_header(&raw, line[:colon], v)
 	}
-	ct, _ := http.get_header(raw, "content-type")
+
+	ct, _  := http.get_header(raw, "content-type")
 	m, has := http.parse_mime(ct, context.temp_allocator)
 	if why, ok := check_task_mime(t, m, has, false); !ok { fail(t, .Bad_Mime, why); return }
 	t.taint = .Basic
@@ -65,11 +73,11 @@ sw_respond :: proc(l: ^Loader, h: base.Handle, status: int, headers: string, bod
 	if cur.collect {
 		collections.append_slice(&cur.collected, body)
 	} else if len(body) > 0 {
-		ev := Event{kind = .Data, data = body}
+		ev := Event {kind = .Data, data = body}
 		deliver(cur, &ev)
 		if cur = base.pool_get(&l.tasks, h); cur == nil { return }
 	}
-	done := Event{kind = .Done}
+	done := Event {kind = .Done}
 	if cur.collect { done.data = collections.to_slice(&cur.collected) }
 	deliver(cur, &done)
 	release(l, h)

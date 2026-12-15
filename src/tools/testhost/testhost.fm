@@ -19,25 +19,25 @@ fmt :: #import "std:format"
 #import "std:os"
 
 Skip_Verdict :: enum {
-	Absent,      // true: the machine has none. Counted as a skip.
-	Present,     // the machine has one: the skip hides something broken. A failure.
-	Unknown,     // the program could not tell, which is no reason to pass. A failure.
+	Absent, // true: the machine has none. Counted as a skip.
+	Present, // the machine has one: the skip hides something broken. A failure.
+	Unknown, // the program could not tell, which is no reason to pass. A failure.
 }
 
 Section :: struct {
-	name:        string,
-	host:        page.Test_Host,
-	test_open:   string,            // the test running ("" none)
-	checks_open: int,               // its checks and skips
+	name:         string,
+	host:         page.Test_Host,
+	test_open:    string, // the test running ("" none)
+	checks_open:  int, // its checks and skips
 	begun, ended: int,
-	checks:      int,               // those that held
-	finished:    bool,              // done() was called
-	skipped:     bool,              // skip() with no test open: the whole section
-	notes:       collections.Array(string),
-	signals:     collections.Array(string),   // asked for and not acted on yet
-	measures:    collections.Array(string),
-	failures:    collections.Array(string),   // recorded, for report
-	skips:       collections.Array(Skip),
+	checks:       int, // those that held
+	finished:     bool, // done() was called
+	skipped:      bool, // skip() with no test open: the whole section
+	notes:        collections.Array(string),
+	signals:      collections.Array(string), // asked for and not acted on yet
+	measures:     collections.Array(string),
+	failures:     collections.Array(string), // recorded, for report
+	skips:        collections.Array(Skip),
 }
 
 Skip :: struct {
@@ -54,7 +54,7 @@ totals: Totals
 
 // Connects the section to a page, before its first script.
 attach :: proc(s: ^Section, p: ^page.Page) {
-	s.host = page.Test_Host{
+	s.host = page.Test_Host {
 		user = s,
 		test_begin = test_begin, test_end = test_end, check = check, measure = measure, note = note, signal = signal, skip = skip, done = done,
 	}
@@ -67,7 +67,7 @@ fail :: proc(s: ^Section, text: string) { collections.append(&s.failures, text) 
 @(private = "file")
 test_begin :: proc(user: rawptr, name: string) {
 	s := (^Section)(user)
-	if s.test_open != "" { fail(s, fmt.to_string("test {:q} began inside {:q}", name, s.test_open)) ; memory.free(s.test_open, context.allocator) }
+	if s.test_open != "" { fail(s, fmt.to_string("test {:q} began inside {:q}", name, s.test_open)); memory.free(s.test_open, context.allocator) }
 	s.test_open, s.checks_open = (strings.clone(name, context.allocator) or_else ""), 0
 	s.begun += 1
 }
@@ -78,7 +78,7 @@ test_end :: proc(user: rawptr, name: string) {
 	if s.checks_open == 0 { fail(s, fmt.to_string("test {:q} checked nothing", name)) }
 	memory.free(s.test_open, context.allocator)
 	s.test_open = ""
-	s.ended += 1
+	s.ended    += 1
 }
 
 @(private = "file")
@@ -106,7 +106,7 @@ skip :: proc(user: rawptr, reason: page.Test_Skip_Reason, why: string) {
 	s := (^Section)(user)
 	s.checks_open += 1
 	if s.test_open == "" { s.skipped = true }
-	collections.append(&s.skips, Skip{reason, (strings.clone(s.test_open, context.allocator) or_else ""), (strings.clone(why, context.allocator) or_else "")})
+	collections.append(&s.skips, Skip {reason, (strings.clone(s.test_open, context.allocator) or_else ""), (strings.clone(why, context.allocator) or_else "")})
 }
 
 @(private = "file")
@@ -115,6 +115,7 @@ done :: proc(user: rawptr) { (^Section)(user).finished = true }
 // A note of the page.
 noted :: proc(s: ^Section, text: string) -> bool {
 	for n in collections.to_slice(&s.notes) { if n == text { return true } }
+
 	return false
 }
 
@@ -126,6 +127,7 @@ flush :: proc(s: ^Section, t: ^testing.T, loc := #caller_location) {
 		totals.failures += 1
 		memory.free(f, context.allocator)
 	}
+
 	collections.clear(&s.failures)
 }
 
@@ -142,10 +144,11 @@ Verify_Skip :: proc(reason: page.Test_Skip_Reason) -> (Skip_Verdict, string)
 // What is wrong with a section that has ended, and the skips that are true (temporary memory), against what it declares: `tests`
 // tests (< 0: no tests, but `min_checks` checks at least). `verify_skip` nil: no skip is acceptable.
 judge :: proc(s: ^Section, tests := -1, min_checks: int = 0, verify_skip: Verify_Skip = nil) -> (problems, true_skips: collections.Array(string)) {
-	problems = collections.array_make(string, 0, context.temp_allocator)
+	problems   = collections.array_make(string, 0, context.temp_allocator)
 	true_skips = collections.array_make(string, 0, context.temp_allocator)
 	verdicts: [len(page.Test_Skip_Reason)]Maybe(Skip_Verdict)
 	details: [len(page.Test_Skip_Reason)]string
+
 	for x in collections.to_slice(&s.skips) {
 		i := int(x.reason)
 		if verdicts[i] == nil {
@@ -153,18 +156,19 @@ judge :: proc(s: ^Section, tests := -1, min_checks: int = 0, verify_skip: Verify
 			if verify_skip != nil { v, details[i] = verify_skip(x.reason) }
 			verdicts[i] = v
 		}
-		place := x.test != "" ? x.test : "the whole section"
+		place := x.test != "" ?x.test: "the whole section"
 		if verdicts[i].? == .Absent {
 			collections.append(&true_skips, fmt.temp("SKIP [{}] {}: {} ({}): {}", s.name, place, int(x.reason), details[i], x.why))
 		} else {
 			collections.append(&problems, fmt.temp("{} said it cannot run: {} ({}), but that is not what this machine says: {}", place, int(x.reason), x.why, details[i]))
 		}
 	}
+
 	if !s.skipped {
 		if tests >= 0 {
 			if s.begun == 0 { collections.append(&problems, "it ran no test") }
 			if s.begun != tests || s.ended != tests {
-				open := s.test_open != "" ? fmt.temp("; still open: {:q}", s.test_open) : ""
+				open := s.test_open != "" ?fmt.temp("; still open: {:q}", s.test_open): ""
 				collections.append(&problems, fmt.temp("it declares {} tests: {} began, {} ended{}", tests, s.begun, s.ended, open))
 			}
 		}
@@ -177,18 +181,27 @@ judge :: proc(s: ^Section, tests := -1, min_checks: int = 0, verify_skip: Verify
 // What a section recorded goes.
 forget :: proc(s: ^Section) {
 	for x in collections.to_slice(&s.skips) { memory.free(x.test, context.allocator); memory.free(x.why, context.allocator) }
+
 	collections.destroy(&s.skips)
 	s.skips = nil
+
 	for m in collections.to_slice(&s.measures) { memory.free(m, context.allocator) }
+
 	collections.destroy(&s.measures)
 	s.measures = nil
+
 	for n in collections.to_slice(&s.notes) { memory.free(n, context.allocator) }
+
 	collections.destroy(&s.notes)
 	s.notes = nil
+
 	for x in collections.to_slice(&s.signals) { memory.free(x, context.allocator) }
+
 	collections.destroy(&s.signals)
 	s.signals = nil
+
 	for f in collections.to_slice(&s.failures) { memory.free(f, context.allocator) }
+
 	collections.destroy(&s.failures)
 	s.failures = nil
 	if s.test_open != "" { memory.free(s.test_open, context.allocator); s.test_open = "" }
@@ -198,14 +211,19 @@ forget :: proc(s: ^Section) {
 finish :: proc(s: ^Section, t: ^testing.T, tests := -1, min_checks: int = 0, verify_skip: Verify_Skip = nil, loc := #caller_location) {
 	flush(s, t, loc)
 	problems, true_skips := judge(s, tests, min_checks, verify_skip)
+
 	for line in collections.to_slice(&true_skips) {
 		_ = os.write_standard_output(fmt.to_string("{}\n", line))
 		log.info(line)
 		totals.skips += 1
 	}
+
 	for p in collections.to_slice(&problems) { expect(s, t, false, p, loc) }
+
 	totals.sections += 1
-	totals.passes += s.checks
+	totals.passes   += s.checks
+
 	for m in collections.to_slice(&s.measures) { log.info(fmt.temp("measure [{}] {}", s.name, m)) }
+
 	forget(s)
 }

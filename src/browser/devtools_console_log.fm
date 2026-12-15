@@ -21,24 +21,24 @@ config :: #import "trame:config"
 Con_Kind :: enum u8 { Log, Info, Warn, Error, Debug, Input, Result, Marker }
 
 Con_Meta :: struct {
-	at_ms:   i64,        // the local time of day of the message, in ms
+	at_ms:   i64, // the local time of day of the message, in ms
 	kind:    Con_Kind,
-	payload: string,     // owned: the structured description of the arguments (JSON), "" when there is none
+	payload: string, // owned: the structured description of the arguments (JSON), "" when there is none
 }
 
 Con_Log :: struct {
 	meta:   collections.Array(Con_Meta),
-	counts: [Con_Kind]int,    // of the lines in t.console now
+	counts: [Con_Kind]int, // of the lines in t.console now
 	// the tab's, not the developer tools': a page logs whether or not they are open, in whichever window is active
-	pending_payload: string,  // owned: the structured description its page sent for its next line
-	evaluating:      bool,    // lines added now are the result of what was typed in its console (or stored from the tools)
+	pending_payload: string, // owned: the structured description its page sent for its next line
+	evaluating:      bool, // lines added now are the result of what was typed in its console (or stored from the tools)
 }
 
 console_register_prefs :: proc(p: ^config.Prefs) {
 	config.register(p, CONSOLE_PREFS[:])
 }
 
-CONSOLE_PREFS := [9]config.Def{
+CONSOLE_PREFS := [9]config.Def {
 	{name = "browser.devtools.console.levels", kind = .Int, default = {i = 0b1111}, bounded = true, min = 0, max = 15,
 		description = "The levels of console messages shown: a sum of 1 (verbose), 2 (info), 4 (warnings), 8 (errors)."},
 	{name = "browser.devtools.console.timestamps", kind = .Bool, default = {b = false},
@@ -73,19 +73,17 @@ Con_Prefs :: struct {
 	context_only:  bool,
 }
 
-
-
 console_settings_from_prefs :: proc(p: ^config.Prefs) -> Con_Prefs {
 	return {
-		levels = u32(config.int_of(p, "browser.devtools.console.levels")),
-		timestamps = config.bool_of(p, "browser.devtools.console.timestamps"),
-		preserve = config.bool_of(p, "browser.devtools.console.preserve"),
+		levels        = u32(config.int_of(p, "browser.devtools.console.levels")),
+		timestamps    = config.bool_of(p, "browser.devtools.console.timestamps"),
+		preserve      = config.bool_of(p, "browser.devtools.console.preserve"),
 		group_similar = config.bool_of(p, "browser.devtools.console.group_similar"),
-		hide_network = config.bool_of(p, "browser.devtools.console.hide_network"),
-		autocomplete = config.bool_of(p, "browser.devtools.console.autocomplete"),
-		eager_eval = config.bool_of(p, "browser.devtools.console.eager_eval"),
-		max_payload = int(config.int_of(p, "browser.devtools.console.max_payload_kb")) * BYTES_PER_KIB,
-		context_only = config.bool_of(p, "browser.devtools.console.context_only"),
+		hide_network  = config.bool_of(p, "browser.devtools.console.hide_network"),
+		autocomplete  = config.bool_of(p, "browser.devtools.console.autocomplete"),
+		eager_eval    = config.bool_of(p, "browser.devtools.console.eager_eval"),
+		max_payload   = int(config.int_of(p, "browser.devtools.console.max_payload_kb")) * BYTES_PER_KIB,
+		context_only  = config.bool_of(p, "browser.devtools.console.context_only"),
 	}
 }
 
@@ -108,7 +106,9 @@ con_trim :: proc(t: ^Tab) {
 	slack := max(limit / 8, 16)
 	if t.console.count <= limit + slack { return }
 	drop := t.console.count - limit
+
 	for l in collections.to_slice(&t.console)[:drop] { memory.free(l, context.allocator) }
+
 	collections.remove_range(&t.console, 0, drop)
 	con_sync_meta(t)
 }
@@ -121,7 +121,8 @@ con_sync_meta :: proc(t: ^Tab) {
 			m.counts[x.kind] = max(m.counts[x.kind] - 1, 0)
 			memory.free(x.payload, context.allocator)
 		}
-		collections.remove_range(&m.meta, 0, drop)   // (one move for the batch)
+
+		collections.remove_range(&m.meta, 0, drop) // (one move for the batch)
 	}
 	if t.console.count == 0 { m.counts = {} }
 }
@@ -136,22 +137,22 @@ console_append :: proc(t: ^Tab, level: page.Log_Level, message: string) {
 		switch {
 		case strings.has_prefix(control, "\x01dt:"):
 			memory.free(t.conlog.pending_payload, context.allocator)
-			t.conlog.pending_payload = len(control) - 4 <= max(the_app.con_prefs.max_payload, 1024) ? (strings.clone(control[4:], context.allocator) or_else "") : ""
+			t.conlog.pending_payload = len(control) - 4 <= max(the_app.con_prefs.max_payload, 1024) ? (strings.clone(control[4:], context.allocator) or_else ""): ""
 			return
 		case strings.has_prefix(control, "\x01dtc:"):
 			console_complete_reply(control[5:])
 			return
 		case strings.has_prefix(control, "\x01dtx:"):
-			clip_set(control[5:])   // "Copy object": the object as JSON
+			clip_set(control[5:]) // "Copy object": the object as JSON
 			announce(the_app, .Info, fmt.temp("Object copied ({})", dt_size_text(i64(len(control) - 5))))
 			return
 		}
 	}
 	prefix := ""
-	kind := Con_Kind.Log
+	kind   := Con_Kind.Log
 	switch level {
 	case .Log:
-	case .Warn:  prefix, kind = "warn: ", .Warn
+	case .Warn: prefix, kind = "warn: ", .Warn
 	case .Error: prefix, kind = "error: ", .Error
 	}
 	collections.append(&t.console, fmt.to_string("{}{}", prefix, message, allocator = context.allocator))
@@ -159,9 +160,11 @@ console_append :: proc(t: ^Tab, level: page.Log_Level, message: string) {
 	if kind == .Log {
 		if strings.has_prefix(message, "> ") { kind = .Input } else if t.conlog.evaluating { kind = .Result }
 	}
-	con_sync_meta(t)   // (lines dropped behind our back)
+	con_sync_meta(t) // (lines dropped behind our back)
 	m := &t.conlog
-	for m.meta.count < t.console.count - 1 { collections.append(&m.meta, Con_Meta{kind = .Log}); m.counts[.Log] += 1 }
+
+	for m.meta.count < t.console.count - 1 { collections.append(&m.meta, Con_Meta { kind = .Log }); m.counts[.Log] += 1 }
+
 	payload := ""
 	if m.pending_payload != "" { payload, m.pending_payload = m.pending_payload, "" }
 	if payload != "" && kind == .Log {
@@ -171,7 +174,7 @@ console_append :: proc(t: ^Tab, level: page.Log_Level, message: string) {
 		case "result": kind = .Result
 		}
 	}
-	collections.append(&m.meta, Con_Meta{at_ms = local_time_ms(), kind = kind, payload = payload})
+	collections.append(&m.meta, Con_Meta {at_ms = local_time_ms(), kind = kind, payload = payload})
 	m.counts[kind] += 1
 	con_trim(t)
 	devtools_request_showing(the_app, t, .Console)
@@ -182,17 +185,20 @@ console_reset :: proc(t: ^Tab) {
 	if the_app.con_prefs.preserve && t.console.count > 0 {
 		console_append(t, .Log, "Navigated")
 		t.conlog.meta.data[t.conlog.meta.count - 1].kind = .Marker
-		t.conlog.counts[.Log] -= 1
+		t.conlog.counts[.Log]    -= 1
 		t.conlog.counts[.Marker] += 1
 		return
 	}
+
 	for l in collections.to_slice(&t.console) { memory.free(l, context.allocator) }
+
 	collections.clear(&t.console)
 	con_sync_meta(t)
 }
 
 console_log_destroy :: proc(t: ^Tab) {
 	for m in collections.to_slice(&t.conlog.meta) { memory.free(m.payload, context.allocator) }
+
 	collections.destroy(&t.conlog.meta)
 	memory.free(t.conlog.pending_payload, context.allocator)
 	t.conlog = {}
@@ -206,7 +212,9 @@ console_counts :: proc(t: ^Tab) -> (errors, warnings: int) {
 // The group depth of a line: the toolkit's console indents what is inside console.group by two spaces per level.
 con_depth :: proc(text: string) -> (depth: int, rest: string) {
 	i := 0
+
 	for i + 1 < len(text) && text[i] == ' ' && text[i + 1] == ' ' && depth < 12 { i += 2; depth += 1 }
+
 	return depth, text[i:]
 }
 
@@ -218,16 +226,18 @@ con_source :: proc(text: string) -> (src: Con_Source) {
 	nl := strings.index_byte(text, '\n')
 	if nl < 0 { return }
 	rest := text[nl + 1:]
+
 	for len(rest) > 0 {
 		end := strings.index_byte(rest, '\n')
-		ln := end < 0 ? rest : rest[:end]
-		rest = end < 0 ? "" : rest[end + 1:]
-		ln = strings.trim_space(ln)
+		ln  := end < 0 ?rest: rest[:end]
+		rest = end < 0 ?"": rest[end + 1:]
+		ln   = strings.trim_space(ln)
 		if !strings.has_prefix(ln, "at ") { continue }
 		loc := ln[3:]
 		if open := strings.last_index_byte(loc, '('); open >= 0 && strings.has_suffix(loc, ")") { loc = loc[open + 1:len(loc) - 1] }
 		return con_parse_location(loc)
 	}
+
 	return
 }
 
@@ -236,18 +246,20 @@ con_parse_location :: proc(loc: string) -> (src: Con_Source) {
 	s := loc
 	nums: [2]int
 	got := 0
+
 	for got < 2 {
 		i := strings.last_index_byte(s, ':')
 		if i < 0 { break }
 		v, ok := parse_uint(s[i + 1:])
 		if !ok { break }
 		nums[got] = v
-		got += 1
-		s = s[:i]
+		got      += 1
+		s         = s[:i]
 	}
+
 	if got == 0 || s == "" { return }
 	src.url = s
-	src.line, src.col = nums[got - 1], got == 2 ? nums[0] : 0
+	src.line, src.col = nums[got - 1], got == 2 ?nums[0]: 0
 	if got == 1 { src.col = 0 }
 	name := s
 	if q := strings.index_byte(name, '?'); q >= 0 { name = name[:q] }
@@ -260,10 +272,12 @@ con_parse_location :: proc(loc: string) -> (src: Con_Source) {
 parse_uint :: proc(s: string) -> (int, bool) {
 	if s == "" || len(s) > 9 { return 0, false }
 	v := 0
-	for c in transmute([]u8)s {
+
+	for c in transmute([]u8) s {
 		if c < '0' || c > '9' { return 0, false }
 		v = v * 10 + int(c - '0')
 	}
+
 	return v, true
 }
 
@@ -276,9 +290,9 @@ con_time_text :: proc(at_ms: i64) -> string {
 // The local time of day in ms (0 at local midnight). js.timezone_offset gives the user's zone (Win32 / the C library);
 // the time of day is then the local ms within the day.
 local_time_ms :: proc() -> i64 {
-	unix_ms := i64(i128(time.instant_now()) / 1_000_000)
+	unix_ms  := i64(i128(time.instant_now()) / 1_000_000)
 	local_ms := unix_ms - i64(js.timezone_offset(f64(unix_ms))) * MS_PER_MINUTE
-	tod := local_ms % 86_400_000
+	tod      := local_ms % 86_400_000
 	if tod < 0 { tod += 86_400_000 }
 	return tod
 }
@@ -286,5 +300,5 @@ local_time_ms :: proc() -> i64 {
 // Whether a message is about a request that failed (what "hide network" hides).
 con_is_network :: proc(text: string) -> bool {
 	return strings.has_prefix(text, "Failed to load") || strings.contains(text, "blocked by CORS policy") || strings.contains(text, "net::ERR") ||
-		strings.has_prefix(text, "module ") || strings.contains(text, "blocked insecure request") || strings.has_prefix(text, "fetch failed")
+	strings.has_prefix(text, "module ") || strings.contains(text, "blocked insecure request") || strings.has_prefix(text, "fetch failed")
 }

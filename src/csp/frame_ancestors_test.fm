@@ -11,10 +11,12 @@ embeddable :: proc(policy: string, doc: string, ancestors: ..string) -> bool {
 	defer list_destroy(&l)
 	parse_header(&l, policy, .Enforce)
 	o := collections.array_make(url.Origin, 0, context.temp_allocator)
+
 	for a in ancestors {
 		u, _ := url.parse_absolute(a, context.temp_allocator)
 		collections.append(&o, url.origin_of(u, context.temp_allocator))
 	}
+
 	du, _ := url.parse_absolute(doc, context.temp_allocator)
 	return check_frame_ancestors(&l, url.origin_of(du, context.temp_allocator), collections.to_slice(&o)).allowed
 }
@@ -36,6 +38,6 @@ frame_ancestors :: proc(t: ^testing.T) {
 	defer list_destroy(&l)
 	parse_header(&l, "frame-ancestors 'none'", .Report_Only)
 	du, _ := url.parse_absolute(doc, context.temp_allocator)
-	v := check_frame_ancestors(&l, url.origin_of(du, context.temp_allocator), {url.origin_of(du, context.temp_allocator)})
+	v     := check_frame_ancestors(&l, url.origin_of(du, context.temp_allocator), {url.origin_of(du, context.temp_allocator)})
 	testing.expect(t, v.allowed && v.violations.count == 1)
 }

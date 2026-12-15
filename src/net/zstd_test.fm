@@ -34,8 +34,8 @@ zstd_header_detection_and_stripping :: proc(t: ^testing.T) {
 
 @(test)
 zstd_decode_valid_body :: proc(t: ^testing.T) {
-	payload := strings.repeat("wren zstd http response payload! ", 128, context.temp_allocator) or_else ""
-	raw_payload := transmute([]u8)payload
+	payload     := strings.repeat("wren zstd http response payload! ", 128, context.temp_allocator) or_else ""
+	raw_payload := transmute([]u8) payload
 	compressed, cerr := zstd.compress(raw_payload, context.temp_allocator)
 	testing.expect_value(t, cerr, zstd.Zstd_Error.None)
 
@@ -52,13 +52,13 @@ zstd_decode_valid_body :: proc(t: ^testing.T) {
 
 @(test)
 zstd_decode_malformed_body :: proc(t: ^testing.T) {
-	garbage := []u8{0xDE, 0xAD, 0xBE, 0xEF, 0x01, 0x02, 0x03, 0x04}
+	garbage  := []u8 {0xDE, 0xAD, 0xBE, 0xEF, 0x01, 0x02, 0x03, 0x04}
 	out, err := decode_zstd_body(garbage, 4096, context.allocator)
 	testing.expect_value(t, err, Zstd_Decode_Error.Malformed)
 	testing.expect_value(t, len(out), 0)
 
 	// Truncated valid frame.
-	payload := transmute([]u8)string("hello truncated zstd frame hello truncated zstd frame")
+	payload := transmute([]u8) string("hello truncated zstd frame hello truncated zstd frame")
 	compressed, cerr := zstd.compress(payload, context.temp_allocator)
 	testing.expect_value(t, cerr, zstd.Zstd_Error.None)
 	testing.expect(t, len(compressed) > 6)
@@ -79,14 +79,14 @@ zstd_decode_malformed_body :: proc(t: ^testing.T) {
 zstd_decode_oversized_and_zip_bomb :: proc(t: ^testing.T) {
 	// 1) Slightly over limit: decompressed length exceeds max_bytes by 1 byte.
 	payload := strings.repeat("abcdefgh", 16, context.temp_allocator) or_else "" // 128 bytes
-	compressed, cerr := zstd.compress(transmute([]u8)payload, context.temp_allocator)
+	compressed, cerr := zstd.compress(transmute([]u8) payload, context.temp_allocator)
 	testing.expect_value(t, cerr, zstd.Zstd_Error.None)
 	out, err := decode_zstd_body(compressed, len(payload) - 1, context.allocator)
 	testing.expect_value(t, err, Zstd_Decode_Error.Too_Large)
 	testing.expect_value(t, len(out), 0)
 
 	// 2) High-ratio zip-bomb: 4 MiB of zeroes compresses to a few hundred bytes, refused by bounded allocator.
-	bomb_plain, _ := memory.make_slice(u8, 4 * 1024 * 1024, context.temp_allocator)
+	bomb_plain, _   := memory.make_slice(u8, 4 * 1024 * 1024, context.temp_allocator)
 	bomb_zstd, berr := zstd.compress(bomb_plain, context.temp_allocator)
 	testing.expect_value(t, berr, zstd.Zstd_Error.None)
 	testing.expect(t, len(bomb_zstd) < 4096, "bomb is tiny on the wire")
@@ -98,11 +98,11 @@ zstd_decode_oversized_and_zip_bomb :: proc(t: ^testing.T) {
 
 @(private = "file")
 Zstd_Probe :: struct {
-	headers: string,
-	body:    collections.Array(byte),
-	done:    bool,
-	failed:  bool,
-	error:   u32,
+	headers:     string,
+	body:        collections.Array(byte),
+	done:        bool,
+	failed:      bool,
+	error:       u32,
 	data_events: int,
 }
 
@@ -120,7 +120,7 @@ zstd_probe_cb :: proc(user: rawptr, req: base.Handle, ev: ^Event) {
 		if len(ev.data) > 0 { collections.append_slice(&p.body, ev.data) }
 	case .Failed:
 		p.failed = true
-		p.error = ev.error
+		p.error  = ev.error
 	}
 }
 
@@ -128,15 +128,15 @@ zstd_probe_cb :: proc(user: rawptr, req: base.Handle, ev: ^Event) {
 drive_zstd_response :: proc(c: ^Client, collect: bool, max_body: int, raw_body: []u8) -> Zstd_Probe {
 	probe: Zstd_Probe
 	probe.body = collections.array_make(byte, 0, context.temp_allocator)
-	h, _ := base.pool_insert(&c.requests, Request{
-		on_event = zstd_probe_cb,
-		user     = &probe,
-		collect  = collect,
-		state    = .Active,
-	})
+	h, _ := base.pool_insert(&c.requests, Request {
+			on_event = zstd_probe_cb,
+			user     = &probe,
+			collect  = collect,
+			state    = .Active,
+		})
 	c.settings.max_body = max_body
 
-	head_ev := Event{
+	head_ev := Event {
 		kind    = .Headers,
 		req     = h,
 		status  = 200,
@@ -148,15 +148,15 @@ drive_zstd_response :: proc(c: ^Client, collect: bool, max_body: int, raw_body: 
 	if len(raw_body) > 0 {
 		// Split into two chunks to exercise multi-chunk buffering.
 		mid := max(len(raw_body) / 2, 1)
-		c1 := Event{kind = .Data, req = h, data = raw_body[:mid]}
+		c1  := Event {kind = .Data, req = h, data = raw_body[:mid]}
 		process_event(c, &c1)
 		if mid < len(raw_body) {
-			c2 := Event{kind = .Data, req = h, data = raw_body[mid:]}
+			c2 := Event {kind = .Data, req = h, data = raw_body[mid:]}
 			process_event(c, &c2)
 		}
 	}
 
-	done_ev := Event{kind = .Done, req = h}
+	done_ev := Event {kind = .Done, req = h}
 	process_event(c, &done_ev)
 	free_event(&done_ev)
 	return probe
@@ -167,8 +167,8 @@ zstd_client_end_to_end_events :: proc(t: ^testing.T) {
 	c: Client
 	defer base.pool_destroy(&c.requests)
 
-	plain := strings.repeat("streamed zstd body chunk ", 64, context.temp_allocator) or_else ""
-	plain_bytes := transmute([]u8)plain
+	plain       := strings.repeat("streamed zstd body chunk ", 64, context.temp_allocator) or_else ""
+	plain_bytes := transmute([]u8) plain
 	compressed, cerr := zstd.compress(plain_bytes, context.temp_allocator)
 	testing.expect_value(t, cerr, zstd.Zstd_Error.None)
 
@@ -187,7 +187,7 @@ zstd_client_end_to_end_events :: proc(t: ^testing.T) {
 	testing.expect(t, memory.bytes_equal(collections.to_slice(&collected.body), plain_bytes), "collected body decoded")
 
 	// Malformed zstd: fails with ERROR_INVALID_RESPONSE.
-	bad := drive_zstd_response(&c, false, 64 * 1024, []u8{0x00, 0x01, 0x02, 0x03, 0x04})
+	bad := drive_zstd_response(&c, false, 64 * 1024, []u8 {0x00, 0x01, 0x02, 0x03, 0x04})
 	testing.expect(t, bad.failed && !bad.done, "malformed zstd fails")
 	testing.expect_value(t, bad.error, ERROR_INVALID_RESPONSE)
 

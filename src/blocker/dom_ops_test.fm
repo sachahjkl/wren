@@ -5,7 +5,7 @@
 
 @(private = "file")
 make_op :: proc(o: ^Dom_Ops, args: ..string) -> (op: ^Dom_Op, ok: bool) {
-	canon := scriptlet_canonical(args[0])
+	canon   := scriptlet_canonical(args[0])
 	d, good := ops_make(canon, args)
 	if !good { return nil, false }
 	collections.append(&o.ops, d)
@@ -71,7 +71,7 @@ test_ops_text :: proc(t: ^testing.T) {
 	out, changed := rewrite_text(op, "a banner 10px and 20px and 30px")
 	testing.expect(t, changed)
 	testing.expect_value(t, out, "a banner 10em and 20em and 30px")
-	_, changed = rewrite_text(op, "a header 10px")   // the condition does not match
+	_, changed = rewrite_text(op, "a header 10px") // the condition does not match
 	testing.expect(t, !changed)
 	// a pattern that is not a regular expression is the text itself, every occurrence
 	op, ok = make_op(&o, "replace-node-text", "script", "a.b", "X")

@@ -10,14 +10,14 @@ time :: #import "std:temporal"
 #import "std:memory"
 fmt :: #import "std:format"
 
-SEEK_TEST_DECODER_THREADS :: 2       // half the processors of a CI runner
+SEEK_TEST_DECODER_THREADS :: 2 // half the processors of a CI runner
 SEEK_TEST_SPINNERS_PER_CORE :: 2
-SEEK_TEST_ROUNDS :: 16               // (test_all -Perf, with the spinners; without the fix: 3 runs of 4 stuck within 12 rounds, at the seek or on the way to the end)
-SEEK_TEST_ROUNDS_USUAL :: 2          // every run: the real player gets through a seek to its end; the bug itself is av1_software_asks_one_question_per_coded_frame
-SEEK_TEST_ROUND_LIMIT :: 30 * time.Second   // (a round of a 4 s clip, seeking near its end, takes a second or two)
+SEEK_TEST_ROUNDS :: 16 // (test_all -Perf, with the spinners; without the fix: 3 runs of 4 stuck within 12 rounds, at the seek or on the way to the end)
+SEEK_TEST_ROUNDS_USUAL :: 2 // every run: the real player gets through a seek to its end; the bug itself is av1_software_asks_one_question_per_coded_frame
+SEEK_TEST_ROUND_LIMIT :: 30 * time.Second // (a round of a 4 s clip, seeking near its end, takes a second or two)
 SEEK_TEST_LOOK :: 5 * time.Millisecond
 QUESTION_TEST_FRAMES :: 8
-QUESTION_TEST_PULLS :: 4              // more than one: a caller that pulls until it is told to send
+QUESTION_TEST_PULLS :: 4 // more than one: a caller that pulls until it is told to send
 SEEK_TEST_PLAYED :: Time(300_000_000)
 SEEK_TEST_TARGET :: Time(3_300_000_000)
 
@@ -37,9 +37,9 @@ av1_software_decoder_decodes_the_clip :: proc(t: ^testing.T) {
 	webm_destroy(&d0)
 	if !testing.expect(t, c.tracks.count >= 1 && c.tracks.data[0].codec == .AV1) { return }
 	track := c.tracks.data[0]
-	dec := av1_soft_create(track)
+	dec   := av1_soft_create(track)
 	if !testing.expect(t, dec != nil, "the decoder opens") { return }
-	got := 0
+	got  := 0
 	last := TIME_NONE
 	kept: Video_Frame
 	take :: proc(t: ^testing.T, dec: ^Video_Decoder, track: Track, got: ^int, last: ^Time, kept: ^Video_Frame) {
@@ -54,16 +54,19 @@ av1_software_decoder_decodes_the_clip :: proc(t: ^testing.T) {
 			if got^ == 10 { kept^ = f } else { frame_release(&f) }
 		}
 	}
+
 	for &s in collections.to_slice(&c.samples.data[0]) {
 		for !dec.push(dec, &s) { take(t, dec, track, &got, &last, &kept) }
+
 		take(t, dec, track, &got, &last, &kept)
 	}
+
 	dec.drain(dec)
 	take(t, dec, track, &got, &last, &kept)
 	testing.expect_value(t, got, c.samples.data[0].count)
 	dec.flush(dec)
 	dec.destroy(dec)
-	frame_release(&kept)   // after the decoder: the context closes with its last picture
+	frame_release(&kept) // after the decoder: the context closes with its last picture
 }
 
 // What the stuck decoder came from, with no thread and no clock (the failure below): rav1d is asked for a picture once per coded frame, however many times its
@@ -84,16 +87,20 @@ av1_software_asks_one_question_per_coded_frame :: proc(t: ^testing.T) {
 	if !testing.expect(t, dec != nil, "the decoder opens") { return }
 	defer dec.destroy(dec)
 	a := (^Av1_Soft)(dec.impl)
-	for i in 0 ..< QUESTION_TEST_FRAMES {
+
+	for i in 0..<QUESTION_TEST_FRAMES {
 		s := c.samples.data[0].data[i]
+
 		for !dec.push(dec, &s) {
 			f: Video_Frame
 			if dec.pull(dec, &f) == .Frame { frame_release(&f) }
 		}
-		for _ in 0 ..< QUESTION_TEST_PULLS {
+
+		for _ in 0..<QUESTION_TEST_PULLS {
 			f: Video_Frame
 			if dec.pull(dec, &f) == .Frame { frame_release(&f) }
 		}
+
 		testing.expectf(t, a.questions <= i + 1, "{} coded frames, {} questions: a second one with nothing sent tells rav1d to drain", i + 1, a.questions)
 	}
 }
@@ -105,7 +112,7 @@ av1_software_asks_one_question_per_coded_frame :: proc(t: ^testing.T) {
 // In every run the failure is simulated by what caused it (the test below) and no machine has to be short of anything.
 @(test)
 av1_software_player_seeks_and_ends_on_a_machine_short_of_processors :: proc(t: ^testing.T) {
-	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0   // (what the player's threads free is theirs: the same allocator)
+	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0 // (what the player's threads free is theirs: the same allocator)
 	data := fixture("clip.webm")
 	defer memory.free(data, context.allocator)
 	if !testing.expect(t, len(data) > 0, "clip.webm missing") { return }
@@ -116,16 +123,19 @@ av1_software_player_seeks_and_ends_on_a_machine_short_of_processors :: proc(t: ^
 	testing.expect_value(t, webm_feed(&demuxer, data), Parse_Error.None)
 	webm_destroy(&demuxer)
 	video, audio := store_create(), store_create()
+
 	for track, i in collections.to_slice(&c.tracks) {
-		store := track.kind == .Video ? video : audio
+		store := track.kind == .Video ?video: audio
 		store_set_config(store, track.id, track)
+
 		for sample in collections.to_slice(&c.samples.data[i]) {
-			s := sample
+			s     := sample
 			s.data = (memory.make_slice(u8, len(sample.data), base.process_allocator()) or_else nil)
 			copy(s.data, sample.data)
 			store_append(store, s)
 		}
 	}
+
 	set_software_preferred(true)
 	set_software_threads(SEEK_TEST_DECODER_THREADS)
 	apply_audio_backend_pref("null")
@@ -136,20 +146,25 @@ av1_software_player_seeks_and_ends_on_a_machine_short_of_processors :: proc(t: ^
 	}
 	stop: Atomic(bool)
 	spinners := collections.array_make(^thread.Thread, 0, context.temp_allocator)
-	for _ in 0 ..< (base.perf_enabled() ? SEEK_TEST_SPINNERS_PER_CORE * os.processor_count() : 0) {
+
+	for _ in 0..<(base.perf_enabled() ?SEEK_TEST_SPINNERS_PER_CORE * os.processor_count(): 0) {
 		collections.append(&spinners, thread.create_and_start_with_data(rawptr(&stop), proc(stop: rawptr) { for !(^Atomic(bool))(stop).load(.Acquire) {} }))
 	}
+
 	defer {
 		stop.store(true, .Release)
+
 		for s in collections.to_slice(&spinners) { thread.join(s); thread.destroy(s) }
 	}
-	for round in 0 ..< (base.perf_enabled() ? SEEK_TEST_ROUNDS : SEEK_TEST_ROUNDS_USUAL) {
+
+	for round in 0..<(base.perf_enabled() ?SEEK_TEST_ROUNDS: SEEK_TEST_ROUNDS_USUAL) {
 		p := player_create(video, audio, PLAYER_SETTINGS_DEFAULT, nil, nil)
 		player_set_source_ended(p, true)
 		player_play(p)
 		Stage :: enum { Playing, Seeking, To_The_End }
 		stage := Stage.Playing
 		start := time.monotonic_now()
+
 		for {
 			player_tick(p)
 			player_present(p)
@@ -164,15 +179,17 @@ av1_software_player_seeks_and_ends_on_a_machine_short_of_processors :: proc(t: ^
 			if stage == .To_The_End && ended { break }
 			if time.monotonic_since(start) > SEEK_TEST_ROUND_LIMIT {
 				testing.expectf(t, false, "round {}: stuck at {}: {}", round, int(stage), player_debug(p))
-				player_destroy(p)   // (returns at once: the stuck thread keeps the player and the stores until it ends)
+				player_destroy(p) // (returns at once: the stuck thread keeps the player and the stores until it ends)
 				store_release(video)
 				store_release(audio)
 				return
 			}
 			thread.sleep(SEEK_TEST_LOOK)
 		}
+
 		player_destroy(p)
 	}
+
 	store_release(video)
 	store_release(audio)
 }

@@ -47,8 +47,8 @@ Worker_createScriptBytes :: proc(c: ^Call, u: string, name: string, type: Api_Wo
 	p := c.page
 	if p.worker != nil && p.worker.sw.version != 0 { return 0, fail(c, .Not_Supported, "NotSupportedError: a service worker does not start workers") }
 	// (an empty Blob is a script too: the image must not be nil, which means "fetch it")
-	image := len(script) > 0 ? script : []u8{' '}
-	h := worker_create(p, u, name, c.owner, javascript = true, module = type == .Module, image = image)
+	image := len(script) > 0 ?script: []u8 {' '}
+	h     := worker_create(p, u, name, c.owner, javascript = true, module = type == .Module, image = image)
 	if h == 0 { return 0, fail(c, .Not_Allowed, "the worker was refused (see the console)") }
 	return h, .None
 }
@@ -78,24 +78,24 @@ js_worker_start :: proc(p: ^Page, g: ^Worker_Global) -> bool {
 	}
 	if g.module {
 		g.waiting = true
-		js_worker_module_start(p, g.url, g.image)   // js_load_modules.odin: runs once its imports arrived
+		js_worker_module_start(p, g.url, g.image) // js_load_modules.odin: runs once its imports arrived
 		return true
 	}
 	st := js_run(p, g.image, g.url)
 	if st == .Syntax_Error && g.shared {
 		// HTML: a shared worker's script that does not parse fires a plain error event at its SharedWorker objects
 		m := (memory.new(Worker_Msg, context.allocator) or_else nil)
-		m.kind, m.code = .Error, 1
+		m.kind, m.code  = .Error, 1
 		m.text, m.text2 = (strings.clone("the shared worker's script does not parse", context.allocator) or_else ""), (strings.clone(g.url, context.allocator) or_else "")
 		link_send(g.link, false, m)
 	}
-	sw_script_ran(p)   // service_worker.odin: a service worker's events may come now
+	sw_script_ran(p) // service_worker.odin: a service worker's events may come now
 	return true
 }
 
 // The worker's error being reported in its owner's global (worker_fire_error), temporary.
 @(private, thread_local)
-worker_error_text: string   // (per thread: a worker reports its nested workers' errors in its own realm)
+worker_error_text: string // (per thread: a worker reports its nested workers' errors in its own realm)
 
 Worker_pendingError :: proc(c: ^Call) -> string { return worker_error_text }
 
@@ -105,7 +105,7 @@ WorkerGlobalScope_isModule :: proc(c: ^Call) -> bool { return c.page.worker != n
 js_worker_gone :: proc(p: ^Page, w: u64) {
 	r := p.js
 	if r == nil || r.failed || r.inst == nil || r.inst.dead { return }
-	argv := [2]u32{u32(w), u32(w >> 32)}
+	argv := [2]u32 {u32(w), u32(w >> 32)}
 	js_call(p, r.inst, "wj_worker_gone", argv[:])
 }
 
@@ -124,7 +124,7 @@ WorkerGlobalScope_importScript :: proc(c: ^Call, u: string) -> (string, Api_Erro
 	// '1' first when the script's errors are muted (HTML "fetch a classic worker-imported script": an opaque response,
 	// of another origin without CORS), else '0'; then the final URL, a NUL, the source
 	sb := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_byte(&sb, opaque ? '1' : '0')
+	strings.builder_write_byte(&sb, opaque ?'1': '0')
 	strings.builder_write_string(&sb, final_url)
 	strings.builder_write_byte(&sb, 0)
 	strings.builder_write_string(&sb, string(body))
@@ -136,12 +136,12 @@ WorkerGlobalScope_importScript :: proc(c: ^Call, u: string) -> (string, Api_Erro
 // there, in order.
 @(private)
 worker_fetch_sync :: proc(p: ^Page, target: string) -> (final_url: string, body: []byte, opaque: bool, why: string) {
-	h, f := base.pool_insert(&p.fetches, Fetch{page = p, instance = max(u32)})
+	h, f  := base.pool_insert(&p.fetches, Fetch {page = p, instance = max(u32)})
 	f.self = h
 	defer {
 		if rec := base.pool_get(&p.fetches, h); rec != nil {
 			fetch_abort(p, rec)
-			p.held -= rec.body.count
+			p.held     -= rec.body.count
 			removed, _ := base.pool_remove(&p.fetches, h)
 			free_fetch(&removed)
 		}
@@ -160,17 +160,17 @@ worker_fetch_sync :: proc(p: ^Page, target: string) -> (final_url: string, body:
 	if rec.type != .Opaque && (rec.status < 200 || rec.status >= 300) { return "", nil, false, fmt.temp("HTTP {}", rec.status) }
 	// HTML "fetch a classic worker-imported script": a JavaScript MIME type (an opaque response shows no headers: it is not checked).
 	// A blob with no type passes: new Blob([source]) given to importScripts is common, and the other browsers run it.
-	is_blob := strings.has_prefix(target, "blob:")
+	is_blob     := strings.has_prefix(target, "blob:")
 	type_header := header_value(rec.headers, "content-type")
 	if rec.type != .Opaque && !(is_blob && type_header == "") && (is_blob || strings.has_prefix(target, "http:") || strings.has_prefix(target, "https:") || strings.has_prefix(target, "data:")) {
-		m, okm := http.parse_mime(type_header, context.temp_allocator)
+		m, okm  := http.parse_mime(type_header, context.temp_allocator)
 		js_type := false
-		if okm { for t in js_mime_types { if (strings.concatenate([]string{m.type, "/", m.subtype}, context.temp_allocator) or_else "") == t { js_type = true } } }
-		if !js_type { return "", nil, false, okm ? fmt.temp("its MIME type {}/{} is not a JavaScript MIME type", m.type, m.subtype) : "it has no JavaScript MIME type" }
+		if okm { for t in js_mime_types { if (strings.concatenate([]string { m.type, "/", m.subtype }, context.temp_allocator) or_else "") == t { js_type = true } } }
+		if !js_type { return "", nil, false, okm ?fmt.temp("its MIME type {}/{} is not a JavaScript MIME type", m.type, m.subtype): "it has no JavaScript MIME type" }
 	}
 	body = (memory.make_slice(byte, rec.body.count, context.temp_allocator) or_else nil)
 	copy(body, collections.array_to_slice(&rec.body))
-	return (strings.clone(rec.final_url != "" ? rec.final_url : target, context.temp_allocator) or_else ""), body, rec.type == .Opaque, ""
+	return (strings.clone(rec.final_url != "" ?rec.final_url: target, context.temp_allocator) or_else ""), body, rec.type == .Opaque, ""
 }
 
 // What the wait swallowed (a wake) is given back: the worker's loop looks at its queues again. Always: the wait also
@@ -186,12 +186,14 @@ host_signal_after_wait :: proc(p: ^Page) {
 @(private)
 header_value :: proc(lines: string, name: string) -> string {
 	text := lines
+
 	for line in strings.lines_iterator(&text) {
-		l := strings.trim_right(line, "\r")
+		l     := strings.trim_right(line, "\r")
 		colon := strings.index_byte(l, ':')
 		if colon <= 0 { continue }
 		if base.ascii_equal_fold(strings.trim_space(l[:colon]), name) { return strings.trim_space(l[colon + 1:]) }
 	}
+
 	return ""
 }
 
@@ -202,9 +204,10 @@ Sync_Wait :: enum u8 { Done, Stopping, Timed_Out }
 // taken from the worker's queue meanwhile, the rest stays there, in order. `limit_ms` < 0: no limit.
 @(private)
 worker_fetch_wait :: proc(p: ^Page, h: base.Handle, limit_ms: i64) -> (res: Sync_Wait) {
-	l := p.worker.link
+	l     := p.worker.link
 	start := time.monotonic_now()
 	defer host_signal_after_wait(p)
+
 	for {
 		rec := base.pool_get(&p.fetches, h)
 		if rec == nil || rec.state >= 2 { return .Done }
@@ -214,15 +217,19 @@ worker_fetch_wait :: proc(p: ^Page, h: base.Handle, limit_ms: i64) -> (res: Sync
 		mine := collections.array_make(^Worker_Msg, 0, context.temp_allocator)
 		sync.mutex_lock(&l.mu)
 		rest := collections.array_make(^Worker_Msg, l.to_worker.count, context.allocator)
+
 		for m in collections.array_to_slice(&l.to_worker) {
 			if m.kind == .Fetch_Event && m.id == u64(h) { collections.array_append(&mine, m); l.worker_bytes -= m.size } else { collections.array_append(&rest, m) }
 		}
+
 		collections.array_destroy(&l.to_worker)
 		l.to_worker = rest
 		sync.mutex_unlock(&l.mu)
+
 		for m in collections.array_to_slice(&mine) { worker_fetch_event(p, m); msg_free(m) }
+
 		if rec = base.pool_get(&p.fetches, h); rec == nil || rec.state >= 2 { return .Done }
-		(proc(_s: ^sync.Sema, _dur: time.Duration) -> bool { if _s == nil do return false; #if fm_target.OS == .Windows { sync.mutex_lock(&_s.mutex); defer sync.mutex_unlock(&_s.mutex); if _s.count > 0 { _s.count -= 1; return true }; if _dur <= 0 do return false; _start := time.monotonic_now(); for _s.count <= 0 { _el := time.monotonic_since(_start); if _el >= _dur do return false; _ = sync.cond_wait_with_timeout(&_s.cond, &_s.mutex, _dur - _el) }; _s.count -= 1; return true } else { _start := time.monotonic_now(); for { _cur := _s.count.load(.Acquire); if _cur > 0 { _, _ok := _s.count.compare_exchange(_cur, _cur - 1, .Acquire, .Relaxed); if _ok do return true; continue }; _el := time.monotonic_since(_start); if _el >= _dur do return false; #if fm_target.OS == .Linux { _rem := i64(_dur - _el); _ts := linux.Time_Specification{seconds = _rem / 1_000_000_000, nanoseconds = _rem % 1_000_000_000}; _ = intrinsics.syscall(linux.SYS_FUTEX, uintptr(&_s.count), uintptr(u32(linux.FUTEX_WAIT_PRIVATE)), 0, uintptr(&_ts), 0, 0) } else { _ = sync.futex_wait_with_timeout((^sync.Futex)(rawptr(&_s.count)), 0, _dur - _el) } } } })(&l.loop.sema, WORKER_SYNC_WAIT_POLL)
+		(proc(_s: ^sync.Sema, _dur: time.Duration) -> bool { if _s == nil do return false; #if fm_target.OS == .Windows { sync.mutex_lock(&_s.mutex); defer sync.mutex_unlock(&_s.mutex); if _s.count > 0 { _s.count -= 1; return true }; if _dur <= 0 do return false; _start := time.monotonic_now(); for _s.count <= 0 { _el := time.monotonic_since(_start); if _el >= _dur do return false; _ = sync.cond_wait_with_timeout(&_s.cond, &_s.mutex, _dur - _el) }; _s.count -= 1; return true } else { _start := time.monotonic_now(); for { _cur := _s.count.load(.Acquire); if _cur > 0 { _, _ok := _s.count.compare_exchange(_cur, _cur - 1, .Acquire, .Relaxed); if _ok do return true; continue }; _el := time.monotonic_since(_start); if _el >= _dur do return false; #if fm_target.OS == .Linux { _rem := i64(_dur - _el); _ts := linux.Time_Specification { seconds = _rem / 1_000_000_000, nanoseconds = _rem % 1_000_000_000 }; _ = intrinsics.syscall(linux.SYS_FUTEX, uintptr(&_s.count), uintptr(u32(linux.FUTEX_WAIT_PRIVATE)), 0, uintptr(&_ts), 0, 0) } else { _ = sync.futex_wait_with_timeout((^sync.Futex)(rawptr(&_s.count)), 0, _dur - _el) } } } })(&l.loop.sema, WORKER_SYNC_WAIT_POLL)
 	}
 }
 
@@ -230,17 +237,18 @@ worker_fetch_wait :: proc(p: ^Page, h: base.Handle, limit_ms: i64) -> (res: Sync
 // alone; the shell keeps its turns (wasm.host_wait_tick). No page of the window runs meanwhile, hence the limit.
 @(private)
 document_fetch_wait :: proc(c: ^Call, f: ^Fetch, abs, method, headers: string, body: []byte, options: u32) -> Sync_Wait {
-	p := c.page
+	p      := c.page
 	loader := fetch.sync_loader(p.loader)
 	if loader == nil { return .Stopping }
 	f.sync_loader = loader
 	f.task = fetch.start(loader, {
-		request = guest_request(abs, method, headers, body, options, &p.env),
-		on_event = fetch_event, user = f, scope = p.scope, collect = false,
-	})
+			request = guest_request(abs, method, headers, body, options, &p.env),
+			on_event = fetch_event, user = f, scope = p.scope, collect = false,
+		})
 	limit := p.settings.js_load.sync_xhr_ms
 	start := time.monotonic_now()
-	last := start
+	last  := start
+
 	for f.state < 2 {
 		if limit >= 0 && i64(time.duration_milliseconds(time.monotonic_since(start))) > limit { return .Timed_Out }
 		fetch.sync_turn(loader, DOCUMENT_SYNC_TURN_MS)
@@ -248,6 +256,7 @@ document_fetch_wait :: proc(c: ^Call, f: ^Fetch, abs, method, headers: string, b
 		wasm.host_wait_tick(c.inst, time.monotonic_diff(last, now))
 		last = now
 	}
+
 	return .Done
 }
 
@@ -255,24 +264,24 @@ document_fetch_wait :: proc(c: ^Call, f: ^Fetch, abs, method, headers: string, b
 // one would be (relayed to the UI thread: the page's policy applies), then waited for here; a document's is
 // document_fetch_wait's. The record is the guest's (it reads it with Fetch_status, Fetch_readBody... and releases it).
 Fetch_sync :: proc(c: ^Call, u: string, method: string, headers: string, body: Maybe([]u8), options: Api_FetchOptions, timeout_ms: u32) -> (u64, Api_Error) {
-	p := c.page
+	p   := c.page
 	abs := u
 	if pu, ok := url.parse(u, &p.env.location, context.temp_allocator); ok { abs = pu.href }
-	h, f := base.pool_insert(&p.fetches, Fetch{page = p, instance = c.owner})
+	h, f  := base.pool_insert(&p.fetches, Fetch {page = p, instance = c.owner})
 	f.self = h
 	res: Sync_Wait
 	if p.worker != nil {
 		worker_fetch_start(p, f, abs, method, headers, body.? or_else nil, fetch_options_pack(options))
-		res = worker_fetch_wait(p, h, timeout_ms > 0 ? i64(timeout_ms) : -1)
+		res = worker_fetch_wait(p, h, timeout_ms > 0 ?i64(timeout_ms): -1)
 	} else {
 		res = document_fetch_wait(c, f, abs, method, headers, body.? or_else nil, fetch_options_pack(options))
 	}
 	rec := base.pool_get(&p.fetches, h)
 	if res != .Done || rec == nil || rec.state == 3 {
-		why := res == .Timed_Out ? "the request timed out" : res == .Stopping ? "the worker is stopping" : rec != nil ? (strings.clone(rec.error, context.temp_allocator) or_else "") : "the request was lost"
+		why := res == .Timed_Out ?"the request timed out": res == .Stopping ?"the worker is stopping": rec != nil ? (strings.clone(rec.error, context.temp_allocator) or_else ""): "the request was lost"
 		if rec != nil {
 			fetch_abort(p, rec)
-			p.held -= rec.body.count
+			p.held     -= rec.body.count
 			removed, _ := base.pool_remove(&p.fetches, h)
 			free_fetch(&removed)
 		}

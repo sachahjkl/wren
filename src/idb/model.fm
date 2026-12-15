@@ -18,21 +18,21 @@
 
 Error :: enum u8 {
 	None,
-	Constraint,       // a key that exists (add), a unique index violated, a key generator past its limit
+	Constraint, // a key that exists (add), a unique index violated, a key generator past its limit
 	Quota,
-	Read_Only,        // a change in a read-only transaction
-	Not_Found,        // no such database, object store, index
-	Invalid_State,    // the transaction is finished, the store is not in its scope, a change outside a versionchange
-	Data,             // an encoded key that is not a key, a malformed message
-	Version,          // an open for a version lower than the database's
+	Read_Only, // a change in a read-only transaction
+	Not_Found, // no such database, object store, index
+	Invalid_State, // the transaction is finished, the store is not in its scope, a change outside a versionchange
+	Data, // an encoded key that is not a key, a malformed message
+	Version, // an open for a version lower than the database's
 	Aborted,
-	Too_Large,        // a value or key over the limit
-	Io,               // the file could not be written
+	Too_Large, // a value or key over the limit
+	Io, // the file could not be written
 	Unknown,
 }
 
-RECORD_OVERHEAD :: 64   // what a record is counted besides its bytes (headers, pointers)
-KEY_OVERHEAD    :: 24   // ... one index entry
+RECORD_OVERHEAD :: 64 // what a record is counted besides its bytes (headers, pointers)
+KEY_OVERHEAD :: 24 // ... one index entry
 
 Index_Key :: struct { index: u32, key: []byte }
 
@@ -40,82 +40,86 @@ Index_Key :: struct { index: u32, key: []byte }
 // in the file of generation gen) and is read when asked for, with the most recently used ones kept (values.odin). The keys,
 // and the index keys, always are.
 Record :: struct {
-	key:      []byte,
-	ikeys:    collections.Array(Index_Key),   // the entry of this record in each index (a multi-entry index may have several)
-	value:    []byte,               // in memory: not written yet, or kept in the cache; nil: on the disk only
-	voff:     i64,                  // offset of the value in the journal file of generation gen; < 0: nowhere yet
-	vlen:     u32,
-	gen:      u8,
-	cached:   bool,                 // linked in Data's list of cached values
+	key:    []byte,
+	ikeys:  collections.Array(Index_Key), // the entry of this record in each index (a multi-entry index may have several)
+	value:  []byte, // in memory: not written yet, or kept in the cache; nil: on the disk only
+	voff:   i64, // offset of the value in the journal file of generation gen; < 0: nowhere yet
+	vlen:   u32,
+	gen:    u8,
+	cached: bool, // linked in Data's list of cached values
 	lru_prev, lru_next: ^Record,
 }
 
 Index :: struct {
 	id:       u32,
 	name:     string,
-	key_path: []byte,   // opaque
+	key_path: []byte, // opaque
 	unique:   bool,
 	multi:    bool,
-	entries:  Ordered,  // index key + primary key -> ^Record
+	entries:  Ordered, // index key + primary key -> ^Record
 }
 
 Store :: struct {
-	id:             u32,
-	name:           string,
-	key_path:       []byte,   // opaque
+	id:       u32,
+	name:     string,
+	key_path: []byte, // opaque
 	auto_increment: bool,
-	gen:            f64,      // the key generator's current number (1 at the start)
-	records:        Ordered,  // primary key -> ^Record (the keys are the records' own)
-	indexes:        collections.Array(^Index),
-	bytes:          i64,      // what its records count against the quota
+	gen:     f64, // the key generator's current number (1 at the start)
+	records: Ordered, // primary key -> ^Record (the keys are the records' own)
+	indexes: collections.Array(^Index),
+	bytes:   i64, // what its records count against the quota
 	// Residency (checkpoint.odin): a store read from a checkpoint is not in memory until a transaction needs it.
-	resident:       bool,     // records and index entries are in memory
-	loading:        bool,     // being read
-	has_section:    bool,     // the checkpoint has its records: section
-	section:        Section,
-	ck_rev:         u32,      // rev of the data its checkpoint section holds: unchanged since (rev == ck_rev) means clean, and it can be dropped from memory
-	rev:            u32,      // bumped by every change of its data
-	used_ms:        f64,      // when a transaction last used it
+	resident:    bool, // records and index entries are in memory
+	loading:     bool, // being read
+	has_section: bool, // the checkpoint has its records: section
+	section:     Section,
+	ck_rev:      u32, // rev of the data its checkpoint section holds: unchanged since (rev == ck_rev) means clean, and it can be dropped from memory
+	rev:         u32, // bumped by every change of its data
+	used_ms:     f64, // when a transaction last used it
 }
 
 Database :: struct {
-	name:           string,
-	version:        u64,
-	stores:         collections.Array(^Store),
-	next_store_id:  u32,
-	next_index_id:  u32,
+	name:    string,
+	version: u64,
+	stores:  collections.Array(^Store),
+	next_store_id: u32,
+	next_index_id: u32,
 }
 
 Data :: struct {
-	dbs:       collections.Array(^Database),
-	bytes:     i64,                // the sum of the stores' bytes
-	allocator: Allocator,
-	vsrc:      ^Value_Source,      // where values are read from (nil: memory only, every value stays in memory)
-	replay_base: i64,              // while replaying a journal without keeping its values: the file offset of the ops being read (else < 0)
+	dbs:         collections.Array(^Database),
+	bytes:       i64, // the sum of the stores' bytes
+	allocator:   Allocator,
+	vsrc:        ^Value_Source, // where values are read from (nil: memory only, every value stays in memory)
+	replay_base: i64, // while replaying a journal without keeping its values: the file offset of the ops being read (else < 0)
 	replay_gen:  u8,
-	lru_head, lru_tail: ^Record,   // the cached values, most recently used first
-	cache_bytes: i64,
-	cache_limit: i64,
+	lru_head, lru_tail: ^Record, // the cached values, most recently used first
+	cache_bytes:        i64,
+	cache_limit:        i64,
 }
 
 KEY_GEN_LIMIT :: f64(1 << 53)
-DATA_DEFAULT_CACHE_BYTES :: 64 << 20   // the value cache until the manager sets it (indexeddb.value_cache_bytes)
+DATA_DEFAULT_CACHE_BYTES :: 64 << 20 // the value cache until the manager sets it (indexeddb.value_cache_bytes)
 
 data_init :: proc(d: ^Data, allocator: Allocator) {
-	d^ = {allocator = allocator, replay_base = -1, cache_limit = DATA_DEFAULT_CACHE_BYTES}
+	d^    = {allocator = allocator, replay_base = -1, cache_limit = DATA_DEFAULT_CACHE_BYTES}
 	d.dbs = collections.array_make(^Database, 0, allocator)
 }
 
 data_destroy :: proc(d: ^Data) {
 	_ctx_0 := context; _ctx_0.allocator = d.allocator; context = _ctx_0
+
 	for db in collections.to_slice(&d.dbs) { database_free(d, db) }
+
 	collections.destroy(&d.dbs)
 	d^ = {}
 }
 
 record_cost :: proc(r: ^Record) -> i64 {
 	n := i64(len(r.key) + int(r.vlen) + RECORD_OVERHEAD)
+
 	for k in collections.to_slice(&r.ikeys) { n += i64(len(k.key) + KEY_OVERHEAD) }
+
 	return n
 }
 
@@ -124,7 +128,9 @@ record_free :: proc(d: ^Data, r: ^Record) {
 	if r.cached { cache_unlink(d, r) }
 	memory.free(r.key, d.allocator)
 	memory.free(r.value, d.allocator)
+
 	for k in collections.to_slice(&r.ikeys) { memory.free(k.key, d.allocator) }
+
 	collections.destroy(&r.ikeys)
 	memory.free(r, d.allocator)
 }
@@ -140,13 +146,17 @@ index_free :: proc(d: ^Data, ix: ^Index) {
 @(private)
 store_free :: proc(d: ^Data, s: ^Store) {
 	it := ordered_first(&s.records)
+
 	for pos_valid(&s.records, it) {
 		_, v := pos_entry(&s.records, it)
 		record_free(d, (^Record)(v))
 		pos_next(&s.records, &it)
 	}
+
 	ordered_destroy(&s.records)
+
 	for ix in collections.to_slice(&s.indexes) { index_free(d, ix) }
+
 	collections.destroy(&s.indexes)
 	memory.free(s.name, d.allocator)
 	memory.free(s.key_path, d.allocator)
@@ -156,6 +166,7 @@ store_free :: proc(d: ^Data, s: ^Store) {
 @(private)
 database_free :: proc(d: ^Data, db: ^Database) {
 	for s in collections.to_slice(&db.stores) { store_free(d, s) }
+
 	collections.destroy(&db.stores)
 	memory.free(db.name, d.allocator)
 	memory.free(db, d.allocator)
@@ -163,16 +174,19 @@ database_free :: proc(d: ^Data, db: ^Database) {
 
 find_db :: proc(d: ^Data, name: string) -> ^Database {
 	for db in collections.to_slice(&d.dbs) { if db.name == name { return db } }
+
 	return nil
 }
 
 find_store :: proc(db: ^Database, id: u32) -> ^Store {
 	for s in collections.to_slice(&db.stores) { if s.id == id { return s } }
+
 	return nil
 }
 
 find_index :: proc(s: ^Store, id: u32) -> ^Index {
 	for ix in collections.to_slice(&s.indexes) { if ix.id == id { return ix } }
+
 	return nil
 }
 
@@ -181,35 +195,35 @@ find_index :: proc(s: ^Store, id: u32) -> ^Index {
 
 Op_Kind :: enum u8 {
 	None,
-	Db_Version,     // db, version: sets the version, creating the database
-	Db_Delete,      // db
-	Store_Create,   // db, store (id), name, key_path, flags (1 = auto increment)
-	Store_Delete,   // db, store
-	Store_Rename,   // db, store, name
-	Store_Clear,    // db, store
-	Index_Create,   // db, store, index (id), name, key_path, flags (1 = unique, 2 = multi entry)
-	Index_Delete,   // db, store, index
-	Index_Rename,   // db, store, index, name
-	Put,            // db, store, key, value, ikeys: the record at `key` becomes this, with these index entries
-	Delete,         // db, store, key
-	Index_Put,      // db, store, key, ikeys: index entries added to the existing record at `key`
-	Key_Gen,        // db, store, gen: the key generator's current number becomes `gen`
+	Db_Version, // db, version: sets the version, creating the database
+	Db_Delete, // db
+	Store_Create, // db, store (id), name, key_path, flags (1 = auto increment)
+	Store_Delete, // db, store
+	Store_Rename, // db, store, name
+	Store_Clear, // db, store
+	Index_Create, // db, store, index (id), name, key_path, flags (1 = unique, 2 = multi entry)
+	Index_Delete, // db, store, index
+	Index_Rename, // db, store, index, name
+	Put, // db, store, key, value, ikeys: the record at `key` becomes this, with these index entries
+	Delete, // db, store, key
+	Index_Put, // db, store, key, ikeys: index entries added to the existing record at `key`
+	Key_Gen, // db, store, gen: the key generator's current number becomes `gen`
 }
 
 Op :: struct {
-	kind:     Op_Kind,
-	db:       string,
-	store:    u32,
-	index:    u32,
-	name:     string,
-	key_path: []byte,
-	flags:    u8,
-	version:  u64,
-	key:      []byte,
-	value:    []byte,
-	ikeys:    []Index_Key,
-	gen:      f64,
-	value_pos: int,   // decoded ops: where the value is in the reader's data
+	kind:      Op_Kind,
+	db:        string,
+	store:     u32,
+	index:     u32,
+	name:      string,
+	key_path:  []byte,
+	flags:     u8,
+	version:   u64,
+	key:       []byte,
+	value:     []byte,
+	ikeys:     []Index_Key,
+	gen:       f64,
+	value_pos: int, // decoded ops: where the value is in the reader's data
 }
 
 Writer :: struct { data: collections.Array(byte) }
@@ -220,13 +234,17 @@ w_u8 :: proc(w: ^Writer, v: u8) { collections.append(&w.data, v) }
 
 w_uv :: proc(w: ^Writer, v: u64) {
 	x := v
+
 	for x >= 0x80 { collections.append(&w.data, byte(x) | 0x80); x >>= 7 }
+
 	collections.append(&w.data, byte(x))
 }
 
 w_bytes :: proc(w: ^Writer, b: []byte) { w_uv(w, u64(len(b))); collections.append_slice(&w.data, b) }
-w_str :: proc(w: ^Writer, s: string) { w_bytes(w, transmute([]byte)s) }
-w_f64 :: proc(w: ^Writer, v: f64) { u := transmute(u64)v; for i in 0 ..< 8 { collections.append(&w.data, byte(u >> (uint(i) * 8))) } }
+
+w_str :: proc(w: ^Writer, s: string) { w_bytes(w, transmute([]byte) s) }
+
+w_f64 :: proc(w: ^Writer, v: f64) { u := transmute(u64) v; for i in 0..<8 { collections.append(&w.data, byte(u >> (uint(i) * 8))) } }
 
 Reader :: struct {
 	data: []byte,
@@ -236,7 +254,7 @@ Reader :: struct {
 
 r_u8 :: proc(r: ^Reader) -> u8 {
 	if r.pos >= len(r.data) { r.bad = true; return 0 }
-	v := r.data[r.pos]
+	v     := r.data[r.pos]
 	r.pos += 1
 	return v
 }
@@ -244,11 +262,12 @@ r_u8 :: proc(r: ^Reader) -> u8 {
 r_uv :: proc(r: ^Reader) -> u64 {
 	v: u64
 	shift: uint
+
 	for {
 		if r.pos >= len(r.data) || shift > 63 { r.bad = true; return 0 }
-		b := r.data[r.pos]
+		b     := r.data[r.pos]
 		r.pos += 1
-		v |= u64(b & 0x7F) << shift
+		v     |= u64(b & 0x7F) << shift
 		if b & 0x80 == 0 { return v }
 		shift += 7
 	}
@@ -258,7 +277,7 @@ r_uv :: proc(r: ^Reader) -> u64 {
 r_bytes :: proc(r: ^Reader) -> []byte {
 	n := r_uv(r)
 	if r.bad || n > u64(len(r.data) - r.pos) { r.bad = true; return nil }
-	b := r.data[r.pos:][:n]
+	b     := r.data[r.pos:][:n]
 	r.pos += int(n)
 	return b
 }
@@ -268,9 +287,11 @@ r_str :: proc(r: ^Reader) -> string { return string(r_bytes(r)) }
 r_f64 :: proc(r: ^Reader) -> f64 {
 	if r.pos + 8 > len(r.data) { r.bad = true; return 0 }
 	u: u64
-	for i in 0 ..< 8 { u |= u64(r.data[r.pos + i]) << (uint(i) * 8) }
+
+	for i in 0..<8 { u |= u64(r.data[r.pos + i]) << (uint(i) * 8) }
+
 	r.pos += 8
-	return transmute(f64)u
+	return transmute(f64) u
 }
 
 // Returns where the value of a Put begins in w.data (-1: no value), for the place of the value in the journal.
@@ -294,11 +315,13 @@ op_encode :: proc(w: ^Writer, op: Op) -> (value_pos: int) {
 		value_pos = w.data.count
 		collections.append_slice(&w.data, op.value)
 		w_uv(w, u64(len(op.ikeys)))
+
 		for k in op.ikeys { w_uv(w, u64(k.index)); w_bytes(w, k.key) }
 	case .Delete: w_uv(w, u64(op.store)); w_bytes(w, op.key)
 	case .Index_Put:
 		w_uv(w, u64(op.store)); w_bytes(w, op.key)
 		w_uv(w, u64(len(op.ikeys)))
+
 		for k in op.ikeys { w_uv(w, u64(k.index)); w_bytes(w, k.key) }
 	case .Key_Gen: w_uv(w, u64(op.store)); w_f64(w, op.gen)
 	}
@@ -310,15 +333,17 @@ op_decode :: proc(r: ^Reader, allocator: Allocator) -> (op: Op, ok: bool) {
 	k := r_u8(r)
 	if r.bad || k == 0 || k > u8(max(Op_Kind)) { return {}, false }
 	op.kind = Op_Kind(k)
-	op.db = r_str(r)
+	op.db   = r_str(r)
 	read_ikeys :: proc(r: ^Reader, allocator: Allocator) -> []Index_Key {
 		n := r_uv(r)
 		if r.bad || n > u64(len(r.data) - r.pos) { r.bad = true; return nil }
 		out := (memory.make_slice(Index_Key, int(n), allocator) or_else nil)
-		for i in 0 ..< int(n) {
+
+		for i in 0..<int(n) {
 			out[i].index = u32(r_uv(r))
-			out[i].key = r_bytes(r)
+			out[i].key   = r_bytes(r)
 		}
+
 		return out
 	}
 	switch op.kind {
@@ -336,8 +361,8 @@ op_decode :: proc(r: ^Reader, allocator: Allocator) -> (op: Op, ok: bool) {
 		vl := r_uv(r)
 		if r.bad || vl > u64(len(r.data) - r.pos) { r.bad = true } else {
 			op.value_pos = r.pos
-			op.value = r.data[r.pos:][:vl]
-			r.pos += int(vl)
+			op.value     = r.data[r.pos:][:vl]
+			r.pos       += int(vl)
 		}
 		op.ikeys = read_ikeys(r, allocator)
 	case .Delete: op.store = u32(r_uv(r)); op.key = r_bytes(r)
@@ -354,7 +379,7 @@ op_decode :: proc(r: ^Reader, allocator: Allocator) -> (op: Op, ok: bool) {
 ////////////////////////////////
 // Undo
 
-Undo_Record :: struct { db: ^Database, store: ^Store, key: []byte, old: ^Record }   // key: a copy
+Undo_Record :: struct { db: ^Database, store: ^Store, key: []byte, old: ^Record } // key: a copy
 Undo_Version :: struct { db: ^Database, old: u64 }
 Undo_Db_Created :: struct { db: ^Database }
 Undo_Store_Created :: struct { db: ^Database, store: ^Store, next_store_id: u32 }
@@ -365,7 +390,7 @@ Undo_Cleared_Index :: struct { index: ^Index, entries: Ordered }
 Undo_Index_Created :: struct { store: ^Store, index: ^Index, next_index_id: u32, db: ^Database }
 Undo_Index_Deleted :: struct { store: ^Store, index: ^Index, at: int }
 Undo_Index_Renamed :: struct { index: ^Index, old: string }
-Undo_Index_Put :: struct { store: ^Store, record: ^Record, index: u32, key: []byte }   // key: the index key added
+Undo_Index_Put :: struct { store: ^Store, record: ^Record, index: u32, key: []byte } // key: the index key added
 Undo_Gen :: struct { store: ^Store, old: f64 }
 Undo_Db_Deleted :: struct { db: ^Database, at: int, bytes: i64 }
 
@@ -381,6 +406,7 @@ undo_log_init :: proc(u: ^Undo_Log) { u.entries = collections.array_make(Undo, 0
 // The changes are kept: what the log held back (replaced records, deleted stores) is freed.
 undo_discard :: proc(d: ^Data, u: ^Undo_Log) {
 	_ctx_0 := context; _ctx_0.allocator = d.allocator; context = _ctx_0
+
 	for e in collections.to_slice(&u.entries) {
 		switch v in e {
 		case Undo_Record: memory.free(v.key, context.allocator); if v.old != nil { record_free(d, v.old) }
@@ -390,20 +416,25 @@ undo_discard :: proc(d: ^Data, u: ^Undo_Log) {
 		case Undo_Store_Deleted: store_free(d, v.store)
 		case Undo_Db_Deleted: database_free(d, v.db)
 		case Undo_Cleared:
-			x := v
+			x  := v
 			it := ordered_first(&x.records)
+
 			for pos_valid(&x.records, it) {
 				_, val := pos_entry(&x.records, it)
 				record_free(d, (^Record)(val))
 				pos_next(&x.records, &it)
 			}
+
 			ordered_destroy(&x.records)
+
 			for &ci in collections.to_slice(&x.indexes) { ordered_destroy(&ci.entries) }
+
 			collections.destroy(&x.indexes)
 		case Undo_Index_Deleted: index_free(d, v.index)
 		case Undo_Index_Put: memory.free(v.key, context.allocator)
 		}
 	}
+
 	collections.destroy(&u.entries)
 	u.entries = {}
 }
@@ -411,6 +442,7 @@ undo_discard :: proc(d: ^Data, u: ^Undo_Log) {
 // The changes are taken back, newest first; with 	o, only those after that many entries (what one request did).
 undo_rollback :: proc(d: ^Data, u: ^Undo_Log, to: int = 0) {
 	_ctx_0 := context; _ctx_0.allocator = d.allocator; context = _ctx_0
+
 	#reverse for e in collections.to_slice(&u.entries)[to:] {
 		switch v in e {
 		case Undo_Record:
@@ -423,10 +455,12 @@ undo_rollback :: proc(d: ^Data, u: ^Undo_Log, to: int = 0) {
 		case Undo_Version: v.db.version = v.old
 		case Undo_Db_Created:
 			for db, i in collections.to_slice(&d.dbs) { if db == v.db { collections.ordered_remove(&d.dbs, i); break } }
+
 			d.bytes -= db_bytes(v.db)
 			database_free(d, v.db)
 		case Undo_Store_Created:
 			for s, i in collections.to_slice(&v.db.stores) { if s == v.store { collections.ordered_remove(&v.db.stores, i); break } }
+
 			d.bytes -= v.store.bytes
 			store_free(d, v.store)
 			v.db.next_store_id = v.next_store_id
@@ -441,26 +475,30 @@ undo_rollback :: proc(d: ^Data, u: ^Undo_Log, to: int = 0) {
 			// whatever is in the store now was put after the clear and has been taken back already: it is empty
 			ordered_destroy(&x.store.records)
 			x.store.records = x.records
+
 			for ci in collections.to_slice(&x.indexes) {
 				ordered_destroy(&ci.index.entries)
 				ci.index.entries = ci.entries
 			}
+
 			collections.destroy(&x.indexes)
 			x.store.bytes = x.bytes
-			d.bytes += x.bytes
+			d.bytes      += x.bytes
 		case Undo_Index_Created:
 			for ix, i in collections.to_slice(&v.store.indexes) { if ix == v.index { collections.ordered_remove(&v.store.indexes, i); break } }
+
 			index_free(d, v.index)
 			v.db.next_index_id = v.next_index_id
 		case Undo_Index_Deleted:
 			collections.insert(&v.store.indexes, v.at, v.index)
 			it := ordered_first(&v.index.entries)
+
 			for pos_valid(&v.index.entries, it) {
 				k, val := pos_entry(&v.index.entries, it)
-				rec := (^Record)(val)
-				ik := k[:len(k) - len(rec.key)]
-				collections.append(&rec.ikeys, Index_Key{v.index.id, (slice.clone(ik, d.allocator) or_else nil)})
-				d.bytes += i64(len(ik) + KEY_OVERHEAD)
+				rec    := (^Record)(val)
+				ik     := k[:len(k) - len(rec.key)]
+				collections.append(&rec.ikeys, Index_Key {v.index.id, (slice.clone(ik, d.allocator) or_else nil)})
+				d.bytes       += i64(len(ik) + KEY_OVERHEAD)
 				v.store.bytes += i64(len(ik) + KEY_OVERHEAD)
 				pos_next(&v.index.entries, &it)
 			}
@@ -473,6 +511,7 @@ undo_rollback :: proc(d: ^Data, u: ^Undo_Log, to: int = 0) {
 				ck := composite_key(v.key, v.record.key, context.temp_allocator)
 				ordered_delete(&ix.entries, ck)
 			}
+
 			for k, i in collections.to_slice(&v.record.ikeys) {
 				if k.index == v.index && bytes_equal(k.key, v.key) {
 					memory.free(k.key, d.allocator)
@@ -480,7 +519,8 @@ undo_rollback :: proc(d: ^Data, u: ^Undo_Log, to: int = 0) {
 					break
 				}
 			}
-			d.bytes -= i64(len(v.key) + KEY_OVERHEAD)
+
+			d.bytes       -= i64(len(v.key) + KEY_OVERHEAD)
 			v.store.bytes -= i64(len(v.key) + KEY_OVERHEAD)
 			memory.free(v.key, context.allocator)
 		case Undo_Gen: v.store.gen = v.old
@@ -489,6 +529,7 @@ undo_rollback :: proc(d: ^Data, u: ^Undo_Log, to: int = 0) {
 			d.bytes += v.bytes
 		}
 	}
+
 	if to > 0 {
 		_ = collections.resize(&u.entries, to)
 		return
@@ -502,7 +543,9 @@ base_allocator :: proc() -> Allocator { return context.allocator }
 
 db_bytes :: proc(db: ^Database) -> i64 {
 	n: i64
+
 	for s in collections.to_slice(&db.stores) { n += s.bytes }
+
 	return n
 }
 
@@ -521,9 +564,10 @@ drop_record :: proc(d: ^Data, s: ^Store, r: ^Record) {
 			ordered_delete(&ix.entries, composite_key(k.key, r.key, context.temp_allocator))
 		}
 	}
+
 	ordered_delete(&s.records, r.key)
-	s.rev += 1
-	c := record_cost(r)
+	s.rev   += 1
+	c       := record_cost(r)
 	s.bytes -= c
 	d.bytes -= c
 }
@@ -533,12 +577,14 @@ drop_record :: proc(d: ^Data, s: ^Store, r: ^Record) {
 insert_record :: proc(d: ^Data, s: ^Store, r: ^Record) {
 	ordered_put(&s.records, r.key, r)
 	s.rev += 1
+
 	for k in collections.to_slice(&r.ikeys) {
 		if ix := find_index(s, k.index); ix != nil {
 			ordered_put(&ix.entries, composite_key(k.key, r.key, context.temp_allocator), r)
 		}
 	}
-	c := record_cost(r)
+
+	c       := record_cost(r)
 	s.bytes += c
 	d.bytes += c
 }
@@ -562,59 +608,60 @@ apply :: proc(d: ^Data, op: Op, undo: ^Undo_Log) -> Error {
 	case .Db_Version:
 		db = find_db(d, op.db)
 		if db == nil {
-			db = (memory.new(Database, context.allocator) or_else nil)
-			db.name = (strings.clone(op.db, d.allocator) or_else "")
+			db        = (memory.new(Database, context.allocator) or_else nil)
+			db.name   = (strings.clone(op.db, d.allocator) or_else "")
 			db.stores = collections.array_make(^Store, 0, context.allocator)
 			db.next_store_id = 1
 			db.next_index_id = 1
 			collections.append(&d.dbs, db)
-			push(undo, Undo_Db_Created{db})
+			push(undo, Undo_Db_Created {db})
 			db.version = op.version
 			return .None
 		}
-		push(undo, Undo_Version{db, db.version})
+		push(undo, Undo_Version {db, db.version})
 		db.version = op.version
 	case .Db_Delete:
 		for x, i in collections.to_slice(&d.dbs) {
 			if x == db {
 				collections.ordered_remove(&d.dbs, i)
-				b := db_bytes(db)
+				b       := db_bytes(db)
 				d.bytes -= b
-				if undo != nil { push(undo, Undo_Db_Deleted{db, i, b}) } else { database_free(d, db) }
+				if undo != nil { push(undo, Undo_Db_Deleted { db, i, b }) } else { database_free(d, db) }
 				break
 			}
 		}
 	case .Store_Create:
 		if find_store(db, op.store) != nil { return .Constraint }
-		s := (memory.new(Store, context.allocator) or_else nil)
-		s.id = op.store
-		s.name = (strings.clone(op.name, d.allocator) or_else "")
+		s         := (memory.new(Store, context.allocator) or_else nil)
+		s.id       = op.store
+		s.name     = (strings.clone(op.name, d.allocator) or_else "")
 		s.key_path = (slice.clone(op.key_path, d.allocator) or_else nil)
 		s.auto_increment = op.flags & 1 != 0
-		s.gen = 1
+		s.gen      = 1
 		s.resident = true
 		ordered_init(&s.records, d.allocator, true)
 		s.indexes = collections.array_make(^Index, 0, context.allocator)
 		old_next := db.next_store_id
 		collections.append(&db.stores, s)
 		if op.store >= db.next_store_id { db.next_store_id = op.store + 1 }
-		push(undo, Undo_Store_Created{db, s, old_next})
+		push(undo, Undo_Store_Created {db, s, old_next})
 	case .Store_Delete:
 		for s, i in collections.to_slice(&db.stores) {
 			if s.id == op.store {
 				collections.ordered_remove(&db.stores, i)
 				d.bytes -= s.bytes
-				if undo != nil { push(undo, Undo_Store_Deleted{db, s, i}) } else { store_free(d, s) }
+				if undo != nil { push(undo, Undo_Store_Deleted { db, s, i }) } else { store_free(d, s) }
 				return .None
 			}
 		}
+
 		return .Not_Found
 	case .Store_Rename:
 		s := find_store(db, op.store)
 		if s == nil { return .Not_Found }
-		old := s.name
+		old   := s.name
 		s.name = (strings.clone(op.name, d.allocator) or_else "")
-		if undo != nil { push(undo, Undo_Store_Renamed{s, old}) } else { memory.free(old, d.allocator) }
+		if undo != nil { push(undo, Undo_Store_Renamed { s, old }) } else { memory.free(old, d.allocator) }
 	case .Store_Clear:
 		s := find_store(db, op.store)
 		if s == nil { return .Not_Found }
@@ -622,44 +669,49 @@ apply :: proc(d: ^Data, op: Op, undo: ^Undo_Log) -> Error {
 		if undo == nil {
 			clear_store(d, s)
 		} else {
-			c := Undo_Cleared{db = db, store = s, records = s.records, bytes = s.bytes}
+			c        := Undo_Cleared {db = db, store = s, records = s.records, bytes = s.bytes}
 			c.indexes = collections.array_make(Undo_Cleared_Index, 0, context.allocator)
 			ordered_init(&s.records, d.allocator, true)
+
 			for ix in collections.to_slice(&s.indexes) {
-				collections.append(&c.indexes, Undo_Cleared_Index{ix, ix.entries})
+				collections.append(&c.indexes, Undo_Cleared_Index {ix, ix.entries})
 				ordered_init(&ix.entries, d.allocator)
 			}
+
 			d.bytes -= s.bytes
-			s.bytes = 0
+			s.bytes  = 0
 			push(undo, c)
 		}
 	case .Index_Create:
 		s := find_store(db, op.store)
 		if s == nil { return .Not_Found }
 		if find_index(s, op.index) != nil { return .Constraint }
-		ix := (memory.new(Index, context.allocator) or_else nil)
-		ix.id = op.index
-		ix.name = (strings.clone(op.name, d.allocator) or_else "")
+		ix         := (memory.new(Index, context.allocator) or_else nil)
+		ix.id       = op.index
+		ix.name     = (strings.clone(op.name, d.allocator) or_else "")
 		ix.key_path = (slice.clone(op.key_path, d.allocator) or_else nil)
-		ix.unique = op.flags & 1 != 0
-		ix.multi = op.flags & 2 != 0
+		ix.unique   = op.flags & 1 != 0
+		ix.multi    = op.flags & 2 != 0
 		ordered_init(&ix.entries, d.allocator)
 		old_next := db.next_index_id
 		collections.append(&s.indexes, ix)
 		if op.index >= db.next_index_id { db.next_index_id = op.index + 1 }
-		push(undo, Undo_Index_Created{s, ix, old_next, db})
+		push(undo, Undo_Index_Created {s, ix, old_next, db})
 	case .Index_Delete:
 		s := find_store(db, op.store)
 		if s == nil { return .Not_Found }
+
 		for ix, i in collections.to_slice(&s.indexes) {
 			if ix.id != op.index { continue }
 			collections.ordered_remove(&s.indexes, i)
 			// the records forget their entries in it
 			it := ordered_first(&ix.entries)
+
 			for pos_valid(&ix.entries, it) {
 				k, val := pos_entry(&ix.entries, it)
-				rec := (^Record)(val)
-				ik := k[:len(k) - len(rec.key)]
+				rec    := (^Record)(val)
+				ik     := k[:len(k) - len(rec.key)]
+
 				for rk, j in collections.to_slice(&rec.ikeys) {
 					if rk.index == ix.id && bytes_equal(rk.key, ik) {
 						memory.free(rk.key, d.allocator)
@@ -667,39 +719,44 @@ apply :: proc(d: ^Data, op: Op, undo: ^Undo_Log) -> Error {
 						break
 					}
 				}
-				c := i64(len(ik) + KEY_OVERHEAD)
+
+				c       := i64(len(ik) + KEY_OVERHEAD)
 				s.bytes -= c
 				d.bytes -= c
 				pos_next(&ix.entries, &it)
 			}
-			if undo != nil { push(undo, Undo_Index_Deleted{s, ix, i}) } else { index_free(d, ix) }
+
+			if undo != nil { push(undo, Undo_Index_Deleted { s, ix, i }) } else { index_free(d, ix) }
 			return .None
 		}
+
 		return .Not_Found
 	case .Index_Rename:
 		s := find_store(db, op.store)
 		if s == nil { return .Not_Found }
 		ix := find_index(s, op.index)
 		if ix == nil { return .Not_Found }
-		old := ix.name
+		old    := ix.name
 		ix.name = (strings.clone(op.name, d.allocator) or_else "")
-		if undo != nil { push(undo, Undo_Index_Renamed{ix, old}) } else { memory.free(old, d.allocator) }
+		if undo != nil { push(undo, Undo_Index_Renamed { ix, old }) } else { memory.free(old, d.allocator) }
 	case .Put:
 		s := find_store(db, op.store)
 		if s == nil { return .Not_Found }
-		r := (memory.new(Record, context.allocator) or_else nil)
+		r    := (memory.new(Record, context.allocator) or_else nil)
 		r.key = (slice.clone(op.key, d.allocator) or_else nil)
 		if d.replay_base >= 0 {
 			// replaying a journal that stays on the disk: the value is where it was read, not kept
 			r.voff, r.gen = d.replay_base + i64(op.value_pos), d.replay_gen
 		} else {
 			r.value = (slice.clone(op.value, d.allocator) or_else nil)
-			r.voff = -1
+			r.voff  = -1
 		}
-		r.vlen = u32(len(op.value))
+		r.vlen  = u32(len(op.value))
 		r.ikeys = collections.array_make(Index_Key, len(op.ikeys), context.allocator)
+
 		// (the keys of an index that is gone are dropped: a record read back sees the schema as it ended)
-		for k in op.ikeys { if find_index(s, k.index) != nil { collections.append(&r.ikeys, Index_Key{k.index, (slice.clone(k.key, d.allocator) or_else nil)}) } }
+		for k in op.ikeys { if find_index(s, k.index) != nil { collections.append(&r.ikeys, Index_Key { k.index, (slice.clone(k.key, d.allocator) or_else nil) }) } }
+
 		var_old: ^Record
 		if cur, found := ordered_get(&s.records, op.key); found {
 			var_old = (^Record)(cur)
@@ -707,7 +764,7 @@ apply :: proc(d: ^Data, op: Op, undo: ^Undo_Log) -> Error {
 		}
 		insert_record(d, s, r)
 		if undo != nil {
-			push(undo, Undo_Record{db, s, (slice.clone(op.key, d.allocator) or_else nil), var_old})
+			push(undo, Undo_Record {db, s, (slice.clone(op.key, d.allocator) or_else nil), var_old})
 		} else if var_old != nil {
 			record_free(d, var_old)
 		}
@@ -718,31 +775,34 @@ apply :: proc(d: ^Data, op: Op, undo: ^Undo_Log) -> Error {
 		if !found { return .None }
 		rec := (^Record)(cur)
 		drop_record(d, s, rec)
-		if undo != nil { push(undo, Undo_Record{db, s, (slice.clone(op.key, d.allocator) or_else nil), rec}) } else { record_free(d, rec) }
+		if undo != nil { push(undo, Undo_Record { db, s, (slice.clone(op.key, d.allocator) or_else nil), rec }) } else { record_free(d, rec) }
 	case .Index_Put:
 		s := find_store(db, op.store)
 		if s == nil { return .Not_Found }
 		cur, found := ordered_get(&s.records, op.key)
 		if !found { return .Not_Found }
 		rec := (^Record)(cur)
+
 		for k in op.ikeys {
 			ix := find_index(s, k.index)
 			if ix == nil { return .Not_Found }
 			dup := false
+
 			for e in collections.to_slice(&rec.ikeys) { if e.index == k.index && bytes_equal(e.key, k.key) { dup = true; break } }
+
 			if dup { continue }
 			kc := (slice.clone(k.key, d.allocator) or_else nil)
-			collections.append(&rec.ikeys, Index_Key{k.index, kc})
+			collections.append(&rec.ikeys, Index_Key {k.index, kc})
 			ordered_put(&ix.entries, composite_key(k.key, rec.key, context.temp_allocator), rec)
-			c := i64(len(k.key) + KEY_OVERHEAD)
+			c       := i64(len(k.key) + KEY_OVERHEAD)
 			s.bytes += c
 			d.bytes += c
-			if undo != nil { push(undo, Undo_Index_Put{s, rec, k.index, (slice.clone(k.key, d.allocator) or_else nil)}) }
+			if undo != nil { push(undo, Undo_Index_Put { s, rec, k.index, (slice.clone(k.key, d.allocator) or_else nil) }) }
 		}
 	case .Key_Gen:
 		s := find_store(db, op.store)
 		if s == nil { return .Not_Found }
-		push(undo, Undo_Gen{s, s.gen})
+		push(undo, Undo_Gen {s, s.gen})
 		s.gen = op.gen
 	}
 	return .None
@@ -751,15 +811,19 @@ apply :: proc(d: ^Data, op: Op, undo: ^Undo_Log) -> Error {
 @(private)
 clear_store :: proc(d: ^Data, s: ^Store) {
 	it := ordered_first(&s.records)
+
 	for pos_valid(&s.records, it) {
 		_, v := pos_entry(&s.records, it)
 		record_free(d, (^Record)(v))
 		pos_next(&s.records, &it)
 	}
+
 	ordered_clear(&s.records)
+
 	for ix in collections.to_slice(&s.indexes) { ordered_clear(&ix.entries) }
+
 	d.bytes -= s.bytes
-	s.bytes = 0
+	s.bytes  = 0
 }
 
 ////////////////////////////////
@@ -772,29 +836,36 @@ snapshot_ops :: proc(d: ^Data, chunk: int, emit: proc(user: rawptr, payload: []b
 	flush :: proc(w: ^Writer, emit: proc(user: rawptr, payload: []byte), user: rawptr) {
 		if w.data.count > 0 { emit(user, collections.to_slice(&w.data)); collections.clear(&w.data) }
 	}
+
 	for db in collections.to_slice(&d.dbs) {
-		op_encode(&w, Op{kind = .Db_Version, db = db.name, version = db.version})
+		op_encode(&w, Op {kind = .Db_Version, db = db.name, version = db.version})
+
 		// ids are kept as they are; the counters are raised by a store or index created with the highest id
 		for s in collections.to_slice(&db.stores) {
 			flags: u8 = 1 if s.auto_increment else 0
-			op_encode(&w, Op{kind = .Store_Create, db = db.name, store = s.id, name = s.name, key_path = s.key_path, flags = flags})
+			op_encode(&w, Op {kind = .Store_Create, db = db.name, store = s.id, name = s.name, key_path = s.key_path, flags = flags})
+
 			for ix in collections.to_slice(&s.indexes) {
 				f: u8 = (1 if ix.unique else 0) | (2 if ix.multi else 0)
-				op_encode(&w, Op{kind = .Index_Create, db = db.name, store = s.id, index = ix.id, name = ix.name, key_path = ix.key_path, flags = f})
+				op_encode(&w, Op {kind = .Index_Create, db = db.name, store = s.id, index = ix.id, name = ix.name, key_path = ix.key_path, flags = f})
 			}
-			op_encode(&w, Op{kind = .Key_Gen, db = db.name, store = s.id, gen = s.gen})
+
+			op_encode(&w, Op {kind = .Key_Gen, db = db.name, store = s.id, gen = s.gen})
 			it := ordered_first(&s.records)
+
 			for pos_valid(&s.records, it) {
-				_, v := pos_entry(&s.records, it)
-				r := (^Record)(v)
+				_, v   := pos_entry(&s.records, it)
+				r      := (^Record)(v)
 				val, _ := rec_value(d, r)
-				op_encode(&w, Op{kind = .Put, db = db.name, store = s.id, key = r.key, value = val, ikeys = collections.to_slice(&r.ikeys)})
+				op_encode(&w, Op {kind = .Put, db = db.name, store = s.id, key = r.key, value = val, ikeys = collections.to_slice(&r.ikeys)})
 				if w.data.count >= chunk { flush(&w, emit, user) }
 				pos_next(&s.records, &it)
 			}
 		}
+
 		// the id counters (ids of stores and indexes deleted since are never reused)
 		flush(&w, emit, user)
 	}
+
 	flush(&w, emit, user)
 }

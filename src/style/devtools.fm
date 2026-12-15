@@ -22,16 +22,16 @@ Dev_Decl :: struct {
 }
 
 Dev_Rule :: struct {
-	rule:     ^css.Rule,         // the rule in its sheet (what edits change)
+	rule:     ^css.Rule, // the rule in its sheet (what edits change)
 	sheet:    ^Sheet,
-	selector: string,            // the selector list as written
-	spec:     css.Specificity,   // of the selector of the list that matched
+	selector: string, // the selector list as written
+	spec:     css.Specificity, // of the selector of the list that matched
 	origin:   Origin,
-	order:    int,               // source order over all the sheets
-	line:     int,               // where in the sheet's text (1-based)
-	url:      string,            // the sheet's address ("" for a <style> element: it is the document's)
-	owner:    base.Handle,       // the <style> or <link> element
-	media:    string,            // "@media (...)" around it, "" for none
+	order:    int, // source order over all the sheets
+	line:     int, // where in the sheet's text (1-based)
+	url:      string, // the sheet's address ("" for a <style> element: it is the document's)
+	owner:    base.Handle, // the <style> or <link> element
+	media:    string, // "@media (...)" around it, "" for none
 	layer:    string,
 	decls:    []Dev_Decl,
 }
@@ -43,7 +43,7 @@ dev_matched_rules :: proc(e: ^Engine, doc: ^dom.Document, state: State, el: base
 	m: Match_Ctx
 	match_ctx_init(&m, doc, state, context.temp_allocator)
 	m.ignore_state = false
-	order := 0
+	order         := 0
 	visit :: proc(e: ^Engine, m: ^Match_Ctx, out: ^collections.Array(Dev_Rule), s: ^Sheet, rules: []^css.Rule, el: base.Handle, media, layer: string, order: ^int, allocator: Allocator) {
 		for r in rules {
 			if r == nil { continue }
@@ -52,6 +52,7 @@ dev_matched_rules :: proc(e: ^Engine, doc: ^dom.Document, state: State, el: base
 				order^ += 1
 				best: css.Specificity
 				hit := false
+
 				for &c in r.selectors {
 					if c.pseudo_element != .None { continue }
 					if matches_complex(m, el, &c) {
@@ -59,44 +60,51 @@ dev_matched_rules :: proc(e: ^Engine, doc: ^dom.Document, state: State, el: base
 						hit = true
 					}
 				}
+
 				if hit {
 					d := (memory.make_slice(Dev_Decl, len(r.declarations), allocator) or_else nil)
+
 					for decl, i in r.declarations {
-						d[i] = Dev_Decl{name = decl.name, value = css.serialize_values(decl.value, allocator), important = decl.important}
+						d[i] = Dev_Decl {name = decl.name, value = css.serialize_values(decl.value, allocator), important = decl.important}
 					}
-					collections.array_append(out, Dev_Rule{rule = r, sheet = s, selector = (strings.clone(r.selector_text, allocator) or_else ""), spec = best, origin = s.origin, order = order^,
-						line = s.sheet != nil ? css.line_of(s.sheet, r.pos) : 0, url = s.base_url, owner = s.owner, media = media, layer = layer, decls = d})
+
+					collections.array_append(out, Dev_Rule {rule = r, sheet = s, selector = (strings.clone(r.selector_text, allocator) or_else ""), spec = best, origin = s.origin, order = order^,
+							line = s.sheet != nil ?css.line_of(s.sheet, r.pos): 0, url = s.base_url, owner = s.owner, media = media, layer = layer, decls = d})
 				}
 				if len(r.nested) > 0 { visit(e, m, out, s, r.nested, el, media, layer, order, allocator) }
 			case .Media:
 				if css.media_matches(r.media, e.env) {
-					text := (strings.concatenate([]string{"@media ", css.serialize_values(r.prelude, context.temp_allocator)}, allocator) or_else "")
+					text := (strings.concatenate([]string {"@media ", css.serialize_values(r.prelude, context.temp_allocator)}, allocator) or_else "")
 					if len(r.prelude) == 0 { text = "@media" }
-					visit(e, m, out, s, r.rules, el, media == "" ? text : (strings.concatenate([]string{media, " ", text}, allocator) or_else ""), layer, order, allocator)
+					visit(e, m, out, s, r.rules, el, media == "" ?text: (strings.concatenate([]string {media, " ", text}, allocator) or_else ""), layer, order, allocator)
 				}
 			case .Supports:
 				visit(e, m, out, s, r.rules, el, media, layer, order, allocator)
 			case .Layer_Block:
-				visit(e, m, out, s, r.rules, el, media, r.layer == "" ? "(anonymous)" : r.layer, order, allocator)
+				visit(e, m, out, s, r.rules, el, media, r.layer == "" ?"(anonymous)": r.layer, order, allocator)
 			}
 		}
 	}
+
 	walk :: proc(e: ^Engine, m: ^Match_Ctx, out: ^collections.Array(Dev_Rule), s: ^Sheet, el: base.Handle, ua: bool, order: ^int, allocator: Allocator) {
 		if s.origin == .UA && !ua { return }
 		if s.disabled { return }
 		if s.sheet != nil && css.media_matches(s.media, e.env) {
 			visit(e, m, out, s, s.sheet.rules, el, "", s.layer, order, allocator)
 		}
+
 		for &slot in collections.array_to_slice(&s.imports) { if slot.child != nil { walk(e, m, out, slot.child, el, ua, order, allocator) } }
 	}
+
 	for s in collections.array_to_slice(&e.sheets) { walk(e, &m, &out, s, el, ua, &order, allocator) }
+
 	match_ctx_destroy(&m)
 	// strongest first: later origin, then specificity, then later in the source
 	slice.stable_sort_by(collections.array_to_slice(&out), proc(a, b: Dev_Rule) -> bool {
-		if a.origin != b.origin { return a.origin > b.origin }
-		if a.spec != b.spec { return css.specificity_less(b.spec, a.spec) }
-		return a.order > b.order
-	})
+			if a.origin != b.origin { return a.origin > b.origin }
+			if a.spec != b.spec { return css.specificity_less(b.spec, a.spec) }
+			return a.order > b.order
+		})
 	return collections.array_to_slice(&out)
 }
 
@@ -104,18 +112,20 @@ dev_matched_rules :: proc(e: ^Engine, doc: ^dom.Document, state: State, el: base
 // the engine rebuild what depends on them. The new values are parsed in the sheet's own memory.
 dev_set_rule_decls :: proc(e: ^Engine, sheet: ^Sheet, rule: ^css.Rule, decls: []Dev_Decl) {
 	if !dev_rule_stands(e, sheet, rule) { return }
-	a := sheet.sheet.alloc
+	a   := sheet.sheet.alloc
 	opt := parse_options(&e.settings)
 	out := (memory.make_slice(css.Declaration, len(decls), a) or_else nil)
-	n := 0
+	n   := 0
+
 	for d in decls {
 		vals := css.parse_component_values(d.value, opt, a)
-		vals = trim_ws(vals)
+		vals  = trim_ws(vals)
 		if len(vals) == 0 && !strings.has_prefix(d.name, "--") { continue }
-		name := strings.has_prefix(d.name, "--") ? (strings.clone(d.name, a) or_else "") : base.ascii_lower_clone(d.name, a)
-		out[n] = css.Declaration{name = name, value = vals, important = d.important}
-		n += 1
+		name  := strings.has_prefix(d.name, "--") ? (strings.clone(d.name, a) or_else ""): base.ascii_lower_clone(d.name, a)
+		out[n] = css.Declaration {name = name, value = vals, important = d.important}
+		n     += 1
 	}
+
 	rule.declarations = out[:n]
 	sheet_changed(e, sheet)
 }
@@ -129,31 +139,42 @@ dev_rule_stands :: proc(e: ^Engine, sheet: ^Sheet, rule: ^css.Rule) -> bool {
 			if r == nil { continue }
 			if r == rule || in_rules(r.nested, rule) || in_rules(r.rules, rule) { return true }
 		}
+
 		return false
 	}
+
 	in_sheet :: proc(s, sheet: ^Sheet, rule: ^css.Rule) -> bool {
 		if s == sheet { return s.sheet != nil && in_rules(s.sheet.rules, rule) }
+
 		for &slot in collections.array_to_slice(&s.imports) { if slot.child != nil && in_sheet(slot.child, sheet, rule) { return true } }
+
 		return false
 	}
+
 	for s in collections.array_to_slice(&e.sheets) { if in_sheet(s, sheet, rule) { return true } }
+
 	return false
 }
 
 @(private)
 trim_ws :: proc(vs: []css.Value) -> []css.Value {
 	lo, hi := 0, len(vs)
+
 	for lo < hi && vs[lo].kind == .Token && vs[lo].tok.kind == .Whitespace { lo += 1 }
+
 	for hi > lo && vs[hi - 1].kind == .Token && vs[hi - 1].tok.kind == .Whitespace { hi -= 1 }
+
 	return vs[lo:hi]
 }
 
 // The text of a style attribute as declarations (name, value, important), for the `element.style` block.
 dev_parse_inline :: proc(e: ^Engine, text: string, allocator: Allocator = context.temp_allocator) -> []Dev_Decl {
 	opt := parse_options(&e.settings)
-	ds := css.parse_declarations(text, opt, allocator)
+	ds  := css.parse_declarations(text, opt, allocator)
 	out := (memory.make_slice(Dev_Decl, len(ds), allocator) or_else nil)
-	for d, i in ds { out[i] = Dev_Decl{name = d.name, value = css.serialize_values(d.value, allocator), important = d.important} }
+
+	for d, i in ds { out[i] = Dev_Decl { name = d.name, value = css.serialize_values(d.value, allocator), important = d.important } }
+
 	return out
 }
 
@@ -161,8 +182,11 @@ dev_parse_inline :: proc(e: ^Engine, text: string, allocator: Allocator = contex
 dev_property_names :: proc(allocator: Allocator = context.temp_allocator) -> []string {
 	tables_init()
 	out := collections.array_make(string, len(Prop) + short_by_name.count, allocator)
+
 	for p in Prop { collections.array_append(&out, prop_names[p]) }
+
 	for _me0 in short_by_name.entries { if _me0.state != .Occupied do continue; name := _me0.key; collections.array_append(&out, name) }
+
 	slice.sort(collections.array_to_slice(&out))
 	return collections.array_to_slice(&out)
 }
@@ -171,11 +195,11 @@ dev_property_names :: proc(allocator: Allocator = context.temp_allocator) -> []s
 dev_inherited_property :: proc(name: string) -> bool {
 	switch name {
 	case "color", "cursor", "direction", "font", "font-family", "font-size", "font-style", "font-variant", "font-weight", "font-stretch",
-	     "letter-spacing", "line-height", "list-style", "list-style-type", "list-style-position", "list-style-image", "text-align", "text-indent",
-	     "text-transform", "text-shadow", "white-space", "word-spacing", "word-break", "overflow-wrap", "visibility", "quotes", "tab-size", "border-collapse",
-	     "border-spacing", "caption-side", "empty-cells", "caret-color", "color-scheme", "font-kerning", "font-feature-settings", "hyphens", "text-rendering",
-	     "font-optical-sizing", "font-variation-settings", "font-variant-ligatures", "font-variant-numeric", "font-variant-east-asian", "font-variant-position",
-	     "text-decoration-skip-ink", "text-align-last", "text-justify", "writing-mode", "pointer-events", "image-rendering", "accent-color", "fill", "stroke":
+		"letter-spacing", "line-height", "list-style", "list-style-type", "list-style-position", "list-style-image", "text-align", "text-indent",
+		"text-transform", "text-shadow", "white-space", "word-spacing", "word-break", "overflow-wrap", "visibility", "quotes", "tab-size", "border-collapse",
+		"border-spacing", "caption-side", "empty-cells", "caret-color", "color-scheme", "font-kerning", "font-feature-settings", "hyphens", "text-rendering",
+		"font-optical-sizing", "font-variation-settings", "font-variant-ligatures", "font-variant-numeric", "font-variant-east-asian", "font-variant-position",
+		"text-decoration-skip-ink", "text-align-last", "text-justify", "writing-mode", "pointer-events", "image-rendering", "accent-color", "fill", "stroke":
 		return true
 	}
 	return strings.has_prefix(name, "--")

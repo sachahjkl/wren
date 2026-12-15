@@ -16,7 +16,7 @@ WIDE :: 3000
 THUMB_LENGTH_TOLERANCE :: 0.01
 
 @(private = "file")
-hx_load :: proc(src: string) -> ^Fixture { return fixture_load(src, VP_W, VP_H, {band_h = FIXTURE_NARROW_BAND_H, inc_verify = true}) }
+hx_load :: proc(src: string) -> ^Fixture { return fixture_load(src, VP_W, VP_H, { band_h = FIXTURE_NARROW_BAND_H, inc_verify = true }) }
 
 @(private = "file")
 hx_range :: proc(f: ^Fixture) -> [2]f32 {
@@ -28,65 +28,67 @@ hx_range :: proc(f: ^Fixture) -> [2]f32 {
 doc_x_range_no_overflow :: proc(t: ^testing.T) {
 	f := hx_load(`<!doctype html><body style="margin:0"><div style="height:3000px">a</div>`)
 	defer fixture_unload(f)
-	testing.expect_value(t, hx_range(f), [2]f32{0, 0})
+	testing.expect_value(t, hx_range(f), [2]f32 {0, 0})
 	_, _, ok := doc_scrollbar_x(&f.l, f.vp)
 	testing.expect(t, !ok, "no horizontal bar")
 	track, _, vok := doc_scrollbar(&f.l, f.vp, 0)
 	testing.expect(t, vok, "the vertical bar")
 	// a classic bar: at the window's right edge, from top to bottom
-	testing.expect_value(t, track, Rect{{VP_W - f.l.doc_bars.x, 0}, {VP_W, VP_H}})
+	testing.expect_value(t, track, Rect {{VP_W - f.l.doc_bars.x, 0}, {VP_W, VP_H}})
 }
 
 @(test)
 doc_x_range_overflow_right :: proc(t: ^testing.T) {
 	f := hx_load(`<!doctype html><body style="margin:0"><div style="width:3000px;height:10px"></div>`)
 	defer fixture_unload(f)
-	testing.expect_value(t, hx_range(f), [2]f32{0, WIDE - VP_W})
+	testing.expect_value(t, hx_range(f), [2]f32 {0, WIDE - VP_W})
 	// what goes left of an origin at the start cannot be reached
 	g := hx_load(`<!doctype html><body style="margin:0"><div style="position:absolute;left:-500px;width:100px;height:10px"></div>`)
 	defer fixture_unload(g)
-	testing.expect_value(t, hx_range(g), [2]f32{0, 0})
+	testing.expect_value(t, hx_range(g), [2]f32 {0, 0})
 }
 
 @(test)
 doc_x_range_rtl :: proc(t: ^testing.T) {
-	for src in ([]string{
-		`<!doctype html><html dir=rtl><body style="margin:0"><div style="width:3000px;height:10px"></div>`,
-		`<!doctype html><body dir=rtl style="margin:0"><div style="width:3000px;height:10px"></div>`,
-	}) {
+	for src in ([]string {
+			`<!doctype html><html dir=rtl><body style="margin:0"><div style="width:3000px;height:10px"></div>`,
+			`<!doctype html><body dir=rtl style="margin:0"><div style="width:3000px;height:10px"></div>`,
+		}) {
 		f := hx_load(src)
 		defer fixture_unload(f)
-		testing.expectf(t, hx_range(f) == [2]f32{VP_W - WIDE, 0}, "{}: {}", src, fmt.temp("[{}, {}]", hx_range(f)[0], hx_range(f)[1]))
+		testing.expectf(t, hx_range(f) == [2]f32 {VP_W - WIDE, 0}, "{}: {}", src, fmt.temp("[{}, {}]", hx_range(f)[0], hx_range(f)[1]))
 		// at the origin the bar's thumb is at the far end, as the document's end is what shows
 		track, thumb, ok := doc_scrollbar_x(&f.l, f.vp)
 		testing.expect(t, ok)
 		_, _, rail := classic_parts(track, false)
 		testing.expect_value(t, thumb.max.x, rail.max.x)
 	}
+
 	// what goes right of an origin at the end cannot be reached
 	f := hx_load(`<!doctype html><html dir=rtl><body style="margin:0"><div style="position:absolute;left:2000px;width:100px;height:10px"></div>`)
 	defer fixture_unload(f)
-	testing.expect_value(t, hx_range(f), [2]f32{0, 0})
+	testing.expect_value(t, hx_range(f), [2]f32 {0, 0})
 }
 
 @(test)
 doc_x_range_forbidden :: proc(t: ^testing.T) {
-	for src in ([]string{
-		`<!doctype html><html style="overflow-x:hidden"><body style="margin:0"><div style="width:3000px;height:10px"></div>`,
-		`<!doctype html><body style="margin:0;overflow-x:hidden"><div style="width:3000px;height:10px"></div>`,
-		`<!doctype html><body style="margin:0;overflow-x:clip"><div style="width:3000px;height:10px"></div>`,
-		`<!doctype html><html dir=rtl style="overflow-x:hidden"><body style="margin:0"><div style="width:3000px;height:10px"></div>`,
-	}) {
+	for src in ([]string {
+			`<!doctype html><html style="overflow-x:hidden"><body style="margin:0"><div style="width:3000px;height:10px"></div>`,
+			`<!doctype html><body style="margin:0;overflow-x:hidden"><div style="width:3000px;height:10px"></div>`,
+			`<!doctype html><body style="margin:0;overflow-x:clip"><div style="width:3000px;height:10px"></div>`,
+			`<!doctype html><html dir=rtl style="overflow-x:hidden"><body style="margin:0"><div style="width:3000px;height:10px"></div>`,
+		}) {
 		f := hx_load(src)
 		defer fixture_unload(f)
-		testing.expectf(t, hx_range(f) == [2]f32{0, 0}, "{}: {}", src, fmt.temp("[{}, {}]", hx_range(f)[0], hx_range(f)[1]))
+		testing.expectf(t, hx_range(f) == [2]f32 {0, 0}, "{}: {}", src, fmt.temp("[{}, {}]", hx_range(f)[0], hx_range(f)[1]))
 		_, _, ok := doc_scrollbar_x(&f.l, f.vp)
 		testing.expectf(t, !ok, "{}: no bar", src)
 	}
+
 	// the other axis stays free
 	f := hx_load(`<!doctype html><body style="margin:0;overflow-y:hidden"><div style="width:3000px;height:3000px"></div>`)
 	defer fixture_unload(f)
-	testing.expect_value(t, hx_range(f), [2]f32{0, WIDE - VP_W})
+	testing.expect_value(t, hx_range(f), [2]f32 {0, WIDE - VP_W})
 	// the horizontal bar alone: the page is the window less its height
 	testing.expect(t, f.l.doc_bars.x == 0 && f.l.doc_bars.y > 0, "a horizontal bar only")
 	testing.expect_value(t, f.l.height, VP_H - f.l.doc_bars.y)
@@ -108,7 +110,7 @@ doc_x_view :: proc(t: ^testing.T) {
 	testing.expect_value(t, hit_test(&f.l, {100, 50}, f.vp, 0).node, b)
 	// the fixed box stays
 	testing.expect_value(t, hit_test(&f.l, {20, 210}, f.vp, 0).node, fix)
-	v := view_make(&f.l, f.vp, 0, cull = false)
+	v  := view_make(&f.l, f.vp, 0, cull = false)
 	bi := box_index(&f.l, b)
 	testing.expect_value(t, item_x_of(&f.l, &v, bi), 100)
 	fi := box_index(&f.l, fix)
@@ -121,10 +123,12 @@ doc_x_view :: proc(t: ^testing.T) {
 	// culling on x: what is out of view is not visited
 	vis := view_make(&f.l, f.vp, 0)
 	seen_a, seen_b := false, false
+
 	for idx in vis.visible {
 		if f.l.items.data[idx].node == a { seen_a = true }
 		if f.l.items.data[idx].node == b { seen_b = true }
 	}
+
 	testing.expect(t, !seen_a && seen_b, "the box scrolled out is culled, the one in view is not")
 }
 
@@ -155,10 +159,10 @@ doc_x_sticky :: proc(t: ^testing.T) {
 	set_doc_scroll_x(&f.l, 1000)
 	r, ok := box_of(&f.l, s, f.vp, 0)
 	testing.expect(t, ok)
-	testing.expect_value(t, r.border.min.x, 1020)   // left: 20px of what the viewport shows
+	testing.expect_value(t, r.border.min.x, 1020) // left: 20px of what the viewport shows
 	set_doc_scroll_x(&f.l, 10)
 	r, ok = box_of(&f.l, s, f.vp, 0)
-	testing.expect_value(t, r.border.min.x, 100)    // where it is: nothing to stick to yet
+	testing.expect_value(t, r.border.min.x, 100) // where it is: nothing to stick to yet
 }
 
 @(test)
@@ -166,12 +170,12 @@ doc_x_transform_rects :: proc(t: ^testing.T) {
 	f := hx_load(`<!doctype html><body style="margin:0"><div style="width:3000px;height:10px"></div>
 		<div id=m style="position:absolute;left:1000px;top:100px;width:100px;height:100px;transform:translateX(50px)"></div>`)
 	defer fixture_unload(f)
-	m := dom.find_by_id(f.doc, "m")
+	m         := dom.find_by_id(f.doc, "m")
 	before, _ := box_of(&f.l, m, f.vp, 0)
 	set_doc_scroll_x(&f.l, 700)
 	after, ok := box_of(&f.l, m, f.vp, 0)
 	testing.expect(t, ok && after.transformed)
-	testing.expect_value(t, after.bounds, before.bounds)   // document coordinates: the scroll is not in them
+	testing.expect_value(t, after.bounds, before.bounds) // document coordinates: the scroll is not in them
 	testing.expect_value(t, hit_test(&f.l, {1050 - 700 + 10, 150}, f.vp, 0).node, m)
 }
 
@@ -179,7 +183,7 @@ doc_x_transform_rects :: proc(t: ^testing.T) {
 doc_x_bars_share_the_corner :: proc(t: ^testing.T) {
 	f := hx_load(`<!doctype html><body style="margin:0"><div style="width:3000px;height:3000px"></div>`)
 	defer fixture_unload(f)
-	vt, _, vok := doc_scrollbar(&f.l, f.vp, 0)
+	vt, _, vok   := doc_scrollbar(&f.l, f.vp, 0)
 	ht, ht0, hok := doc_scrollbar_x(&f.l, f.vp)
 	testing.expect(t, vok && hok)
 	testing.expect(t, vt.max.y <= ht.min.y, "the vertical bar stops above the horizontal one")
@@ -209,14 +213,14 @@ doc_x_anchor :: proc(t: ^testing.T) {
 		#w { width: 3000px; height: 10px }
 	</style><div id=a></div><div id=w></div><div id=q></div>`)
 	defer fixture_unload(f)
-	q := box_index(&f.l, dom.find_by_id(f.doc, "q"))
+	q  := box_index(&f.l, dom.find_by_id(f.doc, "q"))
 	v0 := view_make(&f.l, f.vp, 0, cull = false)
 	x0 := item_x_of(&f.l, &v0, q)
 	set_doc_scroll_x(&f.l, 300)
 	v1 := view_make(&f.l, f.vp, 0, cull = false)
 	testing.expect_value(t, item_x_of(&f.l, &v1, q), x0 - 300)
 	f.l.anchor_scroll = true
-	f.l.anchor_stale = false
+	f.l.anchor_stale  = false
 	set_doc_scroll_x(&f.l, 300)
 	testing.expect(t, !f.l.anchor_stale, "the same offset: no pass")
 	set_doc_scroll_x(&f.l, 400)

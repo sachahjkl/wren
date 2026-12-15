@@ -15,18 +15,18 @@ fmt :: #import "std:format"
 #import "std:os"
 
 @(private = "file") CHROME_ZOOM_PREF :: "appearance.zoom"
-@(private = "file") CHROME_ZOOM_FRAMES :: 3   // a change of scale settles in a few frames (layout, then what follows its size)
+@(private = "file") CHROME_ZOOM_FRAMES :: 3 // a change of scale settles in a few frames (layout, then what follows its size)
 
 chrome_zoom_of :: proc(app: ^App) -> f32 {
-	return app.cfg.chrome_zoom > 0 ? app.cfg.chrome_zoom : 1
+	return app.cfg.chrome_zoom > 0 ?app.cfg.chrome_zoom: 1
 }
 
 // dir: 1 larger, -1 smaller, 0 back to 100 %.
 chrome_zoom_step :: proc(app: ^App, dir: int) {
-	now := chrome_zoom_of(app)
-	step := ui.feel(active_window(app).ui).zoom_step
+	now      := chrome_zoom_of(app)
+	step     := ui.feel(active_window(app).ui).zoom_step
 	next: f32 = 1
-	if dir != 0 { next = clamp(dir > 0 ? now * step : now / step, ui.ZOOM_MIN, ui.ZOOM_MAX) }
+	if dir != 0 { next = clamp(dir > 0 ?now * step: now / step, ui.ZOOM_MIN, ui.ZOOM_MAX) }
 	if next == now { return }
 	dev_set_pref(app, CHROME_ZOOM_PREF, fmt.temp("{:g}", next))
 	request_frames(app, CHROME_ZOOM_FRAMES)
@@ -44,18 +44,19 @@ pointer_on_chrome :: proc(app: ^App, pos: [2]f32) -> bool {
 chrome_zoom_events :: proc(app: ^App, events: []platform.Event) -> []platform.Event {
 	if ui.menu_any_open() { return events }
 	taken := false
-	out := collections.array_make(platform.Event, len(events), context.temp_allocator)
+	out   := collections.array_make(platform.Event, len(events), context.temp_allocator)
+
 	for e in events {
 		take := false
 		#partial switch e.kind {
 		case .Scroll:
 			if .Ctrl in e.mods && pointer_on_chrome(app, e.pos) {
 				take = true
-				if e.delta.y != 0 { chrome_zoom_step(app, e.delta.y < 0 ? 1 : -1) }
+				if e.delta.y != 0 { chrome_zoom_step(app, e.delta.y < 0 ?1: -1) }
 			}
 		case .Key_Press:
 			owner := keyboard_owner(app)
-			if (e.mods == {.Ctrl} || e.mods == {.Ctrl, .Shift}) && (owner == .Chrome_Field || (owner == .Chrome && ui.focus_key() != 0)) {
+			if (e.mods == { .Ctrl } || e.mods == { .Ctrl, .Shift }) && (owner == .Chrome_Field || (owner == .Chrome && ui.focus_key() != 0)) {
 				#partial switch e.key {
 				case .Equal, .Num_Add: take = true; chrome_zoom_step(app, 1)
 				case .Minus, .Num_Subtract: take = true; chrome_zoom_step(app, -1)
@@ -65,5 +66,6 @@ chrome_zoom_events :: proc(app: ^App, events: []platform.Event) -> []platform.Ev
 		}
 		if take { taken = true } else { collections.append(&out, e) }
 	}
-	return taken ? collections.to_slice(&out) : events
+
+	return taken ?collections.to_slice(&out): events
 }

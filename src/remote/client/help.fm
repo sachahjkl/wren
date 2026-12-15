@@ -10,7 +10,7 @@ Help_Entry :: struct {
 	text:  string,
 }
 
-HELP := [46]Help_Entry{
+HELP := [46]Help_Entry {
 	{"run", "run [--profile dir] [--size WxH] [--dpi n] [--wait load|idle|stable|none] [--eval js] [--shot file.png [--tab|--rect x,y,w,h|--selector css] [--scale n]] [--visible] [--timing] [--pref name=value] [url]",
 		"One call for most needs: starts a Wren of its own (a throwaway profile unless --profile; no window shown unless --visible), loads the address, waits, runs the script, captures, closes it and gives the exit code. --size is the window's client area in pixels, --dpi the interface scale (96 = 100 %, 175 = 182 %)."},
 	{"start", "start [--name n] [--profile dir] [--size WxH] [--dpi n] [--visible] [url]",
@@ -77,12 +77,15 @@ help_main :: proc(args: []string) -> int {
 				return 0
 			}
 		}
+
 		errln(fmt.temp("wren ctl: no command {:q} (wren ctl help)", args[0]))
 		return EXIT_USAGE
 	}
 	b := strings.builder_make(0, context.temp_allocator)
 	strings.builder_write_string(&b, "wren ctl <command> [options]: drives a running Wren (docs/remote.md)\n\n")
+
 	for e in HELP { fmt.write(&b, "  {:<9} {}\n", e.name, first_sentence(e.text)) }
+
 	strings.builder_write_string(&b, "\n")
 	strings.builder_write_string(&b, GLOBAL_HELP)
 	strings.builder_write_string(&b, "\n`wren ctl help <command>` gives a command's usage.\n")

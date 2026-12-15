@@ -24,12 +24,12 @@ Job :: struct {
 	save:      bool,
 	suggested: string,
 	path:      string,
-	kind:      int,    // 0: the whole configuration, 1: the user's filters
-	owner:     ^platform.Window,   // the window the dialog belongs to (read on the loop's thread, not on the dialog's)
+	kind:      int, // 0: the whole configuration, 1: the user's filters
+	owner:     ^platform.Window, // the window the dialog belongs to (read on the loop's thread, not on the dialog's)
 	// the file's text, written or read on the dialog's thread after the choice (never on the loop's: a slow disk or share)
-	text:      string,   // a save: made on the loop's thread when the dialog opens (owned)
-	data:      []u8,     // an open: what was read (owned)
-	failed:    bool,     // the write or the read failed
+	text:      string, // a save: made on the loop's thread when the dialog opens (owned)
+	data:      []u8, // an open: what was read (owned)
+	failed:    bool, // the write or the read failed
 	too_large: bool,
 }
 
@@ -38,8 +38,8 @@ file_dialog :: proc(app: ^App, save: bool, suggested: string, kind: int) {
 	j.app, j.save, j.kind, j.owner = app, save, kind, active_window(app).win
 	j.suggested = (strings.clone(suggested, context.allocator) or_else "")
 	if save {
-		b := &app.bl.b
-		j.text = kind == 0 ? blocker.conf_text(b, false) : (strings.clone(b.conf.my_filters, context.allocator) or_else "")
+		b     := &app.bl.b
+		j.text = kind == 0 ?blocker.conf_text(b, false): (strings.clone(b.conf.my_filters, context.allocator) or_else "")
 	}
 	if !host.run_dialog(&app.dialogs, dialog_work, dialog_done, j, job_free) {
 		announce(app, .Bad, i18n.tr("The dialog could not open"))
@@ -55,19 +55,19 @@ job_free :: proc(data: rawptr) {
 
 @(private = "file")
 dialog_work :: proc(data: rawptr) {
-	j := (^Job)(data)
-	patterns := [1]string{"*.txt"}
-	filters := [1]platform.File_Filter{{name = i18n.tr("Text files"), patterns = patterns[:]}}
-	d := platform.File_Dialog{
-		owner            = j.owner,
-		filters          = filters[:],
-		all_files        = true,
+	j        := (^Job)(data)
+	patterns := [1]string {"*.txt"}
+	filters  := [1]platform.File_Filter {{name = i18n.tr("Text files"), patterns = patterns[:]}}
+	d := platform.File_Dialog {
+		owner     = j.owner,
+		filters   = filters[:],
+		all_files = true,
 		suggested_name   = j.suggested,
 		default_ext      = "txt",
 		overwrite_prompt = j.save,
 		remember_id      = "blocker-files",
 	}
-	res := j.save ? platform.save_file_dialog(d, context.allocator) : platform.open_file_dialog(d, context.allocator)
+	res := j.save ?platform.save_file_dialog(d, context.allocator): platform.open_file_dialog(d, context.allocator)
 	defer platform.dialog_result_destroy(&res, context.allocator)
 	if res.status == .Chosen && len(res.paths) > 0 { j.path = (strings.clone(res.paths[0], context.allocator) or_else "") }
 	if j.path != "" {
@@ -91,13 +91,13 @@ dialog_done :: proc(data: rawptr) {
 	defer job_free(j)
 	app := j.app
 	if j.path == "" { return }
-	b := &app.bl.b
+	b    := &app.bl.b
 	name := filepath.base_name(j.path)
 	switch {
 	case j.save && j.failed:
 		announce(app, .Bad, fmt.temp(i18n.tr("Could not write {}"), j.path))
 	case j.save:
-		announce(app, .Good, j.kind == 0 ? fmt.temp(i18n.tr("Configuration saved to {}"), name) : fmt.temp(i18n.tr("Filters saved to {}"), name))
+		announce(app, .Good, j.kind == 0 ?fmt.temp(i18n.tr("Configuration saved to {}"), name): fmt.temp(i18n.tr("Filters saved to {}"), name))
 	case j.failed:
 		announce(app, .Bad, fmt.temp(i18n.tr("Could not read {}"), j.path))
 	case j.too_large:

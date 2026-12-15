@@ -11,7 +11,7 @@ fmt :: #import "std:format"
 #import "std:os"
 
 @(private = "file") PAGE :: "/site/memory-growth.html"
-@(private = "file") SIZE :: [2]int{800, 600}
+@(private = "file") SIZE :: [2]int {800, 600}
 @(private = "file") MB :: 1 << 20
 
 // What ?heap= keeps alive in a page, and what the back/forward cache may hold of such pages: two of them, not the five it had when a realm counted for its nodes alone.
@@ -51,9 +51,11 @@ visit :: proc(s: ^e2e.Session, server: ^e2e.Server, n: int, heap_mb: int = 0, no
 @(test)
 the_bfcache_counts_what_the_scripts_of_its_pages_hold :: proc(t: ^testing.T) {
 	server := e2e.test_server(t)
-	s := e2e.start(t, {size = SIZE, prefs = {fmt.temp("history.bfcache.max_memory={}", BFCACHE_LIMIT_MB * MB), "history.bfcache.page_overhead=0"}})
-	for n in 1 ..= HEAVY_PAGES { visit(s, server, n, HEAVY_PAGE_MB) }
-	st := e2e.stats_all(s)
+	s      := e2e.start(t, {size = SIZE, prefs = {fmt.temp("history.bfcache.max_memory={}", BFCACHE_LIMIT_MB * MB), "history.bfcache.page_overhead=0"}})
+
+	for n in 1..=HEAVY_PAGES { visit(s, server, n, HEAVY_PAGE_MB) }
+
+	st   := e2e.stats_all(s)
 	most := BFCACHE_LIMIT_MB / HEAVY_PAGE_MB
 	testing.expectf(t, st.bfcache.stores >= HEAVY_PAGES - 1, "the pages left were stored: stores={} cached={}", st.bfcache.stores, st.bfcache.cached)
 	testing.expectf(t, st.bfcache.cached <= most, "at most {} pages of {} MB in {} MB: {}", most, HEAVY_PAGE_MB, BFCACHE_LIMIT_MB, st.bfcache.cached)
@@ -63,22 +65,28 @@ the_bfcache_counts_what_the_scripts_of_its_pages_hold :: proc(t: ^testing.T) {
 @(test)
 compiled_modules_stay_within_their_limit :: proc(t: ^testing.T) {
 	server := e2e.test_server(t)
-	s := e2e.start(t, {size = SIZE, prefs = {fmt.temp("wasm.cache.memory_bytes={}", MODULES_LIMIT_MB * MB), "history.bfcache.enabled=false"}})
-	for n in 1 ..= MODULES_PAGES { visit(s, server, n) }
+	s      := e2e.start(t, {size = SIZE, prefs = {fmt.temp("wasm.cache.memory_bytes={}", MODULES_LIMIT_MB * MB), "history.bfcache.enabled=false"}})
+
+	for n in 1..=MODULES_PAGES { visit(s, server, n) }
+
 	st := e2e.stats_all(s)
 	testing.expectf(t, st.memory.wasm_modules <= MODULES_MOST, "a module is counted with what it costs beyond its code: {} kept, {} MB of code", st.memory.wasm_modules, st.memory.wasm_code_bytes / MB)
 }
 
 @(test)
 a_long_session_levels_off :: proc(t: ^testing.T) {
-	keep := base.poison_quarantine_limit(0)   // (private bytes count what is freed otherwise)
+	keep := base.poison_quarantine_limit(0) // (private bytes count what is freed otherwise)
 	defer base.poison_quarantine_limit(keep)
 	server := e2e.test_server(t)
-	s := e2e.start(t, {size = SIZE})
-	for n in 1 ..= WARM_PAGES { visit(s, server, n) }
+	s      := e2e.start(t, {size = SIZE})
+
+	for n in 1..=WARM_PAGES { visit(s, server, n) }
+
 	e2e.memory_trim(s)
 	warm := base.process_counters().private
-	for n in WARM_PAGES + 1 ..= SESSION_PAGES { visit(s, server, n) }
+
+	for n in WARM_PAGES + 1..=SESSION_PAGES { visit(s, server, n) }
+
 	e2e.memory_trim(s)
 	end := base.process_counters().private
 	testing.expectf(t, end - warm <= SESSION_GROWTH_MB * MB, "{} pages more add at most {} MB: {} MB -> {} MB", SESSION_PAGES - WARM_PAGES, SESSION_GROWTH_MB, warm / MB, end / MB)
@@ -87,7 +95,7 @@ a_long_session_levels_off :: proc(t: ^testing.T) {
 @(test)
 a_tab_forgets_the_size_of_a_large_page :: proc(t: ^testing.T) {
 	server := e2e.test_server(t)
-	s := e2e.start(t, {size = SIZE, prefs = {"history.bfcache.enabled=false"}})
+	s      := e2e.start(t, {size = SIZE, prefs = {"history.bfcache.enabled=false"}})
 	visit(s, server, 1)
 	e2e.wait_frames(s)
 	e2e.memory_trim(s)
@@ -105,23 +113,27 @@ a_tab_forgets_the_size_of_a_large_page :: proc(t: ^testing.T) {
 
 @(test)
 closing_tabs_gives_their_memory_back :: proc(t: ^testing.T) {
-	keep := base.poison_quarantine_limit(0)   // (private bytes count what is freed otherwise)
+	keep := base.poison_quarantine_limit(0) // (private bytes count what is freed otherwise)
 	defer base.poison_quarantine_limit(keep)
 	server := e2e.test_server(t)
-	s := e2e.start(t, {size = SIZE, prefs = {"history.bfcache.enabled=false"}})
+	s      := e2e.start(t, {size = SIZE, prefs = {"history.bfcache.enabled=false"}})
 	visit(s, server, 0)
 	e2e.memory_trim(s)
-	before := base.process_counters().private
+	before    := base.process_counters().private
 	instances := e2e.stats_all(s).memory.wasm_instances
 	tabs: [TABS]int
+
 	for &id, i in tabs {
 		id = e2e.new_tab(s, page_url(server, i + 1, TAB_HEAP_MB))
 		e2e.wait_load(s)
 		e2e.wait_js(s, `document.title.startsWith("page ")`)
 	}
+
 	open := base.process_counters().private
 	testing.expectf(t, open - before >= TABS * TAB_HEAP_MB * MB, "the tabs hold their scripts' memory: {} MB -> {} MB", before / MB, open / MB)
+
 	for id in tabs { e2e.close_tab(s, id) }
+
 	e2e.wait_frames(s)
 	e2e.memory_trim(s)
 	closed := base.process_counters().private

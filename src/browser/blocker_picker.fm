@@ -25,22 +25,21 @@ BLOCKER_PICK_MAX_MATCHES :: 1 << 20
 // "My filters" and applies it at once.
 
 Picker :: struct {
-	active:   bool,
-	tab:      u64,
-	stage:    int,            // 0 aiming, 1 choosing
-	hover:    base.Handle,
-	picked:   base.Handle,
-	cands:    collections.Array(string),
-	level:    f32,
+	active:     bool,
+	tab:        u64,
+	stage:      int, // 0 aiming, 1 choosing
+	hover:      base.Handle,
+	picked:     base.Handle,
+	cands:      collections.Array(string),
+	level:      f32,
 	last_level: int,
-	field:    ui.Line_Edit,
-	field_text: string,        // the selector the matches below were computed for
-	matches:  collections.Array(base.Handle),
-	valid:    bool,
-	preview:  ^style.Sheet,
+	field:      ui.Line_Edit,
+	field_text: string, // the selector the matches below were computed for
+	matches:    collections.Array(base.Handle),
+	valid:      bool,
+	preview:    ^style.Sheet,
 	scope_global: bool,
 }
-
 
 blocker_picker_active :: proc() -> bool { return the_app.pick.active }
 
@@ -59,7 +58,9 @@ blocker_picker_target :: proc(app: ^App, t: ^Tab, el: base.Handle) {
 @(private = "file")
 picker_reset :: proc(app: ^App) {
 	if app.pick.preview != nil { picker_unpreview(current_tab(app)) }
+
 	for c in collections.to_slice(&app.pick.cands) { memory.free(c, context.allocator) }
+
 	collections.destroy(&app.pick.cands); collections.destroy(&app.pick.matches); memory.free(app.pick.field_text, context.allocator)
 	ui.line_edit_destroy(&app.pick.field)
 	app.pick = {}
@@ -86,19 +87,23 @@ attr :: proc(d: ^dom.Document, h: base.Handle, name: string) -> string {
 @(private = "file")
 css_ident_ok :: proc(s: string) -> bool {
 	if s == "" { return false }
-	for c in transmute([]u8)s { if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-') { return false } }
+
+	for c in transmute([]u8) s { if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-') { return false } }
+
 	return !(s[0] >= '0' && s[0] <= '9')
 }
 
 @(private = "file")
 nth_of_type :: proc(d: ^dom.Document, h: base.Handle, tag: string) -> int {
 	n := 1
+
 	for s := dom.get(d, h).prev; s != base.NIL_HANDLE; {
 		sn := dom.get(d, s)
 		if sn == nil { break }
 		if sn.kind == .Element && sn.name == tag { n += 1 }
 		s = sn.prev
 	}
+
 	return n
 }
 
@@ -106,6 +111,7 @@ nth_of_type :: proc(d: ^dom.Document, h: base.Handle, tag: string) -> int {
 @(private = "file")
 picker_candidates :: proc(p: ^page.Page, h: base.Handle) {
 	for c in collections.to_slice(&the_app.pick.cands) { memory.free(c, context.allocator) }
+
 	collections.clear(&the_app.pick.cands)
 	d := p.doc
 	n := dom.get(d, h)
@@ -113,22 +119,28 @@ picker_candidates :: proc(p: ^page.Page, h: base.Handle) {
 	tag := n.name
 	add :: proc(s: string) {
 		for c in collections.to_slice(&the_app.pick.cands) { if c == s { return } }
+
 		collections.append(&the_app.pick.cands, (strings.clone(s, context.allocator) or_else ""))
 	}
 	classes := collections.array_make(string, 0, context.temp_allocator)
+
 	for c in (strings.fields(attr(d, h, "class"), context.temp_allocator) or_else nil) { if css_ident_ok(c) && len(c) < 40 { collections.append(&classes, c) } }
+
 	id := attr(d, h, "id")
 	if classes.count > 0 {
 		add(fmt.temp(".{}", classes.data[0]))
 		add(fmt.temp("{}.{}", tag, classes.data[0]))
 		if classes.count > 1 {
 			sb := strings.builder_make(0, context.temp_allocator)
+
 			for c in collections.to_slice(&classes) { strings.builder_write_byte(&sb, '.'); strings.builder_write_string(&sb, c) }
+
 			add(strings.to_string(&sb))
 			add(fmt.temp("{}{}", tag, strings.to_string(&sb)))
 		}
 	}
-	for a in ([]string{"src", "href", "data-ad-slot", "data-ad-client", "name", "title", "role"}) {
+
+	for a in ([]string { "src", "href", "data-ad-slot", "data-ad-client", "name", "title", "role" }) {
 		v := attr(d, h, a)
 		if v == "" || len(v) > 200 { continue }
 		if (a == "src" || a == "href") && (strings.has_prefix(v, "http") || strings.has_prefix(v, "//")) {
@@ -140,11 +152,13 @@ picker_candidates :: proc(p: ^page.Page, h: base.Handle) {
 			add(fmt.temp("{}[{}=\"{}\"]", tag, a, v))
 		}
 	}
+
 	if css_ident_ok(id) && len(id) < 60 { add(fmt.temp("#{}", id)) }
 	// by position: up to the nearest ancestor with an id, else three levels
 	path := strings.builder_make(0, context.temp_allocator)
 	segs := collections.array_make(string, 0, context.temp_allocator)
-	cur := h
+	cur  := h
+
 	for depth := 0; depth < 4 && cur != base.NIL_HANDLE; depth += 1 {
 		cn := dom.get(d, cur)
 		if cn == nil || cn.kind != .Element || cn.name == "html" || cn.name == "body" { break }
@@ -153,25 +167,33 @@ picker_candidates :: proc(p: ^page.Page, h: base.Handle) {
 		collections.insert(&segs, 0, fmt.temp("{}:nth-of-type({})", cn.name, nth_of_type(d, cur, cn.name)))
 		cur = cn.parent
 	}
+
 	for s, i in collections.to_slice(&segs) { if i > 0 { strings.builder_write_string(&path, " > ") }; strings.builder_write_string(&path, s) }
+
 	if segs.count > 0 { add(strings.to_string(&path)) }
 	// most specific last: order by what each matches (fewest last)
 	counts := collections.array_make(int, 0, context.temp_allocator)
-	for c in collections.to_slice(&the_app.pick.cands) { f, ok := page.select_all(p, c); collections.append(&counts, ok ? len(f) : 1 << 30) }
-	for i in 1 ..< the_app.pick.cands.count {
+
+	for c in collections.to_slice(&the_app.pick.cands) { f, ok := page.select_all(p, c); collections.append(&counts, ok ?len(f): 1 << 30) }
+
+	for i in 1..<the_app.pick.cands.count {
 		j := i
+
 		for j > 0 && counts.data[j] > counts.data[j - 1] {
 			counts.data[j], counts.data[j - 1] = counts.data[j - 1], counts.data[j]
 			the_app.pick.cands.data[j], the_app.pick.cands.data[j - 1] = the_app.pick.cands.data[j - 1], the_app.pick.cands.data[j]
 			j -= 1
 		}
 	}
+
 	// drop the ones that match nothing or the whole page
 	w := 0
-	for i in 0 ..< the_app.pick.cands.count {
+
+	for i in 0..<the_app.pick.cands.count {
 		if counts.data[i] == 0 || counts.data[i] > BLOCKER_PICK_MAX_MATCHES { memory.free(the_app.pick.cands.data[i], context.allocator); continue }
 		the_app.pick.cands.data[w] = the_app.pick.cands.data[i]; w += 1
 	}
+
 	_ = collections.resize(&the_app.pick.cands, w)
 }
 
@@ -180,14 +202,14 @@ picker_choose :: proc(t: ^Tab, target: base.Handle) {
 	p := t.page
 	if p == nil { return }
 	el := target
-	n := dom.get(p.doc, el)
+	n  := dom.get(p.doc, el)
 	if n != nil && n.kind != .Element { el = n.parent }
 	picker_candidates(p, el)
 	the_app.pick.picked, the_app.pick.stage = el, 1
 	// the most specific candidate that is not a positional path is the first proposal: the one that matches the fewest
 	// (and it is the last of the list)
 	if the_app.pick.cands.count == 0 { ui.line_edit_set(&the_app.pick.field, "") } else { ui.line_edit_set(&the_app.pick.field, the_app.pick.cands.data[the_app.pick.cands.count - 1]) }
-	the_app.pick.level = f32(max(the_app.pick.cands.count - 1, 0))
+	the_app.pick.level      = f32(max(the_app.pick.cands.count - 1, 0))
 	the_app.pick.last_level = int(the_app.pick.level)
 	memory.free(the_app.pick.field_text, context.allocator); the_app.pick.field_text = ""
 }
@@ -212,11 +234,11 @@ Pick_Draw :: struct { app: ^App, t: ^Tab, outline: draw.Color, fill: draw.Color 
 outline_node :: proc(dc: ^draw.Context, d: ^Pick_Draw, h: base.Handle, fill, line: draw.Color) {
 	t := d.t
 	if t.page == nil || !t.layout.valid { return }
-	area := active_window(d.app).page_rect
+	area  := active_window(d.app).page_rect
 	r, ok := tab_box_of(t, h, draw.rect_size(area), t.scroll)
 	if !ok || !r.visible { return }
-	shift := area.min - doc_scroll_vec(t)   // (box_of: document coordinates, position: fixed boxes included)
-	b := draw.Rect{r.bounds.min + shift, r.bounds.max + shift}
+	shift := area.min - doc_scroll_vec(t) // (box_of: document coordinates, position: fixed boxes included)
+	b     := draw.Rect {r.bounds.min + shift, r.bounds.max + shift}
 	draw.push_clip(dc, area)
 	draw.rect(dc, b, fill)
 	w := max(ui.scale(), 1.5)
@@ -228,9 +250,9 @@ outline_node :: proc(dc: ^draw.Context, d: ^Pick_Draw, h: base.Handle, fill, lin
 pick_overlay_draw :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 	d := (^Pick_Draw)(user)
 	if the_app.pick.stage == 0 {
-		if the_app.pick.hover != base.NIL_HANDLE { outline_node(dc, d, the_app.pick.hover, {0.2, 0.55, 0.95, 0.28}, {0.2, 0.55, 0.95, 0.95}) }
+		if the_app.pick.hover != base.NIL_HANDLE { outline_node(dc, d, the_app.pick.hover, { 0.2, 0.55, 0.95, 0.28 }, { 0.2, 0.55, 0.95, 0.95 }) }
 	} else {
-		for h in collections.to_slice(&the_app.pick.matches) { outline_node(dc, d, h, {0.9, 0.25, 0.22, 0.25}, {0.9, 0.25, 0.22, 0.95}) }
+		for h in collections.to_slice(&the_app.pick.matches) { outline_node(dc, d, h, { 0.9, 0.25, 0.22, 0.25 }, { 0.9, 0.25, 0.22, 0.95 }) }
 	}
 }
 
@@ -239,9 +261,9 @@ pick_overlay_draw :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 blocker_picker_frame :: proc(app: ^App, t: ^Tab) {
 	if !app.pick.active { return }
 	if t == nil || t.id != app.pick.tab || t.kind != .Web || t.page == nil { blocker_picker_cancel(app); return }
-	em := ui.font_size()
-	area := active_window(app).page_rect
-	d := ui.frame_new(Pick_Draw)
+	em        := ui.font_size()
+	area      := active_window(app).page_rect
+	d         := ui.frame_new(Pick_Draw)
 	d.app, d.t = app, t
 	if app.pick.stage == 0 {
 		ui.next({fixed_x = area.min.x, fixed_y = area.min.y, width = ui.px(draw.rect_size(area).x), height = ui.px(draw.rect_size(area).y), cursor = .Crosshair})
@@ -255,7 +277,7 @@ blocker_picker_frame :: proc(app: ^App, t: ^Tab) {
 		if sig.right_clicked || ui.key_press(.Escape) { blocker_picker_cancel(app); return }
 		// a hint
 		ui.next({fixed_x = area.min.x + em * 0.8, fixed_y = area.min.y + em * 0.8, width = ui.px(em * 30), height = ui.px(ui.dense(em * 2.2)), radius = em * 0.4})
-		if ui.row(.Center, {.Draw_Background, .Draw_Border}, "###bl_pick_hint") {
+		if ui.row(.Center, { .Draw_Background, .Draw_Border }, "###bl_pick_hint") {
 			ui.space(ui.INNER_PAD)
 			ui.next({width = ui.fill(), height = ui.pct(1)})
 			ui.label(tid(i18n.tr("Click the element to block · Esc: cancel"), "bl_pick_hint_l"))
@@ -267,9 +289,9 @@ blocker_picker_frame :: proc(app: ^App, t: ^Tab) {
 	ui.custom("###bl_pick_outline", pick_overlay_draw, d)
 	picker_matches(t.page)
 	bar_h := ui.dense(em * 5.6)
-	w := min(draw.rect_size(area).x - em * 2, em * 60)
+	w     := min(draw.rect_size(area).x - em * 2, em * 60)
 	ui.next({fixed_x = area.min.x + (draw.rect_size(area).x - w) * 0.5, fixed_y = area.max.y - bar_h - em * 1.0, width = ui.px(w), height = ui.px(bar_h), radius = em * 0.5})
-	if ui.column(.Start, {.Draw_Background, .Draw_Border}, "###bl_pick_bar") {
+	if ui.column(.Start, { .Draw_Background, .Draw_Border }, "###bl_pick_bar") {
 		ui.space(ui.INNER_PAD)
 		ui.next({width = ui.pct(1), height = ui.px(ui.dense(em * 2))})
 		if ui.row(.Center) {
@@ -278,15 +300,15 @@ blocker_picker_frame :: proc(app: ^App, t: ^Tab) {
 			if ui.tags("weak") { ui.label(tid(i18n.tr("Selector"), "pk_l")) }
 			ui.next({width = ui.fill(), height = ui.pct(1)})
 			res := ui.line_edit("###pk_sel", &app.pick.field, {placeholder = i18n.tr("CSS selector")})
-			_ = res
+			_    = res
 			ui.space(ui.CONTROL_GAP)
 			ui.next({width = ui.px(em * 9), height = ui.pct(1)})
 			count := app.pick.matches.count
-			label := tid(app.pick.valid ? fmt.temp(i18n.tr(count, "{} element", "{} elements"), count) : i18n.tr("invalid selector"), "pk_n")
+			label := tid(app.pick.valid ?fmt.temp(i18n.tr(count, "{} element", "{} elements"), count): i18n.tr("invalid selector"), "pk_n")
 			if ui.tags("weak") { ui.label(label) }
 			ui.space(ui.INNER_PAD)
 		}
-		ui.next({width = ui.pct(1), height = ui.px(ui.dense(em * 2.2))})   // (the height of its action buttons)
+		ui.next({width = ui.pct(1), height = ui.px(ui.dense(em * 2.2))}) // (the height of its action buttons)
 		if ui.row(.Center) {
 			ui.space(ui.INNER_PAD)
 			ui.next({width = ui.px(em * 7), height = ui.pct(1)})
@@ -301,16 +323,16 @@ blocker_picker_frame :: proc(app: ^App, t: ^Tab) {
 				}
 			} else { ui.spacer(ui.px(em * 14)) }
 			ui.space(ui.CONTROL_GAP)
-			if ui.button("pk_prev", i18n.tr("Preview"), lucide.EYE, {intent = .Info, width = ui.px(em * 6.5)}).clicked { picker_preview(t) }
+			if ui.button("pk_prev", i18n.tr("Preview"), lucide.EYE, { intent = .Info, width = ui.px(em * 6.5) }).clicked { picker_preview(t) }
 			ui.space(ui.CONTROL_GAP)
 			host, _ := blocker_page_host(t)
 			if ui.disabled(!app.pick.valid || app.pick.matches.count == 0) {
-				if ui.button("pk_create", i18n.tr("Create"), lucide.SHIELD, {intent = .Danger, width = ui.px(em * 6.5)}).clicked { picker_create(app, t, blocker_site_key(host)) }
+				if ui.button("pk_create", i18n.tr("Create"), lucide.SHIELD, { intent = .Danger, width = ui.px(em * 6.5) }).clicked { picker_create(app, t, blocker_site_key(host)) }
 			}
 			ui.space(ui.CONTROL_GAP)
-			if ui.button("pk_again", i18n.tr("Pick again"), lucide.ROTATE_CCW, {width = ui.px(em * 7.5)}).clicked { picker_unpreview(t); app.pick.stage = 0; app.pick.hover = base.NIL_HANDLE }
+			if ui.button("pk_again", i18n.tr("Pick again"), lucide.ROTATE_CCW, { width = ui.px(em * 7.5) }).clicked { picker_unpreview(t); app.pick.stage = 0; app.pick.hover = base.NIL_HANDLE }
 			ui.space(ui.CONTROL_GAP)
-			if ui.button("pk_cancel", i18n.tr("Cancel"), lucide.X, {width = ui.px(em * 6)}).clicked { blocker_picker_cancel(app); return }
+			if ui.button("pk_cancel", i18n.tr("Cancel"), lucide.X, { width = ui.px(em * 6) }).clicked { blocker_picker_cancel(app); return }
 		}
 	}
 	if ui.key_press(.Escape) && ui.focus_key() == 0 { blocker_picker_cancel(app) }
@@ -346,7 +368,9 @@ picker_reset_keep_sheet :: proc(app: ^App) {
 blocker_block_resource :: proc(app: ^App, url: string) {
 	u := url
 	if i := strings.index_byte(u, '#'); i >= 0 { u = u[:i] }
-	for pre in ([]string{"https://", "http://"}) { if strings.has_prefix(u, pre) { u = u[len(pre):]; break } }
+
+	for pre in ([]string { "https://", "http://" }) { if strings.has_prefix(u, pre) { u = u[len(pre):]; break } }
+
 	if i := strings.index_byte(u, '?'); i >= 0 { u = u[:i] }
 	if u == "" { return }
 	dash_add_filter(app, fmt.temp("||{}", u))

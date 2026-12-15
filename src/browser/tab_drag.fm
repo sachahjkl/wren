@@ -36,10 +36,10 @@ time :: #import "std:temporal"
 
 // Where the tabs of a window are (client pixels), as the last frame laid them out.
 Drop_Zone :: struct {
-	rect:     draw.Rect,   // the box that holds the tabs
-	vertical: bool,        // a sidebar: tabs go down the rect; else along it
-	offset:   f32,         // how far the tabs are scrolled
-	pitch:    f32,         // one tab's length along the strip
+	rect:     draw.Rect, // the box that holds the tabs
+	vertical: bool, // a sidebar: tabs go down the rect; else along it
+	offset:   f32, // how far the tabs are scrolled
+	pitch:    f32, // one tab's length along the strip
 	n:        int,
 	valid:    bool,
 }
@@ -48,7 +48,7 @@ Drop_Zone :: struct {
 // n = after the last). inside = false when `p` is not on the tabs.
 drop_index :: proc(z: Drop_Zone, p: draw.Vec2) -> (index: int, inside: bool) {
 	if !z.valid || z.pitch <= 0 || !draw.rect_contains(z.rect, p) { return 0, false }
-	along := z.vertical ? p.y - z.rect.min.y : p.x - z.rect.min.x
+	along := z.vertical ?p.y - z.rect.min.y: p.x - z.rect.min.x
 	return clamp(int(math.floor((along + z.offset) / z.pitch + 0.5)), 0, z.n), true
 }
 
@@ -62,6 +62,7 @@ pick_drop :: proc(origins: []draw.Vec2, zones: []Drop_Zone, skip: int, screen: d
 		if at, inside := drop_index(z, screen - origins[i]); inside { return i, at, true }
 		if i < len(covers) && draw.rect_contains(covers[i], screen) { break }
 	}
+
 	return -1, 0, false
 }
 
@@ -80,8 +81,8 @@ Drop_Slot :: struct {
 // tab dragged along the row takes the group of the place it takes).
 drop_slot_row :: proc(tabs: []^Tab, pitch, along: f32, pinned: bool) -> Drop_Slot {
 	n, np := len(tabs), pinned_count(tabs)
-	at := pitch > 0 ? clamp(int(math.floor(along / pitch + 0.5)), 0, n) : n
-	at = pinned ? clamp(at, 0, np) : clamp(at, np, n)
+	at    := pitch > 0 ?clamp(int(math.floor(along / pitch + 0.5)), 0, n): n
+	at     = pinned ?clamp(at, 0, np): clamp(at, np, n)
 	g: u64
 	if !pinned && at > 0 && at < n && tabs[at - 1].group != 0 && tabs[at - 1].group == tabs[at].group { g = tabs[at].group }
 	return {index = at, group = g, pinned = pinned, mark = f32(at) * pitch}
@@ -93,19 +94,19 @@ drop_slot_row :: proc(tabs: []^Tab, pitch, along: f32, pinned: bool) -> Drop_Slo
 // the group, in it (a collapsed group: after it, out of it). A tab dropped in the list is not pinned, as one dragged down from
 // the pinned tabs within a window.
 drop_slot_list :: proc(items: []Side_Item, tabs: []^Tab, groups: []Tab_Group, y: f32) -> Drop_Slot {
-	if len(items) == 0 { return {index = len(tabs)} }
-	it := items[side_item_at(items, y)]
+	if len(items) == 0 { return { index = len(tabs) } }
+	it    := items[side_item_at(items, y)]
 	lower := y >= it.y + it.h * 0.5
 	switch it.kind {
 	case .Tab:
-		if lower { return {index = it.index + 1, group = tabs[it.index].group, mark = it.y + it.h} }
+		if lower { return { index = it.index + 1, group = tabs[it.index].group, mark = it.y + it.h } }
 		return {index = it.index, group = tabs[it.index].group, mark = it.y}
 	case .Header:
 		g := groups[it.index]
 		first, last := group_span(tabs, g.id)
-		if first < 0 { return {index = len(tabs), mark = it.y} }
-		if !lower { return {index = first, mark = it.y} }
-		if g.collapsed { return {index = last + 1, mark = it.y + it.h} }
+		if first < 0 { return { index = len(tabs), mark = it.y } }
+		if !lower { return { index = first, mark = it.y } }
+		if g.collapsed { return { index = last + 1, mark = it.y + it.h } }
 		return {index = first, group = g.id, mark = it.y + it.h}
 	}
 	return {index = len(tabs)}
@@ -113,8 +114,8 @@ drop_slot_list :: proc(items: []Side_Item, tabs: []^Tab, groups: []Tab_Group, y:
 
 // Where a tab carried over window `w`'s tabs at `p` (its client pixels, on its tabs) would go, from what its last frame laid out.
 window_drop_slot :: proc(w: ^Browser_Window, p: draw.Vec2, carried: ^Tab) -> Drop_Slot {
-	z := w.zone
-	along := (z.vertical ? p.y - z.rect.min.y : p.x - z.rect.min.x) + z.offset
+	z     := w.zone
+	along := (z.vertical ?p.y - z.rect.min.y: p.x - z.rect.min.x) + z.offset
 	if origin, ok := w.drag_origin.?; ok {
 		start := tab_source_gap(w)
 		if along >= start && along < start + z.pitch { origin.mark = start; return origin }
@@ -136,15 +137,14 @@ detach_wanted :: proc(bar: draw.Rect, pos: draw.Vec2, vertical_bar: bool, distan
 Tab_Drag :: struct {
 	active:  bool,
 	tab:     u64,
-	window:  int,        // the window that is carried (Browser_Window.id)
-	source:  int,        // the window the press began in: its events carry the drag
-	grab:    [2]int,     // where the pointer holds the carried window (window pixels from its top left)
-	system:  bool,       // nested frames must not interpret the source's mouse events
-	moved:   bool,       // a local drop has already transferred the tab
-	painted: int,        // last window with a visible insertion gap
+	window:  int, // the window that is carried (Browser_Window.id)
+	source:  int, // the window the press began in: its events carry the drag
+	grab:    [2]int, // where the pointer holds the carried window (window pixels from its top left)
+	system:  bool, // nested frames must not interpret the source's mouse events
+	moved:   bool, // a local drop has already transferred the tab
+	painted: int, // last window with a visible insertion gap
 	preview_drawn: bool, // Wayland hides the floating card while the target draws its own preview.
 }
-
 
 tab_dragging :: proc(app: ^App) -> bool { return app.tab_drag.active }
 
@@ -162,13 +162,13 @@ tab_drag_signal :: proc(app: ^App, wnd: ^Browser_Window, t: ^Tab, b: ^ui.Box) ->
 
 tab_press_fraction :: proc(rect: draw.Rect, local: draw.Vec2) -> draw.Vec2 {
 	size := rect.max - rect.min
-	if size.x <= 0 || size.y <= 0 { return {0.5, 0.5} }
+	if size.x <= 0 || size.y <= 0 { return { 0.5, 0.5 } }
 	return {clamp(local.x / size.x, 0, 1), clamp(local.y / size.y, 0, 1)}
 }
 
 tab_drag_detach :: proc(app: ^App, src: ^Browser_Window, t: ^Tab, at: Maybe([2]int) = nil) -> ^Browser_Window {
 	_, index := window_of_tab(app, t)
-	origin := Drop_Slot{index = index, group = t.group, pinned = t.pinned}
+	origin   := Drop_Slot {index = index, group = t.group, pinned = t.pinned}
 	if src.zone.vertical {
 		for it in collections.to_slice(&src.own.sidebar.items) {
 			if it.kind == .Tab && it.index == index { origin.mark = it.y; break }
@@ -181,7 +181,7 @@ tab_drag_detach :: proc(app: ^App, src: ^Browser_Window, t: ^Tab, at: Maybe([2]i
 
 tab_source_gap :: proc(w: ^Browser_Window) -> f32 {
 	if origin, ok := w.drag_origin.?; ok {
-		return w.zone.vertical ? origin.mark : f32(origin.index) * w.zone.pitch
+		return w.zone.vertical ?origin.mark: f32(origin.index) * w.zone.pitch
 	}
 	return -1
 }
@@ -190,13 +190,13 @@ tab_source_gap :: proc(w: ^Browser_Window) -> f32 {
 // tells positions and moves windows). System: a drag of the system with the tab's id (it does not).
 Tab_Drag_Path :: enum u8 { Carry, System }
 
-tab_drag_path :: proc(positions_known: bool) -> Tab_Drag_Path { return positions_known ? .Carry : .System }
+tab_drag_path :: proc(positions_known: bool) -> Tab_Drag_Path { return positions_known ? .Carry: .System }
 
 // What the end of a tab's drag of the system leaves to do. Detach: no window took it (released over nothing, over a
 // window that refused it, given up), so it gets a window of its own. Taken: a window took the drop and moves the tab.
 Tab_Drop_End :: enum u8 { Detach, Taken }
 
-tab_drop_end :: proc(effect: Maybe(platform.Drop_Effect)) -> Tab_Drop_End { return effect == nil ? .Detach : .Taken }
+tab_drop_end :: proc(effect: Maybe(platform.Drop_Effect)) -> Tab_Drop_End { return effect == nil ? .Detach: .Taken }
 
 // When a tab's drag of the system makes the tab's own window. Start: at once, so that the drag carries it (a compositor
 // with xdg-toplevel-drag-v1 via platform.drag_carry_supported). End: only when the drag ends with no
@@ -205,7 +205,7 @@ tab_drop_end :: proc(effect: Maybe(platform.Drop_Effect)) -> Tab_Drop_End { retu
 // which then closes empty).
 Tab_Window_When :: enum u8 { Start, End }
 
-tab_window_when :: proc(window_carried: bool) -> Tab_Window_When { return window_carried ? .Start : .End }
+tab_window_when :: proc(window_carried: bool) -> Tab_Window_When { return window_carried ? .Start: .End }
 
 // Which window a Wayland system tab drag carries via xdg-toplevel-drag-v1.
 // None: compositor does not support Drag_Carry (fallback to plain DND).
@@ -215,7 +215,7 @@ Tab_Carry_Mode :: enum u8 { None, Self, Detach }
 
 tab_carry_mode :: proc(carry_supported: bool, tab_count: int) -> Tab_Carry_Mode {
 	if !carry_supported || tab_count <= 0 { return .None }
-	return tab_count > 1 ? .Detach : .Self
+	return tab_count > 1 ? .Detach: .Self
 }
 
 // Where the pointer holds a carried window (window pixels from its top left).
@@ -233,11 +233,13 @@ tab_drag_payload :: proc(id: u64, allocator: Allocator = context.temp_allocator)
 // The tab a drop carries (TAB_MIME), if it is one.
 tab_drag_id_of :: proc(d: ^platform.Drag_Data) -> (u64, bool) {
 	if d == nil { return 0, false }
+
 	for e in collections.to_slice(&d.custom) {
 		if e.mime != TAB_MIME { continue }
 		id, ok := strconv.parse_u64(e.data, 10)
 		return id, ok && id != 0
 	}
+
 	return 0, false
 }
 
@@ -258,7 +260,7 @@ tab_drop_into :: proc(app: ^App, t: ^Tab, w: ^Browser_Window, slot: Drop_Slot) {
 		return
 	}
 	if !t.pinned { t.group = slot.group }
-	tab_move(app, t, w, slot.index > si ? slot.index - 1 : slot.index)
+	tab_move(app, t, w, slot.index > si ?slot.index - 1: slot.index)
 	window_request(app, w, 3)
 }
 
@@ -279,11 +281,11 @@ tab_drag_begin :: proc(app: ^App, t: ^Tab, pos: draw.Vec2) {
 	src := app.active
 	if src == nil || app.tab_drag.active { return }
 	if tab_drag_path(platform.positions_known(src.win)) == .System { tab_drag_system(app, src, t); return }
-	grab := tab_drag_grab(src.win.dpi_scale)
-	screen := client_origin(src) + pos
+	grab    := tab_drag_grab(src.win.dpi_scale)
+	screen  := client_origin(src) + pos
 	carried := src
 	if active_window(app).tabs.count > 1 {
-		carried = tab_drag_detach(app, src, t, [2]int{int(screen.x) - grab.x, int(screen.y) - grab.y})
+		carried = tab_drag_detach(app, src, t, [2]int {int(screen.x) - grab.x, int(screen.y) - grab.y})
 		if carried == nil { return }
 	}
 	app.tab_drag = {active = true, tab = t.id, window = carried.id, source = src.id, grab = grab}
@@ -297,8 +299,9 @@ tab_drag_events :: proc(app: ^App, events: []platform.Event) {
 	if window_by_id(app, app.tab_drag.source) == nil { tab_drag_end(app); return }
 	if app.active == nil || app.active.id != app.tab_drag.source { return }
 	carried := window_by_id(app, app.tab_drag.window)
-	t := tab_by_id(app, app.tab_drag.tab)
+	t       := tab_by_id(app, app.tab_drag.tab)
 	if carried == nil || t == nil { tab_drag_end(app); return }
+
 	for ev in events {
 		#partial switch ev.kind {
 		case .Close, .Frame_Press, .Pointer_Cancel:
@@ -324,8 +327,8 @@ tab_drag_events :: proc(app: ^App, events: []platform.Event) {
 				return
 			}
 			// (the system's cursor, but for input a test or a remote control injected: the real pointer is elsewhere)
-			at_event := client_origin(app.active) + ev.pos
-			screen := ev.injected ? at_event : pointer_screen(at_event)
+			at_event   := client_origin(app.active) + ev.pos
+			screen     := ev.injected ?at_event: pointer_screen(at_event)
 			dest, slot := tab_drop_target(app, carried, t, screen)
 			if carried.win != nil {
 				// over another window's tabs the carried window steps aside: it would hide the place the tab takes there
@@ -336,10 +339,12 @@ tab_drag_events :: proc(app: ^App, events: []platform.Event) {
 					platform.move_window(carried.win, x, y)
 				}
 			}
+
 			for w in collections.to_slice(&app.windows) {
 				if w.dropping && (w != dest || w.drop != slot) { window_request(app, w, 2) }
 				if w != dest { w.dropping = false }
 			}
+
 			if dest != nil && ev.kind == .Mouse_Move {
 				if !dest.dropping || dest.drop != slot { window_request(app, dest, 2) }
 				dest.drop, dest.dropping = slot, true
@@ -357,17 +362,19 @@ tab_drag_events :: proc(app: ^App, events: []platform.Event) {
 // if the pointer is on its tabs. A window covered there by another one is not: what the user sees is the other one.
 @(private = "file")
 tab_drop_target :: proc(app: ^App, carried: ^Browser_Window, t: ^Tab, screen: draw.Vec2) -> (dest: ^Browser_Window, slot: Drop_Slot) {
-	order := windows_by_z(app)
+	order   := windows_by_z(app)
 	origins := (memory.make_slice(draw.Vec2, len(order), context.temp_allocator) or_else nil)
-	zones := (memory.make_slice(Drop_Zone, len(order), context.temp_allocator) or_else nil)
-	covers := (memory.make_slice(draw.Rect, len(order), context.temp_allocator) or_else nil)
-	skip := -1
+	zones   := (memory.make_slice(Drop_Zone, len(order), context.temp_allocator) or_else nil)
+	covers  := (memory.make_slice(draw.Rect, len(order), context.temp_allocator) or_else nil)
+	skip    := -1
+
 	for w, i in order {
 		origins[i], zones[i] = client_origin(w), w.zone
-		r := platform.outer_rect(w.win)
+		r        := platform.outer_rect(w.win)
 		covers[i] = {{f32(r[0]), f32(r[1])}, {f32(r[0] + r[2]), f32(r[1] + r[3])}}
 		if w == carried { skip = i }
 	}
+
 	i, _, ok := pick_drop(origins, zones, skip, screen, covers)
 	if !ok { return nil, {} }
 	w := order[i]
@@ -391,17 +398,17 @@ tab_ghosts :: proc(app: ^App, wnd: ^Browser_Window, vertical: bool, extent, x, w
 }
 
 drop_ghost :: proc(app: ^App, t: ^Tab, vertical: bool, from, extent, x, w: f32, target: bool) {
-	em := ui.font_size()
-	isz := f32(tab_icon_px(app))
-	r := em * 0.45
-	flags := ui.Box_Flags{.Draw_Background, .Clip}
-	if target { flags += {.Draw_Border} }
-	ui.next({fixed_x = vertical ? x : from, fixed_y = vertical ? from : 0,
-		width = ui.px(vertical ? w : extent), height = vertical ? ui.px(extent) : ui.pct(1),
-		axis = .X, cross = .Center, radius = r, border = ui.color("accent"),
-		bg = target ? draw.mix(ui.color("border"), ui.color("accent"), 0.45) : ui.color("border"),
-		transparency = target ? 0.15 : 0.55})
-	b := ui.build_box(flags, target ? "###drop_ghost" : "###source_ghost")
+	em    := ui.font_size()
+	isz   := f32(tab_icon_px(app))
+	r     := em * 0.45
+	flags := ui.Box_Flags {.Draw_Background, .Clip}
+	if target { flags += { .Draw_Border } }
+	ui.next({fixed_x = vertical ?x: from, fixed_y = vertical ?from: 0,
+			width = ui.px(vertical ?w: extent), height = vertical ?ui.px(extent): ui.pct(1),
+			axis = .X, cross = .Center, radius = r, border = ui.color("accent"),
+			bg = target ?draw.mix(ui.color("border"), ui.color("accent"), 0.45): ui.color("border"),
+			transparency = target ?0.15: 0.55})
+	b := ui.build_box(flags, target ?"###drop_ghost": "###source_ghost")
 	if ui.parent(b) {
 		ui.spacer(ui.px(math.round(em * 0.65)))
 		ui.next({width = ui.px(isz), height = ui.pct(1)})
@@ -414,6 +421,7 @@ drop_ghost :: proc(app: ^App, t: ^Tab, vertical: bool, from, extent, x, w: f32, 
 		ui.build_box({.Draw_Text}, fmt.to_string("{}###ghost_title", title, allocator = ui.frame_allocator()))
 	}
 }
+
 // Builds the Drag_Carry descriptor for a Wayland toplevel drag of `carried`.
 tab_drag_carry_for :: proc(app: ^App, carried: ^Browser_Window) -> platform.Drag_Carry {
 	if app == nil || carried == nil || carried.win == nil { return {} }
@@ -443,7 +451,7 @@ tab_drag_carry_paint_window :: proc(app: ^App, w: ^Browser_Window) {
 	window_activate(app, w)
 	render.set_present_wait(&app.r, false)
 	defer render.set_present_wait(&app.r, w.primary || w.headless_shared)
-	was_in_poll := w.win.in_poll
+	was_in_poll  := w.win.in_poll
 	w.win.in_poll = true
 	defer w.win.in_poll = was_in_poll
 	was_nested := app.chrome_frames.nested
@@ -457,20 +465,26 @@ tab_drag_carry_paint_window :: proc(app: ^App, w: ^Browser_Window) {
 tab_drag_carry_frame :: proc(user: rawptr) {
 	app := (^App)(user)
 	if app == nil || !app.tab_drag.active { return }
-	prev_id := app.active != nil ? app.active.id : 0
+	prev_id := app.active != nil ?app.active.id: 0
 	// A nested frame can close another window or reallocate the window list.
-	ids := [4]int{app.tab_drag.window, app.tab_drag.source, app.tab_drag.painted, 0}
+	ids := [4]int {app.tab_drag.window, app.tab_drag.source, app.tab_drag.painted, 0}
+
 	for w in collections.to_slice(&app.windows) {
 		if w.dropping { ids[3] = w.id; break }
 	}
+
 	app.tab_drag.painted = ids[3]
+
 	for id, i in ids {
 		if !app.tab_drag.active { break }
 		if id == 0 { continue }
 		seen := false
+
 		for earlier in ids[:i] { if earlier == id { seen = true; break } }
+
 		if !seen { tab_drag_carry_paint_window(app, window_by_id(app, id)) }
 	}
+
 	if prev_id != 0 {
 		if p := window_by_id(app, prev_id); p != nil && app.active != p { window_activate(app, p) }
 	}
@@ -478,30 +492,32 @@ tab_drag_carry_frame :: proc(user: rawptr) {
 
 // Use one tab's dimensions, never the full strip or the page. Leave the drop gap visible.
 tab_drag_icon :: proc(app: ^App, src: ^Browser_Window, title: string, allocator: Allocator) -> platform.Drag_Image {
-	z := src.zone
-	scale := src.win.dpi_scale > 0 ? src.win.dpi_scale : 1
-	size := z.rect.max - z.rect.min
-	width := z.vertical ? size.x : z.pitch
-	height := z.vertical ? z.pitch : size.y
+	z      := src.zone
+	scale  := src.win.dpi_scale > 0 ?src.win.dpi_scale: 1
+	size   := z.rect.max - z.rect.min
+	width  := z.vertical ?size.x: z.pitch
+	height := z.vertical ?z.pitch: size.y
 	if !z.valid || width <= 0 || height <= 0 { width, height = 160 * scale, 32 * scale }
-	w := int(math.round(clamp(width - 8 * scale, 96 * scale, 200 * scale)))
-	h := int(math.round(clamp(height - 8 * scale, 20 * scale, 24 * scale)))
+	w     := int(math.round(clamp(width - 8 * scale, 96 * scale, 200 * scale)))
+	h     := int(math.round(clamp(height - 8 * scale, 20 * scale, 24 * scale)))
 	inset := max(1, int(math.round(10 * scale)))
-	pal := app.chrome_pal
+	pal   := app.chrome_pal
 	plate := image.create(w, h, image.hex(pal.bg >> 8), context.temp_allocator)
 	if app.ui_font != 0 && len(title) > 0 {
 		// Cap shaping work at a UTF-8 boundary even for a very long document title.
 		label := title
+
 		for _, i in title {
 			if i >= 256 { label = title[:i]; break }
 		}
-		em := math.round(clamp(app.cfg.look.font_size, 13, 20) * scale)
+
+		em   := math.round(clamp(app.cfg.look.font_size, 13, 20) * scale)
 		label = fit_text(&app.fonts, app.ui_font, em, label, f32(w - 2 * inset - 2))
 		text := image.text_image(&app.fonts, app.ui_font, label, em, image.hex(pal.text >> 8), context.temp_allocator)
 		image.draw_over(plate, text, inset, (plate.height - text.height) / 2)
 	}
-	press := src.own.strip.press_fraction
-	anchor := draw.Vec2{math.round(press.x * f32(w)), math.round(press.y * f32(h))}
+	press  := src.own.strip.press_fraction
+	anchor := draw.Vec2 {math.round(press.x * f32(w)), math.round(press.y * f32(h))}
 	return ui.tab_preview_image({plate.pixels, {w, h}, {}}, anchor, allocator)
 }
 
@@ -510,19 +526,19 @@ tab_drag_icon :: proc(app: ^App, src: ^Browser_Window, title: string, allocator:
 tab_drag_system :: proc(app: ^App, src: ^Browser_Window, t: ^Tab) {
 	if src == nil || src.win == nil || t == nil { return }
 	// heap-allocated: nested repaints during blocking drag_start reset context.temp_allocator
-	alloc := base.process_allocator()
+	alloc   := base.process_allocator()
 	payload := tab_drag_payload(t.id, alloc)
 	defer memory.free(payload, alloc)
 	data: platform.Drag_Data
 	data.custom = collections.array_make(platform.Drag_Entry, 1, alloc)
 	defer collections.destroy(&data.custom)
-	collections.append(&data.custom, platform.Drag_Entry{TAB_MIME, payload})
-	id := t.id
+	collections.append(&data.custom, platform.Drag_Entry {TAB_MIME, payload})
+	id     := t.id
 	src_id := src.id
 	// End the tab strip press before handing the pointer to the compositor so nested frames on src never re-queue Tear_Off.
 	if src.ui != nil { src.ui.active_key[.Left] = 0 }
 	made: ^Browser_Window
-	carry := platform.Drag_Carry{frame = tab_drag_carry_frame, user = app}
+	carry := platform.Drag_Carry {frame = tab_drag_carry_frame, user = app}
 	switch tab_carry_mode(platform.drag_carry_supported(src.win), src.tabs.count) {
 	case .None:
 	case .Self:
@@ -531,42 +547,46 @@ tab_drag_system :: proc(app: ^App, src: ^Browser_Window, t: ^Tab) {
 		made = tab_drag_detach(app, src, t)
 		if made != nil { carry = tab_drag_carry_for(app, made) }
 	}
-	made_id := made != nil ? made.id : 0
-	carried := made != nil ? made.id : src_id
+	made_id := made != nil ?made.id: 0
+	carried := made != nil ?made.id: src_id
 	image: Maybe(platform.Drag_Image)
 	if carry.window == nil {
 		carried = 0
-		icon := tab_drag_icon(app, src, t.title, alloc)
-		image = icon
+		icon   := tab_drag_icon(app, src, t.title, alloc)
+		image   = icon
 	}
 	defer { if icon, valid := image.?; valid { memory.free(icon.rgba, alloc) } }
-	app.tab_drag = {active = true, system = true, tab = id, window = carried, source = src_id, grab = carry.grab}
+	app.tab_drag        = {active = true, system = true, tab = id, window = carried, source = src_id, grab = carry.grab}
 	carry.preview_drawn = &app.tab_drag.preview_drawn
 	Target :: struct {
-		id: int,
+		id:      int,
 		enabled: bool,
 		handler: platform.Drop_Sync,
-		user: rawptr,
+		user:    rawptr,
 	}
 	targets := collections.array_make(Target, app.windows.count, alloc)
 	defer collections.destroy(&targets)
+
 	for w in collections.to_slice(&app.windows) {
 		if w.win == nil || w.closing { continue }
-		target := Target{id = w.id, enabled = platform.drop_target_enabled(w.win)}
+		target := Target {id = w.id, enabled = platform.drop_target_enabled(w.win)}
 		target.handler, target.user = platform.drop_sync_get(w.win)
 		collections.append(&targets, target)
 		if !target.enabled { platform.drop_target_enable(w.win, true) }
 		platform.drop_sync_set(w.win, tab_drop_sync, app)
 	}
+
 	app.tab_drop_span = {time.monotonic_now(), {}}
-	effect, ok := platform.drag_start(src.win, data, {.Move}, image, carry)
+	effect, ok       := platform.drag_start(src.win, data, {.Move}, image, carry)
 	app.tab_drop_span[1] = time.monotonic_now()
+
 	for target in collections.to_slice(&targets) {
 		w := window_by_id(app, target.id)
 		if w == nil || w.win == nil { continue }
 		platform.drop_sync_set(w.win, target.handler, target.user)
 		if !target.enabled { platform.drop_target_enable(w.win, false) }
 	}
+
 	moved := app.tab_drag.moved
 	tab_drag_end(app)
 	if !moved { tab_drag_system_finish(app, id, made_id, effect, ok) }
@@ -575,7 +595,7 @@ tab_drag_system :: proc(app: ^App, src: ^Browser_Window, t: ^Tab) {
 // Resolves the tab and detached window after platform.drag_start returns in tab_drag_system.
 // Looks up `made_id` by id rather than holding a raw pointer across blocking drag_start to prevent UAF.
 tab_drag_system_finish :: proc(app: ^App, tab_id: u64, made_id: int, effect: Maybe(platform.Drop_Effect), ok: bool) {
-	tab := tab_by_id(app, tab_id)   // (the drop may have closed it)
+	tab := tab_by_id(app, tab_id) // (the drop may have closed it)
 	if tab == nil { return }
 	if made_id != 0 {
 		made := window_by_id(app, made_id)
@@ -596,9 +616,11 @@ tab_drop_sync :: proc(user: rawptr, win: ^platform.Window, ev: platform.Event) -
 	app := (^App)(user)
 	if app == nil || !app.tab_drag.active || app.tab_drag.moved { return nil }
 	w: ^Browser_Window
+
 	for candidate in collections.to_slice(&app.windows) {
 		if candidate.win == win { w = candidate; break }
 	}
+
 	if w == nil || w.closing || w.id == app.tab_drag.window { return nil }
 	t := tab_by_id(app, app.tab_drag.tab)
 	if t == nil { return nil }
@@ -634,10 +656,10 @@ tab_drop_sync :: proc(user: rawptr, win: ^platform.Window, ev: platform.Event) -
 tab_drop_queued :: proc(app: ^App, ev: platform.Event) -> bool {
 	if !tab_drop_in_span(app.tab_drop_span, ev.stamp) { return false }
 	if ev.kind != .Drop { return true }
-	w := active_window(app)
+	w      := active_window(app)
 	id, ok := tab_drag_id_of(platform.drop_data(w.win))
 	platform.drop_data_release(w.win)
-	t := ok ? tab_by_id(app, id) : nil
+	t := ok ?tab_by_id(app, id): nil
 	if t == nil { return true }
 	if slot, on_bar := tab_drop_at(w, ev.pos, t); on_bar {
 		tab_drop_into(app, t, w, slot)
@@ -661,21 +683,24 @@ tab_drag_end :: proc(app: ^App, cancelled := false) {
 	d := app.tab_drag
 	if cancelled {
 		src := window_by_id(app, d.source)
-		t := tab_by_id(app, d.tab)
+		t   := tab_by_id(app, d.tab)
 		if src != nil && !src.closing && t != nil {
 			if origin, ok := src.drag_origin.?; ok { tab_move(app, t, src, origin.index, slot = origin) }
 		}
 	}
+
 	for w in collections.to_slice(&app.windows) {
 		if !w.dropping && w.id != d.source && w.id != d.window { continue }
 		w.dropping, w.drag_origin = false, nil
 		window_request(app, w, 2)
 	}
+
 	for i := app.chrome_frames.actions.count - 1; i >= 0; i -= 1 {
 		if app.chrome_frames.actions.data[i].kind == .Tear_Off {
 			memory.free(app.chrome_frames.actions.data[i].text, context.allocator)
 			collections.ordered_remove(&app.chrome_frames.actions, i)
 		}
 	}
+
 	app.tab_drag = {}
 }

@@ -16,19 +16,22 @@ RESAMPLE_PHASES :: 512
 
 @(private = "file")
 Collector :: struct {
-	tracks:   collections.Array(media.Track),
-	samples:  collections.Array(media.Sample),
-	track:    int,                     // the audio track kept (-1: none yet)
-	duration: media.Time,
-	rate:     f64,                     // the rate wanted in the end
-	max_bytes: int,                    // and the most samples that may make, in bytes
+	tracks:    collections.Array(media.Track),
+	samples:   collections.Array(media.Sample),
+	track:     int, // the audio track kept (-1: none yet)
+	duration:  media.Time,
+	rate:      f64, // the rate wanted in the end
+	max_bytes: int, // and the most samples that may make, in bytes
 }
 
 @(private = "file")
 collector_destroy :: proc(c: ^Collector) {
 	for &t in collections.to_slice(&c.tracks) { media.track_destroy(&t) }
+
 	collections.destroy(&c.tracks)
+
 	for &s in collections.to_slice(&c.samples) { media.sample_destroy(&s) }
+
 	collections.destroy(&c.samples)
 }
 
@@ -38,6 +41,7 @@ sink_tracks :: proc(user: rawptr, tracks: []media.Track, duration: media.Time) {
 	c := (^Collector)(user)
 	if c.tracks.count > 0 { return }
 	c.duration = duration
+
 	for t, i in tracks {
 		collections.append(&c.tracks, media.track_clone(t))
 		if c.track < 0 && t.kind == .Audio { c.track = i }
@@ -59,8 +63,8 @@ add_packet :: proc(c: ^Collector, packet: []u8, pts: i64) {
 	s: media.Sample
 	s.data, _ = memory.make_slice(u8, len(packet), alloc())
 	copy(s.data, packet)
-	s.pts = media.Time(pts)
-	s.dts = s.pts
+	s.pts   = media.Time(pts)
+	s.dts   = s.pts
 	s.flags = {.Keyframe}
 	collections.append(&c.samples, s)
 }
@@ -82,33 +86,36 @@ set_track :: proc(c: ^Collector, codec: media.Codec, rate, channels: int, config
 @(private = "file") WAV_FORMAT_EXTENSIBLE :: 0xFFFE
 
 @(private = "file") le16 :: #force_inline proc "contextless" (b: []u8) -> int { return int(b[0]) | int(b[1]) << 8 }
+
 @(private = "file") le32 :: #force_inline proc "contextless" (b: []u8) -> int { return int(b[0]) | int(b[1]) << 8 | int(b[2]) << 16 | int(b[3]) << 24 }
 
 @(private = "file")
 is_tag :: #force_inline proc "contextless" (b: []u8, tag: string) -> bool {
 	if len(b) < len(tag) { return false }
-	for i in 0 ..< len(tag) { if b[i] != tag[i] { return false } }
+
+	for i in 0..<len(tag) { if b[i] != tag[i] { return false } }
+
 	return true
 }
 
 @(private = "file")
 alaw_sample :: proc(v: u8) -> f32 {
-	x := v ~ 0x55
+	x    := v ~ 0x55
 	sign := x & 0x80
-	exp := int(x & 0x70) >> 4
+	exp  := int(x & 0x70) >> 4
 	mant := int(x & 0x0F)
-	s := exp == 0 ? (mant << 4) + 8 : ((mant << 4) + 0x108) << uint(exp - 1)
-	return f32(sign != 0 ? s : -s) / 32768
+	s    := exp == 0 ? (mant << 4) + 8: ((mant << 4) + 0x108) << uint(exp - 1)
+	return f32(sign != 0 ?s: -s) / 32768
 }
 
 @(private = "file")
 mulaw_sample :: proc(v: u8) -> f32 {
-	x := ~v
+	x    := ~v
 	sign := x & 0x80
-	exp := int(x & 0x70) >> 4
+	exp  := int(x & 0x70) >> 4
 	mant := int(x & 0x0F)
-	s := (((mant << 3) + 0x84) << uint(exp)) - 0x84
-	return f32(sign != 0 ? -s : s) / 32768
+	s    := (((mant << 3) + 0x84) << uint(exp)) - 0x84
+	return f32(sign != 0 ? - s: s) / 32768
 }
 
 @(private = "file")
@@ -116,9 +123,10 @@ decode_wav :: proc(data: []u8) -> ^Pcm {
 	at := 12
 	format, channels, rate, bits, align := 0, 0, 0, 0, 0
 	body: []u8
+
 	for at + 8 <= len(data) {
-		size := le32(data[at + 4:])
-		chunk := data[at + 8:]
+		size    := le32(data[at + 4:])
+		chunk   := data[at + 8:]
 		size_in := min(size, len(chunk))
 		if is_tag(data[at:], "fmt ") && size_in >= 16 {
 			format, channels, rate = le16(chunk), le16(chunk[2:]), le32(chunk[4:])
@@ -130,22 +138,25 @@ decode_wav :: proc(data: []u8) -> ^Pcm {
 		}
 		at += 8 + size + size % 2
 	}
+
 	if channels <= 0 || channels > MAX_CHANNELS || rate <= 0 || align <= 0 || bits <= 0 { return nil }
 	bytes := (bits + 7) / 8
 	if align < bytes * channels { return nil }
 	frames := len(body) / align
 	if frames == 0 { return nil }
 	p := pcm_new(channels, frames, f64(rate))
-	for c in 0 ..< channels {
+
+	for c in 0..<channels {
 		out := pcm_channel(p, c)
-		for i in 0 ..< frames {
+
+		for i in 0..<frames {
 			b := body[i * align + c * bytes:]
 			v: f32
 			switch {
-			case format == WAV_FORMAT_FLOAT && bytes == 4: v = transmute(f32)u32(le32(b))
+			case format == WAV_FORMAT_FLOAT && bytes == 4: v = transmute(f32) u32(le32(b))
 			case format == WAV_FORMAT_FLOAT && bytes == 8:
 				lo, hi := u64(le32(b)), u64(le32(b[4:]))
-				v = f32(transmute(f64)(lo | hi << 32))
+				v       = f32(transmute(f64)(lo | hi << 32))
 			case format == WAV_FORMAT_ALAW: v = alaw_sample(b[0])
 			case format == WAV_FORMAT_MULAW: v = mulaw_sample(b[0])
 			case format != WAV_FORMAT_PCM: pcm_release(p); return nil
@@ -158,38 +169,39 @@ decode_wav :: proc(data: []u8) -> ^Pcm {
 			out[i] = v
 		}
 	}
+
 	return p
 }
 
 // ---- MP3 ----
 
-@(private = "file") MP3_BITRATES_V1_L3 := [16]int{0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 0}
-@(private = "file") MP3_BITRATES_V2_L3 := [16]int{0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160, 0}
-@(private = "file") MP3_BITRATES_V1_L2 := [16]int{0, 32, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384, 0}
-@(private = "file") MP3_RATES := [3]int{44100, 48000, 32000}
+@(private = "file") MP3_BITRATES_V1_L3 := [16]int {0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 0}
+@(private = "file") MP3_BITRATES_V2_L3 := [16]int {0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160, 0}
+@(private = "file") MP3_BITRATES_V1_L2 := [16]int {0, 32, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384, 0}
+@(private = "file") MP3_RATES := [3]int {44100, 48000, 32000}
 
 // The frame at the start of `b`: its length, rate and channels; 0 when this is no frame header.
 @(private = "file")
 mp3_frame :: proc(b: []u8) -> (length, rate, channels: int) {
 	if len(b) < 4 || b[0] != 0xFF || b[1] & 0xE0 != 0xE0 { return }
-	version := int(b[1] >> 3) & 3   // 3: MPEG 1, 2: MPEG 2, 0: MPEG 2.5
-	layer := int(b[1] >> 1) & 3     // 1: III, 2: II, 3: I
+	version := int(b[1] >> 3) & 3 // 3: MPEG 1, 2: MPEG 2, 0: MPEG 2.5
+	layer   := int(b[1] >> 1) & 3 // 1: III, 2: II, 3: I
 	if version == 1 || layer == 0 || layer == 3 { return }
 	index := int(b[2] >> 4)
-	sr := int(b[2] >> 2) & 3
+	sr    := int(b[2] >> 2) & 3
 	if index == 0 || index == 15 || sr == 3 { return }
 	padding := int(b[2] >> 1) & 1
-	rate = MP3_RATES[sr]
+	rate     = MP3_RATES[sr]
 	if version == 2 { rate /= 2 } else if version == 0 { rate /= 4 }
 	kbps: int
 	if layer == 1 {
-		kbps = version == 3 ? MP3_BITRATES_V1_L3[index] : MP3_BITRATES_V2_L3[index]
+		kbps = version == 3 ?MP3_BITRATES_V1_L3[index]: MP3_BITRATES_V2_L3[index]
 	} else {
-		kbps = version == 3 ? MP3_BITRATES_V1_L2[index] : MP3_BITRATES_V2_L3[index]
+		kbps = version == 3 ?MP3_BITRATES_V1_L2[index]: MP3_BITRATES_V2_L3[index]
 	}
-	factor := (layer == 1 && version != 3) ? 72 : 144
-	length = factor * kbps * 1000 / rate + padding
-	channels = int(b[3] >> 6) == 3 ? 1 : 2
+	factor  := (layer == 1 && version != 3) ?72: 144
+	length   = factor * kbps * 1000 / rate + padding
+	channels = int(b[3] >> 6) == 3 ?1: 2
 	return
 }
 
@@ -202,6 +214,7 @@ cut_mp3 :: proc(data: []u8, c: ^Collector) -> bool {
 	}
 	pts: i64
 	first := true
+
 	for at < len(data) {
 		length, rate, channels := mp3_frame(data[at:])
 		if length <= 0 {
@@ -222,8 +235,9 @@ cut_mp3 :: proc(data: []u8, c: ^Collector) -> bool {
 		}
 		add_packet(c, frame, pts)
 		pts += media_ns_of(1152, rate)
-		at += length
+		at  += length
 	}
+
 	return !first
 }
 
@@ -239,7 +253,7 @@ is_mp3 :: proc(data: []u8) -> bool {
 
 // ---- ADTS AAC ----
 
-@(private = "file") AAC_RATES := [13]int{96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350}
+@(private = "file") AAC_RATES := [13]int {96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350}
 
 @(private = "file")
 is_adts :: #force_inline proc "contextless" (d: []u8) -> bool { return len(d) >= 7 && d[0] == 0xFF && d[1] & 0xF6 == 0xF0 }
@@ -249,24 +263,26 @@ cut_adts :: proc(data: []u8, c: ^Collector) -> bool {
 	at := 0
 	pts: i64
 	first := true
+
 	for at + 7 <= len(data) {
 		d := data[at:]
 		if !is_adts(d) { at += 1; continue }
-		profile := int(d[2] >> 6)
-		sfi := int(d[2] >> 2) & 0xF
+		profile  := int(d[2] >> 6)
+		sfi      := int(d[2] >> 2) & 0xF
 		channels := int(d[2] & 1) << 2 | int(d[3] >> 6)
-		length := int(d[3] & 3) << 11 | int(d[4]) << 3 | int(d[5] >> 5)
-		head := d[1] & 1 == 1 ? 7 : 9
+		length   := int(d[3] & 3) << 11 | int(d[4]) << 3 | int(d[5] >> 5)
+		head     := d[1] & 1 == 1 ?7: 9
 		if sfi >= len(AAC_RATES) || length <= head || at + length > len(data) { at += 1; continue }
 		if first {
 			first = false
-			asc := [2]u8{u8((profile + 1) << 3 | sfi >> 1), u8((sfi & 1) << 7 | channels << 3)}
+			asc  := [2]u8 {u8((profile + 1) << 3 | sfi >> 1), u8((sfi & 1) << 7 | channels << 3)}
 			set_track(c, .AAC, AAC_RATES[sfi], max(channels, 1), asc[:])
 		}
 		add_packet(c, d[head:length], pts)
 		pts += media_ns_of(1024, AAC_RATES[sfi])
-		at += length
+		at  += length
 	}
+
 	return !first
 }
 
@@ -276,10 +292,13 @@ cut_adts :: proc(data: []u8, c: ^Collector) -> bool {
 @(private = "file")
 flac_crc8 :: proc(b: []u8) -> u8 {
 	crc: u8
+
 	for v in b {
 		crc ~= v
-		for _ in 0 ..< 8 { crc = crc & 0x80 != 0 ? (crc << 1) ~ 0x07 : crc << 1 }
+
+		for _ in 0..<8 { crc = crc & 0x80 != 0 ? (crc << 1) ~ 0x07: crc << 1 }
 	}
+
 	return crc
 }
 
@@ -287,13 +306,13 @@ flac_crc8 :: proc(b: []u8) -> u8 {
 @(private = "file")
 flac_header_at :: proc(b: []u8) -> bool {
 	if len(b) < 6 || b[0] != 0xFF || b[1] & 0xFE != 0xF8 { return false }
-	block := b[2] >> 4
+	block     := b[2] >> 4
 	rate_code := b[2] & 0xF
 	if block == 0 || rate_code == 15 { return false }
 	if b[3] >> 4 > 10 && b[3] >> 4 < 0 { return false }
 	n := 4
 	// the coded number (UTF-8 style)
-	lead := b[n]
+	lead  := b[n]
 	extra := 0
 	switch {
 	case lead & 0x80 == 0: extra = 0
@@ -316,6 +335,7 @@ flac_header_at :: proc(b: []u8) -> bool {
 cut_flac :: proc(data: []u8, c: ^Collector) -> bool {
 	at := 4
 	info: []u8
+
 	for at + 4 <= len(data) {
 		last := data[at] & 0x80 != 0
 		type := data[at] & 0x7F
@@ -325,8 +345,9 @@ cut_flac :: proc(data: []u8, c: ^Collector) -> bool {
 		at += 4 + size
 		if last { break }
 	}
+
 	if len(info) < 18 { return false }
-	rate := int(info[10]) << 12 | int(info[11]) << 4 | int(info[12] >> 4)
+	rate     := int(info[10]) << 12 | int(info[11]) << 4 | int(info[12] >> 4)
 	channels := int(info[12] >> 1 & 7) + 1
 	if rate <= 0 { return false }
 	// (it says how long it is: a file too long at the rate asked for is not decoded to find out)
@@ -335,14 +356,18 @@ cut_flac :: proc(data: []u8, c: ^Collector) -> bool {
 	set_track(c, .FLAC, rate, channels, info)
 	start := at
 	pts: i64
+
 	for at < len(data) {
 		if !flac_header_at(data[at:]) { at += 1; if start == at - 1 { start = at }; continue }
 		next := at + 1
+
 		for next < len(data) && !flac_header_at(data[next:]) { next += 1 }
+
 		add_packet(c, data[at:next], pts)
 		pts += 1
-		at = next
+		at   = next
 	}
+
 	return true
 }
 
@@ -359,36 +384,40 @@ cut_ogg :: proc(data: []u8, c: ^Collector) -> bool {
 	packet: collections.Array(u8)
 	defer collections.destroy(&packet)
 	serial := -1
-	count := 0
-	codec := media.Codec.None
-	vorbis_headers: collections.Array(u8)   // the three headers
+	count  := 0
+	codec  := media.Codec.None
+	vorbis_headers: collections.Array(u8) // the three headers
 	defer collections.destroy(&vorbis_headers)
 	vorbis_sizes: [3]int
 	vrate, vchannels := 0, 0
 	pts: i64
+
 	for at + OGG_HEADER <= len(data) {
 		if !is_tag(data[at:], "OggS") { at += 1; continue }
-		page := data[at:]
+		page        := data[at:]
 		this_serial := le32(page[14:])
-		segments := int(page[26])
+		segments    := int(page[26])
 		if len(page) < OGG_HEADER + segments { break }
 		lacing := page[OGG_HEADER:][:segments]
-		body := page[OGG_HEADER + segments:]
+		body   := page[OGG_HEADER + segments:]
 		if serial < 0 { serial = this_serial }
 		size := 0
+
 		for v in lacing { size += int(v) }
+
 		if size > len(body) { break }
 		at += OGG_HEADER + segments + size
 		if this_serial != serial { continue }
 		off := 0
 		run := 0
+
 		for v, i in lacing {
 			run += int(v)
 			if v == 255 && i < len(lacing) - 1 { continue }
 			collections.append_slice(&packet, body[off:off + run])
-			off += run
+			off      += run
 			complete := v != 255
-			run = 0
+			run       = 0
 			if !complete { continue }
 			p := collections.to_slice(&packet)
 			switch {
@@ -398,11 +427,11 @@ cut_ogg :: proc(data: []u8, c: ^Collector) -> bool {
 			case count == 0 && len(p) >= 16 && p[0] == 1 && is_tag(p[1:], "vorbis"):
 				codec = .Vorbis
 				vchannels, vrate = int(p[11]), le32(p[12:])
-				vorbis_sizes[0] = len(p)
+				vorbis_sizes[0]  = len(p)
 				collections.append_slice(&vorbis_headers, p)
 			case count == 0:
 				return false
-			case codec == .Opus && count == 1:   // OpusTags
+			case codec == .Opus && count == 1: // OpusTags
 			case codec == .Vorbis && count <= 2:
 				vorbis_sizes[count] = len(p)
 				collections.append_slice(&vorbis_headers, p)
@@ -411,11 +440,15 @@ cut_ogg :: proc(data: []u8, c: ^Collector) -> bool {
 					cfg: collections.Array(u8)
 					defer collections.destroy(&cfg)
 					collections.append(&cfg, 2)
-					for k in 0 ..< 2 {
+
+					for k in 0..<2 {
 						n := vorbis_sizes[k]
+
 						for n >= 255 { collections.append(&cfg, 255); n -= 255 }
+
 						collections.append(&cfg, u8(n))
 					}
+
 					collections.append_slice(&cfg, collections.to_slice(&vorbis_headers))
 					set_track(c, .Vorbis, vrate, vchannels, collections.to_slice(&cfg))
 				}
@@ -426,8 +459,10 @@ cut_ogg :: proc(data: []u8, c: ^Collector) -> bool {
 			count += 1
 			collections.clear(&packet)
 		}
+
 		if run > 0 { collections.append_slice(&packet, body[off:off + run]) }
 	}
+
 	return codec != .None && c.track >= 0
 }
 
@@ -468,6 +503,7 @@ run_decoder :: proc(c: ^Collector, target: f64, max_bytes: int) -> ^Pcm {
 		}
 	}
 	failed := 0
+
 	for &s in collections.to_slice(&c.samples) {
 		if !dec.push(dec, &s) {
 			if !drain(dec, &out, &channels, &rate) { failed += 1 }
@@ -477,16 +513,20 @@ run_decoder :: proc(c: ^Collector, target: f64, max_bytes: int) -> ^Pcm {
 		// (a file that decodes to more than can be kept stops here)
 		if rate > 0 && f64(out.count) * size_of(f32) * target / f64(rate) > f64(max_bytes) { return nil }
 	}
+
 	if dec.drain != nil { dec.drain(dec) }
 	drain(dec, &out, &channels, &rate)
 	if channels == 0 || rate <= 0 || out.count == 0 { return nil }
 	frames := out.count / channels
 	if f64(frames) * f64(channels) * size_of(f32) * target / f64(rate) > f64(max_bytes) { return nil }
 	p := pcm_new(min(channels, MAX_CHANNELS), frames, f64(rate))
-	for ch in 0 ..< p.channels {
+
+	for ch in 0..<p.channels {
 		dst := pcm_channel(p, ch)
-		for i in 0 ..< frames { dst[i] = out.data[i * channels + ch] }
+
+		for i in 0..<frames { dst[i] = out.data[i * channels + ch] }
 	}
+
 	return p
 }
 
@@ -494,49 +534,57 @@ run_decoder :: proc(c: ^Collector, target: f64, max_bytes: int) -> ^Pcm {
 pcm_to_rate :: proc(in_pcm: ^Pcm, rate: f64) -> ^Pcm {
 	_ctx_0 := context; _ctx_0.allocator = alloc(); context = _ctx_0
 	if in_pcm.rate == rate { return in_pcm }
-	ratio := rate / in_pcm.rate
+	ratio  := rate / in_pcm.rate
 	frames := int(math.ceiling(f64(in_pcm.length) * ratio))
-	out := pcm_new(in_pcm.channels, frames, rate)
+	out    := pcm_new(in_pcm.channels, frames, rate)
 	// the kernel, wider for a lower rate (it then also removes what the new rate cannot hold)
-	cutoff := min(ratio, 1)
-	half := int(math.ceiling(RESAMPLE_HALF_WIDTH / cutoff))
-	taps := 2 * half
+	cutoff   := min(ratio, 1)
+	half     := int(math.ceiling(RESAMPLE_HALF_WIDTH / cutoff))
+	taps     := 2 * half
 	table, _ := memory.make_slice(f32, int((RESAMPLE_PHASES + 1) * taps), context.allocator)
 	defer memory.free(table, context.allocator)
-	for ph in 0 ..= RESAMPLE_PHASES {
+
+	for ph in 0..=RESAMPLE_PHASES {
 		frac := f64(ph) / RESAMPLE_PHASES
-		sum := 0.0
-		for t in 0 ..< taps {
-			x := f64(t - half + 1) - frac
-			w := 3.14159265358979323846 * x * cutoff
-			sinc := abs(w) < 1e-9 ? 1.0 : math.sin(w) / w
-			pos := x / f64(half)
-			window := abs(pos) >= 1 ? 0.0 : 0.42 + 0.5 * math.cos(3.14159265358979323846 * pos) + 0.08 * math.cos(2 * 3.14159265358979323846 * pos)
-			v := sinc * window * cutoff
+		sum  := 0.0
+
+		for t in 0..<taps {
+			x      := f64(t - half + 1) - frac
+			w      := 3.14159265358979323846 * x * cutoff
+			sinc   := abs(w) < 1e-9 ?1.0: math.sin(w) / w
+			pos    := x / f64(half)
+			window := abs(pos) >= 1 ?0.0: 0.42 + 0.5 * math.cos(3.14159265358979323846 * pos) + 0.08 * math.cos(2 * 3.14159265358979323846 * pos)
+			v      := sinc * window * cutoff
 			table[ph * taps + t] = f32(v)
 			sum += v
 		}
-		if sum != 0 { for t in 0 ..< taps { table[ph * taps + t] = f32(f64(table[ph * taps + t]) / sum) } }
+
+		if sum != 0 { for t in 0..<taps { table[ph * taps + t] = f32(f64(table[ph * taps + t]) / sum) } }
 	}
-	for c in 0 ..< in_pcm.channels {
+
+	for c in 0..<in_pcm.channels {
 		src, dst := pcm_channel(in_pcm, c), pcm_channel(out, c)
-		for i in 0 ..< frames {
-			pos := f64(i) / ratio
-			k := int(pos)
+
+		for i in 0..<frames {
+			pos   := f64(i) / ratio
+			k     := int(pos)
 			phase := (pos - f64(k)) * RESAMPLE_PHASES
-			ph := int(phase)
-			t := f32(phase - f64(ph))
-			a := table[ph * taps:][:taps]
-			b := table[(ph + 1) * taps:][:taps]
+			ph    := int(phase)
+			t     := f32(phase - f64(ph))
+			a     := table[ph * taps:][:taps]
+			b     := table[(ph + 1) * taps:][:taps]
 			acc: f32
-			for tap in 0 ..< taps {
+
+			for tap in 0..<taps {
 				at := k + tap - half + 1
 				if at < 0 || at >= len(src) { continue }
 				acc += src[at] * (a[tap] + (b[tap] - a[tap]) * t)
 			}
+
 			dst[i] = acc
 		}
 	}
+
 	pcm_release(in_pcm)
 	return out
 }
@@ -554,8 +602,8 @@ decode_audio :: proc(data: []u8, rate: f64, max_bytes: int) -> ^Pcm {
 		c: Collector
 		c.track, c.rate, c.max_bytes = -1, rate, max_bytes
 		defer collector_destroy(&c)
-		ok := false
-		sink := media.Demux_Sink{user = &c, tracks = sink_tracks, sample = sink_sample}
+		ok   := false
+		sink := media.Demux_Sink {user = &c, tracks = sink_tracks, sample = sink_sample}
 		switch {
 		case data[0] == 0x1A && data[1] == 0x45 && data[2] == 0xDF && data[3] == 0xA3:
 			w: media.Webm_Demuxer

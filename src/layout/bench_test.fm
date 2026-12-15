@@ -27,7 +27,7 @@ bench_passes :: proc(t: ^testing.T) {
 	doc := dom.document_create(nil)
 	defer dom.document_destroy(doc)
 	html.parse_into(doc, doc.root, data, 2_000_000)
-	ss := style.settings_default()
+	ss  := style.settings_default()
 	eng := style.engine_make(ss)
 	style.settings_destroy(&ss)
 	defer style.engine_destroy(eng)
@@ -38,62 +38,72 @@ bench_passes :: proc(t: ^testing.T) {
 	set := settings_default()
 	l: Layout
 	defer destroy(&l)
-	api := Text_Api{
-		font = proc(user: rawptr, families: []string, weight: u16, italic: bool) -> Font { return 1 },
-		width = proc(user: rawptr, f: Font, size: f32, text: string) -> f32 { return 0.5 * size * f32(len(text)) },
-		metrics = proc(user: rawptr, f: Font, size: f32) -> Font_Metrics { return {ascent = 0.8 * size, descent = 0.2 * size, x_height = 0.5 * size} },
+	api := Text_Api {
+		font       = proc(user: rawptr, families: []string, weight: u16, italic: bool) -> Font { return 1 },
+		width      = proc(user: rawptr, f: Font, size: f32, text: string) -> f32 { return 0.5 * size * f32(len(text)) },
+		metrics    = proc(user: rawptr, f: Font, size: f32) -> Font_Metrics { return { ascent = 0.8 * size, descent = 0.2 * size, x_height = 0.5 * size } },
 		concurrent = true,
 	}
 	if th := os.get_env("WREN_LAYOUT_BENCH_THREADS", context.temp_allocator); th != "" {
 		set.threads = 0
+
 		for ch in th { if ch >= '0' && ch <= '9' { set.threads = set.threads * 10 + int(ch - '0') } }
 	}
 	defer shutdown_threads()
-	vp := Vec2{1500, 900}
+	vp := Vec2 {1500, 900}
 	input :: proc(doc: ^dom.Document, st: ^style.Styled, set: ^Settings, api: Text_Api, vp: Vec2) -> Input {
-		return Input{doc = doc, styled = st, settings = set, text = api, viewport = vp, scale = 1.5, band_h = 256}
+		return Input {doc = doc, styled = st, settings = set, text = api, viewport = vp, scale = 1.5, band_h = 256}
 	}
+
 	report :: proc(what: string, l: ^Layout, t0: time.Monotonic_Instant) {
 		_ = os.write_standard_output(fmt.temp("{:<22} {} total {:6.2f} ms  [tree {:.2f} layout {:.2f} finish {:.2f} display {:.2f} bands {:.2f}]  laid {} rebuilt {} ahead {}/{} spliced {} {}\n", what, (proc "contextless" (_v: Pass_Kind) -> string { #partial switch _v { case .None: return "None"; case .Full: return "Full"; case .Refresh: return "Refresh"; case .Incremental: return "Incremental"; }; return "" })(l.last_pass), time.duration_milliseconds(time.monotonic_since(t0)), l.stats[0], l.stats[1], l.stats[2], l.stats[3], l.stats[4], l.inc.last_laid, l.inc.last_rebuilt, l.pre_counts[1], l.pre_counts[0], l.inc.last_spliced, l.inc.fallback))
 	}
-	for round in 0 ..< 3 {
+
+	for round in 0..<3 {
 		l.valid = false
-		t0 := time.monotonic_now()
+		t0     := time.monotonic_now()
 		run(&l, input(doc, st, &set, api, vp))
 		report(fmt.temp("full {}", round), &l, t0)
 	}
+
 	_ = os.write_standard_output(fmt.temp("{} boxes, {} items\n", l.boxes.count, l.items.count))
-	for k in 0 ..< 6 {
+
+	for k in 0..<6 {
 		vp.x = 1500 - f32(k + 1) * 37
-		t0 := time.monotonic_now()
+		t0  := time.monotonic_now()
 		run(&l, input(doc, st, &set, api, vp))
 		report("resize width", &l, t0)
 	}
-	for k in 0 ..< 3 {
+
+	for k in 0..<3 {
 		vp.y = 900 - f32(k + 1) * 23
-		t0 := time.monotonic_now()
+		t0  := time.monotonic_now()
 		run(&l, input(doc, st, &set, api, vp))
 		report("resize height", &l, t0)
 	}
+
 	// a text in the middle of the page, every frame
 	spans := collections.array_make(base.Handle, 0, context.temp_allocator)
 	; {
 		stack := collections.array_make(base.Handle, 0, context.temp_allocator)
 		collections.append(&stack, doc.root)
+
 		for stack.count > 0 {
 			h := (collections.pop(&stack) or_else {})
 			n := dom.get(doc, h)
 			if n.kind == .Element && n.name == "span" { collections.append(&spans, h) }
+
 			for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).next { collections.append(&stack, ch) }
 		}
 	}
 	target := spans.data[spans.count / 2]
-	for k in 0 ..< 6 {
+
+	for k in 0..<6 {
 		dom.set_text_content(doc, target, fmt.temp("frame {} lorem ipsum", k))
-		t0 := time.monotonic_now()
+		t0  := time.monotonic_now()
 		old := st
-		st = style.compute_styles(eng, doc, {})
-		t1 := time.monotonic_now()
+		st   = style.compute_styles(eng, doc, {})
+		t1  := time.monotonic_now()
 		style.journal_diff(old, st)
 		t2 := time.monotonic_now()
 		style.styled_destroy(old)
@@ -105,23 +115,26 @@ bench_passes :: proc(t: ^testing.T) {
 			pool := host.thread_pool_make(7)
 			defer host.thread_pool_destroy(pool)
 			again := style.compute_styles(eng, doc, {})
-			for _ in 0 ..< 3 {
+
+			for _ in 0..<3 {
 				t4 := time.monotonic_now()
 				style.journal_diff(st, again, pool)
 				_ = os.write_standard_output(fmt.temp("  journal diff on 8 threads {:.2f} ms\n", time.duration_milliseconds(time.monotonic_since(t4))))
 				collections.clear(&again.journal.entries)
 			}
+
 			style.styled_destroy(again)
 		}
 		report("text mutation", &l, t3)
 	}
+
 	// the same changes again, each one checked against a full pass
 	set.inc_verify = true
 	vp.x -= 50
 	run(&l, input(doc, st, &set, api, vp))
 	dom.set_text_content(doc, target, "verified text that is a good deal longer than before, so that it wraps on more lines")
 	old := st
-	st = style.compute_styles(eng, doc, {})
+	st   = style.compute_styles(eng, doc, {})
 	style.journal_diff(old, st)
 	style.styled_destroy(old)
 	run(&l, input(doc, st, &set, api, vp))

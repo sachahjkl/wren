@@ -10,7 +10,7 @@ config :: #import "trame:config"
 #import "wb:page"
 #import "std:os"
 
-PRINT_PREFS := [2]config.Def{
+PRINT_PREFS := [2]config.Def {
 	{name = "browser.print.notice", kind = .Bool, default = {b = true},
 		description = "Say that printing is not available when Ctrl+P is pressed or a page calls window.print(). Off: nothing at all happens."},
 	{name = "browser.print.notice_interval_ms", kind = .Int, default = {i = 5000}, bounded = true, min = 0, max = 3_600_000, value_kind = .Duration,

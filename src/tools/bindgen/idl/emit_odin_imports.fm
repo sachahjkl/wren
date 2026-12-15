@@ -76,7 +76,8 @@ emit_odin_imports :: proc(api: ^Api, pkg: string) -> string {
 	for m in collections.to_slice(&api.modules) {
 		decls := collections.to_slice(&m.decls)
 		if len(decls) == 0 { continue }
-		wl(&o, "// module {}{}: types", m.name, m.partial ? " (partial)" : "")
+		wl(&o, "// module {}{}: types", m.name, m.partial ?" (partial)": "")
+
 		for d in decls {
 			#partial switch d.kind {
 			case .Handle:
@@ -85,42 +86,54 @@ emit_odin_imports :: proc(api: ^Api, pkg: string) -> string {
 			case .Enum:
 				write_doc(&o, d.doc, "")
 				wl(&o, "wr_{} :: enum {} {{", d.name, odin_imp_base(d.base))
+
 				for mb in d.members {
 					write_doc(&o, mb.doc, "\t")
 					wl(&o, "\t{} = {},", mb.name, mb.value)
 				}
+
 				wl(&o, "}")
 			case .Flags:
 				write_doc(&o, d.doc, "")
 				wl(&o, "wr_{}_Flag :: enum {} {{", d.name, odin_imp_base(d.base))
+
 				for mb in d.members { wl(&o, "\t{} = {},", mb.name, mb.value) }
+
 				wl(&o, "}")
 				wl(&o, "wr_{} :: bit_set[wr_{}_Flag; {}]", d.name, d.name, odin_imp_base(d.base))
 			case .Struct:
 				write_doc(&o, d.doc, "")
 				wl(&o, "// Layout matches the C struct wr_{} (natural alignment).", d.name)
 				wl(&o, "wr_{} :: struct {{", d.name)
+
 				for f in d.fields { wl(&o, "\t{}: {},", odin_ident(f.name), odin_imp_field(f.type)) }
+
 				wl(&o, "}")
 			case .Callback:
 				write_doc(&o, d.doc, "")
 				w(&o, "wr_{} :: #type proc \"contextless\" (", d.name)
-				for p, i in d.params { w(&o, "{}{}: {}", i > 0 ? ", " : "", odin_ident(p.name), odin_imp_scalar(p.type)) }
+
+				for p, i in d.params { w(&o, "{}{}: {}", i > 0 ?", ": "", odin_ident(p.name), odin_imp_scalar(p.type)) }
+
 				wl(&o, ")")
 			}
 		}
+
 		wl(&o, "")
 	}
 
 	// one foreign block per module whose functions exist
 	for m in collections.to_slice(&api.modules) {
 		has := false
+
 		for d in collections.to_slice(&api.functions) { if d.module == m { has = true; break } }
+
 		if !has { continue }
-		wl(&o, "// module {}{}", m.name, m.partial ? " (partial)" : "")
+		wl(&o, "// module {}{}", m.name, m.partial ?" (partial)": "")
 		wl(&o, "foreign import _wr_{}_{} {}", pkg, m.name, base.json_quote(m.name))
 		wl(&o, "@(default_calling_convention = \"contextless\")")
 		wl(&o, "foreign _wr_{}_{} {{", pkg, m.name)
+
 		for d in collections.to_slice(&api.functions) {
 			if d.module != m { continue }
 			write_doc(&o, d.doc, "\t")
@@ -132,40 +145,45 @@ emit_odin_imports :: proc(api: ^Api, pkg: string) -> string {
 			case d.result.kind != .Void: res = fmt.temp(" -> {}", odin_imp_scalar(d.result))
 			}
 			list := collections.array_make(string, 0, context.temp_allocator)
+
 			for p in d.params {
 				t := p.type
 				n := odin_ident(p.name)
 				switch {
 				case t.seq:
-					collections.append_slice(&list, []string{fmt.temp("{}: [^]{}", n, odin_imp_scalar(Type{kind = t.kind, decl = t.decl})), fmt.temp("{}_len: u32", n)})
+					collections.append_slice(&list, []string {fmt.temp("{}: [^]{}", n, odin_imp_scalar(Type {kind = t.kind, decl = t.decl})), fmt.temp("{}_len: u32", n)})
 				case p.out:
-					collections.append_slice(&list, []string{fmt.temp("{}: [^]u8", n), fmt.temp("{}_cap: u32", n)})
+					collections.append_slice(&list, []string {fmt.temp("{}: [^]u8", n), fmt.temp("{}_cap: u32", n)})
 				case t.kind == .String || t.kind == .Usv_String || t.kind == .Bytes:
-					collections.append_slice(&list, []string{fmt.temp("{}: [^]u8", n), fmt.temp("{}_len: u32", n)})
+					collections.append_slice(&list, []string {fmt.temp("{}: [^]u8", n), fmt.temp("{}_len: u32", n)})
 				case t.kind == .Struct:
 					for f in t.decl.fields { collections.append(&list, fmt.temp("{}_{}: {}", n, odin_ident(f.name), odin_imp_scalar(f.type))) }
 				case:
 					collections.append(&list, fmt.temp("{}: {}", n, odin_imp_scalar(t)))
 				}
 			}
-			if d.abi.out_string { collections.append_slice(&list, []string{"_buf: [^]u8", "_cap: u32"}) }
+
+			if d.abi.out_string { collections.append_slice(&list, []string { "_buf: [^]u8", "_cap: u32" }) }
 			if d.abi.ret_ptr { collections.append(&list, fmt.temp("_ret: ^{}", odin_imp_field(d.result))) }
 			ps := (strings.join(collections.to_slice(&list), ", ", context.temp_allocator) or_else "")
+
 			// one foreign proc per import (an [On=(...)] function has one per interface)
 			for imp in d.imports {
 				wl(&o, "\t@(link_name = {}) wr_{} :: proc({}){} ---", base.json_quote(imp), imp, ps, res)
 			}
 		}
+
 		wl(&o, "}")
 		wl(&o, "")
 	}
+
 	return out_text(&o)
 }
 
 // An Odin identifier for a name: Odin keywords and reserved parameter names are suffixed. The guardrail rejects these
 // at the reader (so the description never produces them), but the C-side names must still be mapped here.
 odin_ident :: proc(s: string) -> string {
-	if odin_reserved(s) { return (strings.concatenate([]string{s, "_"}, context.temp_allocator) or_else "") }
+	if odin_reserved(s) { return (strings.concatenate([]string { s, "_" }, context.temp_allocator) or_else "") }
 	return s
 }
 
@@ -174,9 +192,9 @@ odin_ident :: proc(s: string) -> string {
 odin_reserved :: proc(s: string) -> bool {
 	switch s {
 	case "context", "map", "proc", "in", "struct", "enum", "union", "bit_set", "bit_field", "distinct", "matrix",
-	     "using", "defer", "if", "else", "when", "for", "switch", "case", "do", "break", "continue", "fallthrough",
-	     "return", "cast", "transmute", "auto_cast", "or_else", "or_return", "or_break", "or_continue", "import",
-	     "foreign", "package", "typeid", "where", "dynamic", "nil", "true", "false":
+		"using", "defer", "if", "else", "when", "for", "switch", "case", "do", "break", "continue", "fallthrough",
+		"return", "cast", "transmute", "auto_cast", "or_else", "or_return", "or_break", "or_continue", "import",
+		"foreign", "package", "typeid", "where", "dynamic", "nil", "true", "false":
 		return true
 	}
 	return false

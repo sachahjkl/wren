@@ -25,36 +25,36 @@ Diag :: struct {
 }
 
 Ext_Attr :: struct {
-	name:  string,
-	ident: string,           // [A=B]
-	list:  []string,         // [A=(B,C)] / [A=*] -> {"*"}
-	args:  []^Argument,      // [A(args)] / [A=B(args)]
+	name:     string,
+	ident:    string, // [A=B]
+	list:     []string, // [A=(B,C)] / [A=*] -> {"*"}
+	args:     []^Argument, // [A(args)] / [A=B(args)]
 	has_args: bool,
 }
 
 Type_Kind :: enum u8 {
-	Named,      // a primitive, an interface, a dictionary, an enum, a callback, a typedef: `name`
-	Union,      // (A or B)
-	Sequence,   // sequence<T>
+	Named, // a primitive, an interface, a dictionary, an enum, a callback, a typedef: `name`
+	Union, // (A or B)
+	Sequence, // sequence<T>
 	Frozen_Array,
 	Observable_Array,
-	Record,     // record<K, V>
+	Record, // record<K, V>
 	Promise,
 }
 
 Type :: struct {
 	kind:     Type_Kind,
-	name:     string,          // Named: "unsigned long", "DOMString", "Node"...
-	args:     []^Type,         // generic arguments, union members
+	name:     string, // Named: "unsigned long", "DOMString", "Node"...
+	args:     []^Type, // generic arguments, union members
 	nullable: bool,
-	attrs:    []Ext_Attr,      // [EnforceRange] long, [LegacyNullToEmptyString] DOMString...
+	attrs:    []Ext_Attr, // [EnforceRange] long, [LegacyNullToEmptyString] DOMString...
 }
 
 Default_Kind :: enum u8 { None, Null, True, False, Number, String, Empty_Sequence, Empty_Dictionary, Undefined }
 
 Default :: struct {
-	kind:  Default_Kind,
-	text:  string,   // number or string literal (without quotes)
+	kind: Default_Kind,
+	text: string, // number or string literal (without quotes)
 }
 
 Argument :: struct {
@@ -71,7 +71,7 @@ Member_Kind :: enum u8 {
 	Attribute,
 	Operation,
 	Constructor,
-	Stringifier,   // a bare `stringifier;`
+	Stringifier, // a bare `stringifier;`
 	Iterable,
 	Async_Iterable,
 	Maplike,
@@ -83,19 +83,19 @@ Special :: enum u8 { None, Getter, Setter, Deleter }
 Member :: struct {
 	kind:        Member_Kind,
 	name:        string,
-	type:        ^Type,            // attribute / const type, operation return type; iterable value type
-	key_type:    ^Type,            // iterable<K, V>, maplike<K, V>
+	type:        ^Type, // attribute / const type, operation return type; iterable value type
+	key_type:    ^Type, // iterable<K, V>, maplike<K, V>
 	args:        []^Argument,
 	readonly:    bool,
 	static_:     bool,
 	inherit:     bool,
 	stringifier: bool,
 	special:     Special,
-	value:       string,           // const value as written
+	value:       string, // const value as written
 	attrs:       []Ext_Attr,
 	pos:         Pos,
-	from_mixin:  string,           // the mixin it came from ("" when declared on the interface itself)
-	mixin_attrs: []Ext_Attr,       // the mixin's own extended attributes ([Exposed] of the mixin)
+	from_mixin:  string, // the mixin it came from ("" when declared on the interface itself)
+	mixin_attrs: []Ext_Attr, // the mixin's own extended attributes ([Exposed] of the mixin)
 }
 
 Def_Kind :: enum u8 {
@@ -113,15 +113,15 @@ Def_Kind :: enum u8 {
 Definition :: struct {
 	kind:     Def_Kind,
 	name:     string,
-	parent:   string,               // inheritance (interfaces, dictionaries); Includes: the mixin
+	parent:   string, // inheritance (interfaces, dictionaries); Includes: the mixin
 	partial:  bool,
 	members:  collections.Array(^Member),
-	values:   []string,             // enum
-	type:     ^Type,                // typedef, callback return type
-	args:     []^Argument,          // callback
+	values:   []string, // enum
+	type:     ^Type, // typedef, callback return type
+	args:     []^Argument, // callback
 	attrs:    []Ext_Attr,
 	pos:      Pos,
-	required: collections.Array(string),      // dictionary members marked `required` (names)
+	required: collections.Array(string), // dictionary members marked `required` (names)
 }
 
 Dict_Member :: struct {
@@ -150,15 +150,16 @@ Parser :: struct {
 	diags: ^collections.Array(Diag),
 	defs:  ^collections.Array(^Definition),
 	dict_members: ^collections.Map(^Definition, collections.Array(Dict_Member)),
-	failed: bool,
+	failed:       bool,
 }
 
 @(private)
 lex :: proc(file, src: string, diags: ^collections.Array(Diag)) -> collections.Array(Tok) {
 	toks := collections.array_make(Tok, 0, context.allocator)
 	line := 1
-	i := 0
-	n := len(src)
+	i    := 0
+	n    := len(src)
+
 	for i < n {
 		c := src[i]
 		switch {
@@ -168,47 +169,57 @@ lex :: proc(file, src: string, diags: ^collections.Array(Diag)) -> collections.A
 			for i < n && src[i] != '\n' { i += 1 }
 		case c == '/' && i + 1 < n && src[i + 1] == '*':
 			i += 2
+
 			for i + 1 < n && !(src[i] == '*' && src[i + 1] == '/') { if src[i] == '\n' { line += 1 }; i += 1 }
+
 			i += 2
 		case c == '"':
 			j := i + 1
+
 			for j < n && src[j] != '"' { j += 1 }
-			collections.append(&toks, Tok{.String, src[i + 1:j], line})
+
+			collections.append(&toks, Tok {.String, src[i + 1:j], line})
 			i = j + 1
 		case c == '.' && i + 2 < n && src[i + 1] == '.' && src[i + 2] == '.':
-			collections.append(&toks, Tok{.Ellipsis, "...", line})
+			collections.append(&toks, Tok {.Ellipsis, "...", line})
 			i += 3
 		case (c >= '0' && c <= '9') || (c == '-' && i + 1 < n && ((src[i + 1] >= '0' && src[i + 1] <= '9') || src[i + 1] == 'I' || src[i + 1] == '.')) || (c == '.' && i + 1 < n && src[i + 1] >= '0' && src[i + 1] <= '9'):
 			j := i + 1
 			if c == '-' && strings.has_prefix(src[j:], "Infinity") { j += 8 } else {
 				for j < n && (is_ident_char(src[j]) || src[j] == '.' || ((src[j] == '-' || src[j] == '+') && (src[j - 1] == 'e' || src[j - 1] == 'E'))) { j += 1 }
 			}
-			collections.append(&toks, Tok{.Number, src[i:j], line})
+			collections.append(&toks, Tok {.Number, src[i:j], line})
 			i = j
 		case is_ident_start(c):
 			j := i + 1
+
 			// CSSOM's dashed property attributes (margin-top) are identifiers too
 			for j < n && (is_ident_char(src[j]) || (src[j] == '-' && j + 1 < n && is_ident_start(src[j + 1]))) { j += 1 }
-			collections.append(&toks, Tok{.Ident, src[i:j], line})
+
+			collections.append(&toks, Tok {.Ident, src[i:j], line})
 			i = j
 		case:
-			collections.append(&toks, Tok{.Punct, src[i:i + 1], line})
+			collections.append(&toks, Tok {.Punct, src[i:i + 1], line})
 			i += 1
 		}
 	}
-	collections.append(&toks, Tok{.EOF, "", line})
+
+	collections.append(&toks, Tok {.EOF, "", line})
 	return toks
 }
 
 @(private)
 is_ident_start :: proc(c: u8) -> bool { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' }
+
 @(private)
 is_ident_char :: proc(c: u8) -> bool { return is_ident_start(c) || (c >= '0' && c <= '9') }
 
 @(private)
 peek :: proc(p: ^Parser, k: int = 0) -> Tok { return p.toks.data[min(p.i + k, p.toks.count - 1)] }
+
 @(private)
 next :: proc(p: ^Parser) -> Tok { t := peek(p); if p.i < p.toks.count - 1 { p.i += 1 }; return t }
+
 @(private)
 is_ :: proc(p: ^Parser, text: string) -> bool { t := peek(p); return t.kind != .String && t.text == text }
 
@@ -221,7 +232,7 @@ accept :: proc(p: ^Parser, text: string) -> bool {
 @(private)
 fail :: proc(p: ^Parser, msg: string) {
 	if !p.failed {
-		collections.append(p.diags, Diag{Pos{p.file, peek(p).line}, fmt.to_string("{} (at {:q})", msg, peek(p).text)})
+		collections.append(p.diags, Diag {Pos {p.file, peek(p).line}, fmt.to_string("{} (at {:q})", msg, peek(p).text)})
 	}
 	p.failed = true
 }
@@ -246,8 +257,9 @@ ident :: proc(p: ^Parser) -> string {
 name_of :: proc(p: ^Parser) -> string { return ident(p) }
 
 parse_file :: proc(file, src: string, defs: ^collections.Array(^Definition), dict_members: ^collections.Map(^Definition, collections.Array(Dict_Member)), diags: ^collections.Array(Diag)) {
-	p := Parser{file = file, diags = diags, defs = defs, dict_members = dict_members}
+	p     := Parser {file = file, diags = diags, defs = defs, dict_members = dict_members}
 	p.toks = lex(file, src, diags)
+
 	for peek(&p).kind != .EOF && !p.failed {
 		parse_definition(&p)
 	}
@@ -257,55 +269,61 @@ parse_file :: proc(file, src: string, defs: ^collections.Array(^Definition), dic
 parse_ext_attrs :: proc(p: ^Parser) -> []Ext_Attr {
 	if !accept(p, "[") { return nil }
 	out := collections.array_make(Ext_Attr, 0, context.allocator)
+
 	for !p.failed {
 		a: Ext_Attr
 		a.name = ident(p)
 		if accept(p, "=") {
 			if accept(p, "(") {
 				l := collections.array_make(string, 0, context.allocator)
+
 				for !is_(p, ")") && !p.failed {
 					t := next(p)
 					collections.append(&l, t.text)
 					accept(p, ",")
 				}
+
 				expect(p, ")")
 				a.list = collections.to_slice(&l)
 			} else if accept(p, "*") {
-				a.list = (slice.clone([]string{"*"}, context.allocator) or_else nil)
+				a.list = (slice.clone([]string {"*"}, context.allocator) or_else nil)
 			} else {
-				t := next(p)
+				t      := next(p)
 				a.ident = t.text
 				if is_(p, "(") {
-					a.args = parse_args(p)
+					a.args     = parse_args(p)
 					a.has_args = true
 				}
 			}
 		} else if is_(p, "(") {
-			a.args = parse_args(p)
+			a.args     = parse_args(p)
 			a.has_args = true
 		}
 		collections.append(&out, a)
 		if accept(p, "]") { break }
 		expect(p, ",")
 	}
+
 	return collections.to_slice(&out)
 }
 
-PRIMITIVE_PREFIXES := [2]string{"unsigned", "unrestricted"}
+PRIMITIVE_PREFIXES := [2]string {"unsigned", "unrestricted"}
 
 @(private)
 parse_single_type :: proc(p: ^Parser) -> ^Type {
-	attrs := parse_ext_attrs(p)
-	t := (memory.new(Type, context.allocator) or_else nil)
+	attrs  := parse_ext_attrs(p)
+	t      := (memory.new(Type, context.allocator) or_else nil)
 	t.attrs = attrs
 	if accept(p, "(") {
-		t.kind = .Union
+		t.kind   = .Union
 		members := collections.array_make(^Type, 0, context.allocator)
+
 		for !p.failed {
 			collections.append(&members, parse_type(p))
 			if accept(p, ")") { break }
 			expect(p, "or")
 		}
+
 		t.args = collections.to_slice(&members)
 	} else {
 		w := ident(p)
@@ -313,14 +331,14 @@ parse_single_type :: proc(p: ^Parser) -> ^Type {
 		case "unsigned", "unrestricted":
 			w2 := ident(p)
 			if w2 == "long" && is_(p, "long") { next(p); w2 = "long long" }
-			t.name = (strings.concatenate([]string{w, " ", w2}, context.allocator) or_else "")
+			t.name = (strings.concatenate([]string {w, " ", w2}, context.allocator) or_else "")
 		case "long":
 			if accept(p, "long") { t.name = "long long" } else { t.name = "long" }
 		case "sequence", "async_sequence", "FrozenArray", "ObservableArray", "Promise":
 			expect(p, "<")
 			arg := parse_type(p)
 			expect(p, ">")
-			t.args = (slice.clone([]^Type{arg}, context.allocator) or_else nil)
+			t.args = (slice.clone([]^Type {arg}, context.allocator) or_else nil)
 			switch w {
 			case "sequence", "async_sequence": t.kind = .Sequence
 			case "FrozenArray": t.kind = .Frozen_Array
@@ -335,7 +353,7 @@ parse_single_type :: proc(p: ^Parser) -> ^Type {
 			v := parse_type(p)
 			expect(p, ">")
 			t.kind = .Record
-			t.args = (slice.clone([]^Type{k, v}, context.allocator) or_else nil)
+			t.args = (slice.clone([]^Type {k, v}, context.allocator) or_else nil)
 			t.name = w
 		case:
 			t.name = w
@@ -374,8 +392,9 @@ parse_default :: proc(p: ^Parser) -> Default {
 parse_args :: proc(p: ^Parser) -> []^Argument {
 	expect(p, "(")
 	out := collections.array_make(^Argument, 0, context.allocator)
+
 	for !is_(p, ")") && !p.failed {
-		a := (memory.new(Argument, context.allocator) or_else nil)
+		a      := (memory.new(Argument, context.allocator) or_else nil)
 		a.attrs = parse_ext_attrs(p)
 		if accept(p, "optional") { a.optional = true }
 		a.type = parse_type(p)
@@ -385,20 +404,21 @@ parse_args :: proc(p: ^Parser) -> []^Argument {
 		collections.append(&out, a)
 		if !accept(p, ",") { break }
 	}
+
 	expect(p, ")")
 	return collections.to_slice(&out)
 }
 
 @(private)
 parse_definition :: proc(p: ^Parser) {
-	attrs := parse_ext_attrs(p)
-	line := peek(p).line
-	partial := accept(p, "partial")
-	d := (memory.new(Definition, context.allocator) or_else nil)
-	d.attrs = attrs
-	d.partial = partial
-	d.pos = Pos{p.file, line}
-	d.members = collections.array_make(^Member, 0, context.allocator)
+	attrs     := parse_ext_attrs(p)
+	line      := peek(p).line
+	partial   := accept(p, "partial")
+	d         := (memory.new(Definition, context.allocator) or_else nil)
+	d.attrs    = attrs
+	d.partial  = partial
+	d.pos      = Pos {p.file, line}
+	d.members  = collections.array_make(^Member, 0, context.allocator)
 	d.required = collections.array_make(string, 0, context.allocator)
 	switch {
 	case accept(p, "callback"):
@@ -438,11 +458,13 @@ parse_definition :: proc(p: ^Parser) {
 		d.name = ident(p)
 		expect(p, "{")
 		vals := collections.array_make(string, 0, context.allocator)
+
 		for !is_(p, "}") && !p.failed {
 			t := next(p)
 			collections.append(&vals, t.text)
 			if !accept(p, ",") { break }
 		}
+
 		expect(p, "}")
 		expect(p, ";")
 		d.values = collections.to_slice(&vals)
@@ -466,6 +488,7 @@ parse_definition :: proc(p: ^Parser) {
 parse_dictionary :: proc(p: ^Parser, d: ^Definition) {
 	expect(p, "{")
 	list := collections.array_make(Dict_Member, 0, context.allocator)
+
 	for !is_(p, "}") && !p.failed {
 		m: Dict_Member
 		m.attrs = parse_ext_attrs(p)
@@ -476,6 +499,7 @@ parse_dictionary :: proc(p: ^Parser, d: ^Definition) {
 		expect(p, ";")
 		collections.append(&list, m)
 	}
+
 	expect(p, "}")
 	expect(p, ";")
 	collections.set(p.dict_members, d, list)
@@ -484,26 +508,28 @@ parse_dictionary :: proc(p: ^Parser, d: ^Definition) {
 @(private)
 parse_body :: proc(p: ^Parser, d: ^Definition) {
 	expect(p, "{")
+
 	for !is_(p, "}") && !p.failed {
 		m := parse_member(p)
 		if m != nil { collections.append(&d.members, m) }
 	}
+
 	expect(p, "}")
 	expect(p, ";")
 }
 
 @(private)
 parse_member :: proc(p: ^Parser) -> ^Member {
-	m := (memory.new(Member, context.allocator) or_else nil)
+	m      := (memory.new(Member, context.allocator) or_else nil)
 	m.attrs = parse_ext_attrs(p)
-	m.pos = Pos{p.file, peek(p).line}
+	m.pos   = Pos {p.file, peek(p).line}
 	switch {
 	case accept(p, "const"):
 		m.kind = .Const
 		m.type = parse_type(p)
 		m.name = name_of(p)
 		expect(p, "=")
-		t := next(p)
+		t      := next(p)
 		m.value = t.text
 		expect(p, ";")
 		return m
@@ -530,6 +556,7 @@ parse_member :: proc(p: ^Parser) -> ^Member {
 		expect(p, ";")
 		return m
 	}
+
 	for {
 		switch {
 		case accept(p, "static"): m.static_ = true; continue
@@ -539,6 +566,7 @@ parse_member :: proc(p: ^Parser) -> ^Member {
 		}
 		break
 	}
+
 	switch {
 	case accept(p, "maplike"):
 		m.kind = .Maplike
@@ -576,7 +604,7 @@ parse_iter_types :: proc(p: ^Parser, m: ^Member) {
 	a := parse_type(p)
 	if accept(p, ",") {
 		m.key_type = a
-		m.type = parse_type(p)
+		m.type     = parse_type(p)
 	} else {
 		m.type = a
 	}
@@ -587,6 +615,7 @@ parse_iter_types :: proc(p: ^Parser, m: ^Member) {
 
 attr_get :: proc(attrs: []Ext_Attr, name: string) -> (Ext_Attr, bool) {
 	for a in attrs { if a.name == name { return a, true } }
+
 	return {}, false
 }
 

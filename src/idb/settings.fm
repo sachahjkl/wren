@@ -7,30 +7,30 @@ config :: #import "trame:config"
 // specification's and is not configurable; limits, durability and the life of the in-memory copy are.
 
 Durability :: enum u8 {
-	Relaxed,   // a transaction is complete once its journal record is written to the file (the operating system flushes later)
-	Strict,    // ... once the file is flushed to the disk (FlushFileBuffers)
+	Relaxed, // a transaction is complete once its journal record is written to the file (the operating system flushes later)
+	Strict, // ... once the file is flushed to the disk (FlushFileBuffers)
 }
 
 Settings :: struct {
-	enabled:           bool,
-	quota_bytes:       i64,    // per origin: keys, values and index keys
-	max_value_bytes:   int,    // one serialized value
-	max_key_bytes:     int,    // one encoded key
-	max_databases:     int,    // per origin
-	max_objects:       int,    // object stores and indexes per database
-	durability:        Durability,
-	compact_min_bytes: i64,    // a journal smaller than this is never rewritten
-	compact_ratio:     f64,    // the journal is rewritten when it is this many times the live data (plus compact_min_bytes)
-	idle_unload_ms:    f64,    // an origin nobody uses is dropped from memory after this long (its file stays)
-	write_batch_bytes: int,    // queued commits written together up to about this many bytes
-	value_cache_bytes: i64,    // values of records kept in memory after they are on the disk (the most recently used)
-	checkpoint_tail_bytes: i64,   // a checkpoint is written when the journal has grown this much past the last one
-	sync_write_bytes:  int,    // a batch of commits up to this size is written on the thread that commits (a write to the system's cache is faster than a hand-over); a larger one on the pool
-	sync_interval_ms:  f64,    // relaxed durability: what the system holds is flushed to the disk this often (0: never, but at exit)
-	resident_bytes:    i64,    // the stores that are in memory are dropped (the idle ones first) when their keys take more than this
+	enabled:         bool,
+	quota_bytes:     i64, // per origin: keys, values and index keys
+	max_value_bytes: int, // one serialized value
+	max_key_bytes:   int, // one encoded key
+	max_databases:   int, // per origin
+	max_objects:     int, // object stores and indexes per database
+	durability:      Durability,
+	compact_min_bytes:     i64, // a journal smaller than this is never rewritten
+	compact_ratio:         f64, // the journal is rewritten when it is this many times the live data (plus compact_min_bytes)
+	idle_unload_ms:        f64, // an origin nobody uses is dropped from memory after this long (its file stays)
+	write_batch_bytes:     int, // queued commits written together up to about this many bytes
+	value_cache_bytes:     i64, // values of records kept in memory after they are on the disk (the most recently used)
+	checkpoint_tail_bytes: i64, // a checkpoint is written when the journal has grown this much past the last one
+	sync_write_bytes:      int, // a batch of commits up to this size is written on the thread that commits (a write to the system's cache is faster than a hand-over); a larger one on the pool
+	sync_interval_ms:      f64, // relaxed durability: what the system holds is flushed to the disk this often (0: never, but at exit)
+	resident_bytes:        i64, // the stores that are in memory are dropped (the idle ones first) when their keys take more than this
 }
 
-PREFS := [16]config.Def{
+PREFS := [16]config.Def {
 	{name = "indexeddb.enabled", kind = .Bool, default = {b = true},
 		description = "Provide IndexedDB (indexedDB, IDBDatabase...). Off: the interface is absent from pages."},
 	{name = "indexeddb.quota", kind = .Int, default = {i = 256 << 20}, bounded = true, min = 0, max = 1 << 40, value_kind = .Size,
@@ -68,23 +68,23 @@ PREFS := [16]config.Def{
 register_prefs :: proc(p: ^config.Prefs) { config.register(p, PREFS[:]) }
 
 settings_from_prefs :: proc(p: ^config.Prefs) -> Settings {
-	return Settings{
-		enabled = config.bool_of(p, "indexeddb.enabled"),
-		quota_bytes = config.int_of(p, "indexeddb.quota"),
+	return Settings {
+		enabled         = config.bool_of(p, "indexeddb.enabled"),
+		quota_bytes     = config.int_of(p, "indexeddb.quota"),
 		max_value_bytes = int(config.int_of(p, "indexeddb.max_value_bytes")),
-		max_key_bytes = int(config.int_of(p, "indexeddb.max_key_bytes")),
-		max_databases = int(config.int_of(p, "indexeddb.max_databases")),
-		max_objects = int(config.int_of(p, "indexeddb.max_objects")),
-		durability = config.string_of(p, "indexeddb.durability") == "strict" ? .Strict : .Relaxed,
-		compact_min_bytes = config.int_of(p, "indexeddb.compact_min_bytes"),
-		compact_ratio = config.float_of(p, "indexeddb.compact_ratio"),
-		idle_unload_ms = config.float_of(p, "indexeddb.idle_unload_ms"),
-		write_batch_bytes = int(config.int_of(p, "indexeddb.write_batch_bytes")),
-		value_cache_bytes = config.int_of(p, "indexeddb.value_cache_bytes"),
+		max_key_bytes   = int(config.int_of(p, "indexeddb.max_key_bytes")),
+		max_databases   = int(config.int_of(p, "indexeddb.max_databases")),
+		max_objects     = int(config.int_of(p, "indexeddb.max_objects")),
+		durability      = config.string_of(p, "indexeddb.durability") == "strict" ? .Strict: .Relaxed,
+		compact_min_bytes     = config.int_of(p, "indexeddb.compact_min_bytes"),
+		compact_ratio         = config.float_of(p, "indexeddb.compact_ratio"),
+		idle_unload_ms        = config.float_of(p, "indexeddb.idle_unload_ms"),
+		write_batch_bytes     = int(config.int_of(p, "indexeddb.write_batch_bytes")),
+		value_cache_bytes     = config.int_of(p, "indexeddb.value_cache_bytes"),
 		checkpoint_tail_bytes = config.int_of(p, "indexeddb.checkpoint_tail_bytes"),
-		sync_write_bytes = int(config.int_of(p, "indexeddb.sync_write_bytes")),
-		sync_interval_ms = config.float_of(p, "indexeddb.sync_interval_ms"),
-		resident_bytes = config.int_of(p, "indexeddb.resident_bytes"),
+		sync_write_bytes      = int(config.int_of(p, "indexeddb.sync_write_bytes")),
+		sync_interval_ms      = config.float_of(p, "indexeddb.sync_interval_ms"),
+		resident_bytes        = config.int_of(p, "indexeddb.resident_bytes"),
 	}
 }
 

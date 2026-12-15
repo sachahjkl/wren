@@ -20,16 +20,16 @@ fmt :: #import "std:format"
 @(private = "file") PAGE_URL :: "https://news.example/front?x=1"
 // The cookie runs out an hour after the recording: for the real clock, years ago.
 @(private = "file") RECORDED_PAGE :: "GET " + PAGE_URL + "\nHTTP/2 200 OK\r\ncontent-type: text/html\r\nset-cookie: kept=1; Expires=Sun, 09 Sep 2001 02:46:40 GMT; Path=/\r\n\r\n" +
-	`<!doctype html><script src="https://cdn.example/never.js"></script><body>recorded`
+`<!doctype html><script src="https://cdn.example/never.js"></script><body>recorded`
 
 @(private = "file")
 replay_prefs :: proc(t: ^testing.T, folder: string) -> []string {
 	port, why := testserver.replay_start(folder)
 	testing.expect(t, port != 0, why)
 	ca := fmt.temp("{}/ca.pem", folder)
-	testing.expect(t, os.write_entire_file(ca, transmute([]u8)testserver.ca_pem(context.temp_allocator)) == .None)
+	testing.expect(t, os.write_entire_file(ca, transmute([]u8) testserver.ca_pem(context.temp_allocator)) == .None)
 	prefs := collections.array_make(string, 0, context.temp_allocator)
-	collections.append_slice(&prefs, []string{fmt.temp("network.hosts=*=127.0.0.1:{}", port), fmt.temp("network.tls.extra_ca_file={}", ca), "network.loopback_only=true", "network.http3.enabled=false"})
+	collections.append_slice(&prefs, []string {fmt.temp("network.hosts=*=127.0.0.1:{}", port), fmt.temp("network.tls.extra_ca_file={}", ca), "network.loopback_only=true", "network.http3.enabled=false"})
 	return collections.to_slice(&prefs)
 }
 
@@ -39,7 +39,7 @@ one_load :: proc(t: ^testing.T, s: ^e2e.Session, seed: u64, prefs: []string) -> 
 	if s != nil { e2e.stop(s) }
 	base.test_world_set(seed, RECORDED_MS)
 	testserver.replay_rewind()
-	next = s != nil ? e2e.restart(s, {prefs = prefs}) : e2e.start(t, {prefs = prefs})
+	next = s != nil ?e2e.restart(s, {prefs = prefs}): e2e.start(t, {prefs = prefs})
 	e2e.navigate(next, PAGE_URL)
 	testing.expect_value(t, e2e.eval(next, "document.body.textContent"), "recorded")
 	testing.expect_value(t, e2e.eval(next, "document.cookie"), "kept=1")
@@ -56,7 +56,7 @@ replay_serves_any_name_and_the_world_makes_two_loads_one :: proc(t: ^testing.T) 
 	folder := e2e.temp_folder(t)
 	testing.expect(t, os.write_entire_file(fmt.temp("{}/000000.http", folder), transmute([]u8)(RECORDED_PAGE)) == .None)
 	prefs := replay_prefs(t, folder)
-	s, a := one_load(t, nil, SEED_ONE, prefs)
+	s, a  := one_load(t, nil, SEED_ONE, prefs)
 	exact, _, unknown, missed := testserver.replay_counts(context.temp_allocator)
 	testing.expect(t, exact >= 1)
 	testing.expect(t, unknown >= 1)
@@ -77,8 +77,9 @@ a_load_is_recorded_as_the_host_was_given_it :: proc(t: ^testing.T) {
 	defer e2e.stop(s)
 	address := e2e.url(server, "/gzip")
 	e2e.navigate(s, address)
-	found := false
+	found      := false
 	entries, _ := os.read_directory(folder, context.temp_allocator)
+
 	for entry in entries {
 		data, err := os.read_entire_file(entry.fullpath, context.temp_allocator)
 		testing.expect(t, err == .None)
@@ -88,5 +89,6 @@ a_load_is_recorded_as_the_host_was_given_it :: proc(t: ^testing.T) {
 		testing.expect(t, !strings.contains(text, "ontent-encoding"), "the head of the decoded body")
 		testing.expect(t, strings.contains(text, "compressible compressible"), "the body, decoded")
 	}
+
 	testing.expect(t, found, "the page's answer is among the files")
 }

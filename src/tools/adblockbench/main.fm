@@ -24,30 +24,31 @@ rnd :: proc(r: ^Rng) -> u64 {
 	return r.s
 }
 
-SITES := []string{
+SITES := []string {
 	"www.nytimes.com", "www.bbc.co.uk", "www.lemonde.fr", "www.cnn.com", "www.theguardian.com", "en.wikipedia.org", "github.com",
 	"www.youtube.com", "www.reddit.com", "stackoverflow.com", "www.allrecipes.com", "weather.com", "www.twitch.tv", "www.imdb.com",
 	"www.amazon.com", "www.ebay.com", "news.ycombinator.com", "www.linkedin.com", "medium.com", "www.forbes.com",
 }
-CDNS := []string{
+CDNS := []string {
 	"cdn.jsdelivr.net", "fonts.gstatic.com", "fonts.googleapis.com", "static.xx.fbcdn.net", "i.ytimg.com", "upload.wikimedia.org",
 	"images.unsplash.com", "cdnjs.cloudflare.com", "unpkg.com", "avatars.githubusercontent.com", "assets.example-cdn.net",
 }
-PATHS := []string{
+PATHS := []string {
 	"/", "/static/js/main.4f9a1c.js", "/assets/app.min.css", "/api/v1/articles?limit=20&page=2", "/images/hero-1280x720.jpg",
 	"/fonts/inter-var.woff2", "/video/seg_000123.ts", "/sw.js", "/favicon.ico", "/search?q=weather+tomorrow",
 	"/s/files/1/0042/themes/assets/theme.js?v=1234567", "/embed/player.html", "/wp-content/uploads/2024/05/photo.jpg",
 }
-TYPES := []adblock.Resource{.Script, .Image, .Stylesheet, .Xhr, .Font, .Media, .Subdocument, .Other, .Ping}
+TYPES := []adblock.Resource {.Script, .Image, .Stylesheet, .Xhr, .Font, .Media, .Subdocument, .Other, .Ping}
 
 Item :: struct { url, source: string, type: adblock.Resource }
 
 main :: proc() {
-	dir := ""
-	count := 400000
-	save := ""
+	dir     := ""
+	count   := 400000
+	save    := ""
 	reqfile := ""
-	args := os.args[1:]
+	args    := os.args[1:]
+
 	for i := 0; i < len(args); i += 1 {
 		switch args[i] {
 		case "-n": i += 1; count = tooling.parse_digits(args[i])
@@ -57,93 +58,103 @@ main :: proc() {
 		case: if dir == "" { dir = args[i] }
 		}
 	}
+
 	if dir == "" { _ = os.write_standard_error("usage: adblockbench lists-dir [-n count] [-requests file] [-save blob]\n"); os.exit(2) }
 
-	ws0 := int(base.process_memory().resident)
-	infos, _ := os.read_directory(dir, context.allocator)
-	lists := collections.array_make(adblock.List_Text, 0, context.allocator)
+	ws0         := int(base.process_memory().resident)
+	infos, _    := os.read_directory(dir, context.allocator)
+	lists       := collections.array_make(adblock.List_Text, 0, context.allocator)
 	total_bytes := 0
 	id := u8(1)
+
 	for fi in infos {
 		if !strings.has_suffix(fi.name, ".txt") { continue }
 		data, err := os.read_entire_file(fi.fullpath, context.allocator)
 		if err != .None { continue }
-		collections.append(&lists, adblock.List_Text{id, (strings.clone(fi.name, context.allocator) or_else ""), string(data)})
+		collections.append(&lists, adblock.List_Text {id, (strings.clone(fi.name, context.allocator) or_else ""), string(data)})
 		total_bytes += len(data)
 		id += 1
 	}
+
 	_ = os.write_standard_output(fmt.to_string("lists: {} files, {:.1f} MB of text\n", lists.count, f64(total_bytes) / 1e6))
 
-	t0 := now_ns()
+	t0   := now_ns()
 	blob := adblock.compile(collections.to_slice(&lists))
-	t1 := now_ns()
-	_ = os.write_standard_output(fmt.to_string("compile: {:.0f} ms -> {:.1f} MB blob\n", f64(t1 - t0) / 1e6, f64(len(blob)) / 1e6))
+	t1   := now_ns()
+	_     = os.write_standard_output(fmt.to_string("compile: {:.0f} ms -> {:.1f} MB blob\n", f64(t1 - t0) / 1e6, f64(len(blob)) / 1e6))
 	if save != "" { _ = os.write_entire_file(save, blob) }
 
 	// load from disk like the browser does
-	path := save != "" ? save : "build/adblock_bench.bin"
-	_ = os.write_entire_file(path, blob)
+	path := save != "" ?save: "build/adblock_bench.bin"
+	_     = os.write_entire_file(path, blob)
 	memory.free(blob, context.allocator)
-	ws1 := int(base.process_memory().resident)
-	t2 := now_ns()
+	ws1     := int(base.process_memory().resident)
+	t2      := now_ns()
 	disk, _ := os.read_entire_file(path, context.allocator)
-	words := (memory.make_slice(u64, (len(disk) + 7) / 8, context.allocator) or_else nil)
+	words   := (memory.make_slice(u64, (len(disk) + 7) / 8, context.allocator) or_else nil)
 	copy(([^]byte)(raw_data(words))[:len(disk)], disk)
 	memory.free(disk, context.allocator)
-	b2 := ([^]byte)(raw_data(words))[:len(disk)]
+	b2     := ([^]byte)(raw_data(words))[:len(disk)]
 	e, err := adblock.engine_load(b2, false, true)
-	t3 := now_ns()
+	t3     := now_ns()
 	if err != .None { _ = os.write_standard_error(fmt.to_string("{} {}\n", "load failed:", int(err))); os.exit(1) }
-	_ = os.write_standard_output(fmt.to_string("cold load (read + verify + bloom): {:.1f} ms\n", f64(t3 - t2) / 1e6))
+	_    = os.write_standard_output(fmt.to_string("cold load (read + verify + bloom): {:.1f} ms\n", f64(t3 - t2) / 1e6))
 	ws2 := int(base.process_memory().resident)
-	_ = os.write_standard_output(fmt.to_string("engine: {} network filters, {} cosmetic filters, {} keyed generic; memory delta after load {:.1f} MB (blob {:.1f} MB)\n", adblock.engine_filter_count(e), adblock.engine_cosmetic_count(e), adblock.cosmetic_keyed_count(e), f64(ws2 - ws1) / 1e6, f64(len(b2)) / 1e6))
-	_ = ws0
+	_    = os.write_standard_output(fmt.to_string("engine: {} network filters, {} cosmetic filters, {} keyed generic; memory delta after load {:.1f} MB (blob {:.1f} MB)\n", adblock.engine_filter_count(e), adblock.engine_cosmetic_count(e), adblock.cosmetic_keyed_count(e), f64(ws2 - ws1) / 1e6, f64(len(b2)) / 1e6))
+	_    = ws0
+
 	for s in adblock.engine_sources(e) { _ = os.write_standard_output(fmt.to_string("  {:<34} net {:7d}  cosmetic {:7d}  invalid {:6d}\n", s.name, s.net, s.cosmetic, s.invalid)) }
 
 	for c in adblock.Class {
 		s := adblock.engine_index_stats(e, c)
-		_ = os.write_standard_output(fmt.to_string("  {:<18d} hosts {:6d} tokens {:6d} src {:5d} notoken {:5d}  biggest buckets [{},{},{}]\n", int(c), s.hosts, s.tokens, s.srcs, s.notoken, s.biggest[0], s.biggest[1], s.biggest[2]))
+		_  = os.write_standard_output(fmt.to_string("  {:<18d} hosts {:6d} tokens {:6d} src {:5d} notoken {:5d}  biggest buckets [{},{},{}]\n", int(c), s.hosts, s.tokens, s.srcs, s.notoken, s.biggest[0], s.biggest[1], s.biggest[2]))
 	}
 
 	// the corpus
 	items := collections.array_make(Item, int(count), context.allocator)
-	rng := Rng{0x9E3779B97F4A7C15}
+	rng   := Rng {0x9E3779B97F4A7C15}
 	if reqfile != "" {
 		data, _ := os.read_entire_file(reqfile, context.allocator)
-		rest := string(data)
+		rest    := string(data)
+
 		for line in strings.lines_iterator(&rest) {
 			f := (strings.split(strings.trim_space(line), "\t", context.allocator) or_else nil)
 			if len(f) < 3 { continue }
 			ty := adblock.Resource.Other
+
 			for r in adblock.Resource { if adblock.resource_name(r) == f[0] { ty = r } }
-			collections.append(&items, Item{f[2], f[1], ty})
+
+			collections.append(&items, Item {f[2], f[1], ty})
 		}
 	} else {
 		blocked_urls := collections.array_make(string, 0, context.allocator)
+
 		for l in collections.to_slice(&lists) {
 			ln := l.text
+
 			for line in strings.lines_iterator(&ln) {
 				if blocked_urls.count > 60000 { break }
 				if strings.has_prefix(line, "||") {
-					end := strings.index_any(line[2:], "^$*|")
-					end = end < 0 ? len(line) : end + 2
+					end       := strings.index_any(line[2:], "^$*|")
+					end        = end < 0 ?len(line): end + 2
 					host_path := line[2:end]
 					if host_path == "" || strings.contains_rune(host_path, '"') { continue }
-					collections.append(&blocked_urls, (strings.concatenate([]string{"https://", host_path, strings.contains(host_path, "/") ? "" : PATHS[rnd(&rng) % u64(len(PATHS))]}, context.allocator) or_else ""))
+					collections.append(&blocked_urls, (strings.concatenate([]string {"https://", host_path, strings.contains(host_path, "/") ?"": PATHS[rnd(&rng) % u64(len(PATHS))]}, context.allocator) or_else ""))
 				}
 			}
 		}
-		for _ in 0 ..< count {
+
+		for _ in 0..<count {
 			site := SITES[rnd(&rng) % u64(len(SITES))]
-			ty := TYPES[rnd(&rng) % u64(len(TYPES))]
-			src := (strings.concatenate([]string{"https://", site, "/article/", fmt.temp("{}", rnd(&rng) % 1000)}, context.allocator) or_else "")
+			ty   := TYPES[rnd(&rng) % u64(len(TYPES))]
+			src  := (strings.concatenate([]string {"https://", site, "/article/", fmt.temp("{}", rnd(&rng) % 1000)}, context.allocator) or_else "")
 			if rnd(&rng) % 100 < 25 && blocked_urls.count > 0 {
-				collections.append(&items, Item{blocked_urls.data[rnd(&rng) % u64(blocked_urls.count)], src, ty})
+				collections.append(&items, Item {blocked_urls.data[rnd(&rng) % u64(blocked_urls.count)], src, ty})
 			} else if rnd(&rng) % 100 < 50 {
 				host := CDNS[rnd(&rng) % u64(len(CDNS))]
-				collections.append(&items, Item{(strings.concatenate([]string{"https://", host, PATHS[rnd(&rng) % u64(len(PATHS))]}, context.allocator) or_else ""), src, ty})
+				collections.append(&items, Item {(strings.concatenate([]string {"https://", host, PATHS[rnd(&rng) % u64(len(PATHS))]}, context.allocator) or_else ""), src, ty})
 			} else {
-				collections.append(&items, Item{(strings.concatenate([]string{"https://", site, PATHS[rnd(&rng) % u64(len(PATHS))]}, context.allocator) or_else ""), src, ty})
+				collections.append(&items, Item {(strings.concatenate([]string {"https://", site, PATHS[rnd(&rng) % u64(len(PATHS))]}, context.allocator) or_else ""), src, ty})
 			}
 		}
 	}
@@ -151,29 +162,38 @@ main :: proc() {
 
 	// parsing of URLs/hosts is part of `make_request` (done by the caller in the browser); measure both
 	reqs := (memory.make_slice(adblock.Request, items.count, context.allocator) or_else nil)
-	t4 := now_ns()
+	t4   := now_ns()
+
 	for it, i in collections.to_slice(&items) { reqs[i] = adblock.make_request(it.url, it.source, it.type) }
+
 	t5 := now_ns()
-	_ = os.write_standard_output(fmt.to_string("make_request: {:.0f} ns each\n", f64(t5 - t4) / f64(items.count)))
+	_   = os.write_standard_output(fmt.to_string("make_request: {:.0f} ns each\n", f64(t5 - t4) / f64(items.count)))
 
 	// warm the caches and the lazily compiled regexes, then measure
 	nblock := 0
-	for i in 0 ..< len(reqs) { v := adblock.match(e, &reqs[i]); if v.action == .Block || v.action == .Redirect { nblock += 1 } }
-	for round in 0 ..< 3 {
-		ta := now_ns()
+
+	for i in 0..<len(reqs) { v := adblock.match(e, &reqs[i]); if v.action == .Block || v.action == .Redirect { nblock += 1 } }
+
+	for round in 0..<3 {
+		ta   := now_ns()
 		hits := 0
-		for i in 0 ..< len(reqs) { v := adblock.match(e, &reqs[i]); if v.action != .Allow { hits += 1 } }
-		tb := now_ns()
+
+		for i in 0..<len(reqs) { v := adblock.match(e, &reqs[i]); if v.action != .Allow { hits += 1 } }
+
+		tb  := now_ns()
 		per := f64(tb - ta) / f64(len(reqs))
-		_ = os.write_standard_output(fmt.to_string("round {}: {:.2f} us per request, {:.2f} M requests/s ({} blocked/excepted)\n", round, per / 1000, 1e3 / per, hits))
+		_    = os.write_standard_output(fmt.to_string("round {}: {:.2f} us per request, {:.2f} M requests/s ({} blocked/excepted)\n", round, per / 1000, 1e3 / per, hits))
 	}
+
 	// latency distribution
 	lat := (memory.make_slice(i64, len(reqs), context.allocator) or_else nil)
-	for i in 0 ..< len(reqs) {
-		a := now_ns()
-		_ = adblock.match(e, &reqs[i])
+
+	for i in 0..<len(reqs) {
+		a     := now_ns()
+		_      = adblock.match(e, &reqs[i])
 		lat[i] = now_ns() - a
 	}
+
 	slice.sort(lat)
 	p :: proc(l: []i64, q: f64) -> f64 { return f64(l[min(len(l) - 1, int(f64(len(l)) * q))]) / 1000 }
 	_ = os.write_standard_output(fmt.to_string("latency us: p50 {:.2f}  p90 {:.2f}  p99 {:.2f}  p99.9 {:.2f}  max {:.2f}   ({} of {} blocked)\n", p(lat, 0.5), p(lat, 0.9), p(lat, 0.99), p(lat, 0.999), p(lat, 1), nblock, len(reqs)))
@@ -181,6 +201,6 @@ main :: proc() {
 	// the worst requests, to see what makes them slow
 	if len(os.args) > 0 {
 		worst := (memory.make_slice(struct { ns: i64, i: int }, 0, context.allocator) or_else nil)
-		_ = worst
+		_      = worst
 	}
 }

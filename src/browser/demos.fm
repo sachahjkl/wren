@@ -22,7 +22,7 @@ process :: #import "trame:process"
 
 DEMOS_URL :: "about:demos"
 
-DEMOS_PREFS := [2]config.Def{
+DEMOS_PREFS := [2]config.Def {
 	{name = "browser.demos.path", kind = .String, default = {s = ""},
 		description = "Where about:demos finds the demo pages: a folder (C:\\wren\\demos) or a URL (http://host/site/). Empty: demos\\ next to wren.exe, else examples\\site\\ of the repository the browser was built in, else the test server."},
 	{name = "browser.demos.server_url", kind = .String, default = {s = "http://127.0.0.1:8765/"},
@@ -32,13 +32,13 @@ DEMOS_PREFS := [2]config.Def{
 register_demos_prefs :: proc(p: ^config.Prefs) { config.register(p, DEMOS_PREFS[:]) }
 
 Demos_Settings :: struct {
-	path:       string,   // owned
-	server_url: string,   // owned
+	path:       string, // owned
+	server_url: string, // owned
 }
 
 demos_settings_from_prefs :: proc(p: ^config.Prefs) -> Demos_Settings {
 	return {
-		path = (strings.clone(strings.trim_space(config.string_of(p, "browser.demos.path")), context.allocator) or_else ""),
+		path       = (strings.clone(strings.trim_space(config.string_of(p, "browser.demos.path")), context.allocator) or_else ""),
 		server_url = (strings.clone(strings.trim_space(config.string_of(p, "browser.demos.server_url")), context.allocator) or_else ""),
 	}
 }
@@ -52,31 +52,31 @@ demos_settings_destroy :: proc(s: ^Demos_Settings) {
 Demo_Theme :: enum u8 { Css, Layout, Rendering, Text, Images, Wasm, JavaScript, Network, Performance, E2e }
 
 @(private)
-DEMO_THEME_TITLES := [Demo_Theme]string{
-	.Css         = "CSS engine",
-	.Layout      = "Layout",
-	.Rendering   = "Rendering and effects",
-	.Text        = "Text",
-	.Images      = "Images",
-	.Wasm        = "WebAssembly APIs and workers",
-	.JavaScript  = "JavaScript",
-	.Network     = "Network and security",
+DEMO_THEME_TITLES := [Demo_Theme]string {
+	.Css = "CSS engine",
+	.Layout = "Layout",
+	.Rendering = "Rendering and effects",
+	.Text = "Text",
+	.Images = "Images",
+	.Wasm = "WebAssembly APIs and workers",
+	.JavaScript = "JavaScript",
+	.Network = "Network and security",
 	.Performance = "Performance and stress",
-	.E2e         = "End-to-end tests",
+	.E2e = "End-to-end tests",
 }
 
 Demo :: struct {
 	theme:  Demo_Theme,
 	title:  string,
-	path:   string,   // in the demo folder ("images/many.html"); server-only: an absolute path of the server ("/start")
-	about:  string,   // what it shows (HTML)
-	server: bool,     // needs the test server: linked there
-	tool:   string,   // an end-to-end test without a page: its subject of the web tests (path is then the page it loads, or "")
-	perf:   bool,     // a page wrentool bench perf generates into build\perf (linked when it is there)
+	path:   string, // in the demo folder ("images/many.html"); server-only: an absolute path of the server ("/start")
+	about:  string, // what it shows (HTML)
+	server: bool, // needs the test server: linked there
+	tool:   string, // an end-to-end test without a page: its subject of the web tests (path is then the page it loads, or "")
+	perf:   bool, // a page wrentool bench perf generates into build\perf (linked when it is there)
 }
 
 // Every page of examples\site (and the server-only pages of tools\testserver), by theme.
-DEMOS := [100]Demo{
+DEMOS := [100]Demo {
 	{.Css, "Style engine", "style.html",
 		"Selectors and the cascade, <code>@layer</code>, custom properties, <code>:hover</code> on cards, <code>::before</code>, <code>:nth-child</code> lists, a linked sheet with <code>@import</code>, and an <code>@media</code> rule below 600 px.", false, "", false},
 	{.Css, "Modern CSS", "modern-css.html",
@@ -308,7 +308,7 @@ demos_base :: proc(app: ^App, allocator: Allocator = context.temp_allocator) -> 
 			return file_url_of_dir(jpath(repo, "examples", "site"), allocator), .Repository
 		}
 	}
-	return (strings.concatenate([]string{server, "site/"}, allocator) or_else ""), .Server
+	return (strings.concatenate([]string {server, "site/"}, allocator) or_else ""), .Server
 }
 
 @(private = "file")
@@ -320,7 +320,7 @@ demos_server :: proc(app: ^App) -> string {
 
 @(private = "file")
 with_slash :: proc(s: string, allocator: Allocator = context.temp_allocator) -> string {
-	return strings.has_suffix(s, "/") ? (strings.clone(s, allocator) or_else "") : (strings.concatenate([]string{s, "/"}, allocator) or_else "")
+	return strings.has_suffix(s, "/") ? (strings.clone(s, allocator) or_else ""): (strings.concatenate([]string {s, "/"}, allocator) or_else "")
 }
 
 // The folder of the running executable (no trailing separator), from process.executable_path (neutral:
@@ -343,17 +343,19 @@ jpath :: proc(parts: ..string) -> string {
 @(private = "file")
 repository_of :: proc(dir: string) -> string {
 	d := dir
-	for _ in 0 ..< 4 {
+
+	for _ in 0..<4 {
 		if is_file(jpath(d, "examples", "site", "index.html")) { return d }
 		parent := process.parent_dir(d)
 		if parent == "" || parent == d { break }
 		d = parent
 	}
+
 	return ""
 }
 
 is_file :: proc(path: string) -> bool {
-	_, _, ok := base.file_stat(path)   // fsx.stat: true only for a regular file
+	_, _, ok := base.file_stat(path) // fsx.stat: true only for a regular file
 	return ok
 }
 
@@ -374,13 +376,13 @@ demo_href :: proc(app: ^App, d: Demo, base_url: string, allocator: Allocator = c
 		repo := repository_of(exe)
 		if repo == "" { return "" }
 		perf_dir := jpath(repo, "build", "perf")
-		file := jpath(perf_dir, d.path)
+		file     := jpath(perf_dir, d.path)
 		if !is_file(file) { return "" }
-		return (strings.concatenate([]string{file_url_of_dir(perf_dir, context.temp_allocator), d.path}, allocator) or_else "")
-	case strings.has_prefix(d.path, "/"): return (strings.concatenate([]string{strings.trim_right(server, "/"), d.path}, allocator) or_else "")
-	case d.server: return (strings.concatenate([]string{server, "site/", d.path}, allocator) or_else "")
+		return (strings.concatenate([]string {file_url_of_dir(perf_dir, context.temp_allocator), d.path}, allocator) or_else "")
+	case strings.has_prefix(d.path, "/"): return (strings.concatenate([]string {strings.trim_right(server, "/"), d.path}, allocator) or_else "")
+	case d.server: return (strings.concatenate([]string {server, "site/", d.path}, allocator) or_else "")
 	}
-	return (strings.concatenate([]string{base_url, d.path}, allocator) or_else "")
+	return (strings.concatenate([]string {base_url, d.path}, allocator) or_else "")
 }
 
 @(private)
@@ -435,7 +437,7 @@ DEMOS_STYLE :: `
 demos_html :: proc(app: ^App) -> string {
 	base_url, source := demos_base(app)
 	server := demos_server(app)
-	sb := strings.builder_make(0, context.temp_allocator)
+	sb     := strings.builder_make(0, context.temp_allocator)
 	strings.builder_write_string(&sb, "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>Demos and tests</title>\n<style>")
 	strings.builder_write_string(&sb, DEMOS_STYLE)
 	strings.builder_write_string(&sb, "</style>\n</head>\n<body>\n<div class=\"head\">\n<h1><span class=\"w\">W</span>ren demos and tests</h1>\n")
@@ -445,11 +447,12 @@ demos_html :: proc(app: ^App) -> string {
 	base.write_escaped(&sb, base_url, {.Quote})
 	switch source {
 	case .Preference: strings.builder_write_string(&sb, "</code> (preference <code>browser.demos.path</code>).")
-	case .Package:    strings.builder_write_string(&sb, "</code> (the <code>demos</code> folder next to the browser).")
+	case .Package: strings.builder_write_string(&sb, "</code> (the <code>demos</code> folder next to the browser).")
 	case .Repository: strings.builder_write_string(&sb, "</code> (the repository the browser was built in).")
-	case .Server:     strings.builder_write_string(&sb, "</code>: no <code>demos</code> folder next to the browser, every page needs the test server. <code>browser.demos.path</code> in about:config points to another folder.")
+	case .Server: strings.builder_write_string(&sb, "</code>: no <code>demos</code> folder next to the browser, every page needs the test server. <code>browser.demos.path</code> in about:config points to another folder.")
 	}
 	strings.builder_write_string(&sb, "</p>\n</div>\n<div class=\"main\">\n")
+
 	for theme in Demo_Theme {
 		strings.builder_write_string(&sb, "<h2>")
 		strings.builder_write_string(&sb, DEMO_THEME_TITLES[theme])
@@ -457,6 +460,7 @@ demos_html :: proc(app: ^App) -> string {
 		if theme == .E2e {
 			strings.builder_write_string(&sb, "<p class=\"intro\">Run without a window by <code>src\\tools\\test_all</code> (from the repository, with the test server it starts itself).</p>\n")
 		}
+
 		for d in DEMOS {
 			if d.theme != theme { continue }
 			href := demo_href(app, d, base_url)
@@ -475,7 +479,7 @@ demos_html :: proc(app: ^App) -> string {
 			if d.server { strings.builder_write_string(&sb, "<span class=\"badge srv\">test server</span>") }
 			if d.tool != "" { fmt.write(&sb, "<span class=\"badge tool\">{}</span>", d.tool) }
 			strings.builder_write_string(&sb, "</h3><p>")
-			strings.builder_write_string(&sb, d.about)   // (our own HTML)
+			strings.builder_write_string(&sb, d.about) // (our own HTML)
 			strings.builder_write_string(&sb, "</p>")
 			switch {
 			case d.tool != "" && href != "":
@@ -494,6 +498,7 @@ demos_html :: proc(app: ^App) -> string {
 			strings.builder_write_string(&sb, "</div>\n")
 		}
 	}
+
 	fmt.write(&sb, "</div>\n<p class=\"foot\"><b>{}</b> {} &middot; <a href=\"{}\" style=\"color: var(--weak)\">home</a></p>\n</body>\n</html>\n", APP_NAME, APP_VERSION, HOME_URL)
 	return strings.to_string(&sb)
 }
@@ -504,9 +509,9 @@ show_demos :: proc(app: ^App, t: ^Tab) {
 	nav_show_page(app, t, DEMOS_URL)
 	layout_reset(&t.layout)
 	t.scroll_target = base.NIL_HANDLE
-	t.scroll = 0
+	t.scroll        = 0
 	console_reset(t)
-	page.load_html(t.page, transmute([]byte)demos_html(app))
+	page.load_html(t.page, transmute([]byte) demos_html(app))
 	memory.free(t.url, context.allocator); t.url = (strings.clone(DEMOS_URL, context.allocator) or_else "")
 	memory.free(t.title, context.allocator); t.title = (strings.clone("Demos and tests", context.allocator) or_else "")
 	set_status(t, DEMOS_URL)

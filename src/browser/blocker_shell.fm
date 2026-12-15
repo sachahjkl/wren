@@ -12,20 +12,19 @@ fmt :: #import "std:format"
 // dashboard share.
 
 Bl_Shell :: struct {
-	b:            blocker.Blocker,
-	started:      bool,
-	console_log:  bool,
-	seen_version: u64,
-	panel_scope_global: bool,     // the matrix edits global rules (source *), not this site's
-	reload_pending: bool,         // a switch changed: the page loads again when the panel closes
+	b:       blocker.Blocker,
+	started: bool,
+	console_log:        bool,
+	seen_version:       u64,
+	panel_scope_global: bool, // the matrix edits global rules (source *), not this site's
+	reload_pending:     bool, // a switch changed: the page loads again when the panel closes
 }
-
 
 blocker_start :: proc(app: ^App) {
 	if app.bl.started { return }
-	app.bl.started = true
+	app.bl.started    = true
 	app.bl.b.on_event = blocker_event
-	blocker.start(&app.bl.b, &app.loop, &app.client, &app.loader, &app.prefs, app.cfg.persist_profile ? app.profile_dir : "", &app.writer)
+	blocker.start(&app.bl.b, &app.loop, &app.client, &app.loader, &app.prefs, app.cfg.persist_profile ?app.profile_dir: "", &app.writer)
 }
 
 blocker_stop :: proc(app: ^App) {
@@ -48,7 +47,7 @@ blocker_event :: proc(user: rawptr, ev: ^blocker.Event) {
 		if app.bl.b.cfg.console && ev.tab != 0 {
 			for t in tabs_all(app) {
 				if t.id != ev.tab { continue }
-				rule := ev.rule != "" ? fmt.temp(" ({})", ev.rule) : ""
+				rule := ev.rule != "" ?fmt.temp(" ({})", ev.rule): ""
 				tab_log(t, .Warn, fmt.temp("Failed to load resource: net::ERR_BLOCKED_BY_CLIENT {}{}", ev.url, rule))
 				break
 			}
@@ -89,7 +88,7 @@ blocker_set_site_enabled :: proc(app: ^App, t: ^Tab, host: string, on: bool) {
 }
 
 blocker_open_dashboard :: proc(app: ^App, tab_name: string = "") {
-	address := tab_name == "" ? "about:blocker" : (strings.concatenate([]string{"about:blocker#", tab_name}, context.temp_allocator) or_else "")
+	address := tab_name == "" ?"about:blocker": (strings.concatenate([]string {"about:blocker#", tab_name}, context.temp_allocator) or_else "")
 	if t := current_tab(app); t != nil && t.kind == .Blocker {
 		navigate(app, t, address, origin = .User)
 		return

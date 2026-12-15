@@ -43,7 +43,7 @@ is_xml_element :: #force_inline proc(n: ^Node) -> bool { return n != nil && n.ki
 // (attr_ns.odin). What the browser itself reads of an attribute (style, src, on*, id, slot...) is the one of no
 // namespace: get_attribute.
 Attr :: struct {
-	name:  string,   // the program's string when name_static (names.odin), else owned
+	name:  string, // the program's string when name_static (names.odin), else owned
 	value: string,
 	ns:    Attr_Ns,
 	name_static: bool,
@@ -52,25 +52,25 @@ Attr :: struct {
 Listener_Id :: distinct u32
 
 Listener :: struct {
-	type:     string,   // the table's string when `atom` names it, else owned (event_types.odin)
-	work:     base.Work,   // who registered it: a callback works for them
+	type:     string, // the table's string when `atom` names it, else owned (event_types.odin)
+	work:     base.Work, // who registered it: a callback works for them
 	id:       Listener_Id,
-	callback: u32,    // function-table index in the owning instance
-	user:     u32,    // opaque value handed back to the callback
-	owner:    u32,    // which instance of the page registered it (a page can run several modules)
+	callback: u32, // function-table index in the owning instance
+	user:     u32, // opaque value handed back to the callback
+	owner:    u32, // which instance of the page registered it (a page can run several modules)
 	atom:     Event_Atom,
 	capture:  bool,
 	once:     bool,
 	passive:  bool,
-	removed:  bool,   // tombstone while a dispatch is walking the list
+	removed:  bool, // tombstone while a dispatch is walking the list
 }
 
 Node_Flag :: enum u8 {
-	Held,          // a detached tree its owner keeps (a template's contents): not freed when nothing pins it
-	As_Document,   // a Fragment that stands for a document of its own (DOMImplementation.createHTMLDocument)
-	Blank_Url,     // such a document whose URL is about:blank (createHTMLDocument's, createDocument's, parseHTMLUnsafe's, the templates'; DOMParser's has its creator's)
-	Is_Shadow,     // a Fragment that is a shadow root (shadow.odin)
-	Name_Static,   // `name` is the program's own string, never freed (names.odin)
+	Held, // a detached tree its owner keeps (a template's contents): not freed when nothing pins it
+	As_Document, // a Fragment that stands for a document of its own (DOMImplementation.createHTMLDocument)
+	Blank_Url, // such a document whose URL is about:blank (createHTMLDocument's, createDocument's, parseHTMLUnsafe's, the templates'; DOMParser's has its creator's)
+	Is_Shadow, // a Fragment that is a shadow root (shadow.odin)
+	Name_Static, // `name` is the program's own string, never freed (names.odin)
 	Has_Listeners, // the node has registered event listeners in Document.node_listeners
 }
 Node_Flags :: bit_set[Node_Flag; u8]
@@ -85,37 +85,37 @@ Node :: struct {
 	next:        base.Handle,
 	// shadow trees (shadow.odin): `shadow` is an element's shadow root, or a shadow root's host; `slot` the slot a
 	// slottable (a host's child) is assigned to, at position `slot_pos` of that slot's assigned nodes
-	shadow:      base.Handle,
-	slot:        base.Handle,
+	shadow: base.Handle,
+	slot:   base.Handle,
 	// DOM "node document": the document of its own (an As_Document Fragment) it was made for or inserted under, NIL for
 	// the page's; what a detached tree's ownerDocument is (set_node_document)
-	doc:         base.Handle,
-	name:        string,   // element tag (lower case), empty otherwise
-	text:        string,   // Text / Comment data
-	attrs:       []Attr,   // backed by heap slice of capacity `attrs_cap`
-	attrs_cap:   u32,
-	generation_of_layout: u32,   // bumped on any change that needs re-layout (see `dirty`)
-	pins:        u32,      // JavaScript wrappers referring to this node (pins.odin)
-	pins_below:  u32,      // pins of this node and its whole subtree: a detached tree with none can be freed
-	slot_pos:    u32,
-	kind:        Node_Kind,
-	ns:          Namespace,  // elements
-	xml:         Xml_Kind,   // what XML adds to a kind (DOMParser's XML documents)
-	flags:       Node_Flags,
+	doc:       base.Handle,
+	name:      string, // element tag (lower case), empty otherwise
+	text:      string, // Text / Comment data
+	attrs:     []Attr, // backed by heap slice of capacity `attrs_cap`
+	attrs_cap: u32,
+	generation_of_layout: u32, // bumped on any change that needs re-layout (see `dirty`)
+	pins:       u32, // JavaScript wrappers referring to this node (pins.odin)
+	pins_below: u32, // pins of this node and its whole subtree: a detached tree with none can be freed
+	slot_pos:   u32,
+	kind:       Node_Kind,
+	ns:         Namespace, // elements
+	xml:        Xml_Kind, // what XML adds to a kind (DOMParser's XML documents)
+	flags:      Node_Flags,
 }
 
 @(private)
 attr_append :: proc(n: ^Node, a: Attr) {
 	l := len(n.attrs)
 	if l == int(n.attrs_cap) {
-		nc := max(int(n.attrs_cap) * 2, 4)
+		nc  := max(int(n.attrs_cap) * 2, 4)
 		buf := (memory.make_slice(Attr, int(nc), context.allocator) or_else nil)
 		if l > 0 { copy(buf, n.attrs) }
 		if n.attrs_cap > 0 { memory.free(raw_data(n.attrs)[:n.attrs_cap], context.allocator) }
-		n.attrs = buf[:l]
+		n.attrs     = buf[:l]
 		n.attrs_cap = u32(nc)
 	}
-	full := raw_data(n.attrs)[:n.attrs_cap]
+	full   := raw_data(n.attrs)[:n.attrs_cap]
 	full[l] = a
 	n.attrs = full[:l + 1]
 }
@@ -130,36 +130,37 @@ attr_ordered_remove :: proc(n: ^Node, i: int) {
 @(private)
 attrs_free :: proc(n: ^Node) {
 	for a in n.attrs { attr_free(a) }
+
 	if n.attrs_cap > 0 {
 		memory.free(raw_data(n.attrs)[:n.attrs_cap], context.allocator)
-		n.attrs = nil
+		n.attrs     = nil
 		n.attrs_cap = 0
 	}
 }
 
 Document :: struct {
-	nodes:      base.Pool(Node),
-	tag:        u32,               // in every handle of this document (base.pool_insert_tagged): names it to scripts of others
-	root:       base.Handle,       // the Document node
-	next_listener: Listener_Id,
-	listener_changes: u64,         // bumped when a listener is added or removed (what a click acts on: accessibility)
+	nodes: base.Pool(Node),
+	tag:   u32, // in every handle of this document (base.pool_insert_tagged): names it to scripts of others
+	root:  base.Handle, // the Document node
+	next_listener:    Listener_Id,
+	listener_changes: u64, // bumped when a listener is added or removed (what a click acts on: accessibility)
 	// the live listeners of the document's nodes by type (events.odin `listens`): known types by atom, others by name
 	// (keys owned)
 	listened_atoms:  [Event_Atom]u32,
 	listened_others: collections.Map(string, int),
-	node_listeners:  collections.Map(base.Handle, collections.Array(Listener)),   // sparse per-node listener lists (Node_Flag.Has_Listeners)
+	node_listeners:  collections.Map(base.Handle, collections.Array(Listener)), // sparse per-node listener lists (Node_Flag.Has_Listeners)
 	// what scripts may build in this document (0: no bound; the embedder sets them), and the heap bytes of its nodes'
 	// strings (text, names, attributes) they are checked against: quota_check
-	limits:     Limits,
-	bytes:      int,
-	mutations:  u64,               // monotonic: renderers compare it to know when to re-layout
-	journal:    Journal,           // what the mutations were, when some reader asked (journal.odin)
-	implicit_anchors: collections.Map(base.Handle, base.Handle),   // showing popover -> its invoker: its implicit anchor (CSS Anchor Positioning; page/popover.odin)
-	scope:      ^base.Scope,
-	cleanup:    base.Cleanup_Id,
-	mode:       Document_Mode,     // set by the HTML parser from the doctype (HTML §13.2.6.4.1)
-	hooks:      Hooks,             // what the embedder does on insertions and attribute changes (hooks.odin)
-	parser_inserting: int,         // > 0 while an HTML parser builds nodes into this document (fragments: innerHTML...)
+	limits:    Limits,
+	bytes:     int,
+	mutations: u64, // monotonic: renderers compare it to know when to re-layout
+	journal:   Journal, // what the mutations were, when some reader asked (journal.odin)
+	implicit_anchors: collections.Map(base.Handle, base.Handle), // showing popover -> its invoker: its implicit anchor (CSS Anchor Positioning; page/popover.odin)
+	scope:   ^base.Scope,
+	cleanup: base.Cleanup_Id,
+	mode:    Document_Mode, // set by the HTML parser from the doctype (HTML §13.2.6.4.1)
+	hooks:   Hooks, // what the embedder does on insertions and attribute changes (hooks.odin)
+	parser_inserting: int, // > 0 while an HTML parser builds nodes into this document (fragments: innerHTML...)
 	// finer change counters than `mutations`, for caches that depend on part of the document only (live collections):
 	// tree_version moves on every insertion or removal of a node, attr_version on every attribute change
 	tree_version: u64,
@@ -167,10 +168,10 @@ Document :: struct {
 	// the same for one parent's children, and for the attributes of one name, kept while someone watches (watch.odin)
 	child_versions: collections.Map(base.Handle, Version_Watch),
 	attr_versions:  collections.Map(string, Version_Watch),
-	ids:        Id_Index,          // elements by id, built on first use (ids.odin)
-	ns_extra:   collections.Map(base.Handle, Ns_Extra),   // namespace URI of Other elements, prefixes (createElementNS)
-	attr_namespaces: collections.Array(string),       // the namespace URIs of attributes past the fixed ones, each once (attr_ns.odin)
-	templates:  collections.Map(base.Handle, base.Handle),   // <template> element -> its contents (a Fragment), made on first need
+	ids:      Id_Index, // elements by id, built on first use (ids.odin)
+	ns_extra: collections.Map(base.Handle, Ns_Extra), // namespace URI of Other elements, prefixes (createElementNS)
+	attr_namespaces: collections.Array(string), // the namespace URIs of attributes past the fixed ones, each once (attr_ns.odin)
+	templates:       collections.Map(base.Handle, base.Handle), // <template> element -> its contents (a Fragment), made on first need
 	// called for each mutation as it happens (journal.odin): MutationObserver. Entries of one DOM operation (replace
 	// all children, insert a fragment...) carry the same `batch`.
 	observer:      Mutation_Hook,
@@ -182,20 +183,20 @@ Document :: struct {
 	shadow_roots:  collections.Map(base.Handle, Shadow_Info),
 	assigned:      collections.Map(base.Handle, collections.Array(base.Handle)),
 	manual_slot:   collections.Map(base.Handle, base.Handle),
-	manual_nodes:  collections.Map(base.Handle, collections.Array(base.Handle)),   // slot -> its manually assigned nodes (HTMLSlotElement.assign)
+	manual_nodes:  collections.Map(base.Handle, collections.Array(base.Handle)), // slot -> its manually assigned nodes (HTMLSlotElement.assign)
 	slot_changed:  proc(user: rawptr, d: ^Document, slot: base.Handle),
 	slot_user:     rawptr,
-	custom_states: collections.Map(base.Handle, collections.Array(string)),   // ElementInternals.states (shadow.odin)
-	ce_custom:     collections.Map(base.Handle, bool),              // custom elements whose definition ran (:defined)
+	custom_states: collections.Map(base.Handle, collections.Array(string)), // ElementInternals.states (shadow.odin)
+	ce_custom:     collections.Map(base.Handle, bool), // custom elements whose definition ran (:defined)
 	// elements that were given an `elementtiming` attribute (Element Timing: the only ones its scan visits). Stale entries
 	// (a node freed, the attribute removed) are dropped by the reader, and here when the list would grow.
-	timed:         collections.Array(base.Handle),
+	timed: collections.Array(base.Handle),
 	// the <meta> elements made in this document (the page's color scheme is looked for among them, not in every node:
 	// style/color_scheme.odin). Stale entries (a node freed) are dropped by the reader, and here when the list would grow.
-	metas:         collections.Array(base.Handle),
+	metas: collections.Array(base.Handle),
 	// the <img> and <input> elements made in this document (page/images.odin looks for image elements among them, not
 	// in the subtrees inserted). Stale entries as in `metas`.
-	images:        collections.Array(base.Handle),
+	images: collections.Array(base.Handle),
 }
 
 // The element name of `Document.metas`.
@@ -218,9 +219,11 @@ named_add :: proc(d: ^Document, h: base.Handle, name: string) {
 named_append :: proc(d: ^Document, list: ^collections.Array(base.Handle), h: base.Handle, a, b: string) {
 	if list.count == list.capacity {
 		kept := 0
+
 		for m in collections.to_slice(list) {
 			if n := get(d, m); n != nil && (n.name == a || n.name == b) { list.data[kept] = m; kept += 1 }
 		}
+
 		_ = collections.resize(list, kept)
 	}
 	collections.append(list, h)
@@ -234,26 +237,28 @@ TIMED_ATTRIBUTE :: "elementtiming"
 timed_add :: proc(d: ^Document, h: base.Handle) {
 	if d.timed.count == d.timed.capacity {
 		kept := 0
+
 		for t in collections.to_slice(&d.timed) {
 			if _, has := get_attribute(d, t, TIMED_ATTRIBUTE); has { d.timed.data[kept] = t; kept += 1 }
 		}
+
 		_ = collections.resize(&d.timed, kept)
 	}
 	collections.append(&d.timed, h)
 }
 
 Ns_Extra :: struct {
-	uri:    string,   // owned; Other only
-	prefix: string,   // owned; "" = none
+	uri:    string, // owned; Other only
+	prefix: string, // owned; "" = none
 }
 
 // Bounds on what scripts build in a document (architecture rule 5: a page that loops creating nodes, attributes, text or
 // listeners hits them and gets QuotaExceededError, not the process's memory). 0: no bound. The page sets them from
 // its preferences (javascript.dom.max_nodes, max_bytes, max_listeners_per_target).
 Limits :: struct {
-	max_nodes:     int,   // nodes of the document (in its tree or not)
-	max_bytes:     int,   // Document.bytes
-	max_listeners: int,   // listeners of one node
+	max_nodes:     int, // nodes of the document (in its tree or not)
+	max_bytes:     int, // Document.bytes
+	max_listeners: int, // listeners of one node
 }
 
 limits_set :: proc(d: ^Document, l: Limits) { d.limits = l }
@@ -270,7 +275,9 @@ quota_check :: proc(d: ^Document, nodes, bytes: int) -> Error {
 node_bytes :: proc(n: ^Node) -> int {
 	b := len(n.text)
 	if .Name_Static not_in n.flags { b += len(n.name) }
+
 	for a in n.attrs { b += attr_bytes(a) }
+
 	return b
 }
 
@@ -283,26 +290,26 @@ bytes_add :: #force_inline proc(d: ^Document, delta: int) { d.bytes = max(d.byte
 Document_Mode :: enum u8 { No_Quirks, Quirks, Limited_Quirks }
 
 Error :: enum i32 {
-	None              = 0,
-	Invalid_Handle    = -1,
-	Hierarchy         = -2,   // would create a cycle, or the parent cannot have children
-	Not_Found         = -3,   // reference child is not a child of the parent
-	Invalid_Argument  = -4,
-	Attached          = -5,   // release of a node that is still in the tree
-	Not_Supported     = -6,   // attachShadow on an element that cannot be a host, or is one already
-	Quota             = -13,  // past the document's Limits (the value of the API's Quota: QuotaExceededError)
+	None = 0,
+	Invalid_Handle   = -1,
+	Hierarchy        = -2, // would create a cycle, or the parent cannot have children
+	Not_Found        = -3, // reference child is not a child of the parent
+	Invalid_Argument = -4,
+	Attached         = -5, // release of a node that is still in the tree
+	Not_Supported    = -6, // attachShadow on an element that cannot be a host, or is one already
+	Quota = -13, // past the document's Limits (the value of the API's Quota: QuotaExceededError)
 }
 
 @(private)
 heap_str :: proc(s: string) -> string { return (strings.clone(s, context.allocator) or_else "") }
 
 document_create :: proc(scope: ^base.Scope = nil, tag: u32 = 0) -> ^Document {
-	d := (memory.new(Document, context.allocator) or_else nil)
-	d.tag = tag != 0 ? tag : base.tag_new()
+	d      := (memory.new(Document, context.allocator) or_else nil)
+	d.tag   = tag != 0 ?tag: base.tag_new()
 	d.scope = scope
 	d.next_listener = 1
-	h, n := base.pool_insert_tagged(&d.nodes, d.tag, Node{kind = .Document})
-	_ = n
+	h, n  := base.pool_insert_tagged(&d.nodes, d.tag, Node {kind = .Document})
+	_      = n
 	d.root = h
 	if scope != nil { d.cleanup = base.on_close(scope, scope_closed, d) }
 	return d
@@ -312,7 +319,7 @@ document_create :: proc(scope: ^base.Scope = nil, tag: u32 = 0) -> ^Document {
 // whichever thread holds it) to `scope`, which frees it when it closes.
 document_attach :: proc(d: ^Document, scope: ^base.Scope) {
 	assert(d.scope == nil, "document already has a scope")
-	d.scope = scope
+	d.scope   = scope
 	d.cleanup = base.on_close(scope, scope_closed, d)
 }
 
@@ -344,20 +351,30 @@ scope_closed :: proc(data: rawptr) { free_document((^Document)(data)) }
 @(private)
 free_document :: proc(d: ^Document) {
 	it: u32
+
 	for h, n in base.pool_next(&d.nodes, &it) { free_node_data(d, h, n) }
+
 	base.pool_destroy(&d.nodes)
+
 	for _me0 in d.node_listeners.entries { if _me0.state != .Occupied do continue; v := _me0.value; listeners_free(&v, nil) }
+
 	collections.destroy(&d.node_listeners)
+
 	for _me1 in d.listened_others.entries { if _me1.state != .Occupied do continue; k := _me1.key; memory.free(k, context.allocator) }
+
 	collections.destroy(&d.listened_others)
 	versions_free(d)
 	journal_free(d)
 	collections.destroy(&d.implicit_anchors)
 	hooks_free(d)
 	ids_destroy(d)
+
 	for _me2 in d.ns_extra.entries { if _me2.state != .Occupied do continue; x := _me2.value; memory.free(x.uri, context.allocator); memory.free(x.prefix, context.allocator) }
+
 	collections.destroy(&d.ns_extra)
+
 	for uri in collections.to_slice(&d.attr_namespaces) { memory.free(uri, context.allocator) }
+
 	collections.destroy(&d.attr_namespaces)
 	collections.destroy(&d.templates)
 	collections.destroy(&d.timed)
@@ -394,16 +411,20 @@ touch :: proc(d: ^Document) { d.mutations += 1 }
 create_element :: proc(d: ^Document, tag: string) -> base.Handle {
 	if len(tag) <= NAME_STATIC_MAX {
 		buf: [NAME_STATIC_MAX]u8
-		for i in 0 ..< len(tag) { buf[i] = base.ascii_lower_byte(tag[i]) }
+
+		for i in 0..<len(tag) { buf[i] = base.ascii_lower_byte(tag[i]) }
+
 		if s := static_name(string(buf[:len(tag)])); s != "" {
-			h, _ := base.pool_insert_tagged(&d.nodes, d.tag, Node{kind = .Element, name = s, flags = {.Name_Static}})
+			h, _ := base.pool_insert_tagged(&d.nodes, d.tag, Node {kind = .Element, name = s, flags = {.Name_Static}})
 			named_add(d, h, s)
 			return h
 		}
 	}
 	name := (memory.make_slice(u8, len(tag), context.allocator) or_else nil)
-	for i in 0 ..< len(tag) { name[i] = base.ascii_lower_byte(tag[i]) }
-	h, _ := base.pool_insert_tagged(&d.nodes, d.tag, Node{kind = .Element, name = string(name)})
+
+	for i in 0..<len(tag) { name[i] = base.ascii_lower_byte(tag[i]) }
+
+	h, _ := base.pool_insert_tagged(&d.nodes, d.tag, Node {kind = .Element, name = string(name)})
 	bytes_add(d, len(name))
 	return h
 }
@@ -411,13 +432,13 @@ create_element :: proc(d: ^Document, tag: string) -> base.Handle {
 // (the create_* procedures always succeed: the parser and the browser build with them. What a script asks for is
 // checked first with quota_check.)
 create_text :: proc(d: ^Document, text: string) -> base.Handle {
-	h, _ := base.pool_insert_tagged(&d.nodes, d.tag, Node{kind = .Text, text = heap_str(text)})
+	h, _ := base.pool_insert_tagged(&d.nodes, d.tag, Node {kind = .Text, text = heap_str(text)})
 	bytes_add(d, len(text))
 	return h
 }
 
 create_comment :: proc(d: ^Document, text: string) -> base.Handle {
-	h, _ := base.pool_insert_tagged(&d.nodes, d.tag, Node{kind = .Comment, text = heap_str(text)})
+	h, _ := base.pool_insert_tagged(&d.nodes, d.tag, Node {kind = .Comment, text = heap_str(text)})
 	bytes_add(d, len(text))
 	return h
 }
@@ -425,17 +446,17 @@ create_comment :: proc(d: ^Document, text: string) -> base.Handle {
 // An element of namespace `ns`. Names are kept lower case whatever the namespace (as the parser does): the style
 // engine and the selectors compare lower-case names; the bindings give SVG names their case back.
 create_element_ns :: proc(d: ^Document, tag: string, ns: Namespace, uri: string = "", prefix: string = "") -> base.Handle {
-	h := create_element(d, tag)
-	n := get(d, h)
+	h   := create_element(d, tag)
+	n   := get(d, h)
 	n.ns = ns
 	if (ns == .Other && uri != "") || prefix != "" {
-		collections.set(&d.ns_extra, h, Ns_Extra{uri = ns == .Other ? heap_str(uri) : "", prefix = heap_str(prefix)})
+		collections.set(&d.ns_extra, h, Ns_Extra {uri = ns == .Other ?heap_str(uri): "", prefix = heap_str(prefix)})
 	}
 	return h
 }
 
 create_doctype :: proc(d: ^Document, name, public_id, system_id: string) -> base.Handle {
-	h, n := base.pool_insert_tagged(&d.nodes, d.tag, Node{kind = .Doctype, name = heap_str(name)})
+	h, n := base.pool_insert_tagged(&d.nodes, d.tag, Node {kind = .Doctype, name = heap_str(name)})
 	if public_id != "" { attr_append(n, attr_make("publicId", public_id, ATTR_NS_NONE)) }
 	if system_id != "" { attr_append(n, attr_make("systemId", system_id, ATTR_NS_NONE)) }
 	bytes_add(d, node_bytes(n))
@@ -443,7 +464,7 @@ create_doctype :: proc(d: ^Document, name, public_id, system_id: string) -> base
 }
 
 create_fragment :: proc(d: ^Document) -> base.Handle {
-	h, _ := base.pool_insert_tagged(&d.nodes, d.tag, Node{kind = .Fragment})
+	h, _ := base.pool_insert_tagged(&d.nodes, d.tag, Node {kind = .Fragment})
 	return h
 }
 
@@ -468,6 +489,7 @@ is_ancestor_or_self :: proc(d: ^Document, maybe_ancestor, node: base.Handle) -> 
 		if n == nil { return false }
 		cur = n.parent
 	}
+
 	return false
 }
 
@@ -479,7 +501,7 @@ detach :: proc(d: ^Document, h: base.Handle) {
 	if n.prev != base.NIL_HANDLE { get(d, n.prev).next = n.next } else { p.first_child = n.next }
 	if n.next != base.NIL_HANDLE { get(d, n.next).prev = n.prev } else { p.last_child = n.prev }
 	old_parent, old_prev, old_next := n.parent, n.prev, n.next
-	watch: u64   // what leaves the document with it (a node kept in a detached tree is not looked at: the style engine does not see it)
+	watch: u64 // what leaves the document with it (a node kept in a detached tree is not looked at: the style engine does not see it)
 	if d.journal.on && d.journal.watch.on && n.kind == .Element && is_connected(d, old_parent) { watch = subtree_watch(d, h) }
 	n.parent, n.prev, n.next = base.NIL_HANDLE, base.NIL_HANDLE, base.NIL_HANDLE
 	touch(d)
@@ -496,10 +518,11 @@ detach :: proc(d: ^Document, h: base.Handle) {
 // DOM "adopt": `h` and its shadow-including descendants get `doc` as node document (a document of its own, NIL: the
 // page's).
 set_node_document :: proc(d: ^Document, h, doc: base.Handle) {
-	shadows := collections.array_make(base.Handle, 0, context.temp_allocator)   // shadow trees still to walk (rare: nothing allocated without)
-	for top := h; top != base.NIL_HANDLE; top = shadows.count > 0 ? (collections.pop(&shadows) or_else {}) : base.NIL_HANDLE {
+	shadows := collections.array_make(base.Handle, 0, context.temp_allocator) // shadow trees still to walk (rare: nothing allocated without)
+
+	for top := h; top != base.NIL_HANDLE; top = shadows.count > 0 ? (collections.pop(&shadows) or_else {}): base.NIL_HANDLE {
 		for cur := top; cur != base.NIL_HANDLE; cur = next_in_tree(d, cur, top) {
-			n := get(d, cur)
+			n    := get(d, cur)
 			n.doc = doc
 			if n.kind == .Element && n.shadow != base.NIL_HANDLE { collections.append(&shadows, n.shadow) }
 		}
@@ -519,34 +542,34 @@ insert_before :: proc(d: ^Document, parent, child, ref: base.Handle) -> Error {
 		r := get(d, ref)
 		if r == nil { return .Invalid_Handle }
 		if r.parent != parent { return .Not_Found }
-		if ref == child { return .None }   // already in place
+		if ref == child { return .None } // already in place
 	}
 	// a document past its node limit takes no new node into a tree (moving one is still allowed): what a script built
 	// past it stays detached, and goes when its wrappers do
 	if c.parent == base.NIL_HANDLE && d.limits.max_nodes > 0 && d.nodes.count > d.limits.max_nodes { return .Quota }
 	detach(d, child)
-	c = get(d, child)
-	p = get(d, parent)
+	c        = get(d, child)
+	p        = get(d, parent)
 	c.parent = parent
 	if ref == base.NIL_HANDLE {
 		c.prev = p.last_child
 		if p.last_child != base.NIL_HANDLE { get(d, p.last_child).next = child } else { p.first_child = child }
 		p.last_child = child
 	} else {
-		r := get(d, ref)
+		r     := get(d, ref)
 		c.next = ref
 		c.prev = r.prev
 		if r.prev != base.NIL_HANDLE { get(d, r.prev).next = child } else { p.first_child = child }
 		r.prev = child
 	}
 	if c.pins_below > 0 { pins_adjust(d, parent, i64(c.pins_below)) }
-	if to := (.As_Document in p.flags) ? parent : p.doc; c.doc != to { set_node_document(d, child, to) }   // DOM "adopt"
+	if to := (.As_Document in p.flags) ?parent: p.doc; c.doc != to { set_node_document(d, child, to) } // DOM "adopt"
 	touch(d)
 	d.tree_version += 1
 	child_changed(d, parent)
 	journal_record(d, .Insert, child, parent, prev = c.prev, next = c.next)
 	if d.shadow_roots.count > 0 { shadow_inserted(d, child, parent) }
-	notify_inserted(d, child)   // last: it may run scripts (hooks.odin)
+	notify_inserted(d, child) // last: it may run scripts (hooks.odin)
 	return .None
 }
 
@@ -576,9 +599,11 @@ release :: proc(d: ^Document, h: base.Handle) -> Error {
 // list only they need.
 @(private)
 destroy_subtree :: proc(d: ^Document, h: base.Handle) {
-	more: collections.Array(base.Handle)   // (context.temp_allocator, made by the first one found)
-	for top := h; top != base.NIL_HANDLE; top = more.count > 0 ? (collections.pop(&more) or_else {}) : base.NIL_HANDLE {
+	more: collections.Array(base.Handle) // (context.temp_allocator, made by the first one found)
+
+	for top := h; top != base.NIL_HANDLE; top = more.count > 0 ? (collections.pop(&more) or_else {}): base.NIL_HANDLE {
 		cur := top
+
 		for {
 			n := get(d, cur)
 			if n == nil { break }
@@ -590,7 +615,7 @@ destroy_subtree :: proc(d: ^Document, h: base.Handle) {
 				cur = next
 			} else {
 				cur = parent
-				get(d, parent).first_child = base.NIL_HANDLE   // its children are gone: it is next
+				get(d, parent).first_child = base.NIL_HANDLE // its children are gone: it is next
 			}
 		}
 	}
@@ -639,13 +664,15 @@ set_attribute :: proc(d: ^Document, h: base.Handle, name, value: string, exact: 
 	if n.kind != .Element || name == "" { return .Invalid_Argument }
 	lname := name
 	if !exact && lowers_attribute_names(n) { lname = base.ascii_lower(name) }
+
 	for a, i in n.attrs {
 		if a.name == lname {
 			if err := quota_check(d, 0, len(value) - len(a.value)); err != .None { return err }
-			attribute_write(d, h, i, a.ns == ATTR_NS_NONE ? lname : attr_local(a), value)
+			attribute_write(d, h, i, a.ns == ATTR_NS_NONE ?lname: attr_local(a), value)
 			return .None
 		}
 	}
+
 	if err := quota_check(d, 0, len(lname) + len(value)); err != .None { return err }
 	attribute_add(d, h, attr_make(lname, value, ATTR_NS_NONE), lname)
 	return .None
@@ -679,9 +706,9 @@ set_attribute_ns :: proc(d: ^Document, h: base.Handle, ns: Attr_Ns, qualified, v
 // of no namespace only; the journal (mutation observers, restyles) sees them all.
 @(private = "file")
 attribute_write :: proc(d: ^Document, h: base.Handle, i: int, name, value: string) {
-	a := &get(d, h).attrs[i]
+	a     := &get(d, h).attrs[i]
 	plain := a.ns == ATTR_NS_NONE
-	old := a.value
+	old   := a.value
 	if old == value {
 		// the same value (a script that writes it again at every scroll event): observers and callbacks still see the write,
 		// as the DOM says, but the document did not change: no new version, so no restyle and no layout
@@ -727,20 +754,26 @@ get_attribute :: proc(d: ^Document, h: base.Handle, name: string) -> (value: str
 	// so ASCII case is ignored on both sides after an exact match (scripts: get_attribute_exact)
 	if n.xml == .Element {
 		for a in n.attrs { if a.ns == ATTR_NS_NONE && a.name == name { return a.value, true } }
+
 		for a in n.attrs { if a.ns == ATTR_NS_NONE && base.ascii_equal_fold(a.name, name) { return a.value, true } }
+
 		return "", false
 	}
+
 	// names are stored in lower case: compare folding the query's ASCII letters, without allocating (a hot path of
 	// scripts: reflected IDL attributes)
 	outer: for a in n.attrs {
 		if len(a.name) != len(name) || a.ns != ATTR_NS_NONE { continue }
-		for i in 0 ..< len(name) {
+
+		for i in 0..<len(name) {
 			c := name[i]
 			if c >= 'A' && c <= 'Z' { c += 32 }
 			if c != a.name[i] { continue outer }
 		}
+
 		return a.value, true
 	}
+
 	return "", false
 }
 
@@ -767,6 +800,7 @@ attribute_index :: proc(n: ^Node, name: string) -> int {
 	}
 	if lowers_attribute_names(n) {
 		lname := base.ascii_lower(name)
+
 		for a, i in n.attrs { if a.name == lname { return i } }
 	}
 	return -1
@@ -776,7 +810,9 @@ attribute_index :: proc(n: ^Node, name: string) -> int {
 // `local`, -1 when none.
 attribute_index_ns :: proc(n: ^Node, ns: Attr_Ns, local: string) -> int {
 	if n == nil || n.kind != .Element { return -1 }
+
 	for a, i in n.attrs { if a.ns == ns && attr_local(a) == local { return i } }
+
 	return -1
 }
 
@@ -795,9 +831,11 @@ remove_attribute :: proc(d: ^Document, h: base.Handle, name: string, exact: bool
 	if n.kind != .Element { return .None }
 	lname := name
 	if !exact && lowers_attribute_names(n) { lname = base.ascii_lower(name) }
+
 	for a, i in n.attrs {
-		if a.name == lname { attribute_remove(d, h, i, a.ns == ATTR_NS_NONE ? lname : attr_local(a)); return .None }
+		if a.name == lname { attribute_remove(d, h, i, a.ns == ATTR_NS_NONE ?lname: attr_local(a)); return .None }
 	}
+
 	return .None
 }
 
@@ -838,12 +876,14 @@ set_text_content :: proc(d: ^Document, h: base.Handle, text: string) -> Error {
 		if text != "" { if err := quota_check(d, 1, len(text)); err != .None { return err } }
 		batch := batch_begin(d)
 		defer batch_end(d, batch)
+
 		for n.first_child != base.NIL_HANDLE {
 			c := n.first_child
 			detach(d, c)
 			destroy_unpinned(d, c)
 			n = get(d, h)
 		}
+
 		if text != "" {
 			t := create_text(d, text)
 			append_child(d, h, t)
@@ -861,7 +901,7 @@ set_data :: proc(d: ^Document, h: base.Handle, data: string) -> Error {
 	if n == nil { return .Invalid_Handle }
 	if n.kind != .Text && n.kind != .Comment { return .Invalid_Argument }
 	if err := quota_check(d, 0, len(data) - len(n.text)); err != .None { return err }
-	old := n.text
+	old   := n.text
 	n.text = heap_str(data)
 	bytes_add(d, len(data) - len(old))
 	touch(d)
@@ -890,10 +930,12 @@ text_content :: proc(d: ^Document, h: base.Handle, allocator: Allocator = contex
 	if n == nil || n.kind == .Doctype { return "" }
 	if n.kind == .Text || n.kind == .Comment { return (strings.clone(n.text, allocator) or_else "") }
 	sb := strings.builder_make(0, allocator)
+
 	// the tree's own links give the order: no stack to allocate, whatever the depth or width
 	for cur := h; cur != base.NIL_HANDLE; cur = next_in_tree(d, cur, h) {
 		if c := get(d, cur); c != nil && c.kind == .Text { strings.builder_write_string(&sb, c.text) }
 	}
+
 	return strings.to_string(&sb)
 }
 
@@ -905,5 +947,6 @@ find_first_by_tag :: proc(d: ^Document, tag: string) -> base.Handle {
 	for cur := d.root; cur != base.NIL_HANDLE; cur = next_in_tree(d, cur, d.root) {
 		if n := get(d, cur); n != nil && n.kind == .Element && base.ascii_equal_fold(n.name, tag) { return cur }
 	}
+
 	return base.NIL_HANDLE
 }

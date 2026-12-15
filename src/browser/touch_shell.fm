@@ -25,7 +25,7 @@ config :: #import "trame:config"
 #import "std:memory"
 #import "std:os"
 
-TOUCH_PREFS := [6]config.Def{
+TOUCH_PREFS := [6]config.Def {
 	{name = "browser.touch.pan_slop_px", kind = .Float, default = {f = 10}, bounded = true, min = 1, max = 200, value_kind = .Length,
 		description = "How far a finger moves (CSS pixels) before the touch is a pan that scrolls rather than a tap or a long press."},
 	{name = "browser.touch.long_press_ms", kind = .Int, default = {i = 500}, bounded = true, min = 0, max = 10_000, value_kind = .Duration,
@@ -43,25 +43,25 @@ TOUCH_PREFS := [6]config.Def{
 register_touch_prefs :: proc(p: ^config.Prefs) { config.register(p, TOUCH_PREFS[:]) }
 
 Touch_Settings :: struct {
-	expose:          string,   // owned
-	pan_slop_px:     f32,
-	long_press_ms:   f64,
-	fling:           bool,
+	expose:        string, // owned
+	pan_slop_px:   f32,
+	long_press_ms: f64,
+	fling:         bool,
 	fling_friction:  f32,
 	fling_min_speed: f32,
 	pinch_step:      f32,
 }
 
 touch_settings_from_prefs :: proc(p: ^config.Prefs) -> Touch_Settings {
-	expose := config.ref_of(p, "browser.touch.expose") != config.NO_REF ? config.string_of(p, "browser.touch.expose") : "auto"
+	expose := config.ref_of(p, "browser.touch.expose") != config.NO_REF ?config.string_of(p, "browser.touch.expose"): "auto"
 	return {
-		expose = (strings.clone(expose, context.allocator) or_else ""),
-		pan_slop_px = f32(config.float_of(p, "browser.touch.pan_slop_px")),
+		expose        = (strings.clone(expose, context.allocator) or_else ""),
+		pan_slop_px   = f32(config.float_of(p, "browser.touch.pan_slop_px")),
 		long_press_ms = f64(config.int_of(p, "browser.touch.long_press_ms")),
-		fling = config.bool_of(p, "browser.touch.fling"),
-		fling_friction = f32(config.float_of(p, "browser.touch.fling_friction")),
+		fling         = config.bool_of(p, "browser.touch.fling"),
+		fling_friction  = f32(config.float_of(p, "browser.touch.fling_friction")),
 		fling_min_speed = f32(config.float_of(p, "browser.touch.fling_min_speed")),
-		pinch_step = f32(config.float_of(p, "browser.touch.pinch_step")),
+		pinch_step      = f32(config.float_of(p, "browser.touch.pinch_step")),
 	}
 }
 
@@ -75,7 +75,7 @@ touch_devices_apply :: proc(app: ^App) {
 	d := platform.input_devices()
 	js.set_touch_points(d.touch_points)
 	points, _ := js.touch_exposure(app.tsh.cfg.expose, d.touch_points)
-	shown := d
+	shown     := d
 	shown.touch_points = points
 	style.set_pointer_caps(pointer_caps_of(shown))
 	app.prefs_apply_counts[.Touch] += 1
@@ -85,7 +85,7 @@ touch_devices_apply :: proc(app: ^App) {
 pointer_caps_of :: proc(d: platform.Input_Devices) -> style.Pointer_Caps {
 	acc, hover := platform.primary_pointer(d)
 	fine, coarse, any_hover := platform.any_pointer(d)
-	return style.Pointer_Caps{fine = acc == .Fine, none = acc == .None, hover = hover, any_fine = fine, any_coarse = coarse, any_hover = any_hover}
+	return style.Pointer_Caps {fine = acc == .Fine, none = acc == .None, hover = hover, any_fine = fine, any_coarse = coarse, any_hover = any_hover}
 }
 
 // What the browser may not do with fingers on `h`: what the touch-action of it and of each ancestor forbids (CSS
@@ -93,12 +93,14 @@ pointer_caps_of :: proc(d: platform.Input_Devices) -> style.Pointer_Caps {
 touch_blocked_along :: proc(p: ^page.Page, h: base.Handle) -> style.Touch_Blocked {
 	out: style.Touch_Blocked
 	if p == nil || p.doc == nil || p.styled == nil { return out }
+
 	for cur := h; cur != base.NIL_HANDLE; {
 		n := dom.get(p.doc, cur)
 		if n == nil { break }
 		if n.kind == .Element { if cs := style.style_of(p.styled, cur); cs != nil { out += cs.touch_action } }
 		cur = n.parent
 	}
+
 	return out
 }
 
@@ -130,28 +132,30 @@ touch_scroll_delta :: proc(pan: [2]f32, x_ok, y_ok: bool) -> [2]f32 {
 // 1/step) a step is taken (+1 bigger, -1 smaller) and it starts again. Pure.
 touch_pinch_steps :: proc(acc: ^f32, scale, step: f32) -> int {
 	acc^ *= scale
-	n := 0
+	n    := 0
+
 	for acc^ >= step { acc^ /= step; n += 1 }
+
 	for acc^ <= 1 / step { acc^ *= step; n -= 1 }
+
 	return n
 }
 
 @(private)
 Touch_Shell :: struct {
-	cfg:       Touch_Settings,
-	g:         platform.Touch_Gesture,
-	tab:       ^Tab,
-	page:      ^page.Page,
-	blocked:   style.Touch_Blocked,
-	x_ok, y_ok: bool,      // the axes this gesture may scroll (decided by its first move: touch_pan_axes)
-	cancelled: bool,       // a touch event of this gesture was cancelled: the page has it
-	panned:    bool,
-	pinch:     f32,
-	last:      [2]f32,     // the first finger (window px)
-	scroller:  base.Handle,
-	hit:       base.Handle,
+	cfg:     Touch_Settings,
+	g:       platform.Touch_Gesture,
+	tab:     ^Tab,
+	page:    ^page.Page,
+	blocked: style.Touch_Blocked,
+	x_ok, y_ok: bool, // the axes this gesture may scroll (decided by its first move: touch_pan_axes)
+	cancelled:  bool, // a touch event of this gesture was cancelled: the page has it
+	panned:     bool,
+	pinch:      f32,
+	last:       [2]f32, // the first finger (window px)
+	scroller:   base.Handle,
+	hit:        base.Handle,
 }
-
 
 @(private = "file")
 now_ms :: proc() -> f64 { return f64(i64(time.monotonic_now())) / 1e6 }
@@ -160,16 +164,16 @@ now_ms :: proc() -> f64 { return f64(i64(time.monotonic_now())) / 1e6 }
 // cancelled. True when the shell took it for a gesture.
 touch_pointer :: proc(app: ^App, t: ^Tab, ev: platform.Event, hit: base.Handle, allowed: bool) {
 	if ev.pointer.kind != .Touch || t.page == nil { return }
-	p := t.page
+	p     := t.page
 	scale := max(page_scale(app), 0.01)
 	if !platform.touch_gesture_active(&app.tsh.g) && ev.kind == .Pointer_Down {
-		s := platform.TOUCH_GESTURE_DEFAULTS
+		s     := platform.TOUCH_GESTURE_DEFAULTS
 		s.slop = app.tsh.cfg.pan_slop_px * scale
-		s.long_press_ms = app.tsh.cfg.long_press_ms
+		s.long_press_ms   = app.tsh.cfg.long_press_ms
 		s.fling_min_speed = app.tsh.cfg.fling_min_speed * scale
 		platform.touch_gesture_init(&app.tsh.g, s)
 		app.tsh.tab, app.tsh.page, app.tsh.cancelled, app.tsh.panned, app.tsh.pinch, app.tsh.hit = t, p, false, false, 1, hit
-		app.tsh.blocked = touch_blocked_along(p, hit)
+		app.tsh.blocked  = touch_blocked_along(p, hit)
 		app.tsh.scroller = base.NIL_HANDLE
 	}
 	if app.tsh.page != p { return }
@@ -209,7 +213,7 @@ touch_apply :: proc(app: ^App, t: ^Tab, ge: platform.Touch_Gesture_Event) {
 		if app.tsh.cancelled { return }
 		if ge.kind == .Pinch && .Pinch_Zoom not_in app.tsh.blocked {
 			if n := touch_pinch_steps(&app.tsh.pinch, ge.scale, app.tsh.cfg.pinch_step); n != 0 {
-				for _ in 0 ..< abs(n) { zoom_step(app, t, n > 0 ? 1 : -1) }
+				for _ in 0..<abs(n) { zoom_step(app, t, n > 0 ?1: -1) }
 			}
 		}
 		if ge.first { app.tsh.x_ok, app.tsh.y_ok = touch_pan_axes(-ge.pan, app.tsh.blocked) }
@@ -218,16 +222,18 @@ touch_apply :: proc(app: ^App, t: ^Tab, ge: platform.Touch_Gesture_Event) {
 	case .Fling:
 		if app.tsh.cancelled || !app.tsh.cfg.fling { return }
 		dist, ms := platform.touch_fling(ge.velocity, app.tsh.cfg.fling_friction)
-		d := touch_scroll_delta(dist, app.tsh.x_ok, app.tsh.y_ok)
+		d        := touch_scroll_delta(dist, app.tsh.x_ok, app.tsh.y_ok)
 		if d != {} && ms > 0 { smooth_scroll_by(app, t, app.tsh.scroller, d, ms) }
 	case .Tap:
 		if app.tsh.cancelled { return }
+
 		// the compatibility mouse events of a tap, through the window's queue as the mouse's (marked emulated: no
 		// second set of pointer events)
-		for kind in ([]platform.Event_Kind{.Mouse_Move, .Mouse_Press, .Mouse_Release}) {
-			b := kind == .Mouse_Press ? platform.Mouse_Buttons{.Left} : platform.Mouse_Buttons{}
-			platform.inject_event(active_window(app).win, platform.Event{kind = kind, pos = ge.pos, button = .Left, buttons = b, emulated = true})
+		for kind in ([]platform.Event_Kind { .Mouse_Move, .Mouse_Press, .Mouse_Release }) {
+			b := kind == .Mouse_Press ?platform.Mouse_Buttons {.Left}: platform.Mouse_Buttons {}
+			platform.inject_event(active_window(app).win, platform.Event {kind = kind, pos = ge.pos, button = .Left, buttons = b, emulated = true})
 		}
+
 		request_frames(app, 3)
 	case .Long_Press:
 		if app.tsh.cancelled { return }

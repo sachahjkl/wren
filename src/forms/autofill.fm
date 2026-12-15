@@ -30,7 +30,7 @@ autofill_kind :: proc(r: Autofill_Role) -> Autofill_Kind {
 	case .None: return .None
 	case .Cardholder, .Card_Number, .Card_Exp, .Card_Exp_Month, .Card_Exp_Year, .Card_Code, .Card_Type: return .Card
 	case .Full_Name, .Given_Name, .Additional_Name, .Family_Name, .Honorific, .Email, .Phone, .Organization,
-	     .Street, .Address1, .Address2, .Address3, .City, .State, .Postal_Code, .Country:
+		.Street, .Address1, .Address2, .Address3, .City, .State, .Postal_Code, .Country:
 		return .Identity
 	}
 	return .None
@@ -39,29 +39,29 @@ autofill_kind :: proc(r: Autofill_Role) -> Autofill_Kind {
 // The role of an autocomplete field name ("cc-number"); None for what is no card or address field.
 autofill_token_role :: proc(token: string) -> Autofill_Role {
 	switch token {
-	case "cc-name":                          return .Cardholder
-	case "cc-number":                        return .Card_Number
-	case "cc-exp":                           return .Card_Exp
-	case "cc-exp-month":                     return .Card_Exp_Month
-	case "cc-exp-year":                      return .Card_Exp_Year
-	case "cc-csc":                           return .Card_Code
-	case "cc-type":                          return .Card_Type
-	case "name":                             return .Full_Name
-	case "given-name":                       return .Given_Name
-	case "additional-name":                  return .Additional_Name
-	case "family-name":                      return .Family_Name
-	case "honorific-prefix":                 return .Honorific
-	case "email":                            return .Email
-	case "tel", "tel-national":              return .Phone
-	case "organization":                     return .Organization
-	case "street-address":                   return .Street
-	case "address-line1":                    return .Address1
-	case "address-line2":                    return .Address2
-	case "address-line3":                    return .Address3
-	case "address-level2":                   return .City
-	case "address-level1":                   return .State
-	case "postal-code":                      return .Postal_Code
-	case "country", "country-name":          return .Country
+	case "cc-name": return .Cardholder
+	case "cc-number": return .Card_Number
+	case "cc-exp": return .Card_Exp
+	case "cc-exp-month": return .Card_Exp_Month
+	case "cc-exp-year": return .Card_Exp_Year
+	case "cc-csc": return .Card_Code
+	case "cc-type": return .Card_Type
+	case "name": return .Full_Name
+	case "given-name": return .Given_Name
+	case "additional-name": return .Additional_Name
+	case "family-name": return .Family_Name
+	case "honorific-prefix": return .Honorific
+	case "email": return .Email
+	case "tel", "tel-national": return .Phone
+	case "organization": return .Organization
+	case "street-address": return .Street
+	case "address-line1": return .Address1
+	case "address-line2": return .Address2
+	case "address-line3": return .Address3
+	case "address-level2": return .City
+	case "address-level1": return .State
+	case "postal-code": return .Postal_Code
+	case "country", "country-name": return .Country
 	}
 	return .None
 }
@@ -69,7 +69,7 @@ autofill_token_role :: proc(token: string) -> Autofill_Role {
 // Words of a field's name or id (letters and digits only, lower case), and the role each says. In order: the first
 // that the compact name holds wins (a cardholder's name is no full name; an expiry's month is no month of a date).
 @(private = "file")
-NAME_HINTS := [67]struct { word: string, role: Autofill_Role }{
+NAME_HINTS := [67]struct { word: string, role: Autofill_Role } {
 	{"cardholder", .Cardholder}, {"nameoncard", .Cardholder}, {"ccname", .Cardholder}, {"cardname", .Cardholder},
 	{"cardnumber", .Card_Number}, {"ccnumber", .Card_Number}, {"ccnum", .Card_Number}, {"cardnum", .Card_Number},
 	{"cvc", .Card_Code}, {"cvv", .Card_Code}, {"csc", .Card_Code}, {"securitycode", .Card_Code}, {"cardcode", .Card_Code}, {"cvn", .Card_Code},
@@ -110,36 +110,44 @@ autofill_role :: proc(f: ^Forms, h: base.Handle) -> Autofill_Role {
 	n := element(f, h)
 	if value, ok := attr(n, "autocomplete"); ok {
 		rest := value
+
 		for word in strings.fields_iterator(&rest) {
 			if r := autofill_token_role(base.ascii_lower(word, context.temp_allocator)); r != .None {
 				if t == .Password && r != .Card_Code { return .None }
 				return r
 			}
 		}
-		if autocomplete_tokens(f, h) != {} { return .None }   // (a login's field)
+
+		if autocomplete_tokens(f, h) != {} { return .None } // (a login's field)
 	}
 	compact := strings.builder_make(0, context.temp_allocator)
-	for name in ([]string{"name", "id"}) {
+
+	for name in ([]string { "name", "id" }) {
 		v, _ := attr(n, name)
-		for c in transmute([]u8)v {
+
+		for c in transmute([]u8) v {
 			switch c {
-			case 'a' ..= 'z', '0' ..= '9': strings.builder_write_byte(&compact, c)
-			case 'A' ..= 'Z':             strings.builder_write_byte(&compact, c + 32)
+			case 'a'..='z', '0'..='9': strings.builder_write_byte(&compact, c)
+			case 'A'..='Z': strings.builder_write_byte(&compact, c + 32)
 			}
 		}
+
 		strings.builder_write_byte(&compact, ' ')
 	}
+
 	words := strings.to_string(&compact)
+
 	for hint in NAME_HINTS {
 		if strings.contains(words, hint.word) {
 			if t == .Password && hint.role != .Card_Code { return .None }
 			return hint.role
 		}
 	}
+
 	if k == .Input {
 		#partial switch t {
 		case .Email: return .Email
-		case .Tel:   return .Phone
+		case .Tel: return .Phone
 		}
 	}
 	return .None
@@ -156,15 +164,17 @@ autofill_fields :: proc(f: ^Forms, anchor: base.Handle, visible: proc(user: rawp
 	want := autofill_kind(autofill_role(f, anchor))
 	if want == .None { return nil }
 	owner := form_owner(f, anchor)
-	all := collections.array_make(base.Handle, 0, context.temp_allocator)
+	all   := collections.array_make(base.Handle, 0, context.temp_allocator)
 	walk_elements(f, f.doc.root, &all)
 	out := collections.array_make(Autofill_Field, 0, context.temp_allocator)
+
 	for h in collections.to_slice(&all) {
 		r := autofill_role(f, h)
 		if r == .None || autofill_kind(r) != want || form_owner(f, h) != owner { continue }
 		if !is_mutable(f, h) || (visible != nil && !visible(user, h)) { continue }
-		collections.append(&out, Autofill_Field{h, r})
+		collections.append(&out, Autofill_Field {h, r})
 	}
+
 	return collections.to_slice(&out)
 }
 
@@ -172,7 +182,7 @@ autofill_fields :: proc(f: ^Forms, anchor: base.Handle, visible: proc(user: rawp
 @(private = "file")
 two_digit_year :: proc(f: ^Forms, h: base.Handle, whole_date: bool) -> bool {
 	ph, _ := attr(element(f, h), "placeholder")
-	p := base.ascii_lower(ph, context.temp_allocator)
+	p     := base.ascii_lower(ph, context.temp_allocator)
 	if strings.contains(p, "yyyy") || strings.contains(p, "aaaa") || strings.contains(p, "jjjj") { return false }
 	if strings.contains(p, "yy") || strings.contains(p, "aa") || strings.contains(p, "jj") { return true }
 	mx := max_length(f, h)
@@ -185,10 +195,10 @@ two_digit_year :: proc(f: ^Forms, h: base.Handle, whole_date: bool) -> bool {
 
 // The month as a field wants it: two digits when it is a text field of 2 characters or a placeholder "MM" says so.
 expiry_month_text :: proc(f: ^Forms, h: base.Handle, month: string, allocator: Allocator = context.temp_allocator) -> string {
-	m := strings.trim_space(month)
+	m     := strings.trim_space(month)
 	ph, _ := attr(element(f, h), "placeholder")
 	if len(m) == 1 && (max_length(f, h) == 2 || strings.contains(base.ascii_lower(ph, context.temp_allocator), "mm")) {
-		return (strings.concatenate([]string{"0", m}, allocator) or_else "")
+		return (strings.concatenate([]string {"0", m}, allocator) or_else "")
 	}
 	return (strings.clone(m, allocator) or_else "")
 }
@@ -203,12 +213,12 @@ expiry_year_text :: proc(f: ^Forms, h: base.Handle, year: string, allocator: All
 // The expiry date of a card in one field: "MM/YY" or "MM/YYYY", by the field's maxlength and placeholder.
 expiry_text :: proc(f: ^Forms, h: base.Handle, month, year: string, allocator: Allocator = context.temp_allocator) -> string {
 	m := strings.trim_space(month)
-	if len(m) == 1 { m = (strings.concatenate([]string{"0", m}, context.temp_allocator) or_else "") }
+	if len(m) == 1 { m = (strings.concatenate([]string { "0", m }, context.temp_allocator) or_else "") }
 	y := strings.trim_space(year)
 	if len(y) == 4 && two_digit_year(f, h, true) { y = y[2:] }
 	ph, _ := attr(element(f, h), "placeholder")
-	sep := strings.contains(ph, " / ") ? " / " : "/"
-	return (strings.concatenate([]string{m, sep, y}, allocator) or_else "")
+	sep   := strings.contains(ph, " / ") ?" / ": "/"
+	return (strings.concatenate([]string {m, sep, y}, allocator) or_else "")
 }
 
 // Writes `value` into a card or address field as a user edit: a text field as fill_field does; a select gets the option
@@ -220,6 +230,7 @@ autofill_write :: proc(f: ^Forms, h: base.Handle, value: string) -> bool {
 	want := strings.trim_space(value)
 	n_want, want_number := strconv.parse_int(want, 10)
 	found := -1
+
 	for o, i in select_options_synced(f, h) {
 		if is_disabled(f, o) { continue }
 		ov := strings.trim_space(option_value(f, o))
@@ -229,12 +240,13 @@ autofill_write :: proc(f: ^Forms, h: base.Handle, value: string) -> bool {
 			if n, ok := strconv.parse_int(ov, 10); ok && n == n_want { found = i; break }
 		}
 	}
+
 	if found < 0 { return false }
 	set_selected_index(f, h, found)
 	f.vault_filled = true
 	if c := control_peek(f, h); c != nil { c.vault_filled = true }
 	fire(f, h, "input", bubbles = true)
-	if element(f, h) == nil { return true }   // (a listener removed it)
+	if element(f, h) == nil { return true } // (a listener removed it)
 	fire(f, h, "change", bubbles = true)
 	return true
 }
@@ -243,10 +255,12 @@ autofill_write :: proc(f: ^Forms, h: base.Handle, value: string) -> bool {
 one_time_code_field :: proc(f: ^Forms, visible: proc(user: rawptr, h: base.Handle) -> bool = nil, user: rawptr = nil) -> base.Handle {
 	all := collections.array_make(base.Handle, 0, context.temp_allocator)
 	walk_elements(f, f.doc.root, &all)
+
 	for h in collections.to_slice(&all) {
 		if kind(f, h) != .Input || !is_text_field(f, h) || !is_mutable(f, h) { continue }
 		if is_one_time_code(f, h) && (visible == nil || visible(user, h)) { return h }
 	}
+
 	return base.NIL_HANDLE
 }
 
@@ -255,14 +269,16 @@ one_time_code_field :: proc(f: ^Forms, visible: proc(user: rawptr, h: base.Handl
 // The values are the model's own: copy them at once. ok false: no password field with a value.
 sent_login :: proc(f: ^Forms, form: base.Handle) -> (username, password: string, ok: bool) {
 	anchor, new_password := base.NIL_HANDLE, base.NIL_HANDLE
+
 	for h in form_submittables(f, form) {
 		if kind(f, h) != .Input || input_type(f, h) != .Password || is_disabled(f, h) || is_one_time_code(f, h) { continue }
 		if anchor == base.NIL_HANDLE { anchor = h }
 		if new_password == base.NIL_HANDLE && .New_Password in autocomplete_tokens(f, h) && value(f, h) != "" { new_password = h }
 	}
+
 	if anchor == base.NIL_HANDLE { return "", "", false }
 	lf := login_fields(f, anchor)
-	pw := new_password != base.NIL_HANDLE ? new_password : lf.password
+	pw := new_password != base.NIL_HANDLE ?new_password: lf.password
 	if pw == base.NIL_HANDLE || value(f, pw) == "" { return "", "", false }
 	if lf.username != base.NIL_HANDLE { username = value(f, lf.username) }
 	return username, value(f, pw), true
@@ -284,12 +300,14 @@ typed_sent :: proc(f: ^Forms, form: base.Handle) {
 // Whether the typed password field is `node` or inside it (the page asks when `node` leaves the document).
 typed_within :: proc(f: ^Forms, node: base.Handle) -> bool {
 	if f.typed_password == base.NIL_HANDLE || node == base.NIL_HANDLE { return false }
+
 	for cur := f.typed_password; cur != base.NIL_HANDLE; {
 		if cur == node { return true }
 		n := dom.get(f.doc, cur)
 		if n == nil { return false }
 		cur = n.parent
 	}
+
 	return false
 }
 
@@ -307,10 +325,11 @@ unsent_login :: proc(f: ^Forms) -> (username, password: string, ok: bool) {
 	password = value(f, h)
 	if password == "" { return "", "", false }
 	owner := form_owner(f, h)
-	all := collections.array_make(base.Handle, 0, context.temp_allocator)
+	all   := collections.array_make(base.Handle, 0, context.temp_allocator)
 	walk_elements(f, tree_root(f, h), &all)
 	nearest, named := base.NIL_HANDLE, base.NIL_HANDLE
-	before := true
+	before         := true
+
 	for e in collections.to_slice(&all) {
 		if e == h { before = false; continue }
 		if kind(f, e) != .Input || form_owner(f, e) != owner || is_one_time_code(f, e) { continue }
@@ -318,10 +337,11 @@ unsent_login :: proc(f: ^Forms) -> (username, password: string, ok: bool) {
 		case .Text, .Email, .Tel:
 		case: continue
 		}
-		if named == base.NIL_HANDLE && autocomplete_tokens(f, e) & {.Username, .Email} != {} { named = e }
+		if named == base.NIL_HANDLE && autocomplete_tokens(f, e) & { .Username, .Email } != {} { named = e }
 		if before { nearest = e }
 	}
-	user := named != base.NIL_HANDLE ? named : nearest
+
+	user := named != base.NIL_HANDLE ?named: nearest
 	if user != base.NIL_HANDLE { username = value(f, user) }
 	return username, password, true
 }
@@ -330,14 +350,16 @@ unsent_login :: proc(f: ^Forms) -> (username, password: string, ok: bool) {
 // field that is not the current one (a sign-up's password and its confirmation). In document order.
 new_password_fields :: proc(f: ^Forms, anchor: base.Handle) -> []base.Handle {
 	owner := form_owner(f, anchor)
-	all := collections.array_make(base.Handle, 0, context.temp_allocator)
+	all   := collections.array_make(base.Handle, 0, context.temp_allocator)
 	walk_elements(f, f.doc.root, &all)
 	out := collections.array_make(base.Handle, 0, context.temp_allocator)
+
 	for h in collections.to_slice(&all) {
 		if kind(f, h) != .Input || input_type(f, h) != .Password || form_owner(f, h) != owner || !is_mutable(f, h) { continue }
 		if .Current_Password in autocomplete_tokens(f, h) || is_one_time_code(f, h) { continue }
 		collections.append(&out, h)
 	}
+
 	return collections.to_slice(&out)
 }
 

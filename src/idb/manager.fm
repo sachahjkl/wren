@@ -35,70 +35,70 @@ Tx_Mode :: enum u8 { Read_Only, Read_Write, Version_Change }
 
 Event_Kind :: enum u8 {
 	None,
-	Task,             // a: token given to client_post_task
-	Open_Upgrade,     // req, conn, tx, v1 (old version), v2 (new), data (metadata)
-	Open_Done,        // req, conn, v1 (version), data (metadata)
-	Open_Error,       // req, err
-	Blocked,          // req, v1 (old), v2 (new; 0 for a deletion)
-	Version_Change,   // conn, v1 (old), v2 (new; 0 for a deletion)
-	Delete_Done,      // req, v1 (version deleted; 0 if none)
-	Delete_Error,     // req, err
-	Tx_Started,       // tx
-	Tx_Complete,      // tx
-	Tx_Aborted,       // tx, err
-	Conn_Closed,      // conn: closed by the browser (site data cleared)
-	List,             // req, data (count, then name and version of each)
+	Task, // a: token given to client_post_task
+	Open_Upgrade, // req, conn, tx, v1 (old version), v2 (new), data (metadata)
+	Open_Done, // req, conn, v1 (version), data (metadata)
+	Open_Error, // req, err
+	Blocked, // req, v1 (old), v2 (new; 0 for a deletion)
+	Version_Change, // conn, v1 (old), v2 (new; 0 for a deletion)
+	Delete_Done, // req, v1 (version deleted; 0 if none)
+	Delete_Error, // req, err
+	Tx_Started, // tx
+	Tx_Complete, // tx
+	Tx_Aborted, // tx, err
+	Conn_Closed, // conn: closed by the browser (site data cleared)
+	List, // req, data (count, then name and version of each)
 }
 
 Event :: struct {
-	kind:           Event_Kind,
-	req, conn, tx:  u64,
-	v1, v2, a:      u64,
-	err:            Error,
-	data:           []byte,   // owned until client_event_free
+	kind: Event_Kind,
+	req, conn, tx: u64,
+	v1, v2, a:     u64,
+	err:  Error,
+	data: []byte, // owned until client_event_free
 }
 
 Client :: struct {
-	id:           u64,
-	m:            ^Manager,
-	origin:       string,
-	queue:        collections.Array(Event),
-	head:         int,
-	wake:         proc(c: ^Client),
-	user:         rawptr,
+	id:     u64,
+	m:      ^Manager,
+	origin: string,
+	queue:  collections.Array(Event),
+	head:   int,
+	wake:   proc(c: ^Client),
+	user:   rawptr,
 	wake_pending: bool,
 	conns:        collections.Array(^Connection),
 	dead:         bool,
 }
 
 Connection :: struct {
-	id:            u64,
-	client:        ^Client,
-	o:             ^Origin,
-	ds:            ^Db_State,
-	closed:        bool,
+	id:     u64,
+	client: ^Client,
+	o:      ^Origin,
+	ds:     ^Db_State,
+	closed: bool,
 	close_pending: bool,
 	live_txs:      int,
 	version:       u64,
-	refs:          int,    // the registries (1), a request waiting for its handler (1), the request it opened for (1)
+	refs: int, // the registries (1), a request waiting for its handler (1), the request it opened for (1)
 }
 
 Tx :: struct {
-	id:        u64,
-	conn:      ^Connection,
-	ds:        ^Db_State,
-	mode:      Tx_Mode,
-	scope:     collections.Array(u32),
-	state:     Tx_State,
-	undo:      Undo_Log,
-	redo:      Writer,
-	x:         Exec,
-	strict:    bool,
-	upgrade:   ^Request,   // the open request this versionchange transaction belongs to
-	system:    ^Request,   // a deletion's own record
-	client:    ^Client,    // who is told how it ends (nil: nobody)
-	stale:     bool,       // the origin's data was cleared while this one was being written: nothing to roll back
-	values:    collections.Array(Value_Ref),   // the values it put (their place in the journal is known once it is written)
+	id:      u64,
+	conn:    ^Connection,
+	ds:      ^Db_State,
+	mode:    Tx_Mode,
+	scope:   collections.Array(u32),
+	state:   Tx_State,
+	undo:    Undo_Log,
+	redo:    Writer,
+	x:       Exec,
+	strict:  bool,
+	upgrade: ^Request, // the open request this versionchange transaction belongs to
+	system:  ^Request, // a deletion's own record
+	client:  ^Client, // who is told how it ends (nil: nobody)
+	stale:   bool, // the origin's data was cleared while this one was being written: nothing to roll back
+	values:  collections.Array(Value_Ref), // the values it put (their place in the journal is known once it is written)
 }
 
 Tx_State :: enum u8 { Pending, Active, Committing, Finished }
@@ -106,92 +106,92 @@ Tx_State :: enum u8 { Pending, Active, Committing, Finished }
 Request_Kind :: enum u8 { Open, Delete }
 
 Request :: struct {
-	id:         u64,
-	kind:       Request_Kind,
-	client:     ^Client,
-	name:       string,
-	version:    u64,
+	id:      u64,
+	kind:    Request_Kind,
+	client:  ^Client,
+	name:    string,
+	version: u64,
 	has_version: bool,
 	old_version, new_version: u64,
-	waiting_ack: collections.Array(^Connection),   // connections whose versionchange handlers have not run yet
-	waiting:    bool,                    // versionchange sent: waiting for the others to close
+	waiting_ack:  collections.Array(^Connection), // connections whose versionchange handlers have not run yet
+	waiting:      bool, // versionchange sent: waiting for the others to close
 	blocked_sent: bool,
-	writing:    bool,                    // a deletion whose journal record is being written (its transaction points back here)
-	conn:       ^Connection,
-	tx:         ^Tx,
-	cancelled:  bool,                    // its client is gone
+	writing:      bool, // a deletion whose journal record is being written (its transaction points back here)
+	conn:         ^Connection,
+	tx:        ^Tx,
+	cancelled: bool, // its client is gone
 }
 
 Db_State :: struct {
-	o:       ^Origin,
-	name:    string,
-	conns:   collections.Array(^Connection),
-	queue:   collections.Array(^Request),
-	active:  ^Request,
-	txs:     collections.Array(^Tx),
+	o:      ^Origin,
+	name:   string,
+	conns:  collections.Array(^Connection),
+	queue:  collections.Array(^Request),
+	active: ^Request,
+	txs:    collections.Array(^Tx),
 }
 
 Origin_State :: enum u8 { Loading, Ready }
 
 Write_Item :: struct {
-	tx:     ^Tx,        // nil: a snapshot replaces the file
-	data:   []byte,     // the framed record(s) (owned)
+	tx:     ^Tx, // nil: a snapshot replaces the file
+	data:   []byte, // the framed record(s) (owned)
 	strict: bool,
 }
 
 Origin :: struct {
-	m:           ^Manager,
-	key:         string,
-	stem:        string,    // <profile>/idb/<escaped key>: the files are this and a generation and an extension
-	state:       Origin_State,
-	data:        Data,
-	dbs:         collections.Map(string, ^Db_State),
-	file_len:    i64,       // where the next record goes (the journal's length); 0: the header is still to write
-	alien:       bool,      // the file is something else: nothing is written
-	jfile:       File,      // the journal of generation jgen (invalid until something is written)
-	jgen:        u32,
-	vsrc:        Value_Source,   // where Data reads values: the journal files by generation parity
-	wq:          collections.Array(Write_Item),
-	writing:     bool,      // a write is on the pool
-	flush_posted: bool,     // a task will write what is queued
-	hold_writes: bool,      // commits wait: a compaction is switching to its files
-	dirty_txs:   int,       // transactions holding changes not yet on disk
-	unsynced:    i64,       // bytes written that the system may still hold (relaxed durability)
-	sync_busy:   bool,
-	ck_len:      i64,       // the journal length the checkpoint stands for (0: none)
-	ck_busy:     bool,      // a checkpoint is being written
-	loads:       int,       // reads of stores in flight
-	epoch:       u32,       // bumped when the data is cleared: results of jobs started before are dropped
-	compaction:  ^Compaction,
-	compact_retry: i64,     // after a failed compaction: not again before the journal is this long
-	clear_pending: bool,    // site data was cleared while a write was on the pool: the files go when it ends
-	idle_since:  f64,       // ms; 0 while in use
-	pending_load: ^Load_Job,
-	clients:     int,
-	list_waits:  collections.Array(List_Wait),   // databases() asked before the load finished
-	clear_on_load: bool,               // site data was cleared while the file was being read
+	m:        ^Manager,
+	key:      string,
+	stem:     string, // <profile>/idb/<escaped key>: the files are this and a generation and an extension
+	state:    Origin_State,
+	data:     Data,
+	dbs:      collections.Map(string, ^Db_State),
+	file_len: i64, // where the next record goes (the journal's length); 0: the header is still to write
+	alien:    bool, // the file is something else: nothing is written
+	jfile:    File, // the journal of generation jgen (invalid until something is written)
+	jgen:     u32,
+	vsrc:     Value_Source, // where Data reads values: the journal files by generation parity
+	wq:       collections.Array(Write_Item),
+	writing:  bool, // a write is on the pool
+	flush_posted:  bool, // a task will write what is queued
+	hold_writes:   bool, // commits wait: a compaction is switching to its files
+	dirty_txs:     int, // transactions holding changes not yet on disk
+	unsynced:      i64, // bytes written that the system may still hold (relaxed durability)
+	sync_busy:     bool,
+	ck_len:        i64, // the journal length the checkpoint stands for (0: none)
+	ck_busy:       bool, // a checkpoint is being written
+	loads:         int, // reads of stores in flight
+	epoch:         u32, // bumped when the data is cleared: results of jobs started before are dropped
+	compaction:    ^Compaction,
+	compact_retry: i64, // after a failed compaction: not again before the journal is this long
+	clear_pending: bool, // site data was cleared while a write was on the pool: the files go when it ends
+	idle_since:    f64, // ms; 0 while in use
+	pending_load:  ^Load_Job,
+	clients:       int,
+	list_waits:    collections.Array(List_Wait), // databases() asked before the load finished
+	clear_on_load: bool, // site data was cleared while the file was being read
 }
 List_Wait :: struct { client_id, req: u64 }
 
 Life :: struct { refs: Atomic(int), alive: bool }
 
 Manager :: struct {
-	settings:   Settings,
-	dir:        string,          // "" = memory only
-	submit:     Submit_Proc,
+	settings:    Settings,
+	dir:         string, // "" = memory only
+	submit:      Submit_Proc,
 	submit_user: rawptr,
-	allocator:  Allocator,
-	origins:    collections.Map(string, ^Origin),
-	conns:      collections.Map(u64, ^Connection),
-	txs:        collections.Map(u64, ^Tx),
-	clients:    collections.Map(u64, ^Client),
-	next_id:    u64,
-	life:       ^Life,
-	now_ms:     proc() -> f64,
-	post:       Post_Proc,        // runs a function later on the thread of the shell's loop (nil: at once)
-	post_user:  rawptr,
-	stats:      Stats,
-	mu:         Recursive_Mutex,   // every entry point takes it: pages and workers (threads of their own) share the manager
+	allocator:   Allocator,
+	origins:     collections.Map(string, ^Origin),
+	conns:       collections.Map(u64, ^Connection),
+	txs:         collections.Map(u64, ^Tx),
+	clients:     collections.Map(u64, ^Client),
+	next_id:     u64,
+	life:        ^Life,
+	now_ms:      proc() -> f64,
+	post:        Post_Proc, // runs a function later on the thread of the shell's loop (nil: at once)
+	post_user:   rawptr,
+	stats:       Stats,
+	mu: Recursive_Mutex, // every entry point takes it: pages and workers (threads of their own) share the manager
 }
 
 @(private)
@@ -232,19 +232,19 @@ manager_init :: proc(m: ^Manager, settings: Settings, dir: string, submit: Submi
 	if alloc.procedure == nil { alloc = base.process_allocator() }
 	m^ = {settings = settings, submit = submit, submit_user = submit_user, allocator = alloc, now_ms = now_ms}
 	_ctx_0 := context; _ctx_0.allocator = alloc; context = _ctx_0
-	m.dir = (strings.clone(dir, context.allocator) or_else "") if dir != "" else ""
+	m.dir     = (strings.clone(dir, context.allocator) or_else "") if dir != "" else ""
 	m.origins = collections.map_make(string, ^Origin, 0, context.allocator)
-	m.conns = collections.map_make(u64, ^Connection, 0, context.allocator)
-	m.txs = collections.map_make(u64, ^Tx, 0, context.allocator)
+	m.conns   = collections.map_make(u64, ^Connection, 0, context.allocator)
+	m.txs     = collections.map_make(u64, ^Tx, 0, context.allocator)
 	m.clients = collections.map_make(u64, ^Client, 0, context.allocator)
-	m.life = (memory.new(Life, base.process_allocator()) or_else nil)
+	m.life    = (memory.new(Life, base.process_allocator()) or_else nil)
 	m.life.refs.store(1, .Release)
 	m.life.alive = true
 	if m.dir != "" { os.make_directory_all(join_path(m.dir, "idb")) }
 }
 
 @(private)
-join_path :: proc(a, b: string) -> string { return (strings.concatenate([]string{a, "/", b}, context.temp_allocator) or_else "") }
+join_path :: proc(a, b: string) -> string { return (strings.concatenate([]string { a, "/", b }, context.temp_allocator) or_else "") }
 
 // The client a connection / a transaction belongs to (nil: unknown).
 conn_client :: proc(m: ^Manager, id: u64) -> ^Client {
@@ -277,7 +277,9 @@ manager_usage :: proc(m: ^Manager, key: string) -> (bytes: i64, dbs: int, loaded
 manager_loaded_keys :: proc(m: ^Manager, allocator: Allocator) -> []string {
 	recursive_mutex_lock(&m.mu); defer recursive_mutex_unlock(&m.mu)
 	out := collections.array_make(string, m.origins.count, allocator)
+
 	for _me0 in m.origins.entries { if _me0.state != .Occupied do continue; k := _me0.key; collections.append(&out, (strings.clone(k, allocator) or_else "")) }
+
 	return collections.to_slice(&out)
 }
 
@@ -295,14 +297,19 @@ life_unref :: proc(l: ^Life) {
 // everything. Clients must be destroyed first.
 manager_destroy :: proc(m: ^Manager) {
 	_ctx_0 := context; _ctx_0.allocator = m.allocator; context = _ctx_0
+
 	for _me0 in m.origins.entries { if _me0.state != .Occupied do continue; o := _me0.value;
+
 		for _me1 in o.dbs.entries { if _me1.state != .Occupied do continue; ds := _me1.value;
 			txs := (slice.clone(collections.to_slice(&ds.txs), context.temp_allocator) or_else nil)
+
 			for tx in txs { if tx.state == .Pending || tx.state == .Active { tx_rollback(m, tx) } }
 		}
+
 		origin_shutdown(m, o)
 		origin_free(m, o)
 	}
+
 	collections.destroy(&m.origins)
 	collections.destroy(&m.conns); collections.destroy(&m.txs); collections.destroy(&m.clients)
 	memory.free(m.dir, context.allocator)
@@ -316,16 +323,16 @@ manager_destroy :: proc(m: ^Manager) {
 client_create :: proc(m: ^Manager, origin: string, wake: proc(c: ^Client), user: rawptr) -> ^Client {
 	recursive_mutex_lock(&m.mu); defer recursive_mutex_unlock(&m.mu)
 	_ctx_0 := context; _ctx_0.allocator = m.allocator; context = _ctx_0
-	c := (memory.new(Client, context.allocator) or_else nil)
+	c         := (memory.new(Client, context.allocator) or_else nil)
 	m.next_id += 1
-	c.id = m.next_id
-	c.m = m
-	c.origin = (strings.clone(origin, context.allocator) or_else "")
+	c.id       = m.next_id
+	c.m        = m
+	c.origin   = (strings.clone(origin, context.allocator) or_else "")
 	c.wake, c.user = wake, user
-	c.queue = collections.array_make(Event, 0, context.allocator)
-	c.conns = collections.array_make(^Connection, 0, context.allocator)
+	c.queue        = collections.array_make(Event, 0, context.allocator)
+	c.conns        = collections.array_make(^Connection, 0, context.allocator)
 	collections.set(&m.clients, c.id, c)
-	o := origin_get(m, origin)
+	o         := origin_get(m, origin)
 	o.clients += 1
 	o.idle_since = 0
 	return c
@@ -333,29 +340,33 @@ client_create :: proc(m: ^Manager, origin: string, wake: proc(c: ^Client), user:
 
 // The realm is gone: its connections close, its transactions that had not committed roll back, its requests are dropped.
 client_destroy :: proc(c: ^Client) {
-	m := c.m   // (the lock outlives c: the deferred unlock must not read it)
+	m := c.m // (the lock outlives c: the deferred unlock must not read it)
 	recursive_mutex_lock(&m.mu); defer recursive_mutex_unlock(&m.mu)
 	_ctx_0 := context; _ctx_0.allocator = m.allocator; context = _ctx_0
 	c.dead = true
-	o := (collections.get(&m.origins, c.origin) or_else {})
+	o     := (collections.get(&m.origins, c.origin) or_else {})
 	// requests first (an upgrade in progress is aborted), then connections
 	if o != nil {
 		for _me0 in o.dbs.entries { if _me0.state != .Occupied do continue; ds := _me0.value;
 			if ds.active != nil && ds.active.client == c {
 				req := ds.active
 				req.cancelled = true
-				req.client = nil
+				req.client    = nil
 				if req.tx != nil && req.tx.state != .Finished && req.tx.state != .Committing { tx_rollback(m, req.tx) }
 			}
+
 			for i := ds.queue.count - 1; i >= 0; i -= 1 {
 				if ds.queue.data[i].client == c { request_free(ds.queue.data[i]); collections.ordered_remove(&ds.queue, i) }
 			}
 		}
 	}
 	conns := (slice.clone(collections.to_slice(&c.conns), context.temp_allocator) or_else nil)
-	for conn in conns { conn.refs += 1 }   // (a transaction rolled back may end its connection: an upgrade)
+
+	for conn in conns { conn.refs += 1 } // (a transaction rolled back may end its connection: an upgrade)
+
 	for conn in conns {
 		txs := (slice.clone(collections.to_slice(&conn.ds.txs), context.temp_allocator) or_else nil)
+
 		for tx in txs {
 			if tx.conn == conn {
 				tx.client = nil
@@ -363,18 +374,24 @@ client_destroy :: proc(c: ^Client) {
 			}
 		}
 	}
+
 	for conn in conns {
 		conn.close_pending = true
 		conn_try_close(m, conn)
 		conn_unref(conn)
 	}
-	for conn in collections.to_slice(&c.conns) { conn.client = nil }   // still open: a transaction of it is being written
+
+	for conn in collections.to_slice(&c.conns) { conn.client = nil } // still open: a transaction of it is being written
+
 	if o != nil {
 		for _me1 in o.dbs.entries { if _me1.state != .Occupied do continue; ds := _me1.value; db_pump(o, ds) }
+
 		o.clients -= 1
 		if o.clients <= 0 && m.now_ms != nil { o.idle_since = m.now_ms() }
 	}
-	for i in c.head ..< c.queue.count { event_free(c, &c.queue.data[i]) }
+
+	for i in c.head..<c.queue.count { event_free(c, &c.queue.data[i]) }
+
 	collections.destroy(&c.queue)
 	collections.destroy(&c.conns)
 	memory.free(c.origin, context.allocator)
@@ -384,7 +401,7 @@ client_destroy :: proc(c: ^Client) {
 
 client_post_task :: proc(c: ^Client, token: u64) {
 	recursive_mutex_lock(&c.m.mu); defer recursive_mutex_unlock(&c.m.mu)
-	push_event(c, Event{kind = .Task, a = token})
+	push_event(c, Event {kind = .Task, a = token})
 }
 
 client_has_events :: proc(c: ^Client) -> bool {
@@ -396,7 +413,7 @@ client_has_events :: proc(c: ^Client) -> bool {
 client_pop :: proc(c: ^Client) -> (ev: Event, ok: bool) {
 	recursive_mutex_lock(&c.m.mu); defer recursive_mutex_unlock(&c.m.mu)
 	if c.head >= c.queue.count { c.wake_pending = false; return {}, false }
-	ev = c.queue.data[c.head]
+	ev      = c.queue.data[c.head]
 	c.head += 1
 	if c.head == c.queue.count { collections.clear(&c.queue); c.head = 0; c.wake_pending = false }
 	return ev, true
@@ -407,7 +424,7 @@ event_free :: proc(c: ^Client, ev: ^Event) { memory.free(ev.data, c.m.allocator)
 @(private)
 push_event :: proc(c: ^Client, ev: Event) {
 	if c == nil || c.dead {
-		memory.free(ev.data, context.allocator)   // (every caller runs with the manager's allocator)
+		memory.free(ev.data, context.allocator) // (every caller runs with the manager's allocator)
 		return
 	}
 	_ctx_0 := context; _ctx_0.allocator = c.m.allocator; context = _ctx_0
@@ -438,7 +455,7 @@ origin_file :: proc(o: ^Origin, gen: u32, ext: string = ".widb", allocator: Allo
 @(private)
 Load_Job :: struct {
 	dir:    string,
-	name:   string,   // the stem's last part
+	name:   string, // the stem's last part
 	result: Origin_Load,
 	life:   ^Life,
 	o:      ^Origin,
@@ -449,11 +466,11 @@ Load_Job :: struct {
 origin_get :: proc(m: ^Manager, key: string) -> ^Origin {
 	if o, ok := collections.get(&m.origins, key); ok { return o }
 	_ctx_0 := context; _ctx_0.allocator = m.allocator; context = _ctx_0
-	o := (memory.new(Origin, context.allocator) or_else nil)
-	o.m = m
+	o    := (memory.new(Origin, context.allocator) or_else nil)
+	o.m   = m
 	o.key = (strings.clone(key, context.allocator) or_else "")
 	o.dbs = collections.map_make(string, ^Db_State, 0, context.allocator)
-	o.wq = collections.array_make(Write_Item, 0, context.allocator)
+	o.wq  = collections.array_make(Write_Item, 0, context.allocator)
 	o.list_waits = collections.array_make(List_Wait, 0, context.allocator)
 	collections.set(&m.origins, o.key, o)
 	if m.dir == "" {
@@ -462,15 +479,15 @@ origin_get :: proc(m: ^Manager, key: string) -> ^Origin {
 		o.state = .Ready
 		return o
 	}
-	o.stem = (strings.clone(origin_stem(m, key), context.allocator) or_else "")
-	o.state = .Loading
-	job := (memory.new(Load_Job, base.process_allocator()) or_else nil)
-	slash := strings.last_index_byte(o.stem, '/')
-	job.dir = (strings.clone(o.stem[:slash], base.process_allocator()) or_else "")
+	o.stem   = (strings.clone(origin_stem(m, key), context.allocator) or_else "")
+	o.state  = .Loading
+	job     := (memory.new(Load_Job, base.process_allocator()) or_else nil)
+	slash   := strings.last_index_byte(o.stem, '/')
+	job.dir  = (strings.clone(o.stem[:slash], base.process_allocator()) or_else "")
 	job.name = (strings.clone(o.stem[slash + 1:], base.process_allocator()) or_else "")
 	job.life = m.life
-	_ = m.life.refs.add(1, .Acq_Rel)
-	job.o, job.m = o, m
+	_        = m.life.refs.add(1, .Acq_Rel)
+	job.o, job.m   = o, m
 	o.pending_load = job
 	m.stats.loads += 1
 	run :: proc(data: rawptr) {
@@ -478,6 +495,7 @@ origin_get :: proc(m: ^Manager, key: string) -> ^Origin {
 		_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
 		j.result = load_origin(j.dir, j.name, base.process_allocator())
 	}
+
 	finish :: proc(data: rawptr) {
 		j := (^Load_Job)(data)
 		defer {
@@ -495,13 +513,13 @@ origin_get :: proc(m: ^Manager, key: string) -> ^Origin {
 		recursive_mutex_lock(&j.m.mu); defer recursive_mutex_unlock(&j.m.mu)
 		_ctx_0 := context; _ctx_0.allocator = j.m.allocator; context = _ctx_0
 		o.pending_load = nil
-		r := &j.result
-		o.data = r.data
+		r      := &j.result
+		o.data  = r.data
 		o.alien = r.alien
 		o.jgen, o.file_len, o.ck_len = r.jgen, r.good_len, r.ck_len
 		o.jfile = r.jfile
 		o.vsrc.files[r.jgen & 1] = r.jfile
-		o.data.vsrc = &o.vsrc
+		o.data.vsrc        = &o.vsrc
 		o.data.cache_limit = j.m.settings.value_cache_bytes
 		if o.clear_on_load {
 			origin_wipe(j.m, o)
@@ -509,6 +527,7 @@ origin_get :: proc(m: ^Manager, key: string) -> ^Origin {
 		}
 		o.state = .Ready
 		answer_lists(o)
+
 		for _me0 in o.dbs.entries { if _me0.state != .Occupied do continue; ds := _me0.value; db_pump(o, ds) }
 	}
 	if m.submit != nil {
@@ -523,25 +542,32 @@ origin_get :: proc(m: ^Manager, key: string) -> ^Origin {
 @(private)
 origin_free :: proc(m: ^Manager, o: ^Origin) {
 	_ctx_0 := context; _ctx_0.allocator = m.allocator; context = _ctx_0
+
 	for _me0 in o.dbs.entries { if _me0.state != .Occupied do continue; ds := _me0.value; db_state_free(ds) }
+
 	collections.destroy(&o.dbs)
 	data_destroy(&o.data)
+
 	for it in collections.to_slice(&o.wq) { memory.free(it.data, context.allocator) }
+
 	collections.destroy(&o.wq)
 	collections.destroy(&o.list_waits)
-	for i in 0 ..< 2 { file_close(&o.vsrc.files[i]) }
+
+	for i in 0..<2 { file_close(&o.vsrc.files[i]) }
+
 	o.jfile = {}
 	memory.free(o.compaction, context.allocator)
 	memory.free(o.key, context.allocator)
 	memory.free(o.stem, context.allocator)
 	memory.free(o, context.allocator)
 }
+
 @(private)
 db_state :: proc(o: ^Origin, name: string) -> ^Db_State {
 	if ds, ok := collections.get(&o.dbs, name); ok { return ds }
 	_ctx_0 := context; _ctx_0.allocator = o.m.allocator; context = _ctx_0
-	ds := (memory.new(Db_State, context.allocator) or_else nil)
-	ds.o = o
+	ds     := (memory.new(Db_State, context.allocator) or_else nil)
+	ds.o    = o
 	ds.name = (strings.clone(name, context.allocator) or_else "")
 	collections.set(&o.dbs, ds.name, ds)
 	return ds
@@ -550,8 +576,11 @@ db_state :: proc(o: ^Origin, name: string) -> ^Db_State {
 @(private)
 db_state_free :: proc(ds: ^Db_State) {
 	for c in collections.to_slice(&ds.conns) { c.refs = 1; conn_unref(c) }
+
 	for t in collections.to_slice(&ds.txs) { tx_free(t) }
+
 	for r in collections.to_slice(&ds.queue) { request_free(r) }
+
 	if ds.active != nil { request_free(ds.active) }
 	collections.destroy(&ds.conns); collections.destroy(&ds.txs); collections.destroy(&ds.queue)
 	memory.free(ds.name, context.allocator)
@@ -565,31 +594,36 @@ manager_tick :: proc(m: ^Manager) -> (loaded: int) {
 	recursive_mutex_lock(&m.mu); defer recursive_mutex_unlock(&m.mu)
 	_ctx_0 := context; _ctx_0.allocator = m.allocator; context = _ctx_0
 	if m.now_ms == nil || m.dir == "" { return m.origins.count }
-	now := m.now_ms()
+	now    := m.now_ms()
 	doomed := collections.array_make(string, 0, context.temp_allocator)
+
 	for _me0 in m.origins.entries { if _me0.state != .Occupied do continue; k := _me0.key; o := _me0.value;
 		if o.state != .Ready { continue }
 		origin_sync_maybe(m, o, now)
 		evict_stores(m, o, now)
 		if o.clients > 0 || o.writing || o.wq.count > 0 || o.dirty_txs > 0 || o.ck_busy || o.loads > 0 || o.compaction != nil || o.sync_busy { continue }
 		busy := false
+
 		for _me1 in o.dbs.entries { if _me1.state != .Occupied do continue; ds := _me1.value; if ds.conns.count > 0 || ds.queue.count > 0 || ds.active != nil || ds.txs.count > 0 { busy = true } }
+
 		if busy { continue }
 		if o.idle_since == 0 { o.idle_since = now; continue }
 		if now - o.idle_since >= m.settings.idle_unload_ms {
 			if origin_checkpoint_due(m, o, true) {
-				maybe_checkpoint(m, o, true)   // (written in the background: the origin goes at a later tick)
+				maybe_checkpoint(m, o, true) // (written in the background: the origin goes at a later tick)
 				continue
 			}
 			collections.append(&doomed, k)
 		}
 	}
+
 	for k in collections.to_slice(&doomed) {
 		o := (collections.get(&m.origins, k) or_else {})
 		collections.remove(&m.origins, k)
 		if file_valid(o.jfile) && o.unsynced > 0 { file_sync(o.jfile) }
 		origin_free(m, o)
 	}
+
 	return m.origins.count
 }
 ////////////////////////////////
@@ -599,17 +633,17 @@ open_database :: proc(c: ^Client, name: string, version: u64, has_version: bool)
 	recursive_mutex_lock(&c.m.mu); defer recursive_mutex_unlock(&c.m.mu)
 	m := c.m
 	_ctx_0 := context; _ctx_0.allocator = m.allocator; context = _ctx_0
-	o := origin_get(m, c.origin)
-	ds := db_state(o, name)
-	req := (memory.new(Request, context.allocator) or_else nil)
+	o         := origin_get(m, c.origin)
+	ds        := db_state(o, name)
+	req       := (memory.new(Request, context.allocator) or_else nil)
 	m.next_id += 1
-	req.id = m.next_id
-	req.kind = .Open
+	req.id     = m.next_id
+	req.kind   = .Open
 	req.client = c
-	req.name = (strings.clone(name, context.allocator) or_else "")
+	req.name   = (strings.clone(name, context.allocator) or_else "")
 	req.version, req.has_version = version, has_version
 	collections.append(&ds.queue, req)
-	id := req.id   // (db_pump may answer it and free it)
+	id := req.id // (db_pump may answer it and free it)
 	db_pump(o, ds)
 	return id
 }
@@ -618,16 +652,16 @@ delete_database :: proc(c: ^Client, name: string) -> u64 {
 	recursive_mutex_lock(&c.m.mu); defer recursive_mutex_unlock(&c.m.mu)
 	m := c.m
 	_ctx_0 := context; _ctx_0.allocator = m.allocator; context = _ctx_0
-	o := origin_get(m, c.origin)
-	ds := db_state(o, name)
-	req := (memory.new(Request, context.allocator) or_else nil)
+	o         := origin_get(m, c.origin)
+	ds        := db_state(o, name)
+	req       := (memory.new(Request, context.allocator) or_else nil)
 	m.next_id += 1
-	req.id = m.next_id
-	req.kind = .Delete
+	req.id     = m.next_id
+	req.kind   = .Delete
 	req.client = c
-	req.name = (strings.clone(name, context.allocator) or_else "")
+	req.name   = (strings.clone(name, context.allocator) or_else "")
 	collections.append(&ds.queue, req)
-	id := req.id   // (db_pump may answer it and free it)
+	id := req.id // (db_pump may answer it and free it)
 	db_pump(o, ds)
 	return id
 }
@@ -638,15 +672,15 @@ list_databases :: proc(c: ^Client) -> u64 {
 	m := c.m
 	_ctx_0 := context; _ctx_0.allocator = m.allocator; context = _ctx_0
 	m.next_id += 1
-	id := m.next_id
-	o := origin_get(m, c.origin)
+	id        := m.next_id
+	o         := origin_get(m, c.origin)
 	// a list waits for the load like everything else: it is answered from a task once the origin is ready
 	w: Writer
 	if o.state == .Ready {
 		encode_list(&w, o)
-		push_event(c, Event{kind = .List, req = id, data = collections.to_slice(&w.data)})
+		push_event(c, Event {kind = .List, req = id, data = collections.to_slice(&w.data)})
 	} else {
-		collections.append(&o.list_waits, List_Wait{c.id, id})
+		collections.append(&o.list_waits, List_Wait {c.id, id})
 	}
 	return id
 }
@@ -662,6 +696,7 @@ request_free :: proc(r: ^Request) {
 @(private)
 db_pump :: proc(o: ^Origin, ds: ^Db_State) {
 	if o.state != .Ready { return }
+
 	for {
 		if ds.active != nil {
 			check_active(o, ds)

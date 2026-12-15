@@ -33,8 +33,10 @@ start_on :: proc(t: ^testing.T, profile: string, prefs: ..string) -> ^e2e.Wren_P
 @(private = "file")
 tabs_of :: proc(p: ^e2e.Wren_Process) -> string {
 	targets, _ := api.targets(p.s)
-	urls := collections.array_make(string, 0, context.temp_allocator)
+	urls       := collections.array_make(string, 0, context.temp_allocator)
+
 	for tab in targets.tabs { collections.append(&urls, tab.url) }
+
 	return (strings.join(collections.to_slice(&urls), " ", context.temp_allocator) or_else "")
 }
 
@@ -50,12 +52,12 @@ open_two_tabs :: proc(t: ^testing.T, p: ^e2e.Wren_Process, profile: string) {
 
 @(test)
 a_crash_brings_the_tabs_back_and_two_in_a_row_do_not_loop :: proc(t: ^testing.T) {
-	profile := e2e.temp_profile(t)
-	marker := file_of(profile, MARKER_FILE)
+	profile  := e2e.temp_profile(t)
+	marker   := file_of(profile, MARKER_FILE)
 	restored := fmt.temp("about:blank {} {} about:blank", TAB_A, TAB_B)
 
 	first := start_on(t, profile)
-	text := e2e.read_text(marker)
+	text  := e2e.read_text(marker)
 	testing.expectf(t, strings.contains(text, "wren-running 1") && strings.contains(text, "restoring 0"), "a start writes its marker: {:q}", text)
 	open_two_tabs(t, first, profile)
 	e2e.kill(first)
@@ -80,9 +82,9 @@ a_crash_brings_the_tabs_back_and_two_in_a_row_do_not_loop :: proc(t: ^testing.T)
 	api.run_command(third.s, "tab.restore_crashed")
 	// (the file is the last snapshot of the start that crashed: with its own address or without, as it had the time to take one or not)
 	api.wait_until(third.s, proc(s: ^api.Session) -> bool {
-		targets, _ := api.targets(s)
-		return len(targets.tabs) >= 3
-	}, "the command to bring the tabs back")
+			targets, _ := api.targets(s)
+			return len(targets.tabs) >= 3
+		}, "the command to bring the tabs back")
 	back := tabs_of(third)
 	testing.expectf(t, strings.contains(back, TAB_A) && strings.contains(back, TAB_B), "the tabs came back: {:q}", back)
 
@@ -98,7 +100,7 @@ a_crash_brings_the_tabs_back_and_two_in_a_row_do_not_loop :: proc(t: ^testing.T)
 @(test)
 a_crash_after_a_stable_restore_restores_again :: proc(t: ^testing.T) {
 	profile := e2e.temp_profile(t)
-	first := start_on(t, profile)
+	first   := start_on(t, profile)
 	open_two_tabs(t, first, profile)
 	e2e.kill(first)
 	second := start_on(t, profile, STABLE_SOON_PREF)
@@ -114,12 +116,12 @@ a_crash_after_a_stable_restore_restores_again :: proc(t: ^testing.T) {
 @(test)
 a_wren_that_runs_is_not_a_crash :: proc(t: ^testing.T) {
 	profile := e2e.temp_profile(t)
-	marker := file_of(profile, MARKER_FILE)
-	first := start_on(t, profile)
+	marker  := file_of(profile, MARKER_FILE)
+	first   := start_on(t, profile)
 	api.new_tab(first.s, TAB_A)
 	e2e.wait_file(t, file_of(profile, SNAPSHOT_FILE), TAB_A)
-	before := e2e.read_text(marker)
-	second := e2e.launch(t, {profile = profile})
+	before     := e2e.read_text(marker)
+	second     := e2e.launch(t, {profile = profile})
 	targets, _ := api.targets(second.s)
 	testing.expect_value(t, len(targets.tabs), 1)
 	testing.expect_value(t, e2e.read_text(marker), before)

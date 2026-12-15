@@ -10,25 +10,25 @@ config :: #import "trame:config"
 Language :: enum u8 { English, French }
 
 Settings :: struct {
-	max_value_bytes:      int,      // longest value a control holds (typing, pasting and scripts are all cut there)
-	undo_depth:           int,      // undo steps kept per control
-	undo_merge_ms:        f64,      // consecutive typing within this delay is one undo step
-	caret_blink_ms:       int,      // 0 = the system setting
-	double_click_ms:      int,      // 0 = the system setting
-	upload_max_file:      int,      // bytes, per file
-	upload_max_total:     int,      // bytes, all files of one submission
-	upload_max_files:     int,
-	pattern_max_program:  int,      // instructions of one compiled `pattern`
-	pattern_max_steps:    int,      // work allowed to test one value against a pattern
-	language:             Language, // of validation messages
-	report_ms:            int,      // how long a validation message stays on screen
-	select_rows:          int,      // rows of an open <select> list before it scrolls
-	autofocus:            bool,
-	password_mask:        string,   // owned
-	max_entries:          int,      // entries of one form data set
+	max_value_bytes:  int, // longest value a control holds (typing, pasting and scripts are all cut there)
+	undo_depth:       int, // undo steps kept per control
+	undo_merge_ms:    f64, // consecutive typing within this delay is one undo step
+	caret_blink_ms:   int, // 0 = the system setting
+	double_click_ms:  int, // 0 = the system setting
+	upload_max_file:  int, // bytes, per file
+	upload_max_total: int, // bytes, all files of one submission
+	upload_max_files: int,
+	pattern_max_program: int, // instructions of one compiled `pattern`
+	pattern_max_steps:   int, // work allowed to test one value against a pattern
+	language:      Language, // of validation messages
+	report_ms:     int, // how long a validation message stays on screen
+	select_rows:   int, // rows of an open <select> list before it scrolls
+	autofocus:     bool,
+	password_mask: string, // owned
+	max_entries:   int, // entries of one form data set
 }
 
-PREFS := [16]config.Def{
+PREFS := [16]config.Def {
 	{name = "forms.value.max_bytes", kind = .Int, default = {i = 4 << 20}, bounded = true, min = 1024, max = 1 << 30, value_kind = .Size,
 		description = "Longest value one form control can hold. Typing, pasting and scripts are all cut at this size."},
 	{name = "forms.undo.depth", kind = .Int, default = {i = 100}, bounded = true, min = 0, max = 100_000,
@@ -67,20 +67,20 @@ register_prefs :: proc(p: ^config.Prefs) { config.register(p, PREFS[:]) }
 
 settings_from_prefs :: proc(p: ^config.Prefs) -> Settings {
 	s: Settings
-	s.max_value_bytes = int(config.int_of(p, "forms.value.max_bytes"))
-	s.undo_depth = int(config.int_of(p, "forms.undo.depth"))
-	s.undo_merge_ms = f64(config.int_of(p, "forms.undo.merge_ms"))
-	s.caret_blink_ms = int(config.int_of(p, "forms.caret.blink_ms"))
-	s.double_click_ms = int(config.int_of(p, "forms.click.double_ms"))
-	s.upload_max_file = int(config.int_of(p, "forms.upload.max_file_bytes"))
+	s.max_value_bytes  = int(config.int_of(p, "forms.value.max_bytes"))
+	s.undo_depth       = int(config.int_of(p, "forms.undo.depth"))
+	s.undo_merge_ms    = f64(config.int_of(p, "forms.undo.merge_ms"))
+	s.caret_blink_ms   = int(config.int_of(p, "forms.caret.blink_ms"))
+	s.double_click_ms  = int(config.int_of(p, "forms.click.double_ms"))
+	s.upload_max_file  = int(config.int_of(p, "forms.upload.max_file_bytes"))
 	s.upload_max_total = int(config.int_of(p, "forms.upload.max_total_bytes"))
 	s.upload_max_files = int(config.int_of(p, "forms.upload.max_files"))
 	s.pattern_max_program = int(config.int_of(p, "forms.pattern.max_program"))
-	s.pattern_max_steps = int(config.int_of(p, "forms.pattern.max_steps"))
-	s.language = config.string_of(p, "forms.validation.language") == "fr" ? .French : .English
-	s.report_ms = int(config.int_of(p, "forms.validation.report_ms"))
-	s.select_rows = int(config.int_of(p, "forms.select.visible_rows"))
-	s.autofocus = config.bool_of(p, "forms.autofocus.enabled")
+	s.pattern_max_steps   = int(config.int_of(p, "forms.pattern.max_steps"))
+	s.language      = config.string_of(p, "forms.validation.language") == "fr" ? .French: .English
+	s.report_ms     = int(config.int_of(p, "forms.validation.report_ms"))
+	s.select_rows   = int(config.int_of(p, "forms.select.visible_rows"))
+	s.autofocus     = config.bool_of(p, "forms.autofocus.enabled")
 	s.password_mask = (strings.clone(config.string_of(p, "forms.password.mask"), context.allocator) or_else "")
 	if s.password_mask == "" { memory.free(s.password_mask, context.allocator); s.password_mask = (strings.clone("\u2022", context.allocator) or_else "") }
 	s.max_entries = int(config.int_of(p, "forms.submit.max_entries"))

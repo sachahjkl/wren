@@ -25,34 +25,34 @@ Archive_Error :: enum u8 { None, Unreadable, Not_Archive, Bad_Crx, Unsupported, 
 
 archive_error_text :: proc(e: Archive_Error) -> string {
 	switch e {
-	case .None:           return ""
-	case .Unreadable:     return "the file cannot be read"
-	case .Not_Archive:    return "the file is not a .zip or a .crx package"
-	case .Bad_Crx:        return "the .crx header is not valid (CRX3 is expected)"
-	case .Unsupported:    return "the package uses a zip feature Wren does not read (Zip64, encryption or an unknown compression)"
-	case .Bad_Entry:      return "the package has an entry with a path outside the package, or a symbolic link"
+	case .None: return ""
+	case .Unreadable: return "the file cannot be read"
+	case .Not_Archive: return "the file is not a .zip or a .crx package"
+	case .Bad_Crx: return "the .crx header is not valid (CRX3 is expected)"
+	case .Unsupported: return "the package uses a zip feature Wren does not read (Zip64, encryption or an unknown compression)"
+	case .Bad_Entry: return "the package has an entry with a path outside the package, or a symbolic link"
 	case .Too_Many_Files: return "the package has more files than extensions.package.max_files"
-	case .Too_Large:      return "the package is larger than extensions.package.max_bytes"
-	case .Corrupt:        return "the package is damaged (an entry does not inflate or its checksum is wrong)"
-	case .Write_Failed:   return "the package could not be written into the profile"
+	case .Too_Large: return "the package is larger than extensions.package.max_bytes"
+	case .Corrupt: return "the package is damaged (an entry does not inflate or its checksum is wrong)"
+	case .Write_Failed: return "the package could not be written into the profile"
 	}
 	return ""
 }
 
 // One file of a zip, as its central directory describes it.
 Zip_Entry :: struct {
-	name:       string,   // normalised (package_path_normalize); a slice of the archive, or of the temp allocator
-	method:     u16,      // 0 stored, 8 deflate
-	crc:        u32,
-	packed:     int,      // compressed size
-	size:       int,      // uncompressed size
-	local:      int,      // offset of its local header
+	name:   string, // normalised (package_path_normalize); a slice of the archive, or of the temp allocator
+	method: u16, // 0 stored, 8 deflate
+	crc:    u32,
+	packed: int, // compressed size
+	size:   int, // uncompressed size
+	local:  int, // offset of its local header
 }
 
 Archive :: struct {
-	public_key: []byte,       // the CRX3 public key (nil: a plain zip); a slice of the file's bytes
-	zip:        []byte,       // the zip part
-	entries:    []Zip_Entry,  // temp allocator
+	public_key: []byte, // the CRX3 public key (nil: a plain zip); a slice of the file's bytes
+	zip:        []byte, // the zip part
+	entries:    []Zip_Entry, // temp allocator
 }
 
 @(private = "file") CRX_MAGIC :: "Cr24"
@@ -79,13 +79,15 @@ le32 :: proc(b: []byte, at: int) -> (u32, bool) {
 pb_varint :: proc(b: []byte, i: ^int) -> (u64, bool) {
 	v: u64
 	shift: uint
+
 	for i^ < len(b) && shift < 64 {
-		c := b[i^]
+		c  := b[i^]
 		i^ += 1
-		v |= u64(c & 0x7F) << shift
+		v  |= u64(c & 0x7F) << shift
 		if c & 0x80 == 0 { return v, true }
 		shift += 7
 	}
+
 	return 0, false
 }
 
@@ -110,7 +112,7 @@ pb_next :: proc(b: []byte, i: ^int) -> (field: u64, data: []byte, ok: bool) {
 		n, nok := pb_varint(b, i)
 		if !nok || n > u64(len(b) - i^) { return }
 		data = b[i^:i^ + int(n)]
-		i^ += int(n)
+		i^  += int(n)
 	case: return
 	}
 	return field, data, true
@@ -121,23 +123,26 @@ pb_next :: proc(b: []byte, i: ^int) -> (field: u64, data: []byte, ok: bool) {
 @(private = "file")
 crx_public_key :: proc(header: []byte) -> []byte {
 	crx_id: []byte
-	keys := collections.array_make([]byte, 4, context.temp_allocator)
+	keys  := collections.array_make([]byte, 4, context.temp_allocator)
 	ecdsa := collections.array_make([]byte, 2, context.temp_allocator)
-	i := 0
+	i     := 0
+
 	for {
 		field, data, ok := pb_next(header, &i)
 		if !ok { break }
 		switch field {
-		case 2, 3:   // sha256_with_rsa, sha256_with_ecdsa: AsymmetricKeyProof {1: public_key, 2: signature}
+		case 2, 3: // sha256_with_rsa, sha256_with_ecdsa: AsymmetricKeyProof {1: public_key, 2: signature}
 			j := 0
+
 			for {
 				f, d, fok := pb_next(data, &j)
 				if !fok { break }
 				if f != 1 || len(d) == 0 { continue }
 				if field == 2 { collections.append(&keys, d) } else { collections.append(&ecdsa, d) }
 			}
-		case 10000:  // signed_header_data: SignedData {1: crx_id}
+		case 10000: // signed_header_data: SignedData {1: crx_id}
 			j := 0
+
 			for {
 				f, d, fok := pb_next(data, &j)
 				if !fok { break }
@@ -145,6 +150,7 @@ crx_public_key :: proc(header: []byte) -> []byte {
 			}
 		}
 	}
+
 	collections.append_slice(&keys, collections.to_slice(&ecdsa))
 	if len(crx_id) == 16 {
 		for k in collections.to_slice(&keys) {
@@ -156,7 +162,7 @@ crx_public_key :: proc(header: []byte) -> []byte {
 			if string(digest[:16]) == string(crx_id) { return k }
 		}
 	}
-	return keys.count > 0 ? keys.data[0] : nil
+	return keys.count > 0 ?keys.data[0]: nil
 }
 
 ////////////////////////////////
@@ -168,7 +174,7 @@ archive_open :: proc(data: []byte, s: ^Settings) -> (a: Archive, err: Archive_Er
 	a.zip = data
 	if len(data) >= 4 && string(data[:4]) == CRX_MAGIC {
 		version, vok := le32(data, 4)
-		hsize, hok := le32(data, 8)
+		hsize, hok   := le32(data, 8)
 		if !vok || !hok || version != 3 || int(hsize) > len(data) - 12 { return a, .Bad_Crx }
 		a.public_key = crx_public_key(data[12:12 + int(hsize)])
 		if a.public_key == nil { return a, .Bad_Crx }
@@ -182,70 +188,74 @@ archive_open :: proc(data: []byte, s: ^Settings) -> (a: Archive, err: Archive_Er
 zip_entries :: proc(z: []byte, s: ^Settings) -> ([]Zip_Entry, Archive_Error) {
 	// the end of central directory record: 22 bytes, then a comment of at most 65535
 	eocd := -1
+
 	for p := len(z) - 22; p >= 0 && p >= len(z) - 22 - 65535; p -= 1 {
 		if sig, _ := le32(z, p); sig == ZIP_EOCD { eocd = p; break }
 	}
+
 	if eocd < 0 { return nil, .Not_Archive }
-	count, _ := le16(z, eocd + 10)
+	count, _   := le16(z, eocd + 10)
 	cd_size, _ := le32(z, eocd + 12)
-	cd_at, _ := le32(z, eocd + 16)
+	cd_at, _   := le32(z, eocd + 16)
 	if count == 0xFFFF || cd_size == 0xFFFFFFFF || cd_at == 0xFFFFFFFF { return nil, .Unsupported }
 	if int(count) > s.package_max_files { return nil, .Too_Many_Files }
 	if int(cd_at) + int(cd_size) > len(z) { return nil, .Corrupt }
-	out := collections.array_make(Zip_Entry, int(count), context.temp_allocator)
+	out  := collections.array_make(Zip_Entry, int(count), context.temp_allocator)
 	seen := collections.map_make(string, bool, int(count), context.temp_allocator)
 	total: i64
 	at := int(cd_at)
-	for _ in 0 ..< int(count) {
+
+	for _ in 0..<int(count) {
 		sig, ok := le32(z, at)
 		if !ok || sig != ZIP_CENTRAL { return nil, .Corrupt }
-		flags, _ := le16(z, at + 8)
-		method, _ := le16(z, at + 10)
-		crc, _ := le32(z, at + 16)
-		packed, _ := le32(z, at + 20)
-		size, _ := le32(z, at + 24)
-		name_len, _ := le16(z, at + 28)
-		extra_len, _ := le16(z, at + 30)
+		flags, _       := le16(z, at + 8)
+		method, _      := le16(z, at + 10)
+		crc, _         := le32(z, at + 16)
+		packed, _      := le32(z, at + 20)
+		size, _        := le32(z, at + 24)
+		name_len, _    := le16(z, at + 28)
+		extra_len, _   := le16(z, at + 30)
 		comment_len, _ := le16(z, at + 32)
-		attrs, _ := le32(z, at + 38)
-		local, _ := le32(z, at + 42)
-		name_at := at + 46
+		attrs, _       := le32(z, at + 38)
+		local, _       := le32(z, at + 42)
+		name_at        := at + 46
 		if name_at + int(name_len) > len(z) { return nil, .Corrupt }
 		raw := string(z[name_at:name_at + int(name_len)])
-		at = name_at + int(name_len) + int(extra_len) + int(comment_len)
-		if flags & 1 != 0 { return nil, .Unsupported }   // encrypted
-		if packed == 0xFFFFFFFF || size == 0xFFFFFFFF || local == 0xFFFFFFFF { return nil, .Unsupported }   // Zip64
-		if strings.has_suffix(raw, "/") { continue }   // a folder: made with its files
+		at   = name_at + int(name_len) + int(extra_len) + int(comment_len)
+		if flags & 1 != 0 { return nil, .Unsupported } // encrypted
+		if packed == 0xFFFFFFFF || size == 0xFFFFFFFF || local == 0xFFFFFFFF { return nil, .Unsupported } // Zip64
+		if strings.has_suffix(raw, "/") { continue } // a folder: made with its files
 		// the high half of the attributes is the Unix mode when a Unix tool made the archive: a symbolic link is refused
 		if (attrs >> 16) & 0o170000 == 0o120000 { return nil, .Bad_Entry }
-		if strings.has_prefix(raw, "/") { return nil, .Bad_Entry }   // absolute (normalise would take the slash off)
+		if strings.has_prefix(raw, "/") { return nil, .Bad_Entry } // absolute (normalise would take the slash off)
 		name, nok := package_path_normalize(raw, context.temp_allocator)
 		if !nok || name == "" { return nil, .Bad_Entry }
 		if method != 0 && method != 8 { return nil, .Unsupported }
 		lower := (strings.to_lower(name, context.temp_allocator) or_else "")
-		if (collections.get(&seen, lower) or_else {}) { return nil, .Bad_Entry }   // the same file twice (case-insensitive for Windows): which one wins is ambiguous
+		if (collections.get(&seen, lower) or_else {}) { return nil, .Bad_Entry } // the same file twice (case-insensitive for Windows): which one wins is ambiguous
 		collections.set(&seen, lower, true)
 		total += i64(size)
 		if total > s.package_max_bytes { return nil, .Too_Large }
-		collections.append(&out, Zip_Entry{name = name, method = method, crc = crc, packed = int(packed), size = int(size), local = int(local)})
+		collections.append(&out, Zip_Entry {name = name, method = method, crc = crc, packed = int(packed), size = int(size), local = int(local)})
 	}
+
 	return collections.to_slice(&out), .None
 }
 
 // The bytes of one entry (inflated, checked against its CRC-32). The caller frees them (allocator).
 archive_read :: proc(a: ^Archive, e: Zip_Entry, allocator: Allocator = context.allocator) -> ([]byte, Archive_Error) {
-	z := a.zip
+	z       := a.zip
 	sig, ok := le32(z, e.local)
 	if !ok || sig != ZIP_LOCAL { return nil, .Corrupt }
-	name_len, _ := le16(z, e.local + 26)
+	name_len, _  := le16(z, e.local + 26)
 	extra_len, _ := le16(z, e.local + 28)
-	from := e.local + 30 + int(name_len) + int(extra_len)
+	from         := e.local + 30 + int(name_len) + int(extra_len)
 	if from + e.packed > len(z) { return nil, .Corrupt }
 	src := z[from:from + e.packed]
 	out: []byte
 	switch {
 	case e.size == 0:
-		if e.packed > 2 { return nil, .Corrupt }   // (an empty file: nothing, or the 2 bytes of an empty deflate block)
+		if e.packed > 2 { return nil, .Corrupt } // (an empty file: nothing, or the 2 bytes of an empty deflate block)
 		out = (memory.make_slice(byte, 0, allocator) or_else nil)
 	case e.method == 0:
 		if e.packed != e.size { return nil, .Corrupt }
@@ -271,6 +281,7 @@ archive_read :: proc(a: ^Archive, e: Zip_Entry, allocator: Allocator = context.a
 // The entry named `name` (false: none).
 archive_find :: proc(a: ^Archive, name: string) -> (Zip_Entry, bool) {
 	for e in a.entries { if e.name == name { return e, true } }
+
 	return {}, false
 }
 
@@ -279,26 +290,29 @@ archive_find :: proc(a: ^Archive, name: string) -> (Zip_Entry, bool) {
 // are given back once written: the unpack holds one file at a time, not the whole package.
 archive_unpack :: proc(a: ^Archive, dest: string) -> Archive_Error {
 	rm_tree :: proc(p: string) { _ = base.remove_tree(p) }
+
 	move_dir :: proc(from, to: string) -> bool { return os.rename(from, to) == .None }
 
-	tmp := (strings.concatenate([]string{dest, ".unpack.", base.unique_name(context.temp_allocator)}, context.temp_allocator) or_else "")
+	tmp := (strings.concatenate([]string {dest, ".unpack.", base.unique_name(context.temp_allocator)}, context.temp_allocator) or_else "")
 	if os.make_directory_all(tmp) != .None { return .Write_Failed }
 	staged := true
 	defer if staged { rm_tree(tmp) }
 
 	pa := base.process_allocator()
+
 	for e in a.entries {
 		data, err := archive_read(a, e, pa)
 		if err != .None { return err }
-		path := (strings.concatenate([]string{tmp, "/", e.name}, context.temp_allocator) or_else "")
-		ok := true
+		path := (strings.concatenate([]string {tmp, "/", e.name}, context.temp_allocator) or_else "")
+		ok   := true
 		if i := strings.last_index_byte(path, '/'); i > len(tmp) { ok = os.make_directory_all(path[:i]) == .None }
 		if ok { ok = os.write_entire_file(path, data) == .None }
 		memory.free(data, pa)
 		if !ok { return .Write_Failed }
 	}
+
 	if os.exists(dest) {
-		bak := (strings.concatenate([]string{dest, ".old.", base.unique_name(context.temp_allocator)}, context.temp_allocator) or_else "")
+		bak := (strings.concatenate([]string {dest, ".old.", base.unique_name(context.temp_allocator)}, context.temp_allocator) or_else "")
 		if move_dir(dest, bak) {
 			if !move_dir(tmp, dest) {
 				_ = move_dir(bak, dest)
@@ -325,7 +339,7 @@ archive_id :: proc(a: ^Archive, abs_path: string, s: ^Settings, allocator: Alloc
 	if e, ok := archive_find(a, "manifest.json"); ok && e.size <= s.manifest_max_bytes {
 		if raw, err := archive_read(a, e, context.temp_allocator); err == .None {
 			probe_problems := collections.array_make(Problem, 4, context.temp_allocator)
-			probe, _ := manifest_parse(string(raw), nil, s, &probe_problems, context.temp_allocator)
+			probe, _       := manifest_parse(string(raw), nil, s, &probe_problems, context.temp_allocator)
 			if probe.key != "" {
 				if kid, kok := id_from_key(probe.key, allocator); kok { return kid }
 			}
@@ -337,19 +351,19 @@ archive_id :: proc(a: ^Archive, abs_path: string, s: ^Settings, allocator: Alloc
 // The folder a packed extension is unpacked into: <profile>/extensions/<id>/package, or a folder of the system's
 // temporary folder when the profile is not kept (temp allocator).
 archive_dest :: proc(profile_dir, id: string) -> string {
-	if profile_dir != "" { return (strings.concatenate([]string{extension_profile_dir(profile_dir, id), "/package"}, context.temp_allocator) or_else "") }
+	if profile_dir != "" { return (strings.concatenate([]string { extension_profile_dir(profile_dir, id), "/package" }, context.temp_allocator) or_else "") }
 	tmp := os.temp_directory(context.temp_allocator) or_else "."
-	return (strings.concatenate([]string{tmp, "/wren-extensions/", id, "/package"}, context.temp_allocator) or_else "")
+	return (strings.concatenate([]string {tmp, "/wren-extensions/", id, "/package"}, context.temp_allocator) or_else "")
 }
 
 // Installs a .zip or .crx file (a blocking call): it is read, checked, unpacked, then loaded as image_load loads a
 // folder. The result's path is the unpacked folder, its source the archive's kind.
 archive_install :: proc(path: string, s: Settings, ui_language: string, profile_dir: string) -> (r: Load_Result) {
-	pa := base.process_allocator()
-	settings := s
+	pa        := base.process_allocator()
+	settings  := s
 	abs, aerr := os.absolute_path(path, context.temp_allocator)
 	if aerr != .None { abs = path }
-	abs, _ = strings.replace_all(abs, "\\", "/", context.temp_allocator)
+	abs, _    = strings.replace_all(abs, "\\", "/", context.temp_allocator)
 	fi, serr := os.stat(abs, context.temp_allocator)
 	if serr != .None { r.error = (strings.clone(archive_error_text(.Unreadable), pa) or_else ""); return }
 	if fi.size > settings.package_max_bytes { r.error = (strings.clone(archive_error_text(.Too_Large), pa) or_else ""); return }
@@ -358,11 +372,11 @@ archive_install :: proc(path: string, s: Settings, ui_language: string, profile_
 	defer memory.free(data, pa)
 	a, err := archive_open(data, &settings)
 	if err != .None { r.error = (strings.clone(archive_error_text(err), pa) or_else ""); return }
-	id := archive_id(&a, abs, &settings, context.temp_allocator)
+	id   := archive_id(&a, abs, &settings, context.temp_allocator)
 	dest := archive_dest(profile_dir, id)
 	if uerr := archive_unpack(&a, dest); uerr != .None { r.error = (strings.clone(archive_error_text(uerr), pa) or_else ""); return }
-	r = image_load(dest, s, ui_language, profile_dir, id)
-	r.source = a.public_key != nil ? .Crx : .Zip
+	r        = image_load(dest, s, ui_language, profile_dir, id)
+	r.source = a.public_key != nil ? .Crx: .Zip
 	return
 }
 

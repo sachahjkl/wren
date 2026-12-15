@@ -24,10 +24,10 @@ popup_check :: proc(user: rawptr, p: ^page.Page, url: string, gesture: bool) -> 
 	b := (^Blocker)(user)
 	if !b.cfg.enabled || !b.cfg.popup || b.engine == nil { return false }
 	d := doc_of_page(b, p)
-	opener_url := ""
-	opener_host := ""
+	opener_url    := ""
+	opener_host   := ""
 	opener_domain := ""
-	site := Site_Flags{}
+	site       := Site_Flags {}
 	unfiltered := false
 	if d != nil {
 		opener_url, opener_host, opener_domain = d.href, d.host, d.domain
@@ -36,24 +36,24 @@ popup_check :: proc(user: rawptr, p: ^page.Page, url: string, gesture: bool) -> 
 		loc := &p.env.location
 		opener_url, opener_host = loc.href, loc.host
 		opener_domain = adblock.registrable_domain(opener_host)
-		site = site_flags(b, opener_host)
+		site       = site_flags(b, opener_host)
 		unfiltered = .Off in site
 	}
 	if unfiltered || .Off in site { return false }
 
-	req := adblock.Request{url = url, type = .Popup, method = .Get}
+	req     := adblock.Request {url = url, type = .Popup, method = .Get}
 	req.host = adblock.url_host(url)
 	if req.host == "" { return false }
 	req.source_url, req.source_host, req.source_domain = opener_url, opener_host, opener_domain
 	req.third_party = req.source_domain != "" && adblock.registrable_domain(req.host) != req.source_domain
 
-	v := adblock.match(b.engine.engine, &req)
-	rule := u32(adblock.NO_FILTER)
+	v       := adblock.match(b.engine.engine, &req)
+	rule    := u32(adblock.NO_FILTER)
 	blocked := false
 	#partial switch v.action {
-	case .Block:     blocked = true; rule = v.filter
+	case .Block: blocked = true; rule = v.filter
 	case .Exception: blocked = false; rule = v.filter
-	case .Allow:     blocked = false
+	case .Allow: blocked = false
 	}
 	// a gesture-backed opening to the opener's own registrable domain is never a pop-up ad: let it through even if a broad
 	// `$popup` rule would catch it (uBlock does not stop a same-site window the user opened)

@@ -13,7 +13,7 @@ a_handle_of_another_document_resolves_to_nothing :: proc(t: ^testing.T) {
 	testing.expect(t, a.tag != b.tag && a.tag != 0 && b.tag != 0)
 	ea := create_element(a, "div")
 	eb := create_element(b, "div")
-	testing.expect_value(t, base.handle_index(ea), base.handle_index(eb))   // same slot, same generation of the slot
+	testing.expect_value(t, base.handle_index(ea), base.handle_index(eb)) // same slot, same generation of the slot
 	testing.expect_value(t, base.handle_tag(u64(ea)), a.tag)
 	testing.expect(t, get(a, ea) != nil)
 	testing.expect(t, get(b, ea) == nil, "a's handle must not resolve in b")
@@ -27,7 +27,8 @@ a_slot_at_its_last_generation_is_retired :: proc(t: ^testing.T) {
 	d := document_create()
 	defer document_destroy(d)
 	first := create_element(d, "p")
-	last := first
+	last  := first
+
 	for {
 		index := base.handle_index(last)
 		if base.handle_gen(last) & base.HANDLE_GEN_MASK == base.HANDLE_GEN_MASK { break }
@@ -36,6 +37,7 @@ a_slot_at_its_last_generation_is_retired :: proc(t: ^testing.T) {
 		testing.expect_value(t, base.handle_index(last), index)
 		testing.expect_value(t, base.handle_tag(u64(last)), d.tag)
 	}
+
 	index := base.handle_index(last)
 	destroy_unpinned(d, last)
 	next := create_element(d, "p")

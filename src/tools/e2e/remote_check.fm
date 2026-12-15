@@ -19,18 +19,18 @@ time :: #import "std:temporal"
 @(private = "file") CLEAN_REPORT :: " 0 leaked block(s), 0 byte(s); 0 bad free(s)"
 @(private = "file") REPORT_FILE :: "memtrack.txt"
 @(private = "file") SHORT_WAIT :: 200 * time.Millisecond
-@(private = "file") DRAG_FROM := api.Point{10, 300}
-@(private = "file") DRAG_TO := api.Point{200, 320}
+@(private = "file") DRAG_FROM := api.Point {10, 300}
+@(private = "file") DRAG_TO := api.Point {200, 320}
 @(private = "file") NOTCHES_UP :: -3
-@(private = "file") SMALLER_WINDOW := [2]int{700, 500}
+@(private = "file") SMALLER_WINDOW := [2]int {700, 500}
 
 @(test)
 a_driven_session_on_the_check_build_leaves_nothing_allocated :: proc(t: ^testing.T) {
 	testing.set_fail_timeout(t, SESSION_LIMIT)
-	server := e2e.test_server(t)
-	dir := e2e.temp_folder(t)
+	server  := e2e.test_server(t)
+	dir     := e2e.temp_folder(t)
 	profile := e2e.temp_profile(t)
-	p := e2e.launch(t, {exe = e2e.build_path("wren_check", ".exe"), profile = profile, start = {env = {"WREN_MEMTRACK_FAIL=1"}}})
+	p       := e2e.launch(t, {exe = e2e.build_path("wren_check", ".exe"), profile = profile, start = {env = {"WREN_MEMTRACK_FAIL=1"}}})
 	testing.set_fail_timeout(t, SESSION_LIMIT)
 	s := p.s
 
@@ -40,9 +40,9 @@ a_driven_session_on_the_check_build_leaves_nothing_allocated :: proc(t: ^testing
 
 	api.navigate(s, e2e.url(server, "/site/remote/fixture.htm"))
 	api.eval(s, "[1,2,3].map(x => x * 2)")
-	stop := s.on_failure
+	stop        := s.on_failure
 	s.on_failure = nil
-	_, thrown := api.eval(s, `throw new Error("x")`)
+	_, thrown   := api.eval(s, `throw new Error("x")`)
 	testing.expect_value(t, thrown, api.Error.Script)
 	missing := api.wait_selector(s, "#never", deadline = SHORT_WAIT)
 	testing.expect_value(t, missing, api.Error.Timeout)
@@ -67,9 +67,9 @@ a_driven_session_on_the_check_build_leaves_nothing_allocated :: proc(t: ^testing
 	api.click_at(s, DRAG_TO)
 	recording, count, _ := api.record_stop(s)
 	testing.expect(t, count > 0, "the recording has the click")
-	parsed, _ := json.parse(recording, allocator = context.temp_allocator)
+	parsed, _     := json.parse(recording, allocator = context.temp_allocator)
 	parsed_obj, _ := parsed.(json.Object)
-	events, _ := json.marshal((json.object_get(&parsed_obj, "events") or_else nil), allocator = context.temp_allocator)
+	events, _     := json.marshal((json.object_get(&parsed_obj, "events") or_else nil), allocator = context.temp_allocator)
 	api.replay(s, string(events))
 	api.outer_html(s, "#box")
 	api.computed_style(s, "#box", {"width"})

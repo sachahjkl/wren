@@ -16,12 +16,14 @@ PROTOCOL_VERSION :: 1
 // A name made of letters, digits, '-', '_' and '.', short enough for a pipe name. Anything else would be a path.
 valid_name :: proc(name: string) -> bool {
 	if name == "" || len(name) > 64 || name[0] == '.' { return false }
-	for c in transmute([]byte)name {
+
+	for c in transmute([]byte) name {
 		switch c {
-		case 'a' ..= 'z', 'A' ..= 'Z', '0' ..= '9', '-', '_', '.':
+		case 'a'..='z', 'A'..='Z', '0'..='9', '-', '_', '.':
 		case: return false
 		}
 	}
+
 	return true
 }
 
@@ -31,16 +33,20 @@ profile_name :: proc(profile_dir: string, allocator: Allocator = context.temp_al
 	p := full_path(profile_dir)
 	#if target.OS == .Windows {
 		p, _ = strings.replace_all(p, "/", "\\", context.temp_allocator)
+
 		for len(p) > 3 && p[len(p) - 1] == '\\' { p = p[:len(p) - 1] }
+
 		p = (strings.to_lower(p, context.temp_allocator) or_else "")
 	} else {
 		for len(p) > 1 && p[len(p) - 1] == '/' { p = p[:len(p) - 1] }
 	}
 	h := u64(0xcbf29ce484222325)
-	for c in transmute([]byte)p { h = (h ~ u64(c)) * 0x100000001b3 }
+
+	for c in transmute([]byte) p { h = (h ~ u64(c)) * 0x100000001b3 }
+
 	return fmt.to_string("p{:012x}", h & 0xffff_ffff_ffff, allocator = allocator)
 }
 
 info_path :: proc(profile_dir: string) -> string {
-	return (strings.concatenate([]string{profile_dir, "/remote.json"}, context.temp_allocator) or_else "")
+	return (strings.concatenate([]string {profile_dir, "/remote.json"}, context.temp_allocator) or_else "")
 }

@@ -15,9 +15,9 @@ win :: #import "std:sys/windows"
 #import "std:os"
 
 @(private = "file") ROUNDS :: 3
-@(private = "file") WINDOW := [2]int{1000, 700}
+@(private = "file") WINDOW := [2]int {1000, 700}
 // The icon, at a scale of 1: 16 px at x 10..26, in the middle of a title bar of 32 px or more, in both places of the tabs.
-@(private = "file") ICON := api.Point{18, 17}
+@(private = "file") ICON := api.Point {18, 17}
 @(private = "file") CLASS_BUFFER :: 64
 // What the click's answer may take: it comes when the menu has closed.
 @(private = "file") CLICK_ANSWER_MS :: 30_000
@@ -37,20 +37,22 @@ user32_menu :: #foreign "system:User32.lib"
 @(private = "file")
 menu_of :: proc(pid: int) -> win.HWND {
 	Find :: struct { pid: win.DWORD, menu: win.HWND }
-	f := Find{pid = win.DWORD(pid)}
+	f := Find {pid = win.DWORD(pid)}
 	win.EnumWindows(proc "system" (h: win.HWND, l: win.LPARAM) -> win.BOOL {
-		f := (^Find)(rawptr(uintptr(l)))
-		owner: win.DWORD
-		win.GetWindowThreadProcessId(h, &owner)
-		if owner != f.pid || !win.IsWindowVisible(h) { return true }
-		class: [CLASS_BUFFER]u16
-		n := win.GetClassNameW(h, win.wstring(&class[0]), CLASS_BUFFER)
-		want := []u16{'#', '3', '2', '7', '6', '8'}   // (the class of a menu)
-		if int(n) != len(want) { return true }
-		for c, i in want { if class[i] != c { return true } }
-		f.menu = h
-		return false
-	}, win.LPARAM(uintptr(&f)))
+			f := (^Find)(rawptr(uintptr(l)))
+			owner: win.DWORD
+			win.GetWindowThreadProcessId(h, &owner)
+			if owner != f.pid || !win.IsWindowVisible(h) { return true }
+			class: [CLASS_BUFFER]u16
+			n    := win.GetClassNameW(h, win.wstring(&class[0]), CLASS_BUFFER)
+			want := []u16 {'#', '3', '2', '7', '6', '8'} // (the class of a menu)
+			if int(n) != len(want) { return true }
+
+			for c, i in want { if class[i] != c { return true } }
+
+			f.menu = h
+			return false
+		}, win.LPARAM(uintptr(&f)))
 	return f.menu
 }
 
@@ -58,13 +60,14 @@ menu_of :: proc(pid: int) -> win.HWND {
 @(private = "file")
 rounds_with_the_tabs :: proc(t: ^testing.T, position: string) {
 	profile := e2e.temp_profile(t)
-	p := e2e.launch(t, {hidden = true, dpi = e2e.DPI_ONE, profile = profile, prefs = {"window.system_title=false", fmt.temp("browser.tabs.position={}", position)}})
+	p       := e2e.launch(t, {hidden = true, dpi = e2e.DPI_ONE, profile = profile, prefs = {"window.system_title=false", fmt.temp("browser.tabs.position={}", position)}})
 	api.set_window(p.s, {size = WINDOW})
 	who, _ := api.ping(p.s)
 	api.wait_frames(p.s)
 	list, _ := api.windows(p.s)
-	hwnd := win.HWND(uintptr(list[0].hwnd))
-	for round in 1 ..= ROUNDS {
+	hwnd    := win.HWND(uintptr(list[0].hwnd))
+
+	for round in 1..=ROUNDS {
 		before, _ := api.stats(p.s)
 		// (the answer needs frames the menu's loop makes, or its end: another connection, that this one does not wait for)
 		clicker: api.Conn
@@ -84,6 +87,7 @@ rounds_with_the_tabs :: proc(t: ^testing.T, position: string) {
 		testing.expectf(t, after.paint_frames > before.paint_frames, "{}, round {}: a frame was made in it: {}, then {}", position, round, before.paint_frames, after.paint_frames)
 		testing.expect_value(t, len(e2e.files_with_prefix(fmt.temp("{}/crashes", profile), "crash ")), 0)
 	}
+
 	testing.expect_value(t, e2e.quit(p), 0)
 }
 

@@ -29,43 +29,43 @@ time :: #import "std:temporal"
 #import "std:collections"
 #import "std:os"
 
-@(private = "file") BASE :: "http://127.0.0.1:8765/jsload/test.html"   // on the run's block of ports through testenv.url
+@(private = "file") BASE :: "http://127.0.0.1:8765/jsload/test.html" // on the run's block of ports through testenv.url
 @(private = "file") HITS :: "http://127.0.0.1:8765/jsload/hits?path="
 
 // How late the server answers, so that what arrives first is not what comes first in the document.
 @(private = "file") ARRIVES_SOON_MS :: 5
 @(private = "file") ARRIVES_LATE_MS :: 60
-@(private = "file") SHEET_IMPORTED_MS :: 100         // an @import: a load event that does not wait for it comes before it
-@(private = "file") SHEET_LEFT_MS :: 100             // the sheet of a link pointed elsewhere
-@(private = "file") SHEET_AFTER_LEFT_MS :: 200       // a sheet asked for after it, and later than it: what the first one would have fired has come by then
+@(private = "file") SHEET_IMPORTED_MS :: 100 // an @import: a load event that does not wait for it comes before it
+@(private = "file") SHEET_LEFT_MS :: 100 // the sheet of a link pointed elsewhere
+@(private = "file") SHEET_AFTER_LEFT_MS :: 200 // a sheet asked for after it, and later than it: what the first one would have fired has come by then
 @(private = "file") SHEET_BLOCKING_MS :: 50
-@(private = "file") SHEET_NEVER_WAITED_FOR_MS :: 3000   // still on its way when the page has closed
+@(private = "file") SHEET_NEVER_WAITED_FOR_MS :: 3000 // still on its way when the page has closed
 @(private = "file") SHEET_REL_CHANGED_MS :: 200
 @(private = "file") SCRIPT_AFTER_REL_CHANGE_MS :: 300
-@(private = "file") POLL_NEVER_MS :: 600_000         // a poll of the waiting page that never comes within a test
-@(private = "file") RECURSION_CALLS :: 2500         // the calls through `new`, spread or a Proxy a script reaches at the least
-@(private = "file") RECURSION_NATIVE_CALLS :: 1500  // through a native that calls back
+@(private = "file") POLL_NEVER_MS :: 600_000 // a poll of the waiting page that never comes within a test
+@(private = "file") RECURSION_CALLS :: 2500 // the calls through `new`, spread or a Proxy a script reaches at the least
+@(private = "file") RECURSION_NATIVE_CALLS :: 1500 // through a native that calls back
 // The components nested in the render of jsload_a_deep_render_is_not_blanked_by_a_swallowed_overflow, about 12 KiB of the engine's stack each: 80 are the 768 to 1024 KiB that
 // YouTube's results take (the engine's budget ended this page at 59 levels at 768 KiB, it ends it at 125 at 1536)
 @(private = "file") RENDER_LEVELS :: 80
 @(private = "file") RENDER_RESULTS :: 4
 @(private = "file") PUMP_SLICE_MS :: 20
-@(private = "file") PUMP_SCRIPT_MS :: 30             // past the slice
-@(private = "file") COMPILE_TAKES_IT_MS :: 500       // what a compile thread has to take a job, on a loaded machine of two processors
+@(private = "file") PUMP_SCRIPT_MS :: 30 // past the slice
+@(private = "file") COMPILE_TAKES_IT_MS :: 500 // what a compile thread has to take a job, on a loaded machine of two processors
 @(private = "file") SLICE_PER_FRAME :: 3
-@(private = "file") FRAME_LATE :: 40 * time.Millisecond   // a frame that takes its time
+@(private = "file") FRAME_LATE :: 40 * time.Millisecond // a frame that takes its time
 @(private = "file") SLICE_LONGER_THAN_THE_TEST_MS :: 60_000
-@(private = "file") FRAME_COST_MS :: 100             // three times this is past the scripts of the test, whatever else the machine does
+@(private = "file") FRAME_COST_MS :: 100 // three times this is past the scripts of the test, whatever else the machine does
 @(private = "file") SCAN_SVG :: `<svg xmlns="http://www.w3.org/2000/svg" width="3" height="2"/>`
 @(private = "file") SCAN_SVG_WIDTH :: 3
 
-@(private = "file") SCRIPTS_IN_ORDER_PAGE :: 8       // at least: those of test_order's page that run
+@(private = "file") SCRIPTS_IN_ORDER_PAGE :: 8 // at least: those of test_order's page that run
 @(private = "file") FRAGMENT_PARSE_BUDGET :: 1000
-@(private = "file") TIMERS_SPAN :: 200 * time.Millisecond   // on the test's clock: past every timer of the page
+@(private = "file") TIMERS_SPAN :: 200 * time.Millisecond // on the test's clock: past every timer of the page
 @(private = "file") PAGE_LIMIT_SECONDS :: 120.0
 @(private = "file") EXTERNAL_SCRIPTS :: 20
 @(private = "file") OFFTHREAD_MIN_BYTES :: 32 << 10
-@(private = "file") SHORT_CALL_MS :: 1               // shorter than any compilation of the large script
+@(private = "file") SHORT_CALL_MS :: 1 // shorter than any compilation of the large script
 @(private = "file") TIMER_PAIRS :: 10000
 @(private = "file") HOPS :: 200
 @(private = "file") RAF_FRAMES :: 50
@@ -89,7 +89,7 @@ css :: proc(text: string, ms: int, key: string) -> string { return gen(text, ms,
 @(private = "file")
 load :: proc(t: ^testing.T, name, source: string, csp: string = "") -> ^Probe {
 	pr := page_make(t, name, testenv.url(BASE))
-	if csp != "" { page.apply_response_headers(pr.p, {csp}, {}, "") }
+	if csp != "" { page.apply_response_headers(pr.p, { csp }, {}, "") }
 	page_load(pr, source)
 	return pr
 }
@@ -100,6 +100,7 @@ noted :: proc(pr: ^Probe, text: string) -> bool { return testhost.noted(&pr.sect
 @(private = "file")
 noted_prefix :: proc(pr: ^Probe, prefix: string) -> bool {
 	for n in collections.to_slice(&pr.section.notes) { if strings.has_prefix(n, prefix) { return true } }
+
 	return false
 }
 
@@ -107,15 +108,18 @@ noted_prefix :: proc(pr: ^Probe, prefix: string) -> bool {
 @(private = "file")
 in_order :: proc(pr: ^Probe, lines: ..string) -> bool {
 	i := 0
+
 	for n in collections.to_slice(&pr.section.notes) {
 		if i < len(lines) && n == lines[i] { i += 1 }
 	}
+
 	return i == len(lines)
 }
 
 @(private = "file")
 index_of :: proc(pr: ^Probe, text: string) -> int {
 	for n, i in collections.to_slice(&pr.section.notes) { if n == text { return i } }
+
 	return -1
 }
 
@@ -123,6 +127,7 @@ index_of :: proc(pr: ^Probe, text: string) -> int {
 @(private = "file")
 console_says :: proc(pr: ^Probe, part: string) -> bool {
 	for l in collections.to_slice(&pr.lines) { if strings.contains(l, part) { return true } }
+
 	return false
 }
 
@@ -131,10 +136,10 @@ Wait_Prefix :: struct { pr: ^Probe, prefix: string }
 
 @(private = "file")
 wait_note_prefix :: proc(pr: ^Probe, prefix: string) -> bool {
-	return wait_until(pr.t, prefix, Wait_Prefix{pr, prefix}, proc(w: Wait_Prefix) -> bool {
-		testhost.flush(&w.pr.section, w.pr.t)
-		return noted_prefix(w.pr, w.prefix)
-	})
+	return wait_until(pr.t, prefix, Wait_Prefix { pr, prefix }, proc(w: Wait_Prefix) -> bool {
+			testhost.flush(&w.pr.section, w.pr.t)
+			return noted_prefix(w.pr, w.prefix)
+		})
 }
 
 @(private = "file")
@@ -145,23 +150,24 @@ Hits_Answer :: struct { done: bool, count: int }
 hits :: proc(t: ^testing.T, path: string) -> int {
 	answer: Hits_Answer
 	fetch.start(&world.loader, {
-		request = {url = concat(testenv.url(HITS), enc(path))},
-		on_event = proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
-			a := (^Hits_Answer)(user)
-			#partial switch ev.kind {
-			case .Done:
-				a.count, a.done = -1, true
-				if len(ev.data) == 0 { return }
-				a.count = 0
-				for c in ev.data {
-					if c < '0' || c > '9' { a.count = -1; return }
-					a.count = a.count * 10 + int(c - '0')
+			request = {url = concat(testenv.url(HITS), enc(path))},
+			on_event = proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
+				a := (^Hits_Answer)(user)
+				#partial switch ev.kind {
+				case .Done:
+					a.count, a.done = -1, true
+					if len(ev.data) == 0 { return }
+					a.count = 0
+
+					for c in ev.data {
+						if c < '0' || c > '9' { a.count = -1; return }
+						a.count = a.count * 10 + int(c - '0')
+					}
+				case .Failed: a.count, a.done = -1, true
 				}
-			case .Failed: a.count, a.done = -1, true
-			}
-		},
-		user = rawptr(&answer), collect = true,   // (until the request ends, waited for below)
-	})
+			},
+			user = rawptr(&answer), collect = true, // (until the request ends, waited for below)
+		})
 	if !wait_until(t, path, &answer, proc(a: ^Hits_Answer) -> bool { return a.done }) { return -1 }
 	return answer.count
 }
@@ -278,7 +284,9 @@ const viaSrc = document.createElement("script"); document.body.appendChild(viaSr
 viaSrc.src = "`, gen(`log("src set later ran")`), `";
 log("supports " + HTMLScriptElement.supports("module") + " " + HTMLScriptElement.supports("speculationrules"));
 </script></body>`))
-	for m in ([]string{"ordered 2", "onerror fired", "src set later ran", "onload fired"}) { wait_note(pr, m) }
+
+	for m in ([]string { "ordered 2", "onerror fired", "src set later ran", "onload fired" }) { wait_note(pr, m) }
+
 	check(pr, noted(pr, "async default true"), "a script made by a script is async by default")
 	check(pr, noted(pr, "dynamic inline ran") && noted(pr, "after append 1"), "an inserted inline script runs before appendChild returns")
 	check(pr, !noted(pr, "detached ran"), "a script that is not connected does not run")
@@ -289,7 +297,7 @@ log("supports " + HTMLScriptElement.supports("module") + " " + HTMLScriptElement
 	check(pr, noted(pr, "src set later ran"), "src set on a connected script that had none fetches and runs it")
 	check(pr, noted(pr, "supports true false"), "HTMLScriptElement.supports")
 	// what innerHTML does: the fragment parser builds nodes in the document; its scripts never run, its handlers work
-	html.parse_into(pr.p.doc, pr.p.body, transmute([]byte)string(`<script>log("fragment script ran")</script><b id=fb onclick="log('fragment handler ran')">x</b>`), FRAGMENT_PARSE_BUDGET)
+	html.parse_into(pr.p.doc, pr.p.body, transmute([]byte) string(`<script>log("fragment script ran")</script><b id=fb onclick="log('fragment handler ran')">x</b>`), FRAGMENT_PARSE_BUDGET)
 	run(pr, `document.getElementById("fb").dispatchEvent(new Event("click")); log("fragment checked")`)
 	drain()
 	check(pr, noted(pr, "fragment checked") && !noted(pr, "fragment script ran"), "scripts made by a fragment parser never run")
@@ -327,8 +335,10 @@ log("modules done");
 <script>import("/jsload/files/mod/dyn.js").then(ns => log("import() from a classic script " + ns.default));
 addEventListener("load", () => log("window load"))</script>
 </head><body></body>`))
-	pr.expect_uncaught = true   // the module that does not compile
-	for m in ([]string{"modules done", "top-level await done", "import() from a classic script dynamic", "window load"}) { wait_note(pr, m) }
+	pr.expect_uncaught = true // the module that does not compile
+
+	for m in ([]string { "modules done", "top-level await done", "import() from a classic script dynamic", "window load" }) { wait_note(pr, m) }
+
 	check(pr, noted(pr, "module main bc 42 c true object null"), "a module graph (three modules, a JSON module) runs once fetched; currentScript is null")
 	check(pr, in_order(pr, "module c evaluated", "module b evaluated", "module main bc 42 c true object null"), "dependencies are evaluated first, once each")
 	check(pr, noted(pr, "bare specifiers mapped c"), "import maps map bare specifiers and prefixes")
@@ -374,7 +384,7 @@ d.setAttribute("onclick", "this is not javascript");
 d.dispatchEvent(new Event("click"));
 log("body onload is window's " + (typeof window.onload) + " " + (document.body.onload === window.onload));
 </script></body>`))
-	pr.expect_uncaught = true   // the handler that does not compile
+	pr.expect_uncaught = true // the handler that does not compile
 	wait_note(pr, "body onload true load")
 	check(pr, noted(pr, "handler getter function onclick"), "the IDL attribute returns the compiled handler, named after the attribute")
 	check(pr, noted(pr, "onclick b click function function"), "this, event, and the scope chain (document, form, element)")
@@ -417,8 +427,8 @@ jsload_csp_nonces_hashes_eval_attributes_strict_dynamic :: proc(t: ^testing.T) {
 	begin(t)
 	defer end()
 	serve(t)
-	code := `log("hashed")`
-	dig := page.digest_base64("sha256", transmute([]byte)string(code))
+	code   := `log("hashed")`
+	dig    := page.digest_base64("sha256", transmute([]byte) string(code))
 	policy := fmt.temp("script-src 'nonce-abc' 'sha256-{}' 'strict-dynamic'", dig)
 	pr := load(t, "csp", concat(`<!doctype html><body>
 <script nonce=abc>function log(s) { wrenTest.note(String(s)) }
@@ -435,9 +445,9 @@ const s = document.createElement("script"); s.src = "`, gen(`log("strict-dynamic
 <button id=b onclick="log('attribute ran')"></button>
 <script nonce=abc>document.getElementById("b").dispatchEvent(new Event("click")); log("csp done")</script>
 </body>`), csp = policy)
-	pr.expect_uncaught = true   // the string timer's refusal
+	pr.expect_uncaught = true // the string timer's refusal
 	wait_note(pr, "strict-dynamic child ran")
-	wait_note(pr, "csp done")   // after the parser-inserted external script, which would have run before it
+	wait_note(pr, "csp done") // after the parser-inserted external script, which would have run before it
 	wait_note(pr, "timers checked")
 	check(pr, noted(pr, "nonce ran"), "a script with the policy's nonce runs")
 	check(pr, !noted(pr, "no nonce ran"), "an inline script without nonce or hash is blocked")
@@ -477,7 +487,7 @@ jsload_csp_of_a_meta_element :: proc(t: ^testing.T) {
 	pr := load(t, "csp meta", `<!doctype html><head><script>wrenTest.note("before meta ran"); try { eval("1"); wrenTest.note("eval before meta"); } catch (e) {}</script>
 <meta http-equiv="Content-Security-Policy" content="script-src 'none'">
 <script>wrenTest.note("after meta ran")</script></head><body><script nonce=x>wrenTest.note("late ran")</script></body>`)
-	drain()   // (no network: the document is parsed in what is ready now)
+	drain() // (no network: the document is parsed in what is ready now)
 	check(pr, noted(pr, "before meta ran") && noted(pr, "eval before meta"), "a script before a <meta> policy runs, and may eval")
 	check(pr, !noted(pr, "after meta ran") && !noted(pr, "late ran"), "a script after a <meta> policy is under it")
 	close_page(pr, min_checks = 2)
@@ -637,7 +647,7 @@ w3.postMessage({module, memory, spin: true});
 	check(pr, noted(pr, "page saw the module's add"), "and the page sees what it adds")
 	check(pr, noted(pr, "wait in js timed-out"), "Atomics.wait times out on a shared memory")
 	check(pr, in_order(pr, "waiting", "page found a module waiting", "woke") && !noted(pr, "woke again"), "a module's wait without timeout blocks")
-	close_page(pr, min_checks = 9)   // (a worker terminated while it waited: its thread must end, or this never returns)
+	close_page(pr, min_checks = 9) // (a worker terminated while it waited: its thread must end, or this never returns)
 }
 
 @(test)
@@ -647,7 +657,7 @@ jsload_noscript_with_scripting :: proc(t: ^testing.T) {
 	defer end()
 	serve(t)
 	pr := load(t, "noscript", concat(`<!doctype html><head><noscript><link rel=stylesheet href="/nope.css"></noscript></head><body>`, PRELUDE,
-		`<noscript><p id=ns>no script</p></noscript><script>
+			`<noscript><p id=ns>no script</p></noscript><script>
 log("noscript content is text " + (document.getElementById("ns") === null));
 </script></body>`))
 	check(pr, wait_note(pr, "noscript content is text true"), "with scripting, <noscript> holds text (its markup), not elements")
@@ -663,7 +673,7 @@ jsload_noscript_without_javascript :: proc(t: ^testing.T) {
 	serve(t)
 	world.settings.js.enabled = false
 	pr := page_make(t, "noscript off", testenv.url(BASE))
-	page.load_html(pr.p, transmute([]byte)string(`<!doctype html><body><noscript><p id=ns>no script</p></noscript></body>`))
+	page.load_html(pr.p, transmute([]byte) string(`<!doctype html><body><noscript><p id=ns>no script</p></noscript></body>`))
 	found := dom.find_by_id(pr.p.doc, "ns") != base.NIL_HANDLE
 	check(pr, found && !pr.p.engine.settings.scripting, "without JavaScript, <noscript> content is parsed and rendered")
 	close_page(pr, min_checks = 1)
@@ -699,7 +709,9 @@ try { queueMicrotask(1); } catch (e) { log("queueMicrotask type " + (e instanceo
 	wait_note(pr, "sync")
 	host.clock_advance(&world.loop, TIMERS_SPAN)
 	page.run_animation_frames(pr.p, f64(host.now_ns(&world.loop)) / 1e6)
-	for m in ([]string{"interval 3", "string timer", "timeout args x 2", "zero"}) { wait_note(pr, m) }
+
+	for m in ([]string { "interval 3", "string timer", "timeout args x 2", "zero" }) { wait_note(pr, m) }
+
 	wait_note_prefix(pr, "idle number")
 	check(pr, noted(pr, "ids true true"), "timer ids are positive and increasing")
 	check(pr, in_order(pr, "sync", "promise", "microtask"), "microtasks after the script, in order")
@@ -743,7 +755,7 @@ Promise.reject("caught at once").catch(() => {});
 const pre = new PromiseRejectionEvent("x", { promise: late, reason: 9 });
 log("PromiseRejectionEvent ctor " + pre.reason + " " + (pre.promise === late));
 </script></body>`))
-	pr.expect_uncaught = true   // what this is about
+	pr.expect_uncaught = true // what this is about
 	wait_note(pr, "rejectionhandled late")
 	drain()
 	check(pr, noted_prefix(pr, "onerror Uncaught TypeError") && has_part(pr, "| true 1 true true"), "window.onerror gets message, source, line, column, error")
@@ -778,7 +790,7 @@ d.ontoggle = e => { log("toggle " + e.oldState + " " + e.newState); Promise.reso
 d.open = true;
 Promise.reject("loud");
 </script><script src="`, other_origin, `"></script><script src="data:text/javascript,for(;){}"></script><script>log("last script")</script></body>`))
-	pr.expect_uncaught = true   // what this is about
+	pr.expect_uncaught = true // what this is about
 	wait_note(pr, "unhandledrejection in toggle")
 	wait_note(pr, "last script")
 	drain()
@@ -792,6 +804,7 @@ Promise.reject("loud");
 @(private = "file")
 has_part :: proc(pr: ^Probe, part: string) -> bool {
 	for n in collections.to_slice(&pr.section.notes) { if strings.contains(n, part) { return true } }
+
 	return false
 }
 
@@ -875,13 +888,13 @@ jsload_integrity_preload_the_window_in_the_event_path :: proc(t: ^testing.T) {
 	defer end()
 	serve(t)
 	code := `log("integrity ok")`
-	good := page.digest_base64("sha256", transmute([]byte)string(code))
+	good := page.digest_base64("sha256", transmute([]byte) string(code))
 	once := gen(`log("fetched once")`, ARRIVES_LATE_MS, "&k=once")
 	pr := load(t, "integrity", concat(`<!doctype html><body>`, PRELUDE,
-		`<script src="`, gen(code, 0, "&k=sri"), `" integrity="sha256-`, good, `"></script>`,
-		`<script src="`, gen(`log("tampered ran")`, 0, "&k=bad"), `" integrity="sha256-AAAA" onerror="log('integrity mismatch: error')"></script>`,
-		`<script src="`, once, `"></script>`,
-		`<button id=b>b</button><script>
+			`<script src="`, gen(code, 0, "&k=sri"), `" integrity="sha256-`, good, `"></script>`,
+			`<script src="`, gen(`log("tampered ran")`, 0, "&k=bad"), `" integrity="sha256-AAAA" onerror="log('integrity mismatch: error')"></script>`,
+			`<script src="`, once, `"></script>`,
+			`<button id=b>b</button><script>
 window.addEventListener("click", e => log("window capture " + e.eventPhase), true);
 window.addEventListener("click", e => log("window bubble " + e.eventPhase + " " + (e.currentTarget === window)));
 document.getElementById("b").addEventListener("click", () => log("target"));
@@ -906,7 +919,7 @@ jsload_stylesheet_links_fire_load_and_error :: proc(t: ^testing.T) {
 	begin(t)
 	defer end()
 	serve(t)
-	imported := css("b { color: green }", SHEET_IMPORTED_MS, "imp")
+	imported    := css("b { color: green }", SHEET_IMPORTED_MS, "imp")
 	with_import := css(concat(`@import url("`, imported, `"); p { color: red }`), 0, "outer")
 	pr := load(t, "link events", concat(`<!doctype html><head>`, PRELUDE, `</head><body><p id=t>x</p><b id=bb>b</b><script>
 function add(name, href, then) {
@@ -925,14 +938,18 @@ const moved = add("moved", "`, css("p {}", SHEET_LEFT_MS, "first"), `");
 moved.href = "`, css("p {}", 0, "second"), `";
 add("after the one left", "`, css("p {}", SHEET_AFTER_LEFT_MS, "after"), `");
 </script></body>`))
-	for m in ([]string{"plain load", "missing error", "imports load rgb(0, 128, 0)", "moved load", "after the one left load"}) { wait_note(pr, m) }
+
+	for m in ([]string { "plain load", "missing error", "imports load rgb(0, 128, 0)", "moved load", "after the one left load" }) { wait_note(pr, m) }
+
 	check(pr, noted(pr, "plain load"), "a link a script inserts fires load once its sheet is in (nothing rendered)")
 	check(pr, noted(pr, "missing error") && !noted(pr, "missing load"), "a link whose sheet failed (HTTP 404) fires error")
 	check(pr, noted(pr, "imports load rgb(0, 128, 0)"), "a link whose sheet has an @import fires load once the imported sheet applies too")
 	n := hits(t, imported)
 	check(pr, n == 1, fmt.temp("the @import was fetched before that load ({} request(s))", n))
 	moved := 0
+
 	for l in collections.to_slice(&pr.section.notes) { if l == "moved load" { moved += 1 } }
+
 	check(pr, moved == 1, fmt.temp("a link pointed elsewhere before its sheet came fires load once, for the new sheet ({})", moved))
 	close_page(pr, min_checks = 5)
 }
@@ -945,7 +962,7 @@ jsload_stylesheets_and_the_first_paint :: proc(t: ^testing.T) {
 	defer end()
 	serve(t)
 	pr := load(t, "first paint", concat(`<!doctype html><head>`, PRELUDE, `<link rel=stylesheet href="`, css("p { color: red }", SHEET_BLOCKING_MS, "parser"),
-		`" onload="log('parser link load')"></head><body><script>
+			`" onload="log('parser link load')"></head><body><script>
 const l = document.createElement("link");
 l.rel = "stylesheet"; l.href = "`, css("p { color: blue }", SHEET_NEVER_WAITED_FOR_MS, "late"), `";
 document.head.appendChild(l);
@@ -972,7 +989,7 @@ jsload_a_sheet_in_lets_the_parser_and_the_load_go_on :: proc(t: ^testing.T) {
 	serve(t)
 	world.settings.js_load.poll_ms = POLL_NEVER_MS
 	pr := load(t, "sheet in", concat(`<!doctype html><head>`, PRELUDE, `<link rel=stylesheet href="`, css("p { color: red }", ARRIVES_SOON_MS, "nopoll"),
-		`"><script>log("after the sheet"); addEventListener("load", () => log("loaded"))</script></head><body><p>x</p></body>`))
+			`"><script>log("after the sheet"); addEventListener("load", () => log("loaded"))</script></head><body><p>x</p></body>`))
 	check(pr, wait_note(pr, "after the sheet"), "the parser's script ran once the sheet was in")
 	check(pr, wait_note(pr, "loaded"), "the load event fired once the sheet's load event had")
 	close_page(pr, min_checks = 2)
@@ -989,7 +1006,7 @@ jsload_ready_scripts_give_the_loop_a_turn :: proc(t: ^testing.T) {
 	world.settings.js_load.pump_slice_ms = PUMP_SLICE_MS
 	first := fmt.temp(`setTimeout(() => log("a turn of the loop"), 0); const end = performance.now() + {}; while (performance.now() < end); log("first script")`, PUMP_SCRIPT_MS)
 	pr := load(t, "turn", concat(`<!doctype html><head>`, PRELUDE, `<script defer src="`, gen(first, ARRIVES_SOON_MS, "&k=turn1"), `"></script>`,
-		`<script defer src="`, gen(`log("second script")`, ARRIVES_SOON_MS, "&k=turn2"), `"></script></head><body><p>x</p></body>`))
+			`<script defer src="`, gen(`log("second script")`, ARRIVES_SOON_MS, "&k=turn2"), `"></script></head><body><p>x</p></body>`))
 	wait_note(pr, "second script")
 	check(pr, in_order(pr, "first script", "a turn of the loop") && in_order(pr, "a turn of the loop", "second script"), "the loop had a turn between the two scripts")
 	close_page(pr, min_checks = 1)
@@ -1004,7 +1021,7 @@ jsload_a_long_script_gives_the_loop_a_turn_before_the_next_inline_one :: proc(t:
 	serve(t)
 	world.settings.js_load.pump_slice_ms = PUMP_SLICE_MS
 	busy := fmt.temp(`setTimeout(() => log("a turn of the loop"), 0); const end = performance.now() + {}; while (performance.now() < end); log("first script")`, PUMP_SCRIPT_MS)
-	pr := load(t, "inline after long", concat(`<!doctype html><head>`, PRELUDE, `<script>`, busy, `</script><script>log("second script")</script></head><body><p>x</p></body>`))
+	pr   := load(t, "inline after long", concat(`<!doctype html><head>`, PRELUDE, `<script>`, busy, `</script><script>log("second script")</script></head><body><p>x</p></body>`))
 	wait_note(pr, "second script")
 	check(pr, in_order(pr, "first script", "a turn of the loop") && in_order(pr, "a turn of the loop", "second script"), "the loop had a turn between the two inline scripts")
 	close_page(pr, min_checks = 1)
@@ -1016,18 +1033,19 @@ Scan_Hits :: struct { t: ^testing.T, paths: []string }
 // What the preload scanner read of `markup` so far went out: the server was asked for each of `paths`.
 @(private = "file")
 scan_asked :: proc(t: ^testing.T, paths: ..string) -> bool {
-	return wait_until(t, "the requests the scanner made", Scan_Hits{t, paths}, proc(w: Scan_Hits) -> bool {
-		for p in w.paths { if hits(w.t, p) != 1 { return false } }
-		return true
-	})
+	return wait_until(t, "the requests the scanner made", Scan_Hits { t, paths }, proc(w: Scan_Hits) -> bool {
+			for p in w.paths { if hits(w.t, p) != 1 { return false } }
+
+			return true
+		})
 }
 
 // A document's bytes read as they arrive, cut anywhere: `first` of them, then the rest, then the end of the document.
 @(private = "file")
 scan_read :: proc(pr: ^Probe, markup: string, first: int) {
 	page.preload_scan_begin(pr.p, "utf-8", "text/html")
-	page.preload_scan_feed(pr.p, transmute([]byte)markup[:first])
-	page.preload_scan_feed(pr.p, transmute([]byte)markup)
+	page.preload_scan_feed(pr.p, transmute([]byte) markup[:first])
+	page.preload_scan_feed(pr.p, transmute([]byte) markup)
 }
 
 // Requests leave while the document arrives, and each element then takes the request made for it: the server is asked once, for a
@@ -1038,15 +1056,15 @@ jsload_preload_scanner_asks_ahead_and_the_elements_take_the_requests :: proc(t: 
 	begin(t)
 	defer end()
 	serve(t)
-	script := gen(`log("scanned script ran")`, ARRIVES_LATE_MS, "&k=scan_late")   // on its way when its element asks
-	preloaded := gen(`log("preloaded script ran")`, 0, "&k=scan_shared")          // in by then
-	sheet := css("#x { color: rgb(1, 2, 3) }", 0, "scan_sheet")
-	picture := gen(SCAN_SVG, 0, "&type=image/svg%2Bxml&k=scan_img")
+	script    := gen(`log("scanned script ran")`, ARRIVES_LATE_MS, "&k=scan_late") // on its way when its element asks
+	preloaded := gen(`log("preloaded script ran")`, 0, "&k=scan_shared") // in by then
+	sheet     := css("#x { color: rgb(1, 2, 3) }", 0, "scan_sheet")
+	picture   := gen(SCAN_SVG, 0, "&type=image/svg%2Bxml&k=scan_img")
 	markup := concat(`<!doctype html><head>`, PRELUDE, `<link rel=preload as=script href="`, preloaded, `"><link rel=stylesheet href="`, sheet, `"></head><body><p id=x>x</p>`,
 		`<script src="`, script, `"></script><script src="`, preloaded, `"></script><img id=i src="`, picture, `" onload="log('image ' + this.naturalWidth)">`,
 		`<script>log(getComputedStyle(document.getElementById("x")).color)</script></body>`)
 	pr := page_make(t, "scanned", testenv.url(BASE))
-	scan_read(pr, markup, strings.index_string(markup, "stylesheet"))   // (the cut is inside a tag)
+	scan_read(pr, markup, strings.index_string(markup, "stylesheet")) // (the cut is inside a tag)
 	check(pr, scan_asked(t, preloaded, sheet, script, picture), "each request left before the document was parsed")
 	page.preload_scan_end(pr.p)
 	made, reused := fetch.speculation_counts(pr.p.speculation)
@@ -1058,10 +1076,12 @@ jsload_preload_scanner_asks_ahead_and_the_elements_take_the_requests :: proc(t: 
 	check(pr, in_order(pr, "scanned script ran", "preloaded script ran"), "the scripts ran in their order from those requests")
 	made, reused = fetch.speculation_counts(pr.p.speculation)
 	check(pr, reused == 5, fmt.temp("the elements followed them: the preload and its script, the sheet, the other script, the image: {}", reused))
-	for p in ([]string{script, preloaded, sheet, picture}) {
+
+	for p in ([]string { script, preloaded, sheet, picture }) {
 		n := hits(t, p)
 		check(pr, n == 1, fmt.temp("{}: asked once: {}", p, n))
 	}
+
 	close_page(pr, min_checks = 8)
 }
 
@@ -1073,7 +1093,7 @@ jsload_a_preload_and_its_element_share_one_request_whatever_the_destination :: p
 	begin(t)
 	defer end()
 	serve(t)
-	sheet := css("#x { color: rgb(4, 5, 6) }", 0, "scan_preloaded_sheet")
+	sheet   := css("#x { color: rgb(4, 5, 6) }", 0, "scan_preloaded_sheet")
 	picture := gen(SCAN_SVG, 0, "&type=image/svg%2Bxml&k=scan_preloaded_img")
 	markup := concat(`<!doctype html><head>`, PRELUDE, `<link rel=preload as=style href="`, sheet, `"><link rel=stylesheet href="`, sheet, `">`,
 		`<link rel=preload as=image href="`, picture, `"></head><body><p id=x>x</p><img id=i src="`, picture, `" onload="log('image ' + this.naturalWidth)">`,
@@ -1087,10 +1107,12 @@ jsload_a_preload_and_its_element_share_one_request_whatever_the_destination :: p
 	page.images_sync(pr.p)
 	wait_note(pr, "rgb(4, 5, 6)")
 	wait_note(pr, fmt.temp("image {}", SCAN_SVG_WIDTH))
-	for p in ([]string{sheet, picture}) {
+
+	for p in ([]string { sheet, picture }) {
 		n := hits(t, p)
 		check(pr, n == 1, fmt.temp("{}: asked once: {}", p, n))
 	}
+
 	close_page(pr, min_checks = 3)
 }
 
@@ -1103,7 +1125,7 @@ jsload_preload_scanner_leaves_alone_what_is_not_markup :: proc(t: ^testing.T) {
 	defer end()
 	serve(t)
 	sentinel := gen(`log("sentinel")`, 0, "&k=scan_sentinel")
-	inert := []string{
+	inert := []string {
 		gen("1", 0, "&k=inert_comment"), gen("2", 0, "&k=inert_text"), gen("3", 0, "&k=inert_style"), gen("4", 0, "&k=inert_template"),
 		gen("5", 0, "&k=inert_noscript"), gen("6", 0, "&k=inert_escaped"), gen("7", 0, "&k=inert_lazy"),
 	}
@@ -1116,10 +1138,12 @@ jsload_preload_scanner_leaves_alone_what_is_not_markup :: proc(t: ^testing.T) {
 	pr := page_make(t, "inert", testenv.url(BASE))
 	scan_read(pr, markup, strings.index_string(markup, "<template>"))
 	check(pr, scan_asked(t, sentinel), "the script after them was found")
+
 	for p in inert {
 		n := hits(t, p)
 		check(pr, n == 0, fmt.temp("{}: not asked: {}", p, n))
 	}
+
 	check(pr, hits(t, print) == 0, "a sheet of another medium is left to its element")
 	page.preload_scan_end(pr.p)
 	page_load(pr, markup)
@@ -1137,9 +1161,9 @@ jsload_preload_scanner_honours_the_document_s_policies :: proc(t: ^testing.T) {
 	begin(t)
 	defer end()
 	serve(t)
-	other := testenv.url("http://localhost:8765/jsload/gen?code=log(1)&k=scan_other")
-	based := gen(`log("based")`, 0, "&k=scan_based")
-	sri := gen(`log("tampered")`, 0, "&k=scan_sri")
+	other     := testenv.url("http://localhost:8765/jsload/gen?code=log(1)&k=scan_other")
+	based     := gen(`log("based")`, 0, "&k=scan_based")
+	sri       := gen(`log("tampered")`, 0, "&k=scan_sri")
 	anonymous := gen(`log("anonymous")`, 0, "&k=scan_cors")
 	markup := concat(`<!doctype html><head>`, PRELUDE, `<base href="/jsload/some/where/"><meta name=referrer content=no-referrer>`,
 		`<script src="`, other, `"></script><script src="../..`, strings.trim_prefix(based, "/jsload"), `"></script>`,
@@ -1163,7 +1187,7 @@ jsload_preload_scanner_honours_the_document_s_policies :: proc(t: ^testing.T) {
 	close_page(pr, min_checks = 8)
 
 	before := gen(`log("before")`, 0, "&k=scan_before_meta")
-	after := gen(`log("after")`, 0, "&k=scan_after_meta")
+	after  := gen(`log("after")`, 0, "&k=scan_after_meta")
 	markup = concat(`<!doctype html><head>`, PRELUDE, `<script src="`, before, `"></script><meta http-equiv=Content-Security-Policy content="script-src 'self' 'unsafe-inline'">`,
 		`<script src="`, after, `"></script></head><body></body>`)
 	pr = page_make(t, "meta policy", testenv.url(BASE))
@@ -1184,9 +1208,9 @@ jsload_the_parser_gives_the_loop_a_turn :: proc(t: ^testing.T) {
 	defer end()
 	serve(t)
 	world.settings.js_load.pump_slice_ms = PUMP_SLICE_MS
-	first := fmt.temp(`<script>setTimeout(() => log("a turn of the loop"), 0); const end = performance.now() + {}; while (performance.now() < end); log("first script")</script>`, PUMP_SCRIPT_MS)
+	first   := fmt.temp(`<script>setTimeout(() => log("a turn of the loop"), 0); const end = performance.now() + {}; while (performance.now() < end); log("first script")</script>`, PUMP_SCRIPT_MS)
 	content := (strings.repeat(`<p>x</p>`, page.REVEAL_TURN_MIN_NODES * 2, context.temp_allocator) or_else "")
-	pr := load(t, "parser turn", concat(`<!doctype html><head>`, PRELUDE, first, `</head><body>`, content, `<script>log("second script")</script></body>`))
+	pr      := load(t, "parser turn", concat(`<!doctype html><head>`, PRELUDE, first, `</head><body>`, content, `<script>log("second script")</script></body>`))
 	wait_note(pr, "second script")
 	check(pr, in_order(pr, "first script", "a turn of the loop") && in_order(pr, "a turn of the loop", "second script"), "the loop had a turn between the two inline scripts")
 	close_page(pr, min_checks = 1)
@@ -1200,14 +1224,14 @@ jsload_the_turns_follow_what_the_page_s_frames_cost :: proc(t: ^testing.T) {
 	begin(t)
 	defer end()
 	serve(t)
-	world.settings.js_load.pump_slice_ms = PUMP_SLICE_MS
+	world.settings.js_load.pump_slice_ms   = PUMP_SLICE_MS
 	world.settings.js_load.slice_per_frame = SLICE_PER_FRAME
-	busy := fmt.temp(`{{ const end = performance.now() + {}; while (performance.now() < end); }}`, PUMP_SCRIPT_MS)
+	busy    := fmt.temp(`{{ const end = performance.now() + {}; while (performance.now() < end); }}`, PUMP_SCRIPT_MS)
 	content := (strings.repeat(`<p>x</p>`, page.REVEAL_TURN_MIN_NODES * 2, context.temp_allocator) or_else "")
 	markup := concat(`<!doctype html><head>`, PRELUDE, `<script>setTimeout(() => log("a turn of the loop"), 0);`, busy, `log("first script")</script></head><body>`, content,
 		`<script>`, busy, `log("second script")</script></body>`)
 	pr := page_make(t, "costly frames", testenv.url(BASE))
-	page.load_html(pr.p, transmute([]byte)markup)
+	page.load_html(pr.p, transmute([]byte) markup)
 	page.first_paint_done(pr.p)
 	page.scripts_frame_took(pr.p, FRAME_COST_MS)
 	page.scripts_start(pr.p)
@@ -1223,10 +1247,10 @@ jsload_a_head_of_scripts_leaves_the_turns_for_the_body :: proc(t: ^testing.T) {
 	begin(t)
 	defer end()
 	serve(t)
-	metas := (strings.repeat(`<meta name=x>`, page.REVEAL_TURN_MIN_NODES + 1, context.temp_allocator) or_else "")
-	head := (strings.repeat(concat(`<script>0</script>`, metas), page.PAINT_TURNS_MAX + 1, context.temp_allocator) or_else "")
+	metas   := (strings.repeat(`<meta name=x>`, page.REVEAL_TURN_MIN_NODES + 1, context.temp_allocator) or_else "")
+	head    := (strings.repeat(concat(`<script>0</script>`, metas), page.PAINT_TURNS_MAX + 1, context.temp_allocator) or_else "")
 	content := (strings.repeat(`<p>x</p>`, page.REVEAL_TURN_MIN_NODES * 2, context.temp_allocator) or_else "")
-	pr := load(t, "long head", concat(`<!doctype html><head>`, PRELUDE, head, `<script>setTimeout(() => log("a turn of the loop"), 0)</script></head><body>`, content, `<script>log("the long script")</script></body>`))
+	pr      := load(t, "long head", concat(`<!doctype html><head>`, PRELUDE, head, `<script>setTimeout(() => log("a turn of the loop"), 0)</script></head><body>`, content, `<script>log("the long script")</script></body>`))
 	wait_note(pr, "the long script")
 	wait_note(pr, "a turn of the loop")
 	check(pr, in_order(pr, "a turn of the loop", "the long script"), "the loop had a turn before the script of the body")
@@ -1241,8 +1265,8 @@ jsload_the_first_paint_comes_before_the_next_script :: proc(t: ^testing.T) {
 	defer end()
 	serve(t)
 	content := (strings.repeat(`<p>x</p>`, page.REVEAL_TURN_MIN_NODES * 2, context.temp_allocator) or_else "")
-	markup := concat(`<!doctype html><head>`, PRELUDE, `<script>setTimeout(() => log("a turn of the loop"), 0)</script></head><body>`, content, `<script>log("the long script")</script></body>`)
-	pr := load(t, "first paint", markup)
+	markup  := concat(`<!doctype html><head>`, PRELUDE, `<script>setTimeout(() => log("a turn of the loop"), 0)</script></head><body>`, content, `<script>log("the long script")</script></body>`)
+	pr      := load(t, "first paint", markup)
 	wait_note(pr, "the long script")
 	wait_note(pr, "a turn of the loop")
 	check(pr, in_order(pr, "a turn of the loop", "the long script"), "the loop had a turn before the script")
@@ -1250,7 +1274,7 @@ jsload_the_first_paint_comes_before_the_next_script :: proc(t: ^testing.T) {
 
 	pr = page_make(t, "painted", testenv.url(BASE))
 	world.settings.js_load.pump_slice_ms = SLICE_LONGER_THAN_THE_TEST_MS
-	page.load_html(pr.p, transmute([]byte)markup)
+	page.load_html(pr.p, transmute([]byte) markup)
 	page.first_paint_done(pr.p)
 	page.scripts_start(pr.p)
 	wait_note(pr, "a turn of the loop")
@@ -1260,7 +1284,7 @@ jsload_the_first_paint_comes_before_the_next_script :: proc(t: ^testing.T) {
 	// the first script of the document, what comes before it attached from the start
 	world.settings.js_load.pump_slice_ms = PUMP_SLICE_MS
 	pr = page_make(t, "first script", testenv.url(BASE))
-	page.load_html(pr.p, transmute([]byte)concat(`<!doctype html><body>`, content, `<script>wrenTest.note("the first script")</script></body>`))
+	page.load_html(pr.p, transmute([]byte) concat(`<!doctype html><body>`, content, `<script>wrenTest.note("the first script")</script></body>`))
 	run(pr, `setTimeout(() => wrenTest.note("a turn before it"), 0)`)
 	page.scripts_start(pr.p)
 	wait_note(pr, "the first script")
@@ -1276,7 +1300,7 @@ jsload_a_paint_turn_waits_for_a_late_frame :: proc(t: ^testing.T) {
 	defer end()
 	virtual_clock(t)
 	content := (strings.repeat(`<p>x</p>`, page.REVEAL_TURN_MIN_NODES * 2, context.temp_allocator) or_else "")
-	pr := load(t, "late frame", concat(`<!doctype html><head>`, PRELUDE, `</head><body>`, content, `<script>log("the script")</script></body>`))
+	pr      := load(t, "late frame", concat(`<!doctype html><head>`, PRELUDE, `</head><body>`, content, `<script>log("the script")</script></body>`))
 	drain()
 	check(pr, !noted(pr, "the script"), "the parser stopped before the script")
 	host.clock_advance(&world.loop, FRAME_LATE)
@@ -1294,10 +1318,10 @@ jsload_a_paint_turn_ends_at_its_deadline_once :: proc(t: ^testing.T) {
 	begin(t)
 	defer end()
 	virtual_clock(t)
-	content := (strings.repeat(`<p>x</p>`, page.REVEAL_TURN_MIN_NODES * 2, context.temp_allocator) or_else "")
-	markup := concat(`<!doctype html><head>`, PRELUDE, `</head><body>`, content, `<script>log("one")</script>`, content, content, content, `<script>log("two")</script></body>`)
+	content  := (strings.repeat(`<p>x</p>`, page.REVEAL_TURN_MIN_NODES * 2, context.temp_allocator) or_else "")
+	markup   := concat(`<!doctype html><head>`, PRELUDE, `</head><body>`, content, `<script>log("one")</script>`, content, content, content, `<script>log("two")</script></body>`)
 	deadline := time.Duration(world.settings.js_load.paint_deadline_ms) * time.Millisecond
-	pr := load(t, "no frame", markup)
+	pr       := load(t, "no frame", markup)
 	drain()
 	host.clock_advance(&world.loop, deadline - time.Millisecond)
 	check(pr, !noted(pr, "one"), "the turn lasts until its deadline")
@@ -1354,7 +1378,7 @@ jsload_a_deferred_script_goes_behind_the_first_paint :: proc(t: ^testing.T) {
 	serve(t)
 	world.settings.js_load.paint_deadline_ms = SLICE_LONGER_THAN_THE_TEST_MS
 	content := (strings.repeat(`<p>x</p>`, page.REVEAL_TURN_MIN_NODES * 2, context.temp_allocator) or_else "")
-	pr := load(t, "deferred", concat(`<!doctype html><head>`, PRELUDE, `<script defer src="`, gen(`log("deferred")`, ARRIVES_SOON_MS, "&k=deferred1"), `"></script></head><body>`, content, `</body>`))
+	pr      := load(t, "deferred", concat(`<!doctype html><head>`, PRELUDE, `<script defer src="`, gen(`log("deferred")`, ARRIVES_SOON_MS, "&k=deferred1"), `"></script></head><body>`, content, `</body>`))
 	wait_until(t, "the deferred script, or its turn", pr, proc(pr: ^Probe) -> bool { return noted(pr, "deferred") || page.paint_turn_waiting(pr.p) })
 	check(pr, !noted(pr, "deferred"), "the frame goes first")
 	page.first_paint_done(pr.p)
@@ -1385,9 +1409,9 @@ jsload_a_link_whose_rel_changed_does_not_hold_the_parser :: proc(t: ^testing.T) 
 	defer end()
 	serve(t)
 	pr := load(t, "rel changed", concat(`<!doctype html><head>`, PRELUDE, `<link id=l rel=stylesheet href="`, css("p {}", SHEET_REL_CHANGED_MS, "relchange"),
-		`"></head><body><script>document.getElementById("l").rel = "expect"; log("rel changed")</script><p>x</p>`,
-		`<script src="`, gen(`log("script after the change ran")`, SCRIPT_AFTER_REL_CHANGE_MS, "&k=after"), `"></script>`,
-		`<script>document.addEventListener("DOMContentLoaded", () => log("relchange dcl"))</script></body>`))
+			`"></head><body><script>document.getElementById("l").rel = "expect"; log("rel changed")</script><p>x</p>`,
+			`<script src="`, gen(`log("script after the change ran")`, SCRIPT_AFTER_REL_CHANGE_MS, "&k=after"), `"></script>`,
+			`<script>document.addEventListener("DOMContentLoaded", () => log("relchange dcl"))</script></body>`))
 	wait_note(pr, "relchange dcl")
 	check(pr, noted(pr, "rel changed") && in_order(pr, "script after the change ran", "relchange dcl"), "a parser link whose rel a script changed does not hold the parser")
 	close_page(pr, min_checks = 1)
@@ -1402,10 +1426,12 @@ jsload_twenty_external_scripts :: proc(t: ^testing.T) {
 	sb := strings.builder_make(0, context.temp_allocator)
 	strings.builder_write_string(&sb, `<!doctype html><head>`)
 	strings.builder_write_string(&sb, PRELUDE)
-	for i in 0 ..< EXTERNAL_SCRIPTS {
+
+	for i in 0..<EXTERNAL_SCRIPTS {
 		fmt.write(&sb, `<script src="{}"></script>`, gen(fmt.temp(`window.s{} = {}`, i, i), 0, fmt.temp("&m={}", i)))
 		fmt.write(&sb, `<p>paragraph {}</p>`, i)
 	}
+
 	strings.builder_write_string(&sb, `<script>document.addEventListener("DOMContentLoaded", () => log("dcl20"))</script></head><body></body>`)
 	pr := load(t, "20 scripts", strings.to_string(&sb))
 	check(pr, wait_note(pr, "dcl20"), "20 scripts: DOMContentLoaded")
@@ -1435,10 +1461,10 @@ jsload_large_scripts_compile_off_thread :: proc(t: ^testing.T) {
 	serve(t)
 	world.settings.js.offthread_min_bytes = OFFTHREAD_MIN_BYTES
 	before := page.compile_stats()
-	start := time.monotonic_now()
-	pr := load(t, "large scripts", concat(`<!doctype html><head>`, big("", "a"), big("", "b"), `<script>wrenTest.note("bigs done")</script></head>`))
+	start  := time.monotonic_now()
+	pr     := load(t, "large scripts", concat(`<!doctype html><head>`, big("", "a"), big("", "b"), `<script>wrenTest.note("bigs done")</script></head>`))
 	wait_note(pr, "bigs done")
-	ms := time.duration_milliseconds(time.monotonic_since(start))
+	ms    := time.duration_milliseconds(time.monotonic_since(start))
 	after := page.compile_stats()
 	log.info(fmt.temp("MEASURE 2 x 512 KiB scripts compiled off-thread: {} jobs, {:.1f} ms of compilation on {} thread(s); page done in {:.1f} ms", after.jobs - before.jobs, after.total_ms - before.total_ms, after.threads, ms))
 	check(pr, after.jobs - before.jobs == 2, "large scripts are compiled on the compile threads")
@@ -1456,11 +1482,13 @@ jsload_large_inline_scripts_compile_ahead :: proc(t: ^testing.T) {
 	serve(t)
 	world.settings.js.offthread_min_bytes = OFFTHREAD_MIN_BYTES
 	jobs, hits := page.compile_stats().jobs, js.cache_stats().memory_hits
-	sb := strings.builder_make(0, context.temp_allocator)
+	sb         := strings.builder_make(0, context.temp_allocator)
 	// (the first script leaves a compile thread the time to take it: not taken at its turn, a script is compiled here, as it should be)
 	fmt.write(&sb, `<!doctype html><head><script>{{ const end = performance.now() + {}; while (performance.now() < end); }} wrenTest.note("first")</script><script>`, COMPILE_TAKES_IT_MS)
 	lines := OFFTHREAD_MIN_BYTES / 16
-	for i in 0 ..< lines { fmt.write(&sb, "var v{} = {};\n", i, i) }
+
+	for i in 0..<lines { fmt.write(&sb, "var v{} = {};\n", i, i) }
+
 	fmt.write(&sb, `wrenTest.note("inline ran " + (v3 + 1) + " " + new Error("x").stack.includes(":{}:"));`, lines + 1)
 	strings.builder_write_string(&sb, `</script><script>wrenTest.note("done")</script></head>`)
 	pr := load(t, "a large inline script", strings.to_string(&sb))
@@ -1481,7 +1509,7 @@ jsload_a_large_script_of_another_origin_compiles_once :: proc(t: ^testing.T) {
 	serve(t)
 	world.settings.js.offthread_min_bytes = OFFTHREAD_MIN_BYTES
 	other_origin := testenv.url("http://localhost:8765/jsload/big?kb=512&id=cdn")
-	jobs, hits := page.compile_stats().jobs, js.cache_stats().memory_hits
+	jobs, hits   := page.compile_stats().jobs, js.cache_stats().memory_hits
 	pr := load(t, "a script of another origin", concat(`<!doctype html><head><script src="`, other_origin, `"></script><script>wrenTest.note("cdn done")</script></head>`))
 	wait_note(pr, "cdn done")
 	check(pr, page.compile_stats().jobs - jobs == 1, "it went to a compile thread")
@@ -1498,8 +1526,8 @@ jsload_large_modules_compile_off_thread :: proc(t: ^testing.T) {
 	serve(t)
 	world.settings.js.offthread_min_bytes = OFFTHREAD_MIN_BYTES
 	before := page.compile_stats()
-	start := time.monotonic_now()
-	pr := load(t, "large modules", concat(`<!doctype html><head>`, big("type=module", "ma"), big("type=module", "mb"), `<script type=module>wrenTest.note("big modules done")</script></head>`))
+	start  := time.monotonic_now()
+	pr     := load(t, "large modules", concat(`<!doctype html><head>`, big("type=module", "ma"), big("type=module", "mb"), `<script type=module>wrenTest.note("big modules done")</script></head>`))
 	wait_note(pr, "big modules done")
 	ms := time.duration_milliseconds(time.monotonic_since(start))
 	wait_note(pr, "big mb 512")
@@ -1520,9 +1548,9 @@ jsload_a_compile_past_the_limit_of_a_call_goes_on :: proc(t: ^testing.T) {
 	page.compile_shutdown()
 	defer page.compile_shutdown()
 	world.settings.js.offthread_min_bytes = OFFTHREAD_MIN_BYTES
-	world.settings.wasm.max_call_ms = SHORT_CALL_MS
+	world.settings.wasm.max_call_ms       = SHORT_CALL_MS
 	before := page.compile_stats()
-	pr := load(t, "long compile", `<!doctype html><head><script src="/jsload/big?kb=4096&id=long"></script><script>wrenTest.note("long done")</script></head>`)
+	pr     := load(t, "long compile", `<!doctype html><head><script src="/jsload/big?kb=4096&id=long"></script><script>wrenTest.note("long done")</script></head>`)
 	wait_note(pr, "long done")
 	after := page.compile_stats()
 	check(pr, after.jobs - before.jobs == 1 && after.failed == before.failed, "a compile past wasm.max_call_ms goes on, on its thread")
@@ -1535,11 +1563,11 @@ jsload_no_compile_thread_compiles_on_the_interface_thread :: proc(t: ^testing.T)
 	begin(t)
 	defer end()
 	serve(t)
-	world.settings.js.offthread_min_bytes = OFFTHREAD_MIN_BYTES
+	world.settings.js.offthread_min_bytes  = OFFTHREAD_MIN_BYTES
 	world.settings.js_load.compile_threads = 0
 	before := page.compile_stats()
-	start := time.monotonic_now()
-	pr := load(t, "no compile thread", concat(`<!doctype html><head>`, big("", "c"), big("", "d"), `<script>wrenTest.note("bigs done")</script></head>`))
+	start  := time.monotonic_now()
+	pr     := load(t, "no compile thread", concat(`<!doctype html><head>`, big("", "c"), big("", "d"), `<script>wrenTest.note("bigs done")</script></head>`))
 	wait_note(pr, "bigs done")
 	log.info(fmt.temp("MEASURE the same compiled on the interface thread: page done in {:.1f} ms", time.duration_milliseconds(time.monotonic_since(start))))
 	check(pr, page.compile_stats().jobs == before.jobs && noted(pr, "big c 512") && noted(pr, "big d 512"), "with no compile thread the scripts are compiled where they run")
@@ -1558,14 +1586,16 @@ jsload_a_chain_of_timers :: proc(t: ^testing.T) {
 	start := time.monotonic_now()
 	run(pr, fmt.temp(`for (let i = 0; i < {}; i++) {{}}`, TIMER_PAIRS))
 	empty := time.duration_microseconds(time.monotonic_since(start))
-	start = time.monotonic_now()
+	start  = time.monotonic_now()
 	run(pr, fmt.temp(`for (let i = 0; i < {}; i++) clearTimeout(setTimeout(noop, 0))`, TIMER_PAIRS))
 	pairs := time.duration_microseconds(time.monotonic_since(start))
 	log.info(fmt.temp("MEASURE setTimeout(f, 0) + clearTimeout: {:.2f} us per pair", (pairs - empty) / TIMER_PAIRS))
 	run(pr, fmt.temp(`let hops = 0; const hop = () => {{ if (++hops === {}) log("hops done"); else setTimeout(hop, 0); }}; setTimeout(hop, 0);`, HOPS))
 	start = time.monotonic_now()
+
 	// spinning (no wait in the OS, whose timer resolution would be measured instead), bounded only for a failing run
 	for !noted(pr, "hops done") && time.duration_seconds(time.monotonic_since(start)) < PAGE_LIMIT_SECONDS { host.loop_wait(&world.loop, 0) }
+
 	log.info(fmt.temp("MEASURE setTimeout(0) round trip: {:.3f} ms per hop over {} (HTML clamps to 4 ms past 5 nested levels)", time.duration_milliseconds(time.monotonic_since(start)) / HOPS, HOPS))
 	check(pr, noted(pr, "hops done"), "setTimeout(0) chain")
 	close_page(pr, min_checks = 1)
@@ -1585,14 +1615,16 @@ window.n = 0; const go = () => requestAnimationFrame(ts => {{ log("raf " + (++n)
 	last := fmt.temp("raf {}", RAF_FRAMES)
 	total: f64
 	frames := 0
-	for _ in 0 ..< RAF_TRIES {
+
+	for _ in 0..<RAF_TRIES {
 		before := pr.section.notes.count
-		start := time.monotonic_now()
+		start  := time.monotonic_now()
 		page.run_animation_frames(pr.p, f64(host.now_ns(&world.loop)) / 1e6)
 		if pr.section.notes.count > before { total += time.duration_microseconds(time.monotonic_since(start)); frames += 1 }
 		host.loop_wait(&world.loop, 0)
 		if noted(pr, last) { break }
 	}
+
 	log.info(fmt.temp("MEASURE requestAnimationFrame: {:.1f} us from the frame to the end of the callback ({} frames)", total / f64(max(frames, 1)), frames))
 	check(pr, noted(pr, last) && frames == RAF_FRAMES, fmt.temp("{} animation frames, one callback each ({})", RAF_FRAMES, frames))
 	close_page(pr, min_checks = 1)
@@ -1640,9 +1672,11 @@ document.body.append(frame);
 	pr := load(t, "recursion", concat(`<!doctype html><head>`, PRELUDE, `</head><body>`, script, `</body>`))
 	wait_note(pr, "alive")
 	wait_note(pr, "worker RangeError deep")
-	for name in ([]string{"new", "super", "spread", "getter", "setter", "bound", "proxy", "map", "sort", "worker", "frame"}) {
+
+	for name in ([]string { "new", "super", "spread", "getter", "setter", "bound", "proxy", "map", "sort", "worker", "frame" }) {
 		check(pr, noted(pr, fmt.temp("{} RangeError deep", name)), fmt.temp("recursion through {} goes deep and ends in a RangeError ({})", name, strings.join(collections.to_slice(&pr.section.notes), ", ", context.temp_allocator) or_else ""))
 	}
+
 	check(pr, noted(pr, "dispatch deep"), fmt.temp("a recursion through dispatchEvent goes deep and the realm stays ({})", strings.join(collections.to_slice(&pr.section.notes), ", ", context.temp_allocator) or_else ""))
 	check(pr, console_says(pr, "Uncaught RangeError"), "the error that ended it, in the last listener, is reported")
 	pr.expect_uncaught = true
@@ -1719,9 +1753,9 @@ Promise.resolve().then(() => {
 }
 
 // A <link rel=preconnect> opens its connection, from the document's bytes or put in by a script; to what the content blocker refuses, none.
-@(private = "file") PRECONNECT_NAMES :: [2]string{"parsed.localhost", "inserted.localhost"}
+@(private = "file") PRECONNECT_NAMES :: [2]string {"parsed.localhost", "inserted.localhost"}
 @(private = "file") PRECONNECT_REFUSED :: "refused.localhost"
-@(private = "file") PLAIN_HTTP :: 0   // the test server's plain port (testenv.port)
+@(private = "file") PLAIN_HTTP :: 0 // the test server's plain port (testenv.port)
 
 @(test)
 jsload_a_preconnect_opens_its_connection_unless_the_blocker_refuses :: proc(t: ^testing.T) {
@@ -1733,17 +1767,19 @@ jsload_a_preconnect_opens_its_connection_unless_the_blocker_refuses :: proc(t: ^
 	world.client.settings.preconnect = true
 	defer world.client.settings.preconnect = false
 	names := PRECONNECT_NAMES
-	kept := world.loader.interceptor
+	kept  := world.loader.interceptor
 	defer world.loader.interceptor = kept
-	world.loader.interceptor = {request = proc(_: rawptr, q: ^fetch.Intercept_Query, r: ^fetch.Intercept_Result) {
-		if strings.contains(q.url, PRECONNECT_REFUSED) { r.action = .Block }
-	}}
+	world.loader.interceptor = { request = proc(_: rawptr, q: ^fetch.Intercept_Query, r: ^fetch.Intercept_Result) {
+			if strings.contains(q.url, PRECONNECT_REFUSED) { r.action = .Block }
+		}}
 	pr := load(t, "preconnect", concat(`<!doctype html><head>`, PRELUDE, `<link rel=preconnect href="`, origin(names[0]), `"><link rel=preconnect href="`, origin(PRECONNECT_REFUSED), `">
 <script>const l = document.createElement("link"); l.rel = "preconnect"; l.href = "`, origin(names[1]), `"; document.head.append(l); log("done");</script></head><body>`))
 	wait_note(pr, "done")
+
 	for name in names {
 		wait_until(t, "the connection opened ahead", origin(name), proc(u: string) -> bool { return net.preconnected(&world.client, u) })
 	}
+
 	check(pr, !net.preconnected(&world.client, origin(PRECONNECT_REFUSED)), "no connection to what the blocker refuses")
 	close_page(pr, min_checks = 1)
 }

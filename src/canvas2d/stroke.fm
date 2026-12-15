@@ -13,16 +13,16 @@ Stroke_Style :: struct {
 	cap:         Line_Cap,
 	join:        Line_Join,
 	miter_limit: f64,
-	dash:        []f64,   // even length, positive entries (the API has normalized it); empty: solid
+	dash:        []f64, // even length, positive entries (the API has normalized it); empty: solid
 	dash_offset: f64,
-	max_dashes:  int,     // a dashed path that would need more pieces is drawn solid
+	max_dashes:  int, // a dashed path that would need more pieces is drawn solid
 }
 
 // Closed polygons in device space: the stroke of a path as the union of simple pieces (one quad per segment, one wedge
 // per join, one cap per end), every piece wound the same way so that the nonzero rule fills their union.
 Polys :: struct {
 	pts:  collections.Array([2]f64),
-	ends: collections.Array(int),   // polygon k is pts[ends[k-1]:ends[k]]
+	ends: collections.Array(int), // polygon k is pts[ends[k-1]:ends[k]]
 }
 
 polys_destroy :: proc(p: ^Polys) {
@@ -38,13 +38,13 @@ polys_clear :: proc(p: ^Polys) {
 
 @(private)
 Stroker :: struct {
-	out:   ^Polys,
-	ctm:   Matrix,
-	hw:    f64,
-	style: ^Stroke_Style,
-	step:  f64,           // angle step of round joins and caps
-	area_sign: f64,       // orientation the pieces are brought to, in user space
-	scratch: collections.Array([2]f64),
+	out:       ^Polys,
+	ctm:       Matrix,
+	hw:        f64,
+	style:     ^Stroke_Style,
+	step:      f64, // angle step of round joins and caps
+	area_sign: f64, // orientation the pieces are brought to, in user space
+	scratch:   collections.Array([2]f64),
 }
 
 // Stroke of the polylines of `flat` (device space, as drawn under `ctm`): the stroke is computed in user space, where
@@ -54,22 +54,25 @@ polys_stroke :: proc(flat: ^Flat, ctm: Matrix, style: ^Stroke_Style, tol: f64, o
 	if !ok || !(style.width > 0) || !is_finite(style.width) { return }
 	big, _ := matrix_scales(ctm)
 	if big <= 0 || !is_finite(big) { return }
-	s := Stroker{out = out, ctm = ctm, hw = style.width * 0.5, style = style}
+	s := Stroker {out = out, ctm = ctm, hw = style.width * 0.5, style = style}
 	defer collections.destroy(&s.scratch)
-	r_dev := s.hw * big
-	s.step = clamp(2 * math.acos(clamp(1 - max(tol, 1e-3) / max(r_dev, 1e-3), -1, 1)), 3.14159265358979323846 / 64, 3.14159265358979323846 / 4)
-	user := collections.array_make([2]f64, 64, context.temp_allocator)
-	pieces := collections.array_make([2]f64, 64, context.temp_allocator)
+	r_dev      := s.hw * big
+	s.step      = clamp(2 * math.acos(clamp(1 - max(tol, 1e-3) / max(r_dev, 1e-3), -1, 1)), 3.14159265358979323846 / 64, 3.14159265358979323846 / 4)
+	user       := collections.array_make([2]f64, 64, context.temp_allocator)
+	pieces     := collections.array_make([2]f64, 64, context.temp_allocator)
 	piece_ends := collections.array_make(int, 16, context.temp_allocator)
+
 	for sp in collections.to_slice(&flat.subs) {
 		n := sp.end - sp.start
 		if n <= 0 { continue }
 		collections.clear(&user)
-		for i in sp.start ..< sp.end {
+
+		for i in sp.start..<sp.end {
 			q := matrix_apply(inv, flat.pts.data[i])
-			if user.count > 0 && dist2(user.data[user.count - 1], q) <= 1e-18 { continue }   // zero-length segments carry no direction
+			if user.count > 0 && dist2(user.data[user.count - 1], q) <= 1e-18 { continue } // zero-length segments carry no direction
 			collections.append(&user, q)
 		}
+
 		closed := sp.closed
 		if closed && user.count > 1 && dist2(user.data[0], user.data[user.count - 1]) <= 1e-18 { (collections.pop(&user) or_else {}) }
 		if user.count == 1 {
@@ -83,10 +86,12 @@ polys_stroke :: proc(flat: ^Flat, ctm: Matrix, style: ^Stroke_Style, tol: f64, o
 			collections.clear(&piece_ends)
 			if dash_polyline(collections.to_slice(&user), closed, style.dash, style.dash_offset, style.max_dashes, &pieces, &piece_ends) {
 				start := 0
+
 				for e in collections.to_slice(&piece_ends) {
 					stroke_polyline(&s, collections.to_slice(&pieces)[start:e], false)
 					start = e
 				}
+
 				continue
 			}
 		}
@@ -108,14 +113,16 @@ len2 :: #force_inline proc "contextless" (a: [2]f64) -> f64 { return math.sqrt(a
 emit_poly :: proc(s: ^Stroker, pts: [][2]f64) {
 	if len(pts) < 3 { return }
 	area := 0.0
-	for i in 0 ..< len(pts) {
+
+	for i in 0..<len(pts) {
 		a, b := pts[i], pts[(i + 1) % len(pts)]
 		area += a.x * b.y - b.x * a.y
 	}
+
 	if area == 0 { return }
 	n := len(pts)
 	if area > 0 {
-		for i in 0 ..< n { collections.append(&s.out.pts, clamp_pt(matrix_apply(s.ctm, pts[i]))) }
+		for i in 0..<n { collections.append(&s.out.pts, clamp_pt(matrix_apply(s.ctm, pts[i]))) }
 	} else {
 		for i := n - 1; i >= 0; i -= 1 { collections.append(&s.out.pts, clamp_pt(matrix_apply(s.ctm, pts[i]))) }
 	}
@@ -129,14 +136,16 @@ stroke_dot :: proc(s: ^Stroker, c: [2]f64) {
 	case .Round:
 		collections.clear(&s.scratch)
 		n := max(int(math.ceiling(2 * 3.14159265358979323846 / s.step)), 8)
-		for i in 0 ..< n {
+
+		for i in 0..<n {
 			a := 2 * 3.14159265358979323846 * f64(i) / f64(n)
-			collections.append(&s.scratch, c + [2]f64{math.cos(a), math.sin(a)} * s.hw)
+			collections.append(&s.scratch, c + [2]f64 {math.cos(a), math.sin(a)} * s.hw)
 		}
+
 		emit_poly(s, collections.to_slice(&s.scratch))
 	case .Square:
 		h := s.hw
-		q := [4][2]f64{c + {-h, -h}, c + {h, -h}, c + {h, h}, c + {-h, h}}
+		q := [4][2]f64 {c + {-h, -h}, c + {h, -h}, c + {h, h}, c + {-h, h}}
 		emit_poly(s, q[:])
 	}
 }
@@ -145,34 +154,41 @@ stroke_dot :: proc(s: ^Stroker, c: [2]f64) {
 stroke_polyline :: proc(s: ^Stroker, input: [][2]f64, closed: bool) {
 	// (a dash that ends on a vertex repeats it: a zero-length segment has no direction)
 	pts := collections.array_make([2]f64, len(input), context.temp_allocator)
+
 	for q in input { if pts.count == 0 || dist2(pts.data[pts.count - 1], q) > 1e-18 { collections.append(&pts, q) } }
+
 	n := pts.count
 	if n < 2 { return }
-	hw := s.hw
-	segs := closed ? n : n - 1
+	hw   := s.hw
+	segs := closed ?n: n - 1
 	dirs := (memory.make_slice([2]f64, int(segs), context.temp_allocator) or_else nil)
-	for i in 0 ..< segs {
-		a, b := pts.data[i], pts.data[(i + 1) % n]
-		d := b - a
-		l := len2(d)
-		dirs[i] = l > 0 ? d / l : [2]f64{1, 0}
+
+	for i in 0..<segs {
+		a, b   := pts.data[i], pts.data[(i + 1) % n]
+		d      := b - a
+		l      := len2(d)
+		dirs[i] = l > 0 ?d / l: [2]f64 {1, 0}
 	}
-	for i in 0 ..< segs {
+
+	for i in 0..<segs {
 		a, b := pts.data[i], pts.data[(i + 1) % n]
-		d := dirs[i]
-		nn := [2]f64{-d.y, d.x} * hw
-		q := [4][2]f64{a + nn, b + nn, b - nn, a - nn}
+		d    := dirs[i]
+		nn   := [2]f64 {-d.y, d.x} * hw
+		q    := [4][2]f64 {a + nn, b + nn, b - nn, a - nn}
 		emit_poly(s, q[:])
 	}
+
 	// joins at the interior vertices (all of them when closed)
-	first_join := closed ? 0 : 1
-	last_join := closed ? n - 1 : n - 2
-	for i in first_join ..= last_join {
+	first_join := closed ?0: 1
+	last_join  := closed ?n - 1: n - 2
+
+	for i in first_join..=last_join {
 		prev := (i - 1 + segs) % segs
 		next := i % segs
 		if !closed && i == 0 { continue }
 		stroke_join(s, pts.data[i], dirs[prev], dirs[next])
 	}
+
 	if !closed {
 		stroke_cap(s, pts.data[0], -dirs[0])
 		stroke_cap(s, pts.data[n - 1], dirs[segs - 1])
@@ -181,43 +197,48 @@ stroke_polyline :: proc(s: ^Stroker, input: [][2]f64, closed: bool) {
 
 @(private)
 stroke_join :: proc(s: ^Stroker, v: [2]f64, d0, d1: [2]f64) {
-	hw := s.hw
+	hw    := s.hw
 	cross := d0.x * d1.y - d0.y * d1.x
-	dot := d0.x * d1.x + d0.y * d1.y
-	if abs(cross) < 1e-9 && dot > 0 { return }   // straight on: the quads meet
+	dot   := d0.x * d1.x + d0.y * d1.y
+	if abs(cross) < 1e-9 && dot > 0 { return } // straight on: the quads meet
 	// the outer side of the turn: left normals point to the left of the direction of travel
-	side := cross > 0 ? -1.0 : 1.0
-	n0 := [2]f64{-d0.y, d0.x} * (hw * side)
-	n1 := [2]f64{-d1.y, d1.x} * (hw * side)
+	side := cross > 0 ? - 1.0: 1.0
+	n0   := [2]f64 {-d0.y, d0.x} * (hw * side)
+	n1   := [2]f64 {-d1.y, d1.x} * (hw * side)
 	a, b := v + n0, v + n1
 	switch s.style.join {
 	case .Bevel:
-		t := [3][2]f64{v, a, b}
+		t := [3][2]f64 {v, a, b}
 		emit_poly(s, t[:])
 	case .Miter:
 		// miter length / line width = 1 / cos(turn / 2), where cos(turn) = dot
 		c2 := (1 + dot) * 0.5
 		if c2 > 1e-12 && 1 / math.sqrt(c2) <= s.style.miter_limit {
 			tip := v + (n0 + n1) / (1 + dot)
-			q := [4][2]f64{v, a, tip, b}
+			q   := [4][2]f64 {v, a, tip, b}
 			emit_poly(s, q[:])
 		} else {
-			t := [3][2]f64{v, a, b}
+			t := [3][2]f64 {v, a, b}
 			emit_poly(s, t[:])
 		}
 	case .Round:
-		a0 := math.atan2(n0.y, n0.x)
-		a1 := math.atan2(n1.y, n1.x)
+		a0    := math.atan2(n0.y, n0.x)
+		a1    := math.atan2(n1.y, n1.x)
 		sweep := a1 - a0
+
 		for sweep > 3.14159265358979323846 { sweep -= 2 * 3.14159265358979323846 }
+
 		for sweep < -3.14159265358979323846 { sweep += 2 * 3.14159265358979323846 }
+
 		collections.clear(&s.scratch)
 		collections.append(&s.scratch, v)
 		k := max(int(math.ceiling(abs(sweep) / s.step)), 1)
-		for i in 0 ..= k {
+
+		for i in 0..=k {
 			ang := a0 + sweep * f64(i) / f64(k)
-			collections.append(&s.scratch, v + [2]f64{math.cos(ang), math.sin(ang)} * hw)
+			collections.append(&s.scratch, v + [2]f64 {math.cos(ang), math.sin(ang)} * hw)
 		}
+
 		emit_poly(s, collections.to_slice(&s.scratch))
 	}
 }
@@ -225,20 +246,22 @@ stroke_join :: proc(s: ^Stroker, v: [2]f64, d0, d1: [2]f64) {
 // The cap at `e` of a line leaving in direction `out` (unit vector pointing away from the line).
 @(private)
 stroke_cap :: proc(s: ^Stroker, e: [2]f64, out: [2]f64) {
-	hw := s.hw
-	perp := [2]f64{-out.y, out.x}
+	hw   := s.hw
+	perp := [2]f64 {-out.y, out.x}
 	switch s.style.cap {
 	case .Butt:
 	case .Square:
-		q := [4][2]f64{e + perp * hw, e + perp * hw + out * hw, e - perp * hw + out * hw, e - perp * hw}
+		q := [4][2]f64 {e + perp * hw, e + perp * hw + out * hw, e - perp * hw + out * hw, e - perp * hw}
 		emit_poly(s, q[:])
 	case .Round:
 		collections.clear(&s.scratch)
 		k := max(int(math.ceiling(3.14159265358979323846 / s.step)), 4)
-		for i in 0 ..= k {
+
+		for i in 0..=k {
 			t := 3.14159265358979323846 * f64(i) / f64(k)
 			collections.append(&s.scratch, e + (perp * math.cos(t) + out * math.sin(t)) * hw)
 		}
+
 		emit_poly(s, collections.to_slice(&s.scratch))
 	}
 }
@@ -248,47 +271,57 @@ stroke_cap :: proc(s: ^Stroker, e: [2]f64, out: [2]f64) {
 @(private)
 dash_polyline :: proc(pts: [][2]f64, closed: bool, pattern: []f64, offset: f64, limit: int, pieces: ^collections.Array([2]f64), ends: ^collections.Array(int)) -> bool {
 	total := 0.0
+
 	for d in pattern { total += d }
+
 	if len(pattern) == 0 || !(total > 0) || !is_finite(total) { return false }
-	limit := limit > 0 ? limit : 100_000
-	n := len(pts)
-	segs := closed ? n : n - 1
+	limit  := limit > 0 ?limit: 100_000
+	n      := len(pts)
+	segs   := closed ?n: n - 1
 	length := 0.0
-	for i in 0 ..< segs { length += math.sqrt(dist2(pts[i], pts[(i + 1) % n])) }
+
+	for i in 0..<segs { length += math.sqrt(dist2(pts[i], pts[(i + 1) % n])) }
+
 	if length / total * f64(len(pattern)) > f64(limit) { return false }
 	phase := math.mod(offset, total)
 	if phase < 0 { phase += total }
 	idx := 0
-	for phase >= pattern[idx] {   // (ends: phase < total, so a positive entry stops it)
+
+	for phase >= pattern[idx] { // (ends: phase < total, so a positive entry stops it)
 		phase -= pattern[idx]
-		idx = (idx + 1) % len(pattern)
+		idx    = (idx + 1) % len(pattern)
 	}
-	left := pattern[idx] - phase   // what remains of the current dash or gap
-	on := idx % 2 == 0
+
+	left := pattern[idx] - phase // what remains of the current dash or gap
+	on   := idx % 2 == 0
 	if on { collections.append(pieces, pts[0]) }
 	toggles := 0
-	for i in 0 ..< segs {
+
+	for i in 0..<segs {
 		a, b := pts[i], pts[(i + 1) % n]
-		seg := math.sqrt(dist2(a, b))
+		seg  := math.sqrt(dist2(a, b))
 		if seg == 0 { continue }
 		dir := (b - a) / seg
 		pos := 0.0
+
 		for seg - pos > left {
 			pos += left
 			// a dash ends here, or a gap does and the next dash starts: the point belongs to a piece either way
 			collections.append(pieces, a + dir * pos)
 			if on { collections.append(ends, pieces.count) }
-			on = !on
-			idx = (idx + 1) % len(pattern)
-			left = pattern[idx]
+			on       = !on
+			idx      = (idx + 1) % len(pattern)
+			left     = pattern[idx]
 			toggles += 1
 			if toggles > 2 * limit { return false }
 		}
+
 		left -= seg - pos
 		if on { collections.append(pieces, b) }
 	}
+
 	if on {
-		last := ends.count > 0 ? ends.data[ends.count - 1] : 0
+		last := ends.count > 0 ?ends.data[ends.count - 1]: 0
 		if pieces.count > last { collections.append(ends, pieces.count) }
 	}
 	return true

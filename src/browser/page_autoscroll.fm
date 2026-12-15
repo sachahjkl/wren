@@ -37,13 +37,13 @@ autoscroll_settings_from_prefs :: proc(p: ^config.Prefs) -> Autoscroll_Settings_
 	return {
 		enabled = config.bool_of(p, "scrolling.autoscroll.enabled"),
 		cfg = {
-			toggle = config.bool_of(p, "scrolling.autoscroll.toggle"),
+			toggle    = config.bool_of(p, "scrolling.autoscroll.toggle"),
 			dead_zone = f32(config.float_of(p, "scrolling.autoscroll.dead_zone")),
 			max_speed = f32(config.float_of(p, "scrolling.autoscroll.max_speed")),
 			full_dist = f32(config.float_of(p, "scrolling.autoscroll.full_dist")),
-			doubling = f32(config.float_of(p, "scrolling.autoscroll.doubling")),
-			tap_ms = f32(config.int_of(p, "scrolling.autoscroll.tap")),
-			tap_slop = f32(config.float_of(p, "scrolling.autoscroll.tap_slop")),
+			doubling  = f32(config.float_of(p, "scrolling.autoscroll.doubling")),
+			tap_ms    = f32(config.int_of(p, "scrolling.autoscroll.tap")),
+			tap_slop  = f32(config.float_of(p, "scrolling.autoscroll.tap_slop")),
 		},
 	}
 }
@@ -57,10 +57,10 @@ autoscroll_shutdown :: proc(app: ^App) {}
 // The page autoscroll session of one window: the toolkit state, the scroller it drives, and the anchor in window
 // pixels (for the marker). `applied` guards against another scroll stealing the scroller (as smooth_tick does).
 Page_Autoscroll :: struct {
-	auto:    ui.Autoscroll,
-	node:    base.Handle,
-	is_doc:  bool,          // the scroller is the document (NIL handle); kept apart from a real NIL node
-	anchor:  draw.Vec2,     // window pixels
+	auto:   ui.Autoscroll,
+	node:   base.Handle,
+	is_doc: bool, // the scroller is the document (NIL handle); kept apart from a real NIL node
+	anchor: draw.Vec2, // window pixels
 }
 
 // A middle-button press on the page: tries to start a session. `allowed` is false when the page cancelled the mousedown
@@ -77,6 +77,7 @@ autoscroll_page_press :: proc(app: ^App, t: ^Tab, ev: platform.Event, pressed: b
 	// not while the pointer is in a text field or over a scroll bar (scrollbar_press ran first and returned)
 	if p := t.page; p.formctl != nil {
 		f := page.page_forms(p)
+
 		for cur := pressed; cur != base.NIL_HANDLE; cur = forms.parent_element(f, cur) {
 			if forms.is_text_field(f, cur) { return false }
 		}
@@ -88,11 +89,11 @@ autoscroll_page_press :: proc(app: ^App, t: ^Tab, ev: platform.Event, pressed: b
 	axes: ui.Autoscroll_Axes = .Y
 	switch {
 	case can_x && can_y: axes = .Both
-	case can_x:          axes = .X
-	case:                axes = .Y
+	case can_x: axes = .X
+	case: axes = .Y
 	}
-	ps := &gesture_take(app, t, .Autoscroll, .Middle).autoscroll
-	ps.node = node
+	ps       := &gesture_take(app, t, .Autoscroll, .Middle).autoscroll
+	ps.node   = node
 	ps.is_doc = is_doc
 	ps.anchor = ev.pos
 	ui.autoscroll_begin(&ps.auto, ev.pos, axes, held = true, now_ms = frame_now_ms())
@@ -141,7 +142,7 @@ autoscroll_frame_delta :: proc(vel: draw.Vec2, seconds: f32, scale: f32) -> draw
 autoscroll_tick :: proc(app: ^App, t: ^Tab) -> bool {
 	g := gesture_of(app)
 	if g.owner != .Autoscroll { return false }
-	ps := &g.autoscroll
+	ps  := &g.autoscroll
 	wnd := active_window(app)
 	// (the pointer leaving the window is a Mouse_Leave, which ends the session; mouse_valid is not polled here, as the chrome's
 	// toolkit state may briefly report it false right after an injected press)
@@ -150,10 +151,10 @@ autoscroll_tick :: proc(app: ^App, t: ^Tab) -> bool {
 	// press with no move before it, routed to the page before the state reads it) its position is no pointer's: fed, it
 	// would count as a move and the tap would not latch
 	if wnd.ui.mouse_valid { ui.autoscroll_point(&ps.auto, wnd.ui.mouse) }
-	vel := ui.autoscroll_velocity(&ps.auto, app.autoscroll_cfg.cfg)   // CSS px / s
+	vel   := ui.autoscroll_velocity(&ps.auto, app.autoscroll_cfg.cfg) // CSS px / s
 	scale := max(page_scale(app), 0.01)
 	if vel != {} {
-		node := ps.is_doc ? base.NIL_HANDLE : ps.node
+		node := ps.is_doc ?base.NIL_HANDLE: ps.node
 		// Instant: the curve here is the smoothing; what the scroller has no room for goes to those around it
 		scroll_chain_by(app, t, node, autoscroll_frame_delta(vel, frame_seconds(app), scale))
 	}
@@ -174,10 +175,10 @@ autoscroll_chrome_frame :: proc(app: ^App) {
 	t := current_tab(app)
 	if g.owner != .Autoscroll || t == nil || t != g.tab || t.page != g.top { return }
 	ps := &g.autoscroll
-	if st := active_window(app).ui; st.mouse_valid { ui.autoscroll_point(&ps.auto, st.mouse) }   // (autoscroll_tick)
+	if st := active_window(app).ui; st.mouse_valid { ui.autoscroll_point(&ps.auto, st.mouse) } // (autoscroll_tick)
 	vel := ui.autoscroll_velocity(&ps.auto, app.autoscroll_cfg.cfg)
 	if vel == {} { return }
-	shell_chain_by(app, t, ps.is_doc ? base.NIL_HANDLE : ps.node, autoscroll_frame_delta(vel, frame_seconds(app), max(page_scale(app), 0.01)))
+	shell_chain_by(app, t, ps.is_doc ?base.NIL_HANDLE: ps.node, autoscroll_frame_delta(vel, frame_seconds(app), max(page_scale(app), 0.01)))
 }
 
 // The cursor the session asks for (over the page area); .Arrow when none is active.
@@ -191,9 +192,9 @@ autoscroll_page_cursor :: proc(app: ^App) -> (platform.Cursor, bool) {
 autoscroll_paint :: proc(app: ^App, dc: ^draw.Context) {
 	g := gesture_of(app)
 	if g.owner != .Autoscroll { return }
-	ps := &g.autoscroll
-	st := active_window(app).ui
+	ps    := &g.autoscroll
+	st    := active_window(app).ui
 	plate := ui.color_from_tags(st, 0, "background")
-	ink := ui.color_from_tags(st, 0, "text")
+	ink   := ui.color_from_tags(st, 0, "text")
 	ui.autoscroll_draw_marker(dc, ps.anchor, ps.auto.axes, ui.scale_of(st), plate, ink)
 }

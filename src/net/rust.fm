@@ -57,18 +57,18 @@ Wn_Config :: struct {
 	timeout_receive_ms: u32,
 	read_chunk:         u64,
 	high_water:         u64,
-	low_water:          u64,
-	idle_timeout_ms:    u32,
-	max_idle_per_host:  u32,
-	h3_race_ms:         u32,
-	h3_broken_ms:       u32,
-	threads:            u32,
-	http2:              u8,
-	http3:              u8,
-	proxy_system:       u8,
-	loopback_only:      u8,
-	hosts:              [^]u8,   // network.hosts: "name address" lines
-	hosts_len:          uint,
+	low_water:         u64,
+	idle_timeout_ms:   u32,
+	max_idle_per_host: u32,
+	h3_race_ms:        u32,
+	h3_broken_ms:      u32,
+	threads:       u32,
+	http2:         u8,
+	http3:         u8,
+	proxy_system:  u8,
+	loopback_only: u8,
+	hosts:         [^]u8, // network.hosts: "name address" lines
+	hosts_len:     uint,
 }
 
 @(private)
@@ -87,39 +87,39 @@ Wn_Request :: struct {
 
 @(private)
 Wn_Ws_Open :: struct {
-	tag:          u64,
-	url:          [^]u8,
-	url_len:      uint,
-	headers:      [^]u8,
-	headers_len:  uint,
-	max_message:  u64,
-	high_water:   u64,
-	low_water:    u64,
+	tag:         u64,
+	url:         [^]u8,
+	url_len:     uint,
+	headers:     [^]u8,
+	headers_len: uint,
+	max_message: u64,
+	high_water:  u64,
+	low_water:   u64,
 	keepalive_ms: u32,
 	_pad:         u32,
 }
 
 @(private)
 Wn_Event :: struct {
-	kind:         u32,
-	status:       u32,
-	tag:          u64,
-	error:        u32,
+	kind:   u32,
+	status: u32,
+	tag:    u64,
+	error:  u32,
 	secure_flags: u32,
 	protocol:     u32,
 	btype:        u32,
 	code:         u32,
-	op:           u32,
-	n:            u64,
-	headers:      [^]u8,
-	headers_len:  uint,
-	url:          [^]u8,
-	url_len:      uint,
-	data:         [^]u8,
-	data_len:     uint,
-	timing:       [9]f32,   // ms from the moment the library was handed the request; -1: did not happen
-	remote_len:   u32,
-	remote:       [48]u8,
+	op:      u32,
+	n:       u64,
+	headers: [^]u8,
+	headers_len: uint,
+	url:         [^]u8,
+	url_len:     uint,
+	data:        [^]u8,
+	data_len:    uint,
+	timing:      [9]f32, // ms from the moment the library was handed the request; -1: did not happen
+	remote_len:  u32,
+	remote:      [48]u8,
 }
 
 @(private)
@@ -159,7 +159,7 @@ Wn_Notify :: proc "c" (user: rawptr)
 rust_config :: proc(c: ^Client, ca: []byte) -> Wn_Config {
 	s := &c.settings
 	clamp_u32 :: proc(v: int) -> u32 { return u32(clamp(v, 0, int(max(u32)))) }
-	return Wn_Config{
+	return Wn_Config {
 		user_agent = raw_data(s.user_agent), user_agent_len = uint(len(s.user_agent)),
 		extra_ca_pem = raw_data(ca), extra_ca_pem_len = uint(len(ca)),
 		timeout_resolve_ms = clamp_u32(int(s.timeout_resolve_ms)), timeout_connect_ms = clamp_u32(int(s.timeout_connect_ms)),
@@ -194,7 +194,7 @@ rust_apply :: proc(c: ^Client) {
 @(private)
 rust_destroy :: proc(c: ^Client) {
 	if c.rs == nil { return }
-	wn_net_destroy(c.rs)   // its threads are stopped: no notification follows
+	wn_net_destroy(c.rs) // its threads are stopped: no notification follows
 	c.rs = nil
 	host.discard_posted(c.loop, rust_drain, proc(_: rawptr) {})
 }
@@ -203,7 +203,7 @@ rust_destroy :: proc(c: ^Client) {
 @(private)
 rust_notify :: proc "c" (user: rawptr) {
 	context = base.process_context()
-	c := (^Client)(user)
+	c      := (^Client)(user)
 	host.post(c.loop, rust_drain, c, .Arrival)
 }
 
@@ -211,7 +211,7 @@ rust_notify :: proc "c" (user: rawptr) {
 rust_begin :: proc(c: ^Client, h: base.Handle, r: ^Request) -> u32 {
 	job := r.job
 	job.marks.started = tick_ns()
-	d := Wn_Request{
+	d := Wn_Request {
 		tag = u64(h),
 		url = raw_data(job.url), url_len = uint(len(job.url)),
 		method = raw_data(job.method), method_len = uint(len(job.method)),
@@ -220,7 +220,7 @@ rust_begin :: proc(c: ^Client, h: base.Handle, r: ^Request) -> u32 {
 		max_body = u64(max(job.max_body.load(.Acquire), 0)),
 	}
 	r.rid = wn_net_request(c.rs, &d)
-	return r.rid == 0 ? ERROR_START_FAILED : 0
+	return r.rid == 0 ?ERROR_START_FAILED: 0
 }
 
 @(private)
@@ -248,9 +248,10 @@ rust_drain :: proc(data: rawptr) {
 	// a burst of answers is handled over several turns of the loop, so input and painting go between them; the library
 	// does not notify again while its queue is not empty, so a drain that stops early posts the next one itself
 	budget_events := max(c.settings.drain_max_events, 1)
-	budget_ns := i64(max(c.settings.drain_max_ms, 1)) * 1_000_000
-	start := time.monotonic_now()
-	handled := 0
+	budget_ns     := i64(max(c.settings.drain_max_ms, 1)) * 1_000_000
+	start         := time.monotonic_now()
+	handled       := 0
+
 	for c.rs != nil {
 		if handled >= budget_events || i64(time.monotonic_since(start)) >= budget_ns {
 			host.post(c.loop, rust_drain, c, .Arrival)
@@ -265,15 +266,15 @@ rust_drain :: proc(data: rawptr) {
 		}
 		h := base.Handle(we.tag)
 		r := base.pool_get(&c.requests, h)
-		if r == nil || r.job == nil { continue }   // cancelled: its bytes stay the library's
+		if r == nil || r.job == nil { continue } // cancelled: its bytes stay the library's
 		if !r.background { shows = true }
-		ev := Event{req = h, status = int(we.status), error = we.error, secure_flags = we.secure_flags, protocol = u8(we.protocol)}
+		ev := Event {req = h, status = int(we.status), error = we.error, secure_flags = we.secure_flags, protocol = u8(we.protocol)}
 		switch we.kind {
 		case WN_HEADERS:
-			ev.kind = .Headers
-			ev.headers = (strings.clone(string(we.headers[:we.headers_len]), heap()) or_else "")
+			ev.kind      = .Headers
+			ev.headers   = (strings.clone(string(we.headers[:we.headers_len]), heap()) or_else "")
 			ev.final_url = (strings.clone(string(we.url[:we.url_len]), heap()) or_else "")
-			ev.timing = rust_timing(r.job, we.timing)
+			ev.timing    = rust_timing(r.job, we.timing)
 			n := min(int(we.remote_len), len(ev.remote))
 			copy(ev.remote[:], we.remote[:n])
 			ev.remote_len = u8(n)
@@ -284,14 +285,14 @@ rust_drain :: proc(data: rawptr) {
 				// during its callback). A throttled or paused request keeps its events for later: those are copied.
 				ev.data = we.data[:we.data_len]
 				handle_event(c, &ev)
-				ev.data = nil   // not ours to free
+				ev.data = nil // not ours to free
 				free_event(&ev)
 				continue
 			}
 			ev.data = (memory.make_slice(byte, int(we.data_len), heap()) or_else nil)
 			copy(ev.data, we.data[:we.data_len])
 		case WN_DONE:
-			ev.kind = .Done
+			ev.kind   = .Done
 			ev.timing = rust_timing(r.job, we.timing)
 		case:
 			ev.kind = .Failed
@@ -304,10 +305,10 @@ rust_drain :: proc(data: rawptr) {
 // The library's marks are from the moment it was handed the request; ours from the moment the request was queued.
 @(private)
 rust_timing :: proc(job: ^Job, t: [9]f32) -> Timing {
-	m := &job.marks
+	m   := &job.marks
 	off := f32(f64(m.started - m.created) / 1e6)
-	at :: proc(v, off: f32) -> f32 { return v < 0 ? -1 : v + off }
-	return Timing{
+	at :: proc(v, off: f32) -> f32 { return v < 0 ? - 1: v + off }
+	return Timing {
 		started = off, dns_start = at(t[1], off), dns_end = at(t[2], off), connect_start = at(t[3], off), connect_end = at(t[4], off),
 		sending = at(t[5], off), sent = at(t[6], off), response = at(t[7], off), done = at(t[8], off),
 	}
@@ -319,7 +320,7 @@ rust_timing :: proc(job: ^Job, t: [9]f32) -> Timing {
 @(private)
 rust_ws_begin :: proc(m: ^Ws_Manager, h: base.Handle, s: ^Socket) -> u32 {
 	job := s.job
-	d := Wn_Ws_Open{
+	d := Wn_Ws_Open {
 		tag = u64(h),
 		url = raw_data(job.url), url_len = uint(len(job.url)),
 		headers = raw_data(job.headers), headers_len = uint(len(job.headers)),
@@ -328,7 +329,7 @@ rust_ws_begin :: proc(m: ^Ws_Manager, h: base.Handle, s: ^Socket) -> u32 {
 		keepalive_ms = u32(clamp(s.limits.keepalive_ms, 0, int(max(u32)))),
 	}
 	s.rid = wn_ws_open(m.client.rs, &d)
-	return s.rid == 0 ? ERROR_START_FAILED : 0
+	return s.rid == 0 ?ERROR_START_FAILED: 0
 }
 
 @(private)
@@ -337,20 +338,20 @@ rust_ws_event :: proc(c: ^Client, we: ^Wn_Event) {
 	if m == nil || m.shutting_down { return }
 	h := base.Handle(we.tag)
 	if base.pool_get(&m.sockets, h) == nil { return }
-	r := Raw{sock = h, status = int(we.status), error = we.error, secure_flags = we.secure_flags, op = Web_Socket_Operation(we.op), n = int(we.n)}
+	r := Raw {sock = h, status = int(we.status), error = we.error, secure_flags = we.secure_flags, op = Web_Socket_Operation(we.op), n = int(we.n)}
 	switch we.kind - WN_WS_FIRST {
 	case 0:
-		r.kind = .Headers
+		r.kind    = .Headers
 		r.headers = (strings.clone(string(we.headers[:we.headers_len]), heap()) or_else "")
 	case 1:
 		r.kind = .Handshake_Failed
 	case 2:
-		r.kind = .Fragment
+		r.kind  = .Fragment
 		r.btype = Web_Socket_Buffer_Type(we.btype)
 		if we.data_len > 0 { r.data = (memory.make_slice(byte, int(we.data_len), heap()) or_else nil); copy(r.data, we.data[:we.data_len]) }
 	case 3:
-		r.kind = .Peer_Close
-		r.code = u16(we.code)
+		r.kind   = .Peer_Close
+		r.code   = u16(we.code)
 		r.reason = (strings.clone(string(we.data[:we.data_len]), heap()) or_else "")
 	case 4:
 		r.kind = .Write_Done

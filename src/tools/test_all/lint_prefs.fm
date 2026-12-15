@@ -15,27 +15,27 @@ fmt :: #import "std:format"
 PREFS_LINT_DIR :: "src/browser"
 
 Prefs_Allow :: struct {
-	file:   string,   // basename in src/browser/
-	proc_:  string,   // top-level proc name, or "" for any proc in the file
+	file:   string, // basename in src/browser/
+	proc_:  string, // top-level proc name, or "" for any proc in the file
 	reason: string,
 }
 
-PREFS_READ_ALLOWED :: [8]Prefs_Allow{
-	{file = "config_ui.fm",         proc_ = "",                reason = "about:config registry browser and editor"},
-	{file = "palette.fm",           proc_ = "",                reason = "command palette preference display and toggle"},
-	{file = "blocker_dashboard.fm", proc_ = "pref_row",        reason = "generic boolean preference toggle row widget"},
-	{file = "commands.fm",          proc_ = "js_on_for",       reason = "per-site JavaScript override list lookup"},
-	{file = "commands.fm",          proc_ = "js_toggle_site",  reason = "per-site JavaScript override list toggle"},
-	{file = "devtools.fm",          proc_ = "set_pref_string", reason = "generic preference write-back comparison"},
-	{file = "devtools.fm",          proc_ = "dev_toggle_pref", reason = "generic boolean preference toggle helper"},
-	{file = "debug_panel.fm",       proc_ = "debug_panel",     reason = "debug window: generic boolean preference switches by name"},
+PREFS_READ_ALLOWED :: [8]Prefs_Allow {
+	{file = "config_ui.fm", proc_ = "", reason = "about:config registry browser and editor"},
+	{file = "palette.fm", proc_ = "", reason = "command palette preference display and toggle"},
+	{file = "blocker_dashboard.fm", proc_ = "pref_row", reason = "generic boolean preference toggle row widget"},
+	{file = "commands.fm", proc_ = "js_on_for", reason = "per-site JavaScript override list lookup"},
+	{file = "commands.fm", proc_ = "js_toggle_site", reason = "per-site JavaScript override list toggle"},
+	{file = "devtools.fm", proc_ = "set_pref_string", reason = "generic preference write-back comparison"},
+	{file = "devtools.fm", proc_ = "dev_toggle_pref", reason = "generic boolean preference toggle helper"},
+	{file = "debug_panel.fm", proc_ = "debug_panel", reason = "debug window: generic boolean preference switches by name"},
 }
 
 @(private = "file")
-PREFS_READ_CALLS :: [6]string{"bool_of", "int_of", "float_of", "string_of", "ref_of", "value_of"}
+PREFS_READ_CALLS :: [6]string {"bool_of", "int_of", "float_of", "string_of", "ref_of", "value_of"}
 
 @(private = "file")
-PREFS_FORBIDDEN_PROCS :: [2]string{"apply_prefs", "pref_groups_of"}
+PREFS_FORBIDDEN_PROCS :: [2]string {"apply_prefs", "pref_groups_of"}
 
 @(private = "file")
 is_settings_reader :: proc(name: string) -> bool {
@@ -51,9 +51,11 @@ is_pref_read_call :: proc(a: ^parser.Ast, call_id: u32) -> (string, int, bool) {
 	recv := a.nodes[sel.a]
 	if recv.kind != .Expr_Ident || ast_tok_text(a, recv.token) != "config" { return "", 0, false }
 	field := ast_tok_text(a, sel.token)
+
 	for allowed in PREFS_READ_CALLS {
 		if field == allowed { return field, ast_tok_line(a, sel.token), true }
 	}
+
 	return "", 0, false
 }
 
@@ -124,7 +126,7 @@ walk_pref_node :: proc(a: ^parser.Ast, id: u32, proc_name: string, hits: ^collec
 		walk_pref_node(a, n.c, proc_name, hits)
 	case .Expr_Call:
 		if call_name, line, is_read := is_pref_read_call(a, id); is_read {
-			collections.append(hits, Pref_Hit{proc_name = (strings.clone(proc_name, context.temp_allocator) or_else ""), call = (strings.clone(call_name, context.temp_allocator) or_else ""), line = line})
+			collections.append(hits, Pref_Hit {proc_name = (strings.clone(proc_name, context.temp_allocator) or_else ""), call = (strings.clone(call_name, context.temp_allocator) or_else ""), line = line})
 		}
 		walk_pref_node(a, n.a, proc_name, hits)
 		walk_pref_list(a, n.b, proc_name, hits)
@@ -158,9 +160,11 @@ scan_prefs_decls :: proc(a: ^parser.Ast, head: u32, found: ^collections.Array(Pr
 		case .Decl_Proc:
 			name := ast_tok_text(a, n.token)
 			if name == "" { continue }
+
 			for f in PREFS_FORBIDDEN_PROCS {
 				if name == f { collections.append(bad_procs, (strings.clone(name, context.temp_allocator) or_else "")) }
 			}
+
 			if !is_settings_reader(name) && n.c != parser.NO_NODE {
 				walk_pref_node(a, n.c, name, found)
 			}
@@ -170,9 +174,11 @@ scan_prefs_decls :: proc(a: ^parser.Ast, head: u32, found: ^collections.Array(Pr
 			if val.kind != .Expr_Proc_Lit { continue }
 			name := ast_tok_text(a, n.token)
 			if name == "" { continue }
+
 			for f in PREFS_FORBIDDEN_PROCS {
 				if name == f { collections.append(bad_procs, (strings.clone(name, context.temp_allocator) or_else "")) }
 			}
+
 			if !is_settings_reader(name) && val.c != parser.NO_NODE {
 				walk_pref_node(a, val.c, name, found)
 			}
@@ -183,7 +189,7 @@ scan_prefs_decls :: proc(a: ^parser.Ast, head: u32, found: ^collections.Array(Pr
 prefs_file_scan :: proc(path, src: string, parse_buf: ^[]u8) -> (hits: []Pref_Hit, forbidden: []string, parse_ok: bool) {
 	a, parsed := parse_formula_source(parse_buf, src)
 	if !parsed { return nil, nil, false }
-	found := collections.array_make(Pref_Hit, 0, context.temp_allocator)
+	found     := collections.array_make(Pref_Hit, 0, context.temp_allocator)
 	bad_procs := collections.array_make(string, 0, context.temp_allocator)
 	scan_prefs_decls(&a, a.nodes[a.root].a, &found, &bad_procs)
 	return collections.to_slice(&found), collections.to_slice(&bad_procs), true
@@ -194,6 +200,7 @@ allow_index :: proc(file, proc_name: string) -> int {
 	for a, i in PREFS_READ_ALLOWED {
 		if a.file == file && (a.proc_ == "" || a.proc_ == proc_name) { return i }
 	}
+
 	return -1
 }
 
@@ -210,6 +217,7 @@ lint_prefs :: proc(log: string = "") -> bool {
 		tooling.say(log, strings.to_string(&out))
 		return false
 	}
+
 	for e in entries {
 		if e.type == .Directory || !strings.has_suffix(e.name, ".fm") { continue }
 		if strings.has_suffix(e.name, "_test.fm") || strings.contains(e.name, "_test_") { continue }
@@ -221,10 +229,12 @@ lint_prefs :: proc(log: string = "") -> bool {
 			hits += 1
 			continue
 		}
+
 		for name in forbidden {
 			fmt.write(&out, "{}: obsolete dispatcher {} must not reappear (use per-prefix config.bind)\n", e.fullpath, name)
 			hits += 1
 		}
+
 		for h in found {
 			if idx := allow_index(e.name, h.proc_name); idx >= 0 {
 				used[idx] += 1
@@ -234,12 +244,14 @@ lint_prefs :: proc(log: string = "") -> bool {
 			hits += 1
 		}
 	}
+
 	for a, i in PREFS_READ_ALLOWED {
 		if used[i] == 0 {
 			fmt.write(&out, "lint_prefs: stale allowlist entry {}:{} ({})\n", a.file, a.proc_, a.reason)
 			hits += 1
 		}
 	}
+
 	memory.free_all(context.temp_allocator)
 	if hits > 0 { tooling.say(log, strings.to_string(&out)) }
 	return hits == 0

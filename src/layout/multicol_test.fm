@@ -13,7 +13,7 @@ fmt :: #import "std:format"
 // pass made what a full pass makes (layout.incremental.verify).
 
 @(private = "file")
-mf_load :: proc(src: string, vw: f32 = FIXTURE_VP_W, vh: f32 = FIXTURE_VP_H) -> ^Fixture { return fixture_load(src, vw, vh, {band_h = FIXTURE_NARROW_BAND_H, journal = true, inc_verify = true}) }
+mf_load :: proc(src: string, vw: f32 = FIXTURE_VP_W, vh: f32 = FIXTURE_VP_H) -> ^Fixture { return fixture_load(src, vw, vh, { band_h = FIXTURE_NARROW_BAND_H, journal = true, inc_verify = true }) }
 
 // After a change of the document: styles again, then an incremental pass, checked against a full one.
 @(private = "file")
@@ -70,10 +70,12 @@ multicol_box_border :: proc(t: ^testing.T) {
 	f := mf_load(`<!doctype html><style>body{margin:0;font:20px/20px x} #m{column-count:2;column-gap:0;width:200px}</style><div id=m><div id=a>a</div><div id=k>1<br>2<br>3</div></div>`)
 	defer fixture_unload(f)
 	v := view_make(&f.l, f.vp, 0, cull = false)
-	for id in ([]string{"a", "k", "m"}) {
+
+	for id in ([]string { "a", "k", "m" }) {
 		border, transformed := box_border(&f.l, &v, box_index(&f.l, dom.find_by_id(f.doc, id)))
 		testing.expectf(t, !transformed && border == mf_rect(f, id), "#{}: {}, box_of {}", id, "<Rect>", "<Rect>")
 	}
+
 	mf_expect(t, f, "a", 0, 0, 100, 20)
 	mf_expect(t, f, "k", 0, 0, 200, 40)
 }
@@ -88,29 +90,33 @@ multicol_flow_bounds_near :: proc(t: ^testing.T) {
 <div class=m><div class=m style="width:auto">` + SIX + `</div><p>after the inner columns</p></div>
 <div class=m style="writing-mode:vertical-rl;height:320px">` + SIX + `</div>`)
 	defer fixture_unload(f)
-	l := &f.l
-	near := NONE
+	l         := &f.l
+	near      := NONE
 	took, all := 0, 0
 	check :: proc(t: ^testing.T, l: ^Layout, mc: i32, r: Rect, near: ^i32, took, all: ^int) {
 		rec := mc_record(l, mc)
 		if rec.apart && near^ >= rec.phys[0] && near^ < rec.phys[1] && flow_inside(&l.flow_frags.data[near^], r) { took^ += 1 }
 		all^ += 1
 		want := flow_bounds(l, mc, r)
-		got := flow_bounds(l, mc, r, near)
+		got  := flow_bounds(l, mc, r, near)
 		testing.expectf(t, got == want, "{}: {} from the fragment before, {} from all", "<Rect>", "<Rect>", "<Rect>")
 	}
+
 	for &b, bi in collections.to_slice(&l.boxes) {
 		if .In_Flow not_in b.fx { continue }
 		mc := flow_container(l, i32(bi))
 		check(t, l, mc, border_rect(&b), &near, &took, &all)
-		for li in b.lines[0] ..< b.lines[1] {
+
+		for li in b.lines[0]..<b.lines[1] {
 			ln := &l.lines.data[li]
-			for fi in ln.frags[0] ..< ln.frags[1] {
+
+			for fi in ln.frags[0]..<ln.frags[1] {
 				fr := &l.frags.data[fi]
-				check(t, l, mc, Rect{b.abs + {fr.x, fr.y}, b.abs + {fr.x + fr.w, fr.y + fr.h}}, &near, &took, &all)
+				check(t, l, mc, Rect {b.abs + {fr.x, fr.y}, b.abs + {fr.x + fr.w, fr.y + fr.h}}, &near, &took, &all)
 			}
 		}
 	}
+
 	testing.expectf(t, took * 3 > all, "{} of {} from the fragment before", took, all)
 }
 
@@ -188,17 +194,21 @@ multicol_cuts_boxes_and_paints_rules :: proc(t: ^testing.T) {
 	// a tall empty box is cut: a piece in each column, clipped
 	f := mf_load(`<!doctype html><style>body{margin:0} #m{column-count:2;column-gap:20px;column-rule:4px solid red;width:220px} #x{height:200px;background:blue}</style><div id=m><div id=x></div></div>`)
 	defer fixture_unload(f)
-	bi := box_index(&f.l, dom.find_by_id(f.doc, "x"))
+	bi     := box_index(&f.l, dom.find_by_id(f.doc, "x"))
 	pieces := 0
+
 	for &it in collections.to_slice(&f.l.items) { if it.box == bi && it.kind == .Box { pieces += 1 } }
+
 	testing.expectf(t, pieces == 2, "one display item per column: {}", pieces)
 	mf_expect(t, f, "x", 0, 0, 220, 100)
 	rules := 0
+
 	for &it in collections.to_slice(&f.l.items) {
 		if it.kind != .Column_Rule { continue }
 		rules += 1
-		testing.expectf(t, it.rect == Rect{{108, 0}, {112, 100}}, "the rule: {}", "<Rect>")
+		testing.expectf(t, it.rect == Rect {{108, 0}, {112, 100}}, "the rule: {}", "<Rect>")
 	}
+
 	testing.expect(t, rules == 1)
 	// hit testing: the second column shows the box's lower half
 	h := hit_test(&f.l, {150, 50}, f.vp, 0)
@@ -208,7 +218,7 @@ multicol_cuts_boxes_and_paints_rules :: proc(t: ^testing.T) {
 	// getClientRects: one rectangle per fragment
 	list := collections.array_make(Rect, 4, context.temp_allocator)
 	flow_rects(&f.l, box_index(&f.l, dom.find_by_id(f.doc, "m")), border_rect(&f.l.boxes.data[bi]), &list)
-	testing.expectf(t, list.count == 2 && list.data[1] == Rect{{120, 0}, {220, 100}}, "{}", fmt.temp("[len={}]", list.count))
+	testing.expectf(t, list.count == 2 && list.data[1] == Rect {{120, 0}, {220, 100}}, "{}", fmt.temp("[len={}]", list.count))
 }
 
 @(test)
@@ -218,12 +228,14 @@ multicol_inline_content :: proc(t: ^testing.T) {
 	defer fixture_unload(f)
 	mf_expect(t, f, "m", 0, 0, 200, 40)
 	xs := collections.array_make(Rect, 4, context.temp_allocator)
+
 	for &it in collections.to_slice(&f.l.items) {
 		if it.kind == .Text {
 			sp := &f.l.spaces.data[it.space]
-			collections.append(&xs, rect_shift(it.rect, sp.kind == .Column ? sp.data.column.shift : {}))
+			collections.append(&xs, rect_shift(it.rect, sp.kind == .Column ?sp.data.column.shift: {}))
 		}
 	}
+
 	testing.expectf(t, xs.count == 4 && xs.data[2].min.x == 100 && xs.data[2].min.y == 0 && xs.data[3].min.y == 20, "{}", fmt.temp("[len={}]", xs.count))
 }
 
@@ -373,6 +385,7 @@ vertical_text_items :: proc(t: ^testing.T) {
 	f := mf_load(`<!doctype html><style>body{margin:0;font:20px/30px x} #v{writing-mode:vertical-rl;width:100px;height:100px}</style><div id=v>xxx xxx</div>`)
 	defer fixture_unload(f)
 	found := 0
+
 	for &it in collections.to_slice(&f.l.items) {
 		if it.kind != .Text { continue }
 		found += 1
@@ -382,6 +395,7 @@ vertical_text_items :: proc(t: ^testing.T) {
 		testing.expectf(t, it.rect.max.x - it.rect.min.x == 20, "thick as the font: {}", "<Rect>")
 		testing.expectf(t, it.baseline == it.rect.min.x + 10, "the baseline in the middle: {} {}", it.baseline, "<Rect>")
 	}
+
 	testing.expect(t, found == 1)
 	// text-combine-upright: one em along the line
 	g := mf_load(`<!doctype html><style>body{margin:0;font:20px/30px x} #v{writing-mode:vertical-rl;width:100px;height:100px} span{text-combine-upright:all}</style><div id=v><span id=s>12345</span>x</div>`)
@@ -477,12 +491,14 @@ multicol_flex_item_style_set_later :: proc(t: ^testing.T) {
 	defer collections.destroy(&xs)
 	v := view_make(&f.l, f.vp, 0, cull = false)
 	seen_first, seen_second: bool
+
 	for &it in collections.to_slice(&f.l.items) {
 		if it.kind != .Text { continue }
 		x := it.rect.min.x + v.offsets[it.space].x
 		testing.expect(t, it.clip == NONE || !rect_empty(v.clips[it.clip]), "the clip of a column leaves something")
 		if x < 100 { seen_first = true } else { seen_second = true }
 	}
+
 	testing.expectf(t, seen_first && seen_second, "lines in both columns: {} {}", seen_first, seen_second)
 }
 
@@ -499,10 +515,12 @@ multicol_nested_rows_height :: proc(t: ^testing.T) {
 		#n div{height:20px}</style>
 		<div id=o><div id=n><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div id=x></div></div></div>`)
 	defer fixture_unload(f)
-	mf_expect(t, f, "x", 150, 50, 200, 70)   // the last of 17: ten in the first row; the rest shared out, cut at 70, in the second
+	mf_expect(t, f, "x", 150, 50, 200, 70) // the last of 17: ten in the first row; the rest shared out, cut at 70, in the second
 	bi := box_index(&f.l, dom.find_by_id(f.doc, "n"))
 	last: Rect
+
 	for &it in collections.to_slice(&f.l.items) { if it.kind == .Column_Rule && it.box == bi { last = it.rect } }
+
 	testing.expect_value(t, last.max.y - last.min.y, 100)
 
 	g := mf_load(`<!doctype html><style>body{margin:0}
@@ -517,7 +535,7 @@ multicol_nested_rows_height :: proc(t: ^testing.T) {
 		#n{column-count:2;column-fill:auto;column-gap:0;height:100px}</style>
 		<div id=o><div style="height:100px"></div><div id=n><div id=s style="contain:size;height:100px"></div></div></div>`)
 	defer fixture_unload(h)
-	mf_expect(t, h, "s", 50, 0, 75, 100)   // size containment makes it monolithic: all of the container in the next outer column
+	mf_expect(t, h, "s", 50, 0, 75, 100) // size containment makes it monolithic: all of the container in the next outer column
 }
 
 // A balanced outer container cuts a nested one that crosses its columns, with the margin above it gone at the head of a column;
@@ -531,17 +549,19 @@ multicol_nested_in_balanced :: proc(t: ^testing.T) {
 		<div id=o><div style="height:100px"></div><div id=n><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div id=x></div></div></div>`)
 	defer fixture_unload(f)
 	testing.expectf(t, f.l.boxes.data[box_index(&f.l, dom.find_by_id(f.doc, "o"))].size.y == 150, "the outer columns stay balanced: {}", "<Rect>")
-	mf_expect(t, f, "x", 150, 100, 200, 150)   // the row of the first outer column holds 100 of the 400; 150 per column in the next
+	mf_expect(t, f, "x", 150, 100, 200, 150) // the row of the first outer column holds 100 of the 400; 150 per column in the next
 
 	g := mf_load(`<!doctype html><style>body{margin:0}
 		#m{column-count:2;column-gap:0;column-rule:2px solid red;width:200px;height:100px}
 		#m div{height:60px}</style><div id=m><div></div></div>`)
 	defer fixture_unload(g)
-	bi := box_index(&g.l, dom.find_by_id(g.doc, "m"))
+	bi    := box_index(&g.l, dom.find_by_id(g.doc, "m"))
 	found := false
+
 	for &it in collections.to_slice(&g.l.items) {
 		if it.kind == .Column_Rule && it.box == bi { found = true; testing.expect_value(t, it.rect.max.y - it.rect.min.y, 100) }
 	}
+
 	testing.expect(t, found)
 }
 
@@ -553,9 +573,9 @@ gauges_along_their_lines :: proc(t: ^testing.T) {
 		<div style="writing-mode:vertical-rl"><meter id=vv></meter><meter id=vh style="writing-mode:horizontal-tb"></meter></div>`)
 	defer fixture_unload(f)
 	size :: proc(f: ^Fixture, id: string) -> Vec2 { r := mf_rect(f, id); return r.max - r.min }
-	testing.expect_value(t, size(f, "hh"), Vec2{80, 20})
-	testing.expect_value(t, size(f, "hv"), Vec2{20, 80})
-	testing.expect_value(t, size(f, "pv"), Vec2{20, 160})
-	testing.expect_value(t, size(f, "vv"), Vec2{20, 80})
-	testing.expect_value(t, size(f, "vh"), Vec2{80, 20})
+	testing.expect_value(t, size(f, "hh"), Vec2 {80, 20})
+	testing.expect_value(t, size(f, "hv"), Vec2 {20, 80})
+	testing.expect_value(t, size(f, "pv"), Vec2 {20, 160})
+	testing.expect_value(t, size(f, "vv"), Vec2 {20, 80})
+	testing.expect_value(t, size(f, "vh"), Vec2 {80, 20})
 }

@@ -51,20 +51,20 @@ Color_Stop :: struct {
 Gradient :: struct {
 	kind:      Gradient_Kind,
 	repeating: bool,
-	angle:     f32,            // radians. Linear: direction of the gradient line (0 = to top, clockwise); Conic: `from`
-	to_corner: bool,           // Linear `to top right`...: the angle depends on the box, see `gradient_angle`
-	corner:    [2]i8,          // to_corner: x -1 left / +1 right, y -1 top / +1 bottom
+	angle:     f32, // radians. Linear: direction of the gradient line (0 = to top, clockwise); Conic: `from`
+	to_corner: bool, // Linear `to top right`...: the angle depends on the box, see `gradient_angle`
+	corner:    [2]i8, // to_corner: x -1 left / +1 right, y -1 top / +1 bottom
 	// Linear from -webkit-gradient(): the line runs from line_points[0] to line_points[1] (x, y in the box), not
 	// through the center at `angle`. See `linear_gradient_line`.
 	has_line_points: bool,
 	line_points:     [2][2]Length,
-	shape:     Radial_Shape,
-	extent:    Radial_Extent,
-	radius:    [2]Length,      // Radial with an explicit size (circle: radius[0] only)
-	position:  [2]Length,      // Radial and conic center
-	space:     Color_Space,    // `in <colorspace>`; Default = premultiplied sRGB for legacy colors
-	hue:       Hue_Method,     // `in <polar space> <method> hue`
-	stops:     []Color_Stop,
+	shape:    Radial_Shape,
+	extent:   Radial_Extent,
+	radius:   [2]Length, // Radial with an explicit size (circle: radius[0] only)
+	position: [2]Length, // Radial and conic center
+	space:    Color_Space, // `in <colorspace>`; Default = premultiplied sRGB for legacy colors
+	hue:      Hue_Method, // `in <polar space> <method> hue`
+	stops:    []Color_Stop,
 }
 
 ////////////////////////////////
@@ -79,12 +79,12 @@ Transform_Kind :: enum u8 { Translate, Scale, Rotate, Skew, Matrix, Perspective,
 // `transform_matrix4`. `transform_matrix` (2D) is the orthographic projection of all this: what is drawn without 3D support.
 Transform_Op :: struct {
 	kind: Transform_Kind,
-	l:    [2]Length,       // Translate: x, y (percentages refer to the reference box)
-	v:    [6]f32,          // Scale: sx, sy, sz. Rotate: angle (radians, clockwise). Skew: ax, ay (radians). Matrix: a b c d e f.
-	                       // Perspective: the distance (0: none)
-	z:    f32,             // Translate: z (px)
-	axis: [3]f32,          // Rotate: the axis (not normalized; a zero axis rotates nothing)
-	m3:   [16]f32,         // Matrix3D: the 16 values of matrix3d()
+	l:    [2]Length, // Translate: x, y (percentages refer to the reference box)
+	v:    [6]f32, // Scale: sx, sy, sz. Rotate: angle (radians, clockwise). Skew: ax, ay (radians). Matrix: a b c d e f.
+	// Perspective: the distance (0: none)
+	z:    f32, // Translate: z (px)
+	axis: [3]f32, // Rotate: the axis (not normalized; a zero axis rotates nothing)
+	m3:   [16]f32, // Matrix3D: the 16 values of matrix3d()
 	mix:  ^Transform_Mix,
 }
 
@@ -99,7 +99,7 @@ Backface_Visibility :: enum u8 { Visible, Hidden }
 
 // The individual transform properties (CSS Transforms 2). `set` is false for `none`.
 Translate_Value :: struct { set: bool, x, y: Length, z: f32 }
-Rotate_Value :: struct { set: bool, angle: f32, axis: [3]f32 }   // radians; a non-z axis is flattened like rotateX/Y
+Rotate_Value :: struct { set: bool, angle: f32, axis: [3]f32 } // radians; a non-z axis is flattened like rotateX/Y
 Scale_Value :: struct { set: bool, s: [3]f32 }
 
 ////////////////////////////////
@@ -114,18 +114,18 @@ Easing :: struct {
 	kind:   Easing_Kind,
 	steps:  i32,
 	pos:    Step_Position,
-	p:      [4]f32,             // cubic-bezier(x1, y1, x2, y2)
+	p:      [4]f32, // cubic-bezier(x1, y1, x2, y2)
 	points: []Linear_Stop,
 }
 
-EASE :: Easing{kind = .Cubic_Bezier, p = {0.25, 0.1, 0.25, 1}}
+EASE :: Easing {kind = .Cubic_Bezier, p = {0.25, 0.1, 0.25, 1}}
 
 Transition_Prop_Kind :: enum u8 { All, None, Prop, Short, Unknown }
 Transition_Prop :: struct {
 	kind:  Transition_Prop_Kind,
 	prop:  Prop,
 	short: Short,
-	name:  string,    // Unknown: the name as written (it still takes a place in the list)
+	name:  string, // Unknown: the name as written (it still takes a place in the list)
 }
 
 Anim_Direction :: enum u8 { Normal, Reverse, Alternate, Alternate_Reverse }
@@ -151,28 +151,28 @@ Counter_Style :: enum u8 {
 
 List_Marker_Style :: struct {
 	style: Counter_Style,
-	text:  string,      // String: the marker as written
+	text:  string, // String: the marker as written
 }
 
 Counter_Op :: struct {
 	name:      string,
 	value:     i32,
 	has_value: bool,
-	reversed:  bool,    // counter-reset: reversed(name)
+	reversed:  bool, // counter-reset: reversed(name)
 }
 
 Quotes_Kind :: enum u8 { Auto, None, List }
 Quotes :: struct {
 	kind:  Quotes_Kind,
-	pairs: [][2]string,   // List: open and close quote per nesting level
+	pairs: [][2]string, // List: open and close quote per nesting level
 }
 
 Content_Part_Kind :: enum u8 { Text, Attr, Open_Quote, Close_Quote, No_Open_Quote, No_Close_Quote, Url, Counter, Counters }
 Content_Part :: struct {
 	kind:  Content_Part_Kind,
-	text:  string,              // Text: the string; Attr: the attribute; Url: the URL; Counter(s): the counter name
-	sep:   string,              // Counters: the separator
-	style: List_Marker_Style,   // Counter(s): the counter style (decimal by default)
+	text:  string, // Text: the string; Attr: the attribute; Url: the URL; Counter(s): the counter name
+	sep:   string, // Counters: the separator
+	style: List_Marker_Style, // Counter(s): the counter style (decimal by default)
 }
 
 ////////////////////////////////
@@ -183,8 +183,8 @@ Filter_Kind :: enum u8 { Blur, Brightness, Contrast, Drop_Shadow, Grayscale, Hue
 Filter_Op :: struct {
 	kind:   Filter_Kind,
 	v:      f32,
-	shadow: Shadow,     // Drop_Shadow
-	url:    string,     // Url
+	shadow: Shadow, // Drop_Shadow
+	url:    string, // Url
 }
 
 Geometry_Box :: enum u8 { Border_Box, Padding_Box, Content_Box, Margin_Box, Fill_Box, Stroke_Box, View_Box }
@@ -193,13 +193,13 @@ Clip_Path_Kind :: enum u8 { None, Url, Box, Inset, Circle, Ellipse, Polygon, Rec
 Clip_Path :: struct {
 	kind:    Clip_Path_Kind,
 	box:     Geometry_Box,
-	inset:   [Side]Length,           // Inset; Rect: the edges from the border box's top-left corner, .Auto at its edge
-	round:   [Corner]Corner_Radius,  // Inset `round`
-	radius:  [2]Length,              // Circle (radius[0]) and Ellipse, when explicit
-	extent:  [2]Radial_Extent,       // Closest_Side / Farthest_Side, or Explicit
-	center:  [2]Length,              // Circle / Ellipse `at`
-	points:  [][2]Length,            // Polygon
-	evenodd: bool,                   // Polygon fill rule
+	inset:   [Side]Length, // Inset; Rect: the edges from the border box's top-left corner, .Auto at its edge
+	round:   [Corner]Corner_Radius, // Inset `round`
+	radius:  [2]Length, // Circle (radius[0]) and Ellipse, when explicit
+	extent:  [2]Radial_Extent, // Closest_Side / Farthest_Side, or Explicit
+	center:  [2]Length, // Circle / Ellipse `at`
+	points:  [][2]Length, // Polygon
+	evenodd: bool, // Polygon fill rule
 	url:     string,
 }
 
@@ -216,7 +216,7 @@ Containment :: enum u8 { Size, Inline_Size, Layout, Style, Paint }
 Contain :: bit_set[Containment; u8]
 Content_Visibility :: enum u8 { Visible, Auto, Hidden }
 Scroll_Behavior :: enum u8 { Auto, Smooth }
-Overflow_Anchor :: enum u8 { Auto, None }   // CSS Scroll Anchoring: none keeps a box (and its scroller) out of scroll anchoring
+Overflow_Anchor :: enum u8 { Auto, None } // CSS Scroll Anchoring: none keeps a box (and its scroller) out of scroll anchoring
 Overscroll :: enum u8 { Auto, Contain, None }
 Auto_Color :: struct { auto: bool, color: css.Color }
 
@@ -235,7 +235,7 @@ Table_Layout :: enum u8 { Auto, Fixed }
 Track_Breadth_Kind :: enum u8 { Auto, Length, Fr, Min_Content, Max_Content }
 Track_Breadth :: struct {
 	kind: Track_Breadth_Kind,
-	len:  Length,     // Length: px, percent or calc
+	len:  Length, // Length: px, percent or calc
 	fr:   f32,
 }
 
@@ -245,29 +245,29 @@ Grid_Repeat_Kind :: enum u8 { Count, Auto_Fill, Auto_Fit }
 // One track (or a repeat() of tracks) with the line names written before it.
 Grid_Track :: struct {
 	kind:         Grid_Track_Kind,
-	min, max:     Track_Breadth,     // Breadth: both the same; Fit_Content: max.len is the limit
+	min, max:     Track_Breadth, // Breadth: both the same; Fit_Content: max.len is the limit
 	names_before: []string,
-	repeat:       Grid_Repeat_Kind,  // Repeat
-	count:        i32,               // Repeat with Count
-	tracks:       []Grid_Track,      // Repeat: the repeated tracks
-	end_names:    []string,          // Repeat: names after the last repeated track
+	repeat:       Grid_Repeat_Kind, // Repeat
+	count:        i32, // Repeat with Count
+	tracks:       []Grid_Track, // Repeat: the repeated tracks
+	end_names:    []string, // Repeat: names after the last repeated track
 }
 
 Grid_Template_Kind :: enum u8 { None, Tracks, Subgrid, Masonry }
 Grid_Template :: struct {
 	kind:      Grid_Template_Kind,
 	tracks:    []Grid_Track,
-	end_names: []string,   // line names after the last track
+	end_names: []string, // line names after the last track
 }
 
 Grid_Area :: struct {
 	name: string,
-	row_start, row_end, col_start, col_end: i32,   // line numbers, 1-based, end exclusive
+	row_start, row_end, col_start, col_end: i32, // line numbers, 1-based, end exclusive
 }
 
 Grid_Areas :: struct {
 	rows, cols: i32,
-	cells:      []string,     // rows * cols names, "" for a null cell (.)
+	cells:      []string, // rows * cols names, "" for a null cell (.)
 	areas:      []Grid_Area,
 }
 

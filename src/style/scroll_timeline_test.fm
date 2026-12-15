@@ -51,15 +51,15 @@ the_values_of_timelines_parse_and_read_back :: proc(t: ^testing.T) {
 	</style><div id=a></div><div id=b></div>`)
 	defer fixture_unload(f)
 	a := style_of(f.st, dom.find_by_id(f.doc, "a"))
-	length :: proc(l: Length) -> string { return l.kind == .Percent ? "20%" : "10px" }
+	length :: proc(l: Length) -> string { return l.kind == .Percent ?"20%": "10px" }
 	testing.expect_value(t, timeline_prop_text(a, "animation-timeline", length), "scroll(self x), view(inline 10px 20%), --tl, none, auto")
 	testing.expect_value(t, timeline_prop_text(a, "animation-range-start", length), "entry 20%")
 	testing.expect_value(t, timeline_prop_text(a, "view-timeline", length), "--v inline")
 	testing.expect_value(t, timeline_prop_text(a, "scroll-timeline", length), "--s x")
 	testing.expect_value(t, timeline_prop_text(a, "timeline-scope", length), "--s, --v")
 	b := style_of(f.st, dom.find_by_id(f.doc, "b"))
-	testing.expect_value(t, b.animation_timeline[0].kind, Anim_Timeline_Kind.Auto)   // (a scroller twice: not a value)
-	testing.expect_value(t, b.animation_range_start[0], Anim_Range{})
+	testing.expect_value(t, b.animation_timeline[0].kind, Anim_Timeline_Kind.Auto) // (a scroller twice: not a value)
+	testing.expect_value(t, b.animation_range_start[0], Anim_Range {})
 	testing.expect_value(t, b.scroll_timeline_axis[0], Timeline_Axis.Block)
 }
 
@@ -74,7 +74,7 @@ progress_follows_the_offset_within_the_attachment_range :: proc(t: ^testing.T) {
 		#d { animation: fade linear; animation-timeline: view(); }
 	</style><div id=a></div><div id=b></div><div id=c></div><div id=d></div>`)
 	defer fixture_unload(f)
-	r := Reading{pos = 500, range = 1000, port = 100, at = 450, size = 100}
+	r := Reading {pos = 500, range = 1000, port = 100, at = 450, size = 100}
 	timeline_scroll_sample(f.tl, f.doc, f.st, probe_of(f, &r))
 	timeline_tick(f.tl, f.doc, f.st, 0)
 	testing.expect(t, close_to(opacity_of(f, "a"), 0.5), "half way")
@@ -102,10 +102,12 @@ a_progress_based_animation_starts_and_ends_with_its_phase :: proc(t: ^testing.T)
 	defer fixture_unload(f)
 	count :: proc(f: ^Fixture, kind: Anim_Event_Kind) -> int {
 		n := 0
+
 		for e in timeline_events(f.tl) { if e.kind == kind { n += 1 } }
+
 		return n
 	}
-	r := Reading{pos = 0, range = 1000, port = 100}
+	r := Reading {pos = 0, range = 1000, port = 100}
 	at :: proc(f: ^Fixture, r: ^Reading, pos: f64, ms: f64) {
 		r.pos = pos
 		timeline_scroll_sample(f.tl, f.doc, f.st, probe_of(f, r))
@@ -131,13 +133,13 @@ compositor_values_stand_at_the_offset_shown :: proc(t: ^testing.T) {
 		#a { animation: fade linear both; animation-timeline: scroll(root); }
 	</style><div id=a></div>`)
 	defer fixture_unload(f)
-	r := Reading{pos = 0, range = 1000, port = 100}
+	r := Reading {pos = 0, range = 1000, port = 100}
 	timeline_scroll_sample(f.tl, f.doc, f.st, probe_of(f, &r))
 	timeline_tick(f.tl, f.doc, f.st, 0)
-	r.range = 800   // (the layout after that tick)
+	r.range = 800 // (the layout after that tick)
 	timeline_scroll_sample(f.tl, f.doc, f.st, probe_of(f, &r))
-	vals := collections.array_make(Compositor_Value, 0, context.temp_allocator)
-	shown := []Shown_Offset{{base.NIL_HANDLE, {0, 400}}}
+	vals        := collections.array_make(Compositor_Value, 0, context.temp_allocator)
+	shown       := []Shown_Offset {{base.NIL_HANDLE, {0, 400}}}
 	moving, any := timeline_compositor_values(f.tl, f.st, 0, shown, false, &vals)
 	testing.expect(t, any && !moving, "there is a value, and it does not move by itself")
 	testing.expectf(t, vals.count == 1 && close_to(f64(vals.data[0].cs.opacity), 0.5), "at the offset shown: {}", fmt.temp("[len={}]", vals.count))

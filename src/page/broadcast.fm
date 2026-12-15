@@ -20,22 +20,22 @@ broadcast_key :: proc(p: ^Page, name: string) -> string {
 	if p.env.origin.opaque { return "" }
 	key := realm_storage_key(p)
 	if key == "" { key = url.origin_serialize(p.env.origin, context.temp_allocator) }
-	return (strings.concatenate([]string{key, "\x00", name}, context.allocator) or_else "")
+	return (strings.concatenate([]string {key, "\x00", name}, context.allocator) or_else "")
 }
 
 // new BroadcastChannel(name): an end of the router owned by the calling realm (0: an opaque origin, which can talk to
 // nobody: the object exists and sends nowhere).
 Broadcast_open :: proc(c: ^Call, name: string) -> u64 {
-	p := c.page
+	p   := c.page
 	key := broadcast_key(p, name)
 	if key == "" { return 0 }
-	if p.worker == nil { frames_of(p) }   // (its cleanup closes the ends the document owns)
+	if p.worker == nil { frames_of(p) } // (its cleanup closes the ends the document owns)
 	sync.mutex_lock(&the_pages.router.mu)
 	defer sync.mutex_unlock(&the_pages.router.mu)
 	ports_note_loop(p)
 	the_pages.router.next += 1
-	e := (memory.new(Port_End, context.allocator) or_else nil)
-	e.id = the_pages.router.next | BROADCAST_TAG
+	e        := (memory.new(Port_End, context.allocator) or_else nil)
+	e.id      = the_pages.router.next | BROADCAST_TAG
 	e.channel = key
 	if p.worker != nil { e.link = p.worker.link } else { e.page = page_id(p) }
 	collections.map_set(&the_pages.router.ends, e.id, e)
@@ -52,12 +52,14 @@ Broadcast_post :: proc(c: ^Call, end: u64, data: []u8) -> Api_Error {
 	defer sync.mutex_unlock(&the_pages.router.mu)
 	e, ok := collections.map_get(&the_pages.router.ends, end)
 	if !ok || e.channel == "" || !port_owned_by(e, c.page) { return .None }
+
 	for _me0 in the_pages.router.ends.entries { if _me0.state != .Occupied do continue; id := _me0.key; other := _me0.value;
 		if id == end || other.channel != e.channel || (other.page == 0 && other.link == nil) { continue }
-		m := Port_Msg{data = (memory.make_slice(byte, len(data), context.allocator) or_else nil)}
+		m := Port_Msg {data = (memory.make_slice(byte, len(data), context.allocator) or_else nil)}
 		copy(m.data, data)
 		collections.array_append(&other.queue, m)
 		port_wake_locked(other)
 	}
+
 	return .None
 }

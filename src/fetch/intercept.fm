@@ -16,34 +16,34 @@
 
 Intercept_Action :: enum u8 {
 	Allow,
-	Block,     // fail the request: Error_Kind.Blocked_By_Client
-	Replace,   // answer with `status`, `mime`, `body` instead of the network
-	Rewrite,   // continue with `new_url`
+	Block, // fail the request: Error_Kind.Blocked_By_Client
+	Replace, // answer with `status`, `mime`, `body` instead of the network
+	Rewrite, // continue with `new_url`
 }
 
 // What the interceptor is told about a request. Strings are valid during the call.
 Intercept_Query :: struct {
-	id:          u64,             // the request's id as the observer reports it (0: a WebSocket)
-	url:         string,
-	method:      string,
+	id:     u64, // the request's id as the observer reports it (0: a WebSocket)
+	url:    string,
+	method: string,
 	destination: Destination,
 	mode:        Mode,
-	initiator:   ^Environment,    // the document asking (nil: the browser UI)
-	scope:       ^base.Scope,     // the scope the request runs in (a document's, or a navigation's): lets the blocker find the tab
-	redirected:  bool,            // this URL is the target of a redirect
-	ping:        bool,            // a beacon / hyperlink ping
+	initiator:   ^Environment, // the document asking (nil: the browser UI)
+	scope:       ^base.Scope, // the scope the request runs in (a document's, or a navigation's): lets the blocker find the tab
+	redirected:  bool, // this URL is the target of a redirect
+	ping:        bool, // a beacon / hyperlink ping
 	websocket:   bool,
 }
 
 Intercept_Result :: struct {
-	action:   Intercept_Action,
-	reason:   string,             // Block / Replace / Rewrite: the rule responsible, for the console and the DevTools
-	status:   int,                // Replace
-	mime:     string,             // Replace
-	body:     []byte,             // Replace (read during the call; copied)
-	new_url:  string,             // Rewrite
-	csp:      []string,           // response: policies to add to the document's answer (`$csp`)
-	filter:   Body_Filter,        // response: rewrites the body on its way to the page (zero: untouched)
+	action:  Intercept_Action,
+	reason:  string, // Block / Replace / Rewrite: the rule responsible, for the console and the DevTools
+	status:  int, // Replace
+	mime:    string, // Replace
+	body:    []byte, // Replace (read during the call; copied)
+	new_url: string, // Rewrite
+	csp:     []string, // response: policies to add to the document's answer (`$csp`)
+	filter:  Body_Filter, // response: rewrites the body on its way to the page (zero: untouched)
 }
 
 // A rewrite of a response body, in the stream: the loader hands every chunk of the (decoded) body to `push`, which appends what the page
@@ -76,7 +76,7 @@ document_end :: proc(l: ^Loader, env: ^Environment) {
 
 @(private)
 intercept_query :: proc(t: ^Task) -> Intercept_Query {
-	return Intercept_Query{
+	return Intercept_Query {
 		id = t.obs_id, url = t.target.href, method = t.method, destination = t.destination, mode = t.mode,
 		initiator = t.initiator, scope = t.scope, redirected = t.redirected, ping = t.ping,
 	}
@@ -96,16 +96,16 @@ intercept_hop :: proc(t: ^Task) -> bool {
 	switch r.action {
 	case .Allow: return true
 	case .Block:
-		fail(t, .Blocked_By_Client, r.reason != "" ? r.reason : "blocked by the content blocker")
+		fail(t, .Blocked_By_Client, r.reason != "" ?r.reason: "blocked by the content blocker")
 		return false
 	case .Replace:
 		t.taint = .Basic
-		synthetic(t, r.status == 0 ? 200 : r.status, r.mime, r.body)
+		synthetic(t, r.status == 0 ?200: r.status, r.mime, r.body)
 		return false
 	case .Rewrite:
 		if next, ok := url.parse_absolute(r.new_url); ok {
 			url.destroy(&t.target)
-			t.target = next
+			t.target    = next
 			t.rewritten = true
 		}
 		return true
@@ -122,14 +122,16 @@ intercept_response :: proc(t: ^Task) -> bool {
 	r: Intercept_Result
 	l.interceptor.response(l.interceptor.user, &q, t.raw_headers, &r)
 	if r.action == .Block {
-		fail(t, .Blocked_By_Client, r.reason != "" ? r.reason : "blocked by the content blocker")
+		fail(t, .Blocked_By_Client, r.reason != "" ?r.reason: "blocked by the content blocker")
 		return false
 	}
+
 	for p in r.csp { http.append_header(&t.raw_headers, "Content-Security-Policy", p) }
+
 	if r.filter.push != nil {
 		if t.filter.destroy != nil { t.filter.destroy(t.filter.user) }
 		t.filter = r.filter
-		http.delete_header(&t.raw_headers, "content-length")   // the length of what the page will read is not the server's
+		http.delete_header(&t.raw_headers, "content-length") // the length of what the page will read is not the server's
 		// a collected body is what the cache would store: the page's version of it is not the server's, so it is not stored
 		if t.collect { t.cache.store = false; collections.destroy(&t.cache.body); t.cache.body = nil }
 	} else if r.filter.destroy != nil { r.filter.destroy(r.filter.user) }

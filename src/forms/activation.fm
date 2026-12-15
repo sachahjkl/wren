@@ -22,7 +22,7 @@ commit :: proc(f: ^Forms, h: base.Handle) {
 	if cur == c.value_at_focus && !(c.has_edit) { c.changed_since_focus = false; return }
 	replace_owned(&c.value_at_focus, cur)
 	c.changed_since_focus = false
-	c.user_validity = true
+	c.user_validity       = true
 	changed(f, h)
 	fire(f, h, "change", bubbles = true)
 }
@@ -47,10 +47,10 @@ focus :: proc(f: ^Forms, h_in: base.Handle, by_keyboard: bool = false, forced: b
 		f.focus = base.NIL_HANDLE
 		fire(f, old, "blur", object = u64(h), related = u64(h))
 		fire(f, old, "focusout", bubbles = true, object = u64(h), related = u64(h))
-		if f.focus != base.NIL_HANDLE { return f.focus == h }   // a listener moved the focus elsewhere
+		if f.focus != base.NIL_HANDLE { return f.focus == h } // a listener moved the focus elsewhere
 	}
 	if (!forced && !is_focusable(f, h)) || element(f, h) == nil { notify_focus(f); return false }
-	f.focus = h
+	f.focus        = h
 	f.focus_by_key = by_keyboard
 	if c := control_of(f, h); c != nil {
 		replace_owned(&c.value_at_focus, value(f, h))
@@ -88,9 +88,11 @@ run_autofocus :: proc(f: ^Forms) -> bool {
 	if !f.settings.autofocus || f.focus != base.NIL_HANDLE { return false }
 	all := collections.array_make(base.Handle, 0, context.temp_allocator)
 	walk_elements(f, f.doc.root, &all)
+
 	for h in collections.to_slice(&all) {
 		if has_attr(element(f, h), "autofocus") && is_focusable(f, h) { return focus(f, h) }
 	}
+
 	return false
 }
 
@@ -99,24 +101,32 @@ focus_next :: proc(f: ^Forms, dir: int, visible: proc(user: rawptr, h: base.Hand
 	order := tab_order(f, visible, user)
 	if len(order) == 0 { return false }
 	idx := -1
+
 	for h, i in order { if h == f.focus { idx = i; break } }
+
 	next: int
-	if idx < 0 { next = dir > 0 ? 0 : len(order) - 1 } else { next = idx + dir }
+	if idx < 0 { next = dir > 0 ?0: len(order) - 1 } else { next = idx + dir }
 	if next < 0 || next >= len(order) { return false }
+
 	// radio groups are one tab stop: skip unchecked members of a group that has a checked one
 	for next >= 0 && next < len(order) {
 		h := order[next]
 		if f.host.inert != nil && f.host.inert(f.host.user, h) { next += dir; continue }
 		if input_type(f, h) == .Radio && kind(f, h) == .Input && !checked(f, h) {
-			group := radio_group(f, h)
+			group       := radio_group(f, h)
 			any_checked := false
+
 			for g in group { if checked(f, g) { any_checked = true; break } }
+
 			same_group_as_focus := false
+
 			for g in group { if g == f.focus { same_group_as_focus = true } }
+
 			if any_checked || same_group_as_focus { next += dir; continue }
 		}
 		return focus(f, h, by_keyboard = true)
 	}
+
 	return false
 }
 
@@ -156,15 +166,17 @@ is_interactive_content :: proc(f: ^Forms, h: base.Handle) -> bool {
 // The <details> the <summary> `h` stands for (HTML §4.11.1: the first <summary> child of a <details>), else NIL.
 @(private)
 details_of_summary :: proc(f: ^Forms, h: base.Handle) -> base.Handle {
-	p := parent_element(f, h)
+	p  := parent_element(f, h)
 	pn := element(f, p)
 	if pn == nil || pn.name != "details" || pn.ns != .HTML { return base.NIL_HANDLE }
+
 	for c := pn.first_child; c != base.NIL_HANDLE; {
 		cn := dom.get(f.doc, c)
 		if cn == nil { break }
-		if cn.kind == .Element && cn.name == "summary" { return c == h ? p : base.NIL_HANDLE }
+		if cn.kind == .Element && cn.name == "summary" { return c == h ?p: base.NIL_HANDLE }
 		c = cn.next
 	}
+
 	return base.NIL_HANDLE
 }
 
@@ -183,6 +195,7 @@ activation_target :: proc(f: ^Forms, target: base.Handle) -> base.Handle {
 	for cur := target; cur != base.NIL_HANDLE; cur = parent_element(f, cur) {
 		if has_activation(f, cur) { return cur }
 	}
+
 	return base.NIL_HANDLE
 }
 
@@ -193,11 +206,11 @@ is_form_control_kind :: proc(k: Kind) -> bool {
 }
 
 Click_Info :: struct {
-	x, y:        f64,      // client coordinates (event fields)
-	button:      i32,
-	mods:        u32,
-	offset:      [2]i32,   // position inside the activation target (image buttons)
-	trusted:     bool,     // a real user click (file and color pickers need one)
+	x, y:    f64, // client coordinates (event fields)
+	button:  i32,
+	mods:    u32,
+	offset:  [2]i32, // position inside the activation target (image buttons)
+	trusted: bool, // a real user click (file and color pickers need one)
 }
 
 // What dispatches a click that is not the browser's own: a MouseEvent a script dispatches (its listeners see that object).
@@ -217,41 +230,45 @@ ACTIVATION_DEPTH_MAX :: 8
 // and legacy-canceled-activation steps). Returns false when a listener cancelled the click (or nothing was dispatched
 // because the target is a disabled control). `script`: the event is a script's (dispatchEvent of a MouseEvent), dispatched
 // by its `fire`; a disabled control does not swallow it, it only has no activation.
-click :: proc(f: ^Forms, target: base.Handle, info: Click_Info, script: Click_Dispatch = Click_Dispatch{}) -> bool {
-	if element(f, target) == nil && dom.get(f.doc, target) == nil { return script.fire != nil ? script.fire(script.user) : true }
+click :: proc(f: ^Forms, target: base.Handle, info: Click_Info, script: Click_Dispatch = Click_Dispatch {}) -> bool {
+	if element(f, target) == nil && dom.get(f.doc, target) == nil { return script.fire != nil ?script.fire(script.user): true }
 	// a press outside the showing auto popovers closes them (HTML "light dismiss")
 	if info.trusted && f.in_activation == 0 && f.host.popover_dismiss != nil { f.host.popover_dismiss(f.host.user, target) }
+
 	// disabled form controls swallow user clicks
 	for cur := target; cur != base.NIL_HANDLE; cur = parent_element(f, cur) {
 		k := kind(f, cur)
-		if is_form_control_kind(k) && k != .Fieldset && is_disabled(f, cur) { return script.fire != nil ? script.fire(script.user) : false }
+		if is_form_control_kind(k) && k != .Fieldset && is_disabled(f, cur) { return script.fire != nil ?script.fire(script.user): false }
 	}
-	if f.in_activation > ACTIVATION_DEPTH_MAX { return script.fire != nil ? script.fire(script.user) : true }
+
+	if f.in_activation > ACTIVATION_DEPTH_MAX { return script.fire != nil ?script.fire(script.user): true }
 	f.in_activation += 1
 	defer f.in_activation -= 1
 
 	at := activation_target(f, target)
 	if script.fire != nil && !script.bubbles && at != target { at = base.NIL_HANDLE }
-	n := element(f, at)
-	t := input_type_of(n)
+	n        := element(f, at)
+	t        := input_type_of(n)
 	is_input := kind_of(n) == .Input
 	// legacy-pre-activation
 	old_checked, old_indeterminate := false, false
 	old_radio := base.NIL_HANDLE
 	if is_input && t == .Checkbox {
-		old_checked = checked(f, at)
+		old_checked       = checked(f, at)
 		old_indeterminate = indeterminate(f, at)
 		set_checked(f, at, !old_checked)
 		if c := control_of(f, at); c != nil { c.indeterminate = false }
 	} else if is_input && t == .Radio {
 		old_checked = checked(f, at)
+
 		for g in radio_group(f, at) { if checked(f, g) { old_radio = g } }
+
 		set_checked(f, at, true)
 	}
 	if is_input && t == .Image {
 		if c := control_of(f, at); c != nil { c.image_coords = info.offset }
 	}
-	ok := script.fire != nil ? script.fire(script.user) : fire(f, target, "click", bubbles = true, cancelable = true, x = info.x, y = info.y, code = i64(info.button))
+	ok := script.fire != nil ?script.fire(script.user): fire(f, target, "click", bubbles = true, cancelable = true, x = info.x, y = info.y, code = i64(info.button))
 	if at == base.NIL_HANDLE || element(f, at) == nil { return ok }
 	if !ok {
 		// legacy-canceled-activation
@@ -273,7 +290,7 @@ activate :: proc(f: ^Forms, at, target: base.Handle, info: Click_Info, was_check
 	switch kind_of(n) {
 	case .Input:
 		t := input_type_of(n)
-		if t != .Checkbox && t != .Radio && is_disabled(f, at) { return }   // (disabled by a listener of its click)
+		if t != .Checkbox && t != .Radio && is_disabled(f, at) { return } // (disabled by a listener of its click)
 		if (t == .Button || ((t == .Submit || t == .Image || t == .Reset) && form_owner(f, at) == base.NIL_HANDLE)) && popover_invoker(f, at) { return }
 		#partial switch t {
 		case .Checkbox:
@@ -307,13 +324,15 @@ activate :: proc(f: ^Forms, at, target: base.Handle, info: Click_Info, was_check
 	case .Label:
 		ctl := labeled_control(f, at)
 		if ctl == base.NIL_HANDLE || ctl == target { return }
+
 		// a click on interactive content inside the label (a label in it too) is that content's, not the label's; one on
 		// other content, a labelable <meter> or <output> included, goes to the control
 		for cur := target; cur != at && cur != base.NIL_HANDLE; cur = parent_element(f, cur) {
 			if cur == ctl || is_interactive_content(f, cur) { return }
 		}
+
 		if is_focusable(f, ctl) && kind(f, ctl) != .Button { focus(f, ctl) }
-		sub := info
+		sub       := info
 		sub.offset = {}
 		click(f, ctl, sub)
 	case .None, .Textarea, .Select, .Option, .Optgroup, .Fieldset, .Legend, .Output, .Form, .Object, .Datalist, .Dialog, .Custom:
@@ -336,7 +355,7 @@ popover_invoker :: proc(f: ^Forms, at: base.Handle) -> bool {
 }
 
 // element.click(): a synthetic, untrusted click with activation behaviour.
-synthetic_click :: proc(f: ^Forms, h: base.Handle) -> bool { return click(f, h, Click_Info{}) }
+synthetic_click :: proc(f: ^Forms, h: base.Handle) -> bool { return click(f, h, Click_Info {}) }
 
 // Implicit submission: Enter in a field submits its form through the default button, or directly when the form has a
 // single field that blocks implicit submission.
@@ -344,14 +363,16 @@ implicit_submit :: proc(f: ^Forms, field: base.Handle) {
 	form := form_owner(f, field)
 	if form == base.NIL_HANDLE { return }
 	if db := default_button(f, form); db != base.NIL_HANDLE {
-		if !is_disabled(f, db) { click(f, db, Click_Info{trusted = true}) }
+		if !is_disabled(f, db) { click(f, db, Click_Info { trusted = true }) }
 		return
 	}
 	blocking := 0
+
 	for e in form_submittables(f, form) {
 		n := element(f, e)
 		if kind_of(n) == .Input && input_type_of(n) in BLOCKS_IMPLICIT { blocking += 1 }
 	}
+
 	if blocking > 1 { return }
 	submit(f, form, base.NIL_HANDLE)
 }
@@ -375,28 +396,28 @@ key_down :: proc(f: ^Forms, key: Key, mods: Mods) -> bool {
 	k := kind_of(n)
 	ctrl, shift, alt := .Ctrl in mods, .Shift in mods, .Alt in mods
 	if is_text_field(f, h) {
-		t := input_type_of(n)
+		t         := input_type_of(n)
 		multiline := k == .Textarea
 		if alt { return false }
 		// number-like fields step with the arrows
 		if k == .Input && (t in MINMAX_APPLIES) && (key == .Up || key == .Down) && is_mutable(f, h) {
-			step(f, h, key == .Up ? 1 : -1, by_user = true)
+			step(f, h, key == .Up ?1: -1, by_user = true)
 			return true
 		}
 		#partial switch key {
-		case .Left: move_caret(f, h, ctrl ? .Word : .Char, -1, shift); return true
-		case .Right: move_caret(f, h, ctrl ? .Word : .Char, 1, shift); return true
-		case .Home: move_caret(f, h, ctrl ? .Doc_Edge : .Line_Edge, -1, shift); return true
-		case .End: move_caret(f, h, ctrl ? .Doc_Edge : .Line_Edge, 1, shift); return true
+		case .Left: move_caret(f, h, ctrl ? .Word: .Char, -1, shift); return true
+		case .Right: move_caret(f, h, ctrl ? .Word: .Char, 1, shift); return true
+		case .Home: move_caret(f, h, ctrl ? .Doc_Edge: .Line_Edge, -1, shift); return true
+		case .End: move_caret(f, h, ctrl ? .Doc_Edge: .Line_Edge, 1, shift); return true
 		case .Up: if multiline { move_caret(f, h, .Line, -1, shift); return true }
 		case .Down: if multiline { move_caret(f, h, .Line, 1, shift); return true }
 		case .Page_Up: if multiline { move_caret(f, h, .Doc_Edge, -1, shift); return true }
 		case .Page_Down: if multiline { move_caret(f, h, .Doc_Edge, 1, shift); return true }
-		case .Backspace: edit(f, h, ctrl ? .Delete_Word_Backward : .Delete_Backward); return true
-		case .Delete: edit(f, h, ctrl ? .Delete_Word_Forward : .Delete_Forward); return true
+		case .Backspace: edit(f, h, ctrl ? .Delete_Word_Backward: .Delete_Backward); return true
+		case .Delete: edit(f, h, ctrl ? .Delete_Word_Forward: .Delete_Forward); return true
 		case .A: if ctrl && !shift { select_all(f, h); return true }
 		case .Z:
-			if ctrl { edit(f, h, shift ? .History_Redo : .History_Undo); return true }
+			if ctrl { edit(f, h, shift ? .History_Redo: .History_Undo); return true }
 		case .Y: if ctrl { edit(f, h, .History_Redo); return true }
 		case .Enter:
 			if multiline { if !ctrl { edit(f, h, .Insert_Line_Break) }; return true }
@@ -413,29 +434,32 @@ key_down :: proc(f: ^Forms, key: Key, mods: Mods) -> bool {
 		t := input_type_of(n)
 		#partial switch t {
 		case .Checkbox, .Submit, .Reset, .Button, .Image, .File, .Color:
-			if key == .Space { click(f, h, Click_Info{trusted = true}); return true }
+			if key == .Space { click(f, h, Click_Info { trusted = true }); return true }
 			if key == .Enter {
-				if t == .Checkbox { implicit_submit(f, h) } else { click(f, h, Click_Info{trusted = true}) }
+				if t == .Checkbox { implicit_submit(f, h) } else { click(f, h, Click_Info { trusted = true }) }
 				return true
 			}
 		case .Radio:
-			if key == .Space { click(f, h, Click_Info{trusted = true}); return true }
+			if key == .Space { click(f, h, Click_Info { trusted = true }); return true }
 			if key == .Enter { implicit_submit(f, h); return true }
 			if key == .Left || key == .Right || key == .Up || key == .Down {
-				dir := (key == .Left || key == .Up) ? -1 : 1
+				dir   := (key == .Left || key == .Up) ? - 1: 1
 				group := radio_group(f, h)
 				if len(group) < 2 { return true }
 				idx := 0
+
 				for g, i in group { if g == h { idx = i } }
-				for _ in 0 ..< len(group) {
+
+				for _ in 0..<len(group) {
 					idx = (idx + dir + len(group)) % len(group)
-					g := group[idx]
+					g  := group[idx]
 					if !is_disabled(f, g) {
 						focus(f, g, by_keyboard = true)
-						click(f, g, Click_Info{trusted = true})
+						click(f, g, Click_Info {trusted = true})
 						break
 					}
 				}
+
 				return true
 			}
 		case .Range:
@@ -446,10 +470,10 @@ key_down :: proc(f: ^Forms, key: Key, mods: Mods) -> bool {
 			case .Page_Down: step(f, h, -10, by_user = true); return true
 			case .Page_Up: step(f, h, 10, by_user = true); return true
 			case .Home, .End:
-				lim := limits(f, n, t)
-				target := key == .Home ? lim.min : lim.max
-				s, _ := string_from_number(t, target)
-				nv := sanitize(f, n, t, s)
+				lim    := limits(f, n, t)
+				target := key == .Home ?lim.min: lim.max
+				s, _   := string_from_number(t, target)
+				nv     := sanitize(f, n, t, s)
 				if nv != value(f, h) {
 					set_value(f, h, nv, by_user = true)
 					fire(f, h, "input", bubbles = true)
@@ -459,17 +483,17 @@ key_down :: proc(f: ^Forms, key: Key, mods: Mods) -> bool {
 			}
 		}
 	case .Button:
-		if key == .Space || key == .Enter { click(f, h, Click_Info{trusted = true}); return true }
+		if key == .Space || key == .Enter { click(f, h, Click_Info { trusted = true }); return true }
 	case .None:
 		// the summary of a details: Enter and Space click it, as they click a button
 		if n.name == "summary" && details_of_summary(f, h) != base.NIL_HANDLE && (key == .Space || key == .Enter) && !alt && !ctrl {
-			click(f, h, Click_Info{trusted = true})
+			click(f, h, Click_Info {trusted = true})
 			return true
 		}
 	case .Select:
 		if is_disabled(f, h) { return false }
 		if key == .Up || key == .Down || key == .Home || key == .End || key == .Page_Up || key == .Page_Down {
-			if alt { return false }   // Alt+Down opens the list (shell)
+			if alt { return false } // Alt+Down opens the list (shell)
 			opts := select_options_synced(f, h)
 			if len(opts) == 0 { return true }
 			cur := selected_index(f, h)
@@ -482,10 +506,12 @@ key_down :: proc(f: ^Forms, key: Key, mods: Mods) -> bool {
 			case .Page_Up: idx = cur - max(f.settings.select_rows - 1, 1)
 			case .Page_Down: idx = cur + max(f.settings.select_rows - 1, 1)
 			}
-			step_dir := (key == .Up || key == .Page_Up || key == .End) ? -1 : 1
+			step_dir := (key == .Up || key == .Page_Up || key == .End) ? - 1: 1
 			if key == .Home { step_dir = 1 }
 			idx = clamp(idx, 0, len(opts) - 1)
+
 			for idx >= 0 && idx < len(opts) && is_disabled(f, opts[idx]) { idx += step_dir }
+
 			if idx < 0 || idx >= len(opts) || idx == cur { return true }
 			choose_option(f, h, opts[idx], extend = shift && has_attr(n, "multiple"))
 			return true
@@ -499,23 +525,28 @@ key_down :: proc(f: ^Forms, key: Key, mods: Mods) -> bool {
 choose_option :: proc(f: ^Forms, sel, opt: base.Handle, extend: bool = false, toggle: bool = false) {
 	if is_disabled(f, sel) || is_disabled(f, opt) { return }
 	multiple := has_attr(element(f, sel), "multiple")
-	before := collections.array_make(bool, 0, context.temp_allocator)
-	opts := select_options_synced(f, sel)
+	before   := collections.array_make(bool, 0, context.temp_allocator)
+	opts     := select_options_synced(f, sel)
+
 	for o in opts { collections.append(&before, control_of(f, o).selected) }
+
 	if multiple && toggle {
 		set_option_selected(f, opt, !option_selected(f, opt))
 	} else if multiple && extend {
 		set_option_selected(f, opt, true)
 	} else {
 		for o in opts {
-			c := control_of(f, o)
+			c         := control_of(f, o)
 			c.selected = o == opt
 			c.dirty_selected = true
 		}
+
 		select_run_selectedness(f, sel)
 	}
 	same := true
+
 	for o, i in opts { if control_of(f, o).selected != before.data[i] { same = false; break } }
+
 	changed_widely(f)
 	if same { return }
 	if c := control_of(f, sel); c != nil { c.user_validity = true }
@@ -540,28 +571,30 @@ reset_control :: proc(f: ^Forms, h: base.Handle) {
 	if c == nil { return }
 	switch kind(f, h) {
 	case .Custom:
-		face_tell(f, h, .Reset)   // its formResetCallback resets it
+		face_tell(f, h, .Reset) // its formResetCallback resets it
 	case .Input:
-		c.dirty_value = false
+		c.dirty_value   = false
 		c.dirty_checked = false
-		c.user_edited = false
-		c.vault_filled = false
-		c.has_edit = false
+		c.user_edited   = false
+		c.vault_filled  = false
+		c.has_edit      = false
 		c.user_validity = false
 		replace_owned(&c.value, "")
-		present := has_attr(n, "checked")
-		c.checked = present
+		present       := has_attr(n, "checked")
+		c.checked      = present
 		c.checked_attr = present
 		c.checked_init = true
 		if present { c.checked_seq = next_seq(f) }
+
 		for &fl in collections.to_slice(&c.files) { file_destroy(&fl) }
+
 		collections.clear(&c.files)
 		undo_clear(&c.undo); undo_clear(&c.redo)
 		v := value(f, h)
 		c.sel_start, c.sel_end, c.sel_dir = len(v), len(v), .None
 	case .Textarea:
-		c.dirty_value = false
-		c.user_edited = false
+		c.dirty_value   = false
+		c.user_edited   = false
 		c.user_validity = false
 		replace_owned(&c.value, "")
 		undo_clear(&c.undo); undo_clear(&c.redo)
@@ -569,13 +602,15 @@ reset_control :: proc(f: ^Forms, h: base.Handle) {
 		c.sel_start, c.sel_end, c.sel_dir = len(v), len(v), .None
 	case .Select:
 		c.user_validity = false
+
 		for o in select_options(f, h) {
-			oc := control_of(f, o)
+			oc         := control_of(f, o)
 			oc.selected = has_attr(element(f, o), "selected")
-			oc.selected_attr = oc.selected
-			oc.selected_init = true
+			oc.selected_attr  = oc.selected
+			oc.selected_init  = true
 			oc.dirty_selected = false
 		}
+
 		select_unsettle(f, h)
 		select_run_selectedness(f, h)
 	case .Output:
@@ -588,7 +623,9 @@ reset_control :: proc(f: ^Forms, h: base.Handle) {
 reset :: proc(f: ^Forms, form: base.Handle) {
 	if kind(f, form) != .Form { return }
 	if !fire(f, form, "reset", bubbles = true, cancelable = true) { return }
+
 	for e in form_elements(f, form) { if is_resettable(kind(f, e)) { reset_control(f, e) } }
+
 	changed_widely(f)
 }
 

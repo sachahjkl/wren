@@ -17,7 +17,7 @@ anchor_properties_supported :: proc(t: ^testing.T) {
 	settings_destroy(&s)
 	defer engine_destroy(e)
 	opt := parse_options(&e.settings)
-	yes := [][2]string{
+	yes := [][2]string {
 		{"anchor-name", "--a"}, {"anchor-name", "--a, --b"}, {"anchor-name", "none"}, {"anchor-scope", "all"}, {"anchor-scope", "--a, --b"},
 		{"position-anchor", "--a"}, {"position-anchor", "auto"}, {"position-anchor", "normal"}, {"position-anchor", "none"}, {"position-anchor", "match-parent"},
 		{"top", "anchor(--a bottom)"}, {"left", "calc(anchor(right, 1px) + 2px)"}, {"inset-block-start", "anchor(top)"}, {"inset", "anchor(top) auto"},
@@ -27,8 +27,10 @@ anchor_properties_supported :: proc(t: ^testing.T) {
 		{"position-try", "most-height --x, flip-inline"}, {"position-visibility", "anchor-visible no-overflow"}, {"position-visibility", "always"},
 		{"align-self", "anchor-center"}, {"justify-self", "anchor-center"},
 	}
+
 	for x in yes { testing.expectf(t, supports_declaration(e, x[0], x[1], opt), "{}: {}", x[0], x[1]) }
-	no := [][2]string{
+
+	no := [][2]string {
 		{"anchor-name", "a"}, {"anchor-name", "--a --b"}, {"anchor-scope", "--a none"}, {"position-anchor", "--a, --b"}, {"position-anchor", "a"},
 		{"width", "anchor(top)"}, {"margin-top", "anchor(top)"}, {"padding-top", "anchor-size(width)"}, {"font-size", "anchor-size(width)"}, {"border-top-width", "anchor(top)"},
 		{"position-area", "top top"}, {"position-area", "left inline-start"}, {"position-area", "none none"}, {"position-area", "top left bottom"},
@@ -36,6 +38,7 @@ anchor_properties_supported :: proc(t: ^testing.T) {
 		{"position-try-order", "flip-block"}, {"position-try", "flip-block most-height"}, {"position-visibility", "always no-overflow"}, {"position-visibility", "no-overflow no-overflow"},
 		{"justify-content", "anchor-center"},
 	}
+
 	for x in no { testing.expectf(t, !supports_declaration(e, x[0], x[1], opt), "{}: {}", x[0], x[1]) }
 }
 
@@ -63,20 +66,20 @@ anchored_lengths_wait_for_layout :: proc(t: ^testing.T) {
 	testing.expect(t, x.anchor_scope.all)
 	testing.expect(t, anchored_style(x))
 	testing.expect(t, !anchored_style(at(d, "plain")))
-	testing.expect_value(t, at(d, "plain").position_visibility, Position_Visibility{.Anchor_Visible})
+	testing.expect_value(t, at(d, "plain").position_visibility, Position_Visibility {.Anchor_Visible})
 
 	st := at(d, "st")
 	testing.expect_value(t, len(st.position_try_fallbacks), 2)
 	testing.expect_value(t, st.position_try_order, Try_Order.Most_Height)
-	testing.expect_value(t, st.position_visibility, Position_Visibility{.No_Overflow})
+	testing.expect_value(t, st.position_visibility, Position_Visibility {.No_Overflow})
 	r := st.position_try_fallbacks[0]
 	testing.expect_value(t, r.name, "--r")
 	testing.expect_value(t, r.tactics[0], Try_Tactic.Flip_Block)
 	testing.expect_value(t, r.n_tactics, 1)
 	testing.expect(t, r.rule != nil)
-	testing.expect_value(t, r.rule.inset[.Top].v, 20)    // 2em of the element
+	testing.expect_value(t, r.rule.inset[.Top].v, 20) // 2em of the element
 	testing.expect_value(t, r.rule.margin[.Left].kind, Length_Kind.Anchor)
-	testing.expect_value(t, st.position_try_fallbacks[1].area, Position_Area{.Left, .Top})
+	testing.expect_value(t, st.position_try_fallbacks[1].area, Position_Area {.Left, .Top})
 
 	// not absolutely positioned: the fallback, or as if auto
 	f := at(d, "fall")
@@ -98,7 +101,7 @@ anchor_changes_are_layout_changes :: proc(t: ^testing.T) {
 	a, b := (memory.new(Computed, context.allocator) or_else nil), (memory.new(Computed, context.allocator) or_else nil)
 	defer { memory.free_ptr(a, context.allocator); memory.free_ptr(b, context.allocator) }
 	a^, b^ = at(d, "a")^, at(d, "a")^
-	prop_take(b, .Anchor_Name, context.temp_allocator)   // (a's group otherwise: the two would change together)
+	prop_take(b, .Anchor_Name, context.temp_allocator) // (a's group otherwise: the two would change together)
 	b.anchor_name = {"--z"}
 	testing.expect_value(t, change_level(a, b), Change_Level.Layout)
 	b^ = a^
@@ -110,7 +113,7 @@ anchor_changes_are_layout_changes :: proc(t: ^testing.T) {
 @(test)
 position_area_tracks :: proc(t: ^testing.T) {
 	Case :: struct { a: Position_Area, rtl: bool, x, y: [2]i8 }
-	cases := []Case{
+	cases := []Case {
 		{{.Top, .None}, false, {0, 2}, {0, 0}},
 		{{.Left, .Top}, false, {0, 0}, {0, 0}},
 		{{.Center, .None}, false, {1, 1}, {1, 1}},
@@ -125,6 +128,7 @@ position_area_tracks :: proc(t: ^testing.T) {
 		{{.Block_End, .Center}, false, {1, 1}, {2, 2}},
 		{{.Center, .Inline_Start}, false, {0, 0}, {1, 1}},
 	}
+
 	for c in cases {
 		x, y := area_tracks(c.a, c.rtl, c.rtl)
 		testing.expectf(t, x == c.x && y == c.y, "{} rtl {}: x {} y {}", fmt.temp("{{a={}, b={}}}", int(c.a.a), int(c.a.b)), c.rtl, fmt.temp("[{}, {}]", x[0], x[1]), fmt.temp("[{}, {}]", y[0], y[1]))

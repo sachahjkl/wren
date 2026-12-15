@@ -14,12 +14,14 @@ lay :: #import "wb:layout"
 #import "std:os"
 
 @(private)
-VOID_ELEMENTS :: [18]string{"area", "base", "basefont", "bgsound", "br", "col", "embed", "frame", "hr", "img", "input", "keygen", "link", "meta", "param", "source", "track", "wbr"}
+VOID_ELEMENTS :: [18]string {"area", "base", "basefont", "bgsound", "br", "col", "embed", "frame", "hr", "img", "input", "keygen", "link", "meta", "param", "source", "track", "wbr"}
 
 @(private)
 is_void_element :: proc(n: ^dom.Node) -> bool {
 	if n.ns != .HTML { return false }
+
 	for v in VOID_ELEMENTS { if n.name == v { return true } }
+
 	return false
 }
 
@@ -52,27 +54,32 @@ Shadow_Serialize :: struct {
 // Serializes the children of `h` (and `h` itself when `outer`) into `b`.
 @(private)
 serialize_node :: proc(d: ^dom.Document, b: ^strings.Builder, h: base.Handle, outer: bool, shadow: ^Shadow_Serialize = nil) {
-	Step :: struct { h: base.Handle, close: bool, template: bool }   // template: a shadow root's <template>, then its close
+	Step :: struct { h: base.Handle, close: bool, template: bool } // template: a shadow root's <template>, then its close
 	stack := collections.array_make(Step, 64, context.temp_allocator)
 	wants_shadow :: proc(d: ^dom.Document, shadow: ^Shadow_Serialize, root: base.Handle) -> bool {
 		if shadow == nil || root == base.NIL_HANDLE { return false }
 		if info := dom.shadow_info(d, root); info != nil && shadow.serializable && info.serializable { return true }
+
 		for r in shadow.roots { if r == root { return true } }
+
 		return false
 	}
+
 	push_children :: proc(d: ^dom.Document, stack: ^collections.Array(Step), h: base.Handle) {
-		n := dom.get(d, h)
+		n   := dom.get(d, h)
 		src := h
 		// a template serializes its contents
 		if n.kind == .Element && n.ns == .HTML && n.name == "template" {
 			if content, ok := collections.map_get(&d.templates, h); ok && dom.get(d, content) != nil { src = content }
 		}
-		for ch := dom.get(d, src).last_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).prev { collections.array_append(stack, Step{h = ch}) }
+
+		for ch := dom.get(d, src).last_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).prev { collections.array_append(stack, Step { h = ch }) }
 	}
-	if outer { collections.array_append(&stack, Step{h = h}) } else {
+	if outer { collections.array_append(&stack, Step { h = h }) } else {
 		push_children(d, &stack, h)
-		if n := dom.get(d, h); n != nil && n.kind == .Element && wants_shadow(d, shadow, n.shadow) { collections.array_append(&stack, Step{h = n.shadow, template = true}) }
+		if n := dom.get(d, h); n != nil && n.kind == .Element && wants_shadow(d, shadow, n.shadow) { collections.array_append(&stack, Step { h = n.shadow, template = true }) }
 	}
+
 	for stack.count > 0 {
 		s := (collections.array_pop(&stack) or_else {})
 		n := dom.get(d, s.h)
@@ -80,13 +87,13 @@ serialize_node :: proc(d: ^dom.Document, b: ^strings.Builder, h: base.Handle, ou
 		if s.template {
 			if s.close { strings.builder_write_string(b, "</template>"); continue }
 			info := dom.shadow_info(d, s.h)
-			strings.builder_write_string(b, info != nil && info.mode == .Closed ? `<template shadowrootmode="closed"` : `<template shadowrootmode="open"`)
+			strings.builder_write_string(b, info != nil && info.mode == .Closed ?`<template shadowrootmode="closed"`: `<template shadowrootmode="open"`)
 			if info != nil && info.delegates_focus { strings.builder_write_string(b, ` shadowrootdelegatesfocus=""`) }
 			if info != nil && info.serializable { strings.builder_write_string(b, ` shadowrootserializable=""`) }
 			if info != nil && info.slot_assignment == .Manual { strings.builder_write_string(b, ` shadowrootslotassignment="manual"`) }
 			if info != nil && info.clonable { strings.builder_write_string(b, ` shadowrootclonable=""`) }
 			strings.builder_write_byte(b, '>')
-			collections.array_append(&stack, Step{h = s.h, close = true, template = true})
+			collections.array_append(&stack, Step {h = s.h, close = true, template = true})
 			push_children(d, &stack, s.h)
 			continue
 		}
@@ -100,6 +107,7 @@ serialize_node :: proc(d: ^dom.Document, b: ^strings.Builder, h: base.Handle, ou
 		case .Element:
 			strings.builder_write_byte(b, '<')
 			strings.builder_write_string(b, serialized_tag(d, s.h, n))
+
 			for a in n.attrs {
 				strings.builder_write_byte(b, ' ')
 				strings.builder_write_string(b, jd_attr_name(n, a.name))
@@ -107,13 +115,14 @@ serialize_node :: proc(d: ^dom.Document, b: ^strings.Builder, h: base.Handle, ou
 				base.write_escaped(b, a.value, {.Quote, .Nbsp})
 				strings.builder_write_byte(b, '"')
 			}
+
 			strings.builder_write_byte(b, '>')
 			if is_void_element(n) { continue }
-			collections.array_append(&stack, Step{h = s.h, close = true})
+			collections.array_append(&stack, Step {h = s.h, close = true})
 			push_children(d, &stack, s.h)
-			if wants_shadow(d, shadow, n.shadow) { collections.array_append(&stack, Step{h = n.shadow, template = true}) }   // before the children
+			if wants_shadow(d, shadow, n.shadow) { collections.array_append(&stack, Step { h = n.shadow, template = true }) } // before the children
 		case .Text:
-			if is_raw_text_parent(dom.get(d, n.parent)) { strings.builder_write_string(b, n.text) } else { base.write_escaped(b, n.text, {.Nbsp}) }
+			if is_raw_text_parent(dom.get(d, n.parent)) { strings.builder_write_string(b, n.text) } else { base.write_escaped(b, n.text, { .Nbsp }) }
 		case .Comment:
 			strings.builder_write_string(b, "<!--")
 			strings.builder_write_string(b, n.text)
@@ -141,16 +150,16 @@ Element_outerHTML :: proc(c: ^Call, element: Api_Element) -> string { return ser
 // HTML's fragment parsing algorithm with `context` (an element) as the context element: a new fragment.
 @(private)
 parse_fragment_for :: proc(c: ^Call, context_el: base.Handle, markup: string, declarative_shadow: bool = false) -> (base.Handle, Api_Error) {
-	d := c.page.doc
-	n := dom.get(d, context_el)
+	d       := c.page.doc
+	n       := dom.get(d, context_el)
 	tag, ns := "body", dom.Namespace.HTML
 	if n != nil && n.kind == .Element {
 		tag, ns = n.name, n.ns
-		if ns == .None || ns == .Other { tag, ns = "body", .HTML }   // foreign elements of unknown namespaces: as HTML
+		if ns == .None || ns == .Other { tag, ns = "body", .HTML } // foreign elements of unknown namespaces: as HTML
 	}
 	// (the parser's own insertions: the custom elements it makes are upgraded even in a tree that is not connected)
 	d.parser_inserting += 1
-	frag, res := html.parse_fragment(d, tag, ns, d.mode, transmute([]byte)markup, c.page.settings.dom.max_fragment_nodes, declarative_shadow)
+	frag, res := html.parse_fragment(d, tag, ns, d.mode, transmute([]byte) markup, c.page.settings.dom.max_fragment_nodes, declarative_shadow)
 	d.parser_inserting -= 1
 	if !res.ok {
 		dom.destroy_unpinned(d, frag)
@@ -161,8 +170,8 @@ parse_fragment_for :: proc(c: ^Call, context_el: base.Handle, markup: string, de
 }
 
 Element_set_innerHTML :: proc(c: ^Call, element: Api_Element, value: string) -> Api_Error {
-	d := c.page.doc
-	h := H(element.handle)
+	d         := c.page.doc
+	h         := H(element.handle)
 	frag, err := parse_fragment_for(c, h, value)
 	if err != .None { return err }
 	target := h
@@ -173,14 +182,14 @@ Element_set_innerHTML :: proc(c: ^Call, element: Api_Element, value: string) -> 
 }
 
 Element_set_outerHTML :: proc(c: ^Call, element: Api_Element, value: string) -> Api_Error {
-	d := c.page.doc
-	h := H(element.handle)
+	d      := c.page.doc
+	h      := H(element.handle)
 	parent := element.data.parent
 	if parent == base.NIL_HANDLE { return .None }
 	pn := dom.get(d, parent)
 	if pn.kind == .Document { return fail(c, .No_Modification_Allowed, "Failed to set the 'outerHTML' property on 'Element': This element's parent is of type '#document'.") }
 	ctx := parent
-	if pn.kind == .Fragment { ctx = base.NIL_HANDLE }   // a body context
+	if pn.kind == .Fragment { ctx = base.NIL_HANDLE } // a body context
 	frag, err := parse_fragment_for(c, ctx, value)
 	if err != .None { return err }
 	err = replace_child(c, parent, frag, h)
@@ -232,8 +241,8 @@ Element_insertAdjacentElement :: proc(c: ^Call, element: Api_Element, position: 
 Element_insertAdjacentText :: proc(c: ^Call, element: Api_Element, position: string, data: string) -> Api_Error {
 	pos, ok := adjacent_position(position)
 	if !ok { return fail(c, .Syntax, BAD_POSITION) }
-	d := c.page.doc
-	t := dom.create_text(d, data)
+	d         := c.page.doc
+	t         := dom.create_text(d, data)
 	done, err := insert_adjacent(c, H(element.handle), pos, t)
 	if !done || err != .None { dom.destroy_unpinned(d, t) }
 	return err
@@ -242,8 +251,8 @@ Element_insertAdjacentText :: proc(c: ^Call, element: Api_Element, position: str
 Element_insertAdjacentHTML :: proc(c: ^Call, element: Api_Element, position: string, text: string) -> Api_Error {
 	pos, ok := adjacent_position(position)
 	if !ok { return fail(c, .Syntax, BAD_POSITION) }
-	d := c.page.doc
-	h := H(element.handle)
+	d   := c.page.doc
+	h   := H(element.handle)
 	ctx := h
 	if pos == 0 || pos == 3 {
 		ctx = element.data.parent
@@ -279,8 +288,9 @@ HTMLElement_outerText :: proc(c: ^Call, element: Api_Element) -> string { return
 // Text nodes for `value`, with a <br> for each line break (HTML "rendered text fragment"), in a new fragment.
 @(private)
 rendered_text_fragment :: proc(d: ^dom.Document, value: string) -> base.Handle {
-	frag := dom.create_fragment(d)
+	frag  := dom.create_fragment(d)
 	start := 0
+
 	for i := 0; i <= len(value); i += 1 {
 		if i < len(value) && value[i] != '\n' && value[i] != '\r' { continue }
 		if i > start { dom.append_child(d, frag, dom.create_text(d, value[start:i])) }
@@ -290,24 +300,25 @@ rendered_text_fragment :: proc(d: ^dom.Document, value: string) -> base.Handle {
 		}
 		start = i + 1
 	}
+
 	return frag
 }
 
 HTMLElement_set_innerText :: proc(c: ^Call, element: Api_Element, value: string) -> Api_Error {
-	d := c.page.doc
+	d    := c.page.doc
 	frag := rendered_text_fragment(d, value)
-	replace_all(d, H(element.handle), dom.get(d, frag).first_child != base.NIL_HANDLE ? frag : base.NIL_HANDLE)
+	replace_all(d, H(element.handle), dom.get(d, frag).first_child != base.NIL_HANDLE ?frag: base.NIL_HANDLE)
 	dom.destroy_unpinned(d, frag)
 	return .None
 }
 
 HTMLElement_set_outerText :: proc(c: ^Call, element: Api_Element, value: string) -> Api_Error {
-	d := c.page.doc
-	h := H(element.handle)
+	d      := c.page.doc
+	h      := H(element.handle)
 	parent := element.data.parent
 	if parent == base.NIL_HANDLE { return fail(c, .No_Modification_Allowed, "The element has no parent.") }
 	next, prev := element.data.next, element.data.prev
-	frag := rendered_text_fragment(d, value)
+	frag       := rendered_text_fragment(d, value)
 	if dom.get(d, frag).first_child == base.NIL_HANDLE { dom.append_child(d, frag, dom.create_text(d, "")) }
 	err := replace_child(c, parent, frag, h)
 	dom.destroy_unpinned(d, frag)
@@ -328,6 +339,6 @@ merge_with_next_text :: proc(d: ^dom.Document, h: base.Handle) {
 	m := dom.get(d, n.next)
 	if m == nil || m.kind != .Text { return }
 	after := n.next
-	dom.set_data(d, h, (strings.concatenate([]string{n.text, m.text}, context.temp_allocator) or_else ""))
+	dom.set_data(d, h, (strings.concatenate([]string {n.text, m.text}, context.temp_allocator) or_else ""))
 	remove_node(d, after)
 }

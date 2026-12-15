@@ -35,20 +35,20 @@ vault_pin :: #import "wb:vault/pin"
 fmt :: #import "std:format"
 
 State :: enum u8 {
-	Disabled,          // vault.enabled is off: nothing runs
-	Locating,          // looking for the helper and the remembered account (a blocking job)
-	Helper_Missing,    // the helper program is not there (`message`: why, when Wren knows)
-	Installing,        // a release: the pinned helper is downloaded and put beside the browser (vault-helper-delivery.md)
-	Logged_Out,        // no account: the next step is a login
-	Logging_In,        // a login waits for its answer
-	Need_Two_Factor,   // the account asks for the code of a second step (`factors`, `factor`)
-	Need_Device_Code,  // the account must confirm this new device with the code that the server mailed
-	Waiting_Device,    // a login waits for another device of the account to approve it (`fingerprint`; polled on a timer)
-	Passkey,           // a passkey ceremony waits for the person (the shell runs it with `passkey_options`)
-	Locked,            // an account is remembered; no helper holds its keys
-	Unlocking,         // an unlock waits for its answer
-	Unlocked,          // the helper holds the keys: rows and fills work
-	Failed,            // the helper stopped or did not answer; the next login or unlock starts again
+	Disabled, // vault.enabled is off: nothing runs
+	Locating, // looking for the helper and the remembered account (a blocking job)
+	Helper_Missing, // the helper program is not there (`message`: why, when Wren knows)
+	Installing, // a release: the pinned helper is downloaded and put beside the browser (vault-helper-delivery.md)
+	Logged_Out, // no account: the next step is a login
+	Logging_In, // a login waits for its answer
+	Need_Two_Factor, // the account asks for the code of a second step (`factors`, `factor`)
+	Need_Device_Code, // the account must confirm this new device with the code that the server mailed
+	Waiting_Device, // a login waits for another device of the account to approve it (`fingerprint`; polled on a timer)
+	Passkey, // a passkey ceremony waits for the person (the shell runs it with `passkey_options`)
+	Locked, // an account is remembered; no helper holds its keys
+	Unlocking, // an unlock waits for its answer
+	Unlocked, // the helper holds the keys: rows and fills work
+	Failed, // the helper stopped or did not answer; the next login or unlock starts again
 }
 
 Rows_State :: enum u8 { None, Asked, Checking, Ready, Failed }
@@ -61,22 +61,22 @@ Row_Slot :: enum u8 { Page, Frame, Search, Items }
 // Search and Items hold a search page by page: the first page makes the set Ready, each later one (vault_search_more)
 // is appended until `total` rows are there. A page asked for an older query, or for another offset, is dropped.
 Row_Set :: struct {
-	rows:  collections.Array(Row),   // Page, Frame: checked by Wren (match.odin); Search, Items: as the helper sent them
-	key:   string,         // owned: the document's address (Page, Frame) or the query (Search, Items)
+	rows:  collections.Array(Row), // Page, Frame: checked by Wren (match.odin); Search, Items: as the helper sent them
+	key:   string, // owned: the document's address (Page, Frame) or the query (Search, Items)
 	state: Rows_State,
-	gen:   u64,            // each ask: a check or a page of an older ask is dropped
+	gen:   u64, // each ask: a check or a page of an older ask is dropped
 	// Search, Items
-	kinds:       Item_Kinds,   // the kinds of item asked
-	limit:       int,          // the rows of each page
-	total:       int,          // how many items match in all (the helper's count)
-	more_asked:  bool,         // a next page is on its way
-	more_failed: bool,         // a next page failed: no other is asked for this query
+	kinds:       Item_Kinds, // the kinds of item asked
+	limit:       int, // the rows of each page
+	total:       int, // how many items match in all (the helper's count)
+	more_asked:  bool, // a next page is on its way
+	more_failed: bool, // a next page failed: no other is asked for this query
 }
 
 // What a copy puts on the clipboard: a login's, a card's (its number, its security code), an identity's email.
 Copy_What :: enum u8 { Username, Password, Totp, Number, Code, Email }
 
-COPY_FIELDS := [Copy_What]Fill_Field{.Username = .Username, .Password = .Password, .Totp = .Totp, .Number = .Number, .Code = .Code, .Email = .Email}
+COPY_FIELDS := [Copy_What]Fill_Field {.Username = .Username, .Password = .Password, .Totp = .Totp, .Number = .Number, .Code = .Code, .Email = .Email}
 
 // The second state machine, per fill: Requested -> Answered -> Applied | Dropped (docs/bitwarden.md 4.3).
 Fill_State :: enum u8 { None, Requested, Answered, Applied, Dropped }
@@ -85,11 +85,11 @@ Fill_State :: enum u8 { None, Requested, Answered, Applied, Dropped }
 // navigation changed meanwhile (docs/bitwarden.md 3.5, rule 9).
 Fill_Ticket :: struct {
 	tab:      u64,
-	page:     rawptr,        // the document's page (a frame's, for a form in a frame)
+	page:     rawptr, // the document's page (a frame's, for a form in a frame)
 	nav:      rawptr,
-	url:      string,        // owned by the Vault while the fill waits
-	forms_id: u64,           // the document's forms model (a page that goes and another at its address is not it)
-	field:    base.Handle,   // the field the user acted on: its group is filled (docs/bitwarden.md 3.5, rule 8)
+	url:      string, // owned by the Vault while the fill waits
+	forms_id: u64, // the document's forms model (a page that goes and another at its address is not it)
+	field:    base.Handle, // the field the user acted on: its group is filled (docs/bitwarden.md 3.5, rule 8)
 }
 
 // The values handed to the shell's `fill` hook: valid for the time of the call only, then zeroed.
@@ -109,13 +109,13 @@ OFFER_WAIT_MS :: 10_000
 
 Offer :: struct {
 	state:    Offer_State,
-	id:       u64,      // each capture: the check of an older one is dropped
-	host:     string,   // owned: the site's host (the new login's name)
-	url:      string,   // owned: the document's address (the login's uri)
-	username: string,   // owned
-	password: string,   // owned, a secret
-	item:     string,   // owned: Update, the login to change ("" for Save)
-	timer:    base.Handle,   // Waiting: its deadline
+	id:       u64, // each capture: the check of an older one is dropped
+	host:     string, // owned: the site's host (the new login's name)
+	url:      string, // owned: the document's address (the login's uri)
+	username: string, // owned
+	password: string, // owned, a secret
+	item:     string, // owned: Update, the login to change ("" for Save)
+	timer:    base.Handle, // Waiting: its deadline
 	// Checking: the site's logins whose password is compared, one after the other (owned ids): the one of the same user
 	// name, or every login of the site when the form sent no user name (a page with a password field alone)
 	candidates: collections.Array(string),
@@ -124,9 +124,9 @@ Offer :: struct {
 
 Hooks :: struct {
 	user:    rawptr,
-	changed: proc(user: rawptr),                                       // the state, the rows or the message changed: draw again
-	fill:    proc(user: rawptr, values: ^Fill_Values) -> bool,            // applies a fill; false: dropped
-	copy:    proc(user: rawptr, what: Copy_What, value: string, seconds_left: int),   // puts a value on the clipboard (valid for the call only); seconds_left: a code's
+	changed: proc(user: rawptr), // the state, the rows or the message changed: draw again
+	fill:    proc(user: rawptr, values: ^Fill_Values) -> bool, // applies a fill; false: dropped
+	copy:    proc(user: rawptr, what: Copy_What, value: string, seconds_left: int), // puts a value on the clipboard (valid for the call only); seconds_left: a code's
 	// downloads the pinned helper (Installing): at most `size` bytes of `url`; the shell answers with vault_helper_downloaded.
 	// nil: nothing is downloaded, a missing helper stays missing
 	download: proc(user: rawptr, url: string, size: i64),
@@ -134,29 +134,29 @@ Hooks :: struct {
 
 // Where the helper comes from (src/md/features/vault-helper-delivery.md): what the shell knows of its build.
 Helper_Options :: struct {
-	development: bool,            // a development build: build/vault/wren-vault (else beside it), as it is; never downloaded
-	pin:         vault_pin.Pin,   // a release: the one helper it runs (vault_pin.built_in); its strings outlive the Vault
-	dir:         string,          // the folder of the helper ("": the executable's; tests give another)
-	path:        string,          // tests: this file is the helper, as it is (a fake that the spawn hook "starts")
+	development: bool, // a development build: build/vault/wren-vault (else beside it), as it is; never downloaded
+	pin:         vault_pin.Pin, // a release: the one helper it runs (vault_pin.built_in); its strings outlive the Vault
+	dir:         string, // the folder of the helper ("": the executable's; tests give another)
+	path:        string, // tests: this file is the helper, as it is (a fake that the spawn hook "starts")
 }
 
 @(private)
 Pending :: struct {
-	id:      u64,
-	op:      Op,
-	timer:   base.Handle,
-	timeout: ^Timeout,
-	ticket:  Fill_Ticket,   // .Fill (its url owned)
-	key:     string,        // .Logins_For: the document; .Search: the query (owned)
-	slot:    Row_Slot,      // .Logins_For, .Search
-	gen:     u64,           // .Logins_For, .Search: the set's gen when asked (another gen: the set was asked again or let go)
-	offset:  int,           // .Search: the page's first row (0: the first page)
-	offer:   u64,           // .Fill, .Save: for the save offer of this id (0: not)
-	copy:    bool,          // .Fill, .Totp: for the clipboard (copy_what), not for a page
+	id:        u64,
+	op:        Op,
+	timer:     base.Handle,
+	timeout:   ^Timeout,
+	ticket:    Fill_Ticket, // .Fill (its url owned)
+	key:       string, // .Logins_For: the document; .Search: the query (owned)
+	slot:      Row_Slot, // .Logins_For, .Search
+	gen:       u64, // .Logins_For, .Search: the set's gen when asked (another gen: the set was asked again or let go)
+	offset:    int, // .Search: the page's first row (0: the first page)
+	offer:     u64, // .Fill, .Save: for the save offer of this id (0: not)
+	copy:      bool, // .Fill, .Totp: for the clipboard (copy_what), not for a page
 	copy_what: Copy_What,
-	resend:  bool,          // .Login: a code asked again; a failure keeps the login waiting (`back`)
-	back:    State,         // .Login with resend: the step it came from
-	passkey_done: Passkey_Callback,   // .Passkeys_For, .Passkey_Assert: called once (nil: its caller forgot it)
+	resend:    bool, // .Login: a code asked again; a failure keeps the login waiting (`back`)
+	back:      State, // .Login with resend: the step it came from
+	passkey_done: Passkey_Callback, // .Passkeys_For, .Passkey_Assert: called once (nil: its caller forgot it)
 	passkey_user: rawptr,
 }
 
@@ -184,71 +184,71 @@ Passkey_Assertion :: struct {
 	prf: string,
 }
 
-DEVICE_POLL_MS :: 4000                                   // between two looks at a device's approval
-DEVICE_WAIT_NS :: i64(15 * 60 + 30) * 1_000_000_000      // the server keeps the request 15 minutes; then it is expired
+DEVICE_POLL_MS :: 4000 // between two looks at a device's approval
+DEVICE_WAIT_NS :: i64(15 * 60 + 30) * 1_000_000_000 // the server keeps the request 15 minutes; then it is expired
 
 @(private)
 Timeout :: struct { v: ^Vault, id: u64 }
 
 Vault :: struct {
-	loop:           ^host.Loop,
-	pool:           ^host.Blocking_Pool,
-	writer:         ^host.File_Writer,   // the profile's (nil in tests): the account file's writes
-	hooks:          Hooks,
-	spawn:          Spawn_Proc,
-	settings:       Settings,
-	state:          State,
-	message:        string,   // owned: what the dialog or the panel says about the last request (never a secret)
-	email:          string,   // owned: the remembered account
-	pin:            bool,     // a PIN can unlock the remembered account
+	loop:     ^host.Loop,
+	pool:     ^host.Blocking_Pool,
+	writer:   ^host.File_Writer, // the profile's (nil in tests): the account file's writes
+	hooks:    Hooks,
+	spawn:    Spawn_Proc,
+	settings: Settings,
+	state:    State,
+	message:  string, // owned: what the dialog or the panel says about the last request (never a secret)
+	email:    string, // owned: the remembered account
+	pin:      bool, // a PIN can unlock the remembered account
 	// the unlock the system's keyring keeps (vault.unlock.remember): tried once a run at the start; refused (nothing kept,
 	// or forgotten by "Ask for the password") until the next unlock the person makes; the Unlock on its way is one
 	remember_tried:       bool,
 	remember_refused:     bool,
 	unlocking_remembered: bool,
-	helper:         string,   // owned: the helper's path ("" until located)
-	helper_options: Helper_Options,   // (dir and path owned)
-	install_target: string,   // owned: Installing: where the pinned helper goes (beside the browser)
-	profile_dir:    string,   // owned: "" = nothing is written (browser.profile.persist off)
-	client_version: string,   // owned
-	t:              ^Transport,
-	closed:         collections.Array(^Transport),   // closed, waiting for their Exited
-	next_id:        u64,
-	pending:        collections.Array(Pending),
-	sets:           [Row_Slot]Row_Set,
-	fill_state:     Fill_State,
-	setup_gen:      u64,                   // each enable: a locate job of an older one is dropped
-	jobs:           int,                   // blocking jobs on their way (vault_destroy waits for them)
-	login_email:    string,                // owned: the email of a login that waits for its second step
-	factors:        Factors,               // Need_Two_Factor: the second steps that the account offers
-	factor:         Factor,                // Need_Two_Factor: the one whose code the dialog asks
-	email_sent:     bool,                  // Need_Two_Factor: a code was mailed
-	error:          string,                // owned: the code of the last refusal ("captcha_required"...; "" none): the dialog acts on some
-	remembered:     string,                // owned: the last email that logged in (vault.login.remember_email), kept after a logout
-	passkey:        bool,                  // a passkey of the remembered account can unlock it
-	hint_busy:      bool,                  // a master password hint was asked and not answered yet
-	fingerprint:    string,                // owned: Waiting_Device: the phrase that the other device shows too
-	device_since:   i64,                   // Waiting_Device: the loop's clock when the request was made
-	device_timer:   base.Handle,           // Waiting_Device: the next look at the approval
-	device_back:    State,                 // Waiting_Device: where a cancel or a refusal goes back to
-	passkey_purpose: Passkey_Purpose,      // Passkey: what the ceremony is for
-	passkey_options: string,               // owned: Passkey: the ceremony's options, until the shell takes them
-	passkey_taken:  bool,                  // Passkey: the shell took them (its ceremony runs)
-	syncing:        bool,                  // a sync waits for its answer
-	last_sync:      i64,                   // Unix seconds of the last sync of this run (0: none)
-	active_ns:      i64,                   // the loop's clock at the last user activity
-	keepalive_ns:   i64,                   // the loop's clock at the last keepalive
-	idle_timer:     base.Handle,
-	sync_timer:     base.Handle,
-	account_file:   File_Queue,            // the account file's writes
-	never_file:     File_Queue,            // the never-save list's writes
-	never:          collections.Array(string),       // owned: the hosts where no save is offered (vault.save.offer; "Never for this site")
-	offer:          Offer,
-	next_offer:     u64,
-	generated:      string,                // owned, a secret: the last generated value, until the shell takes it
-	generated_id:   u64,                   // the request it answers
-	demo:           bool,                  // made-up items in memory, for pictures (demo.odin): no helper, no file, until the end
-	demo_items:     []Demo_Item,           // demo: the caller's constants
+	helper:         string, // owned: the helper's path ("" until located)
+	helper_options: Helper_Options, // (dir and path owned)
+	install_target: string, // owned: Installing: where the pinned helper goes (beside the browser)
+	profile_dir:    string, // owned: "" = nothing is written (browser.profile.persist off)
+	client_version: string, // owned
+	t:       ^Transport,
+	closed:  collections.Array(^Transport), // closed, waiting for their Exited
+	next_id: u64,
+	pending: collections.Array(Pending),
+	sets:    [Row_Slot]Row_Set,
+	fill_state:   Fill_State,
+	setup_gen:    u64, // each enable: a locate job of an older one is dropped
+	jobs:         int, // blocking jobs on their way (vault_destroy waits for them)
+	login_email:  string, // owned: the email of a login that waits for its second step
+	factors:      Factors, // Need_Two_Factor: the second steps that the account offers
+	factor:       Factor, // Need_Two_Factor: the one whose code the dialog asks
+	email_sent:   bool, // Need_Two_Factor: a code was mailed
+	error:        string, // owned: the code of the last refusal ("captcha_required"...; "" none): the dialog acts on some
+	remembered:   string, // owned: the last email that logged in (vault.login.remember_email), kept after a logout
+	passkey:      bool, // a passkey of the remembered account can unlock it
+	hint_busy:    bool, // a master password hint was asked and not answered yet
+	fingerprint:  string, // owned: Waiting_Device: the phrase that the other device shows too
+	device_since: i64, // Waiting_Device: the loop's clock when the request was made
+	device_timer: base.Handle, // Waiting_Device: the next look at the approval
+	device_back:  State, // Waiting_Device: where a cancel or a refusal goes back to
+	passkey_purpose: Passkey_Purpose, // Passkey: what the ceremony is for
+	passkey_options: string, // owned: Passkey: the ceremony's options, until the shell takes them
+	passkey_taken:   bool, // Passkey: the shell took them (its ceremony runs)
+	syncing:         bool, // a sync waits for its answer
+	last_sync:       i64, // Unix seconds of the last sync of this run (0: none)
+	active_ns:       i64, // the loop's clock at the last user activity
+	keepalive_ns:    i64, // the loop's clock at the last keepalive
+	idle_timer:      base.Handle,
+	sync_timer:      base.Handle,
+	account_file:    File_Queue, // the account file's writes
+	never_file:      File_Queue, // the never-save list's writes
+	never:        collections.Array(string), // owned: the hosts where no save is offered (vault.save.offer; "Never for this site")
+	offer:        Offer,
+	next_offer:   u64,
+	generated:    string, // owned, a secret: the last generated value, until the shell takes it
+	generated_id: u64, // the request it answers
+	demo:         bool, // made-up items in memory, for pictures (demo.odin): no helper, no file, until the end
+	demo_items:   []Demo_Item, // demo: the caller's constants
 }
 
 // One file of the profile that jobs write or remove, one job at a time: the pool's workers run in any order, and a
@@ -258,18 +258,18 @@ Vault :: struct {
 File_Queue :: struct {
 	busy:        bool,
 	queued:      bool,
-	next:        string,   // owned: the waiting job's text
+	next:        string, // owned: the waiting job's text
 	next_remove: bool,
 }
 
-ACCOUNT_FILE :: "account"   // <profile>/vault/account: the email, the server and the PIN mark of the remembered account (Wren's)
-NEVER_FILE :: "never_save"  // <profile>/vault/never_save: one host a line, where no save is offered
+ACCOUNT_FILE :: "account" // <profile>/vault/account: the email, the server and the PIN mark of the remembered account (Wren's)
+NEVER_FILE :: "never_save" // <profile>/vault/never_save: one host a line, where no save is offered
 #if target.OS == .Windows {
 	HELPER_NAME :: "wren-vault.exe"
 } else {
 	HELPER_NAME :: "wren-vault"
 }
-KEEPALIVE_EVERY_NS :: i64(60) * 1_000_000_000   // activity sends at most one keepalive a minute
+KEEPALIVE_EVERY_NS :: i64(60) * 1_000_000_000 // activity sends at most one keepalive a minute
 PIN_MIN :: 4
 
 ////////////////////////////////
@@ -278,14 +278,14 @@ PIN_MIN :: 4
 // Loop thread. `profile_dir` "": nothing is written and no account is remembered between runs.
 vault_init :: proc(v: ^Vault, loop: ^host.Loop, pool: ^host.Blocking_Pool, prefs: ^config.Prefs, profile_dir, client_version: string, hooks: Hooks, helper: Helper_Options, spawn: Spawn_Proc = process_spawn, writer: ^host.File_Writer = nil) {
 	v.loop, v.pool, v.hooks, v.spawn, v.writer = loop, pool, hooks, spawn, writer
-	v.helper_options = helper
-	v.helper_options.dir = (strings.clone(helper.dir, base.process_allocator()) or_else "")
+	v.helper_options      = helper
+	v.helper_options.dir  = (strings.clone(helper.dir, base.process_allocator()) or_else "")
 	v.helper_options.path = (strings.clone(helper.path, base.process_allocator()) or_else "")
-	v.settings = settings_from_prefs(prefs)
-	v.profile_dir = (strings.clone(profile_dir, base.process_allocator()) or_else "")
+	v.settings       = settings_from_prefs(prefs)
+	v.profile_dir    = (strings.clone(profile_dir, base.process_allocator()) or_else "")
 	v.client_version = (strings.clone(client_version, base.process_allocator()) or_else "")
-	v.closed = collections.array_make(^Transport, 0, context.allocator)
-	v.pending = collections.array_make(Pending, 0, context.allocator)
+	v.closed         = collections.array_make(^Transport, 0, context.allocator)
+	v.pending        = collections.array_make(Pending, 0, context.allocator)
 	v.never = collections.array_make(string, 0, base.process_allocator())
 	v.state = .Disabled
 	if v.settings.enabled { enable(v) }
@@ -296,16 +296,22 @@ vault_destroy :: proc(v: ^Vault) {
 	timers_stop(v)
 	drop_pending(v, notify = false)
 	if v.t != nil { v.t.destroy(v.t); v.t = nil }
+
 	for t in collections.to_slice(&v.closed) { t.destroy(t) }
+
 	collections.destroy(&v.closed)
 	// (after the threads are joined: nothing more is posted; what was posted and never ran is zeroed)
 	host.discard_posted(v.loop, transport_posted, transport_discard)
+
 	for v.jobs > 0 { host.blocking_settle(v.pool) }
+
 	collections.destroy(&v.pending)
+
 	for &set in v.sets {
 		rows_free(&set.rows)
 		string_wipe(&set.key)
 	}
+
 	string_wipe(&v.message)
 	string_wipe(&v.email)
 	string_wipe(&v.login_email)
@@ -330,7 +336,7 @@ vault_destroy :: proc(v: ^Vault) {
 
 // Loop thread: a `vault.*` preference changed.
 vault_prefs_changed :: proc(v: ^Vault, prefs: ^config.Prefs) {
-	old := v.settings
+	old       := v.settings
 	v.settings = settings_from_prefs(prefs)
 	defer settings_destroy(&old)
 	switch {
@@ -414,8 +420,8 @@ vault_login :: proc(v: ^Vault, email, password: string, code: string = "", remem
 	case .Need_Two_Factor, .Need_Device_Code:
 		c := strings.trim_space(code)
 		if c == "" || v.t == nil { return false }
-		device := v.state == .Need_Device_Code
-		provider := device ? "device" : FACTOR_NAMES[v.factor]
+		device   := v.state == .Need_Device_Code
+		provider := device ?"device": FACTOR_NAMES[v.factor]
 		r: Request
 		request_begin(&r, next_id(v), .Login, len(v.login_email) + len(c) + 48)
 		request_string(&r, "email", v.login_email)
@@ -475,7 +481,7 @@ vault_login_device :: proc(v: ^Vault, email: string) -> bool {
 	request_begin(&r, next_id(v), .Device_Request, len(address))
 	request_string(&r, "email", address)
 	if send(v, &r, .Device_Request) == nil { return false }
-	v.device_back = v.email != "" ? .Locked : .Logged_Out
+	v.device_back = v.email != "" ? .Locked: .Logged_Out
 	clear_problem(v)
 	set_state(v, .Logging_In)
 	return true
@@ -491,14 +497,14 @@ vault_passkey_begin :: proc(v: ^Vault, purpose: Passkey_Purpose, rp_id: string) 
 	if !ensure_helper(v) { return false }
 	r: Request
 	request_begin(&r, next_id(v), .Passkey_Options, len(rp_id) + 16)
-	request_string(&r, "purpose", purpose == .Login ? "login" : "unlock")
+	request_string(&r, "purpose", purpose == .Login ?"login": "unlock")
 	request_string(&r, "rp_id", rp_id)
 	if send(v, &r, .Passkey_Options) == nil { return false }
 	v.passkey_purpose = purpose
-	v.passkey_taken = false
+	v.passkey_taken   = false
 	string_wipe(&v.passkey_options)
 	clear_problem(v)
-	set_state(v, purpose == .Login ? .Logging_In : .Unlocking)
+	set_state(v, purpose == .Login ? .Logging_In: .Unlocking)
 	return true
 }
 
@@ -570,7 +576,7 @@ vault_login_api_key :: proc(v: ^Vault, client_id, client_secret, password: strin
 	case .Logged_Out, .Locked, .Failed:
 	case: return false
 	}
-	id := strings.trim_space(client_id)
+	id     := strings.trim_space(client_id)
 	secret := strings.trim_space(client_secret)
 	if id == "" || secret == "" || password == "" { return false }
 	if !ensure_helper(v) { return false }
@@ -629,7 +635,7 @@ vault_unlock :: proc(v: ^Vault, secret: string, pin: bool = false) -> bool {
 	if !ensure_helper(v) { return false }
 	r: Request
 	request_begin(&r, next_id(v), .Unlock, len(secret))
-	request_string(&r, pin ? "pin" : "password", secret)
+	request_string(&r, pin ?"pin": "password", secret)
 	send(v, &r, .Unlock)
 	clear_problem(v)
 	set_state(v, .Unlocking)
@@ -702,13 +708,13 @@ vault_logout :: proc(v: ^Vault, keep_pin: bool = false) -> bool {
 		if keep_pin { request_bool(&r, "keep_pin", true) }
 		if frame, ok := request_end(&r); ok { v.t.send(v.t, frame) }
 	}
-	close_helper(v)   // (it reads what is queued, the logout included, then its input ends)
+	close_helper(v) // (it reads what is queued, the logout included, then its input ends)
 	rows_reset(v)
 	string_wipe(&v.login_email)
 	string_wipe(&v.email)
 	clear_problem(v)
 	v.pin, v.passkey = false, false
-	write_account(v)   // (the account goes; the remembered email stays, when vault.login.remember_email says so)
+	write_account(v) // (the account goes; the remembered email stays, when vault.login.remember_email says so)
 	if v.state != .Helper_Missing { set_state(v, .Logged_Out) }
 	return true
 }
@@ -748,7 +754,7 @@ vault_pin_clear :: proc(v: ^Vault) -> bool {
 // frames that have input. A keepalive goes to the helper at most once a minute.
 vault_activity :: proc(v: ^Vault) {
 	if v.t == nil { return }
-	now := host.now_ns(v.loop)
+	now        := host.now_ns(v.loop)
 	v.active_ns = now
 	if now - v.keepalive_ns < KEEPALIVE_EVERY_NS { return }
 	v.keepalive_ns = now
@@ -770,15 +776,15 @@ vault_ask_rows :: proc(v: ^Vault, address: string, slot: Row_Slot = Row_Slot.Pag
 	}
 	if address == set.key && set.state != .None { return }
 	set_reset(v, slot)
-	set.key = (strings.clone(address, base.process_allocator()) or_else "")
+	set.key   = (strings.clone(address, base.process_allocator()) or_else "")
 	site, ok := site_of(address)
 	if !ok {
-		set.state = .Ready   // (nothing is ever filled there: no row)
+		set.state = .Ready // (nothing is ever filled there: no row)
 		changed(v)
 		return
 	}
 	if v.demo {
-		demo_logins(v, set, site)   // demo.odin
+		demo_logins(v, set, site) // demo.odin
 		changed(v)
 		return
 	}
@@ -789,7 +795,7 @@ vault_ask_rows :: proc(v: ^Vault, address: string, slot: Row_Slot = Row_Slot.Pag
 	request_string(&r, "domain", site.domain)
 	p := send(v, &r, .Logins_For)
 	if p != nil {
-		p.key = (strings.clone(address, base.process_allocator()) or_else "")
+		p.key         = (strings.clone(address, base.process_allocator()) or_else "")
 		p.slot, p.gen = slot, set.gen
 	}
 	set.state = .Asked
@@ -809,7 +815,7 @@ vault_search :: proc(v: ^Vault, query: string, slot: Row_Slot = Row_Slot.Search,
 	set.key = (strings.clone(query, base.process_allocator()) or_else "")
 	set.kinds, set.limit = kinds, clamp(limit, 1, SEARCH_PAGE_MAX)
 	if v.demo {
-		demo_search(v, set)   // demo.odin
+		demo_search(v, set) // demo.odin
 		changed(v)
 		return
 	}
@@ -856,6 +862,7 @@ vault_rows :: proc(v: ^Vault, slot: Row_Slot = Row_Slot.Page) -> (rows: []Row, s
 // docs/bitwarden.md 3.5, rule 10).
 vault_row_find :: proc(v: ^Vault, id: string, slot: Row_Slot) -> ^Row {
 	for &r in collections.to_slice(&v.sets[slot].rows) { if r.id == id { return &r } }
+
 	return nil
 }
 
@@ -863,7 +870,7 @@ vault_row_find :: proc(v: ^Vault, id: string, slot: Row_Slot) -> ^Row {
 vault_release_rows :: proc(v: ^Vault, slot: Row_Slot = Row_Slot.Page) { set_reset(v, slot) }
 
 // A fill of the row `item` that the user picked, for the document of `ticket`. False: nothing was sent.
-vault_fill :: proc(v: ^Vault, item: string, ticket: Fill_Ticket, fields: Fill_Fields = Fill_Fields{.Username, .Password}) -> bool {
+vault_fill :: proc(v: ^Vault, item: string, ticket: Fill_Ticket, fields: Fill_Fields = Fill_Fields { .Username, .Password }) -> bool {
 	if v.state != .Unlocked || v.t == nil || fields == {} { return false }
 	r: Request
 	request_begin(&r, next_id(v), .Fill, len(item) + 16 * len(Fill_Field))
@@ -871,7 +878,7 @@ vault_fill :: proc(v: ^Vault, item: string, ticket: Fill_Ticket, fields: Fill_Fi
 	request_fields(&r, fields)
 	p := send(v, &r, .Fill)
 	if p == nil { return false }
-	p.ticket = ticket
+	p.ticket     = ticket
 	p.ticket.url = (strings.clone(ticket.url, base.process_allocator()) or_else "")
 	v.fill_state = .Requested
 	return true
@@ -881,7 +888,9 @@ vault_fill :: proc(v: ^Vault, item: string, ticket: Fill_Ticket, fields: Fill_Fi
 @(private)
 request_fields :: proc(r: ^Request, fields: Fill_Fields) {
 	names := collections.array_make(string, len(Fill_Field), context.temp_allocator)
+
 	for f in Fill_Field { if f in fields { collections.append(&names, FILL_FIELD_NAMES[f]) } }
+
 	request_list(r, "fields", collections.to_slice(&names))
 }
 
@@ -927,7 +936,7 @@ vault_save :: proc(v: ^Vault, item, name, uri, username, password: string) -> bo
 	request_string(&r, "password", password)
 	p := send(v, &r, .Save)
 	if p == nil { return false }
-	p.key = (strings.clone(item, base.process_allocator()) or_else "")   // ("": a creation; the message says which)
+	p.key = (strings.clone(item, base.process_allocator()) or_else "") // ("": a creation; the message says which)
 	string_wipe(&v.message)
 	changed(v)
 	return true
@@ -983,13 +992,15 @@ vault_passkeys_offered :: proc(v: ^Vault) -> bool {
 vault_passkeys_for :: proc(v: ^Vault, rp_id: string, allow: []string, done: Passkey_Callback, user: rawptr) -> u64 {
 	if !vault_passkeys_offered(v) || rp_id == "" || done == nil { return 0 }
 	room := len(rp_id) + 32
+
 	for a in allow { room += len(a) + 3 }
+
 	r: Request
 	request_begin(&r, next_id(v), .Passkeys_For, room)
 	request_string(&r, "rp_id", rp_id)
 	request_list(&r, "allow", allow)
 	id := v.next_id
-	p := send(v, &r, .Passkeys_For)
+	p  := send(v, &r, .Passkeys_For)
 	if p == nil { return 0 }
 	p.passkey_done, p.passkey_user = done, user
 	return id
@@ -1007,7 +1018,7 @@ vault_passkey_assert :: proc(v: ^Vault, item, credential_id, rp_id, client_data_
 	request_string(&r, "rp_id", rp_id)
 	request_string(&r, "client_data_hash", client_data_hash)
 	id := v.next_id
-	p := send(v, &r, .Passkey_Assert)
+	p  := send(v, &r, .Passkey_Assert)
 	if p == nil { return 0 }
 	p.passkey_done, p.passkey_user = done, user
 	return id
@@ -1017,6 +1028,7 @@ vault_passkey_assert :: proc(v: ^Vault, item, credential_id, rp_id, client_data_
 // answer, when it comes, is dropped.
 vault_passkey_forget :: proc(v: ^Vault, ticket: u64) {
 	if ticket == 0 { return }
+
 	for &p in collections.to_slice(&v.pending) {
 		if p.id == ticket { p.passkey_done, p.passkey_user = nil, nil }
 	}
@@ -1033,7 +1045,7 @@ passkey_reply :: proc(p: ^Pending, answer: ^Passkey_Answer) {
 // A passkey request that ends without the helper's answer: the callback hears `why`.
 @(private)
 passkey_fail :: proc(p: ^Pending, why: string) {
-	answer := Passkey_Answer{ok = false, error = why}
+	answer := Passkey_Answer {ok = false, error = why}
 	passkey_reply(p, &answer)
 }
 
@@ -1052,10 +1064,10 @@ vault_offer_capture :: proc(v: ^Vault, url, username, password: string) -> bool 
 	if !ok || vault_never_has(v, site.host) { return false }
 	offer_reset(v)
 	v.next_offer += 1
-	o := &v.offer
-	o.id = v.next_offer
-	o.host = (strings.clone(site.host, base.process_allocator()) or_else "")
-	o.url = (strings.clone(url, base.process_allocator()) or_else "")
+	o         := &v.offer
+	o.id       = v.next_offer
+	o.host     = (strings.clone(site.host, base.process_allocator()) or_else "")
+	o.url      = (strings.clone(url, base.process_allocator()) or_else "")
 	o.username = (strings.clone(strings.trim_space(username), base.process_allocator()) or_else "")
 	o.password = (strings.clone(password, base.process_allocator()) or_else "")
 	if slot, ready := offer_rows(v); ready { return offer_compare(v, collections.to_slice(&v.sets[slot].rows)) }
@@ -1071,14 +1083,17 @@ vault_offer_capture :: proc(v: ^Vault, url, username, password: string) -> bool 
 @(private)
 offer_rows :: proc(v: ^Vault) -> (slot: Row_Slot, ok: bool) {
 	o := &v.offer
-	for s in ([]Row_Slot{.Page, .Frame}) {
+
+	for s in ([]Row_Slot { .Page, .Frame }) {
 		if v.sets[s].state == .Ready && v.sets[s].key == o.url { return s, true }
 	}
-	for s in ([]Row_Slot{.Page, .Frame}) {
+
+	for s in ([]Row_Slot { .Page, .Frame }) {
 		set := &v.sets[s]
 		if set.state != .Ready || set.key == "" { continue }
 		if site, web := site_of(set.key); web && base.ascii_equal_fold(site.host, o.host) { return s, true }
 	}
+
 	return .Page, false
 }
 
@@ -1087,6 +1102,7 @@ offer_rows :: proc(v: ^Vault) -> (slot: Row_Slot, ok: bool) {
 offer_compare :: proc(v: ^Vault, rows: []Row) -> bool {
 	o := &v.offer
 	if o.timer != base.NIL_HANDLE { host.clear_timer(v.loop, o.timer); o.timer = base.NIL_HANDLE }
+
 	for &r in rows {
 		if r.kind != .Login { continue }
 		if o.username == "" || base.ascii_equal_fold(strings.trim_space(r.username), o.username) {
@@ -1095,6 +1111,7 @@ offer_compare :: proc(v: ^Vault, rows: []Row) -> bool {
 			if o.username != "" { break }
 		}
 	}
+
 	if o.candidates.count == 0 {
 		o.state = .Save
 		changed(v)
@@ -1107,7 +1124,7 @@ offer_compare :: proc(v: ^Vault, rows: []Row) -> bool {
 // Asks the password of the next candidate login (the answer: vault_answer's .Fill with an offer).
 @(private)
 offer_check_next :: proc(v: ^Vault) -> bool {
-	o := &v.offer
+	o  := &v.offer
 	id := o.candidates.data[o.next]
 	r: Request
 	request_begin(&r, next_id(v), .Fill, len(id) + 32)
@@ -1133,7 +1150,7 @@ offer_wait_due :: proc(data: rawptr) {
 	v := (^Vault)(data)
 	v.offer.timer = base.NIL_HANDLE
 	if v.offer.state != .Waiting { return }
-	offer_reset(v)   // (the site's logins never came: no offer rather than a wrong one)
+	offer_reset(v) // (the site's logins never came: no offer rather than a wrong one)
 	changed(v)
 }
 
@@ -1143,7 +1160,7 @@ vault_offer_accept :: proc(v: ^Vault) -> bool {
 	if o.state != .Save && o.state != .Update { return false }
 	if !vault_save(v, o.item, o.host, o.url, o.username, o.password) { return false }
 	v.pending.data[v.pending.count - 1].offer = o.id
-	string_wipe(&o.password)   // (it crossed: nothing keeps it now)
+	string_wipe(&o.password) // (it crossed: nothing keeps it now)
 	o.state = .Saving
 	changed(v)
 	return true
@@ -1163,6 +1180,7 @@ vault_offer_dismiss :: proc(v: ^Vault, never: bool = false) {
 // Whether `host` is in the never list (case does not matter).
 vault_never_has :: proc(v: ^Vault, host: string) -> bool {
 	for h in collections.to_slice(&v.never) { if base.ascii_equal_fold(h, host) { return true } }
+
 	return false
 }
 
@@ -1175,7 +1193,9 @@ offer_reset :: proc(v: ^Vault) {
 	string_wipe(&o.username)
 	string_wipe(&o.password)
 	string_wipe(&o.item)
+
 	for &c in collections.to_slice(&o.candidates) { memory.free(c, base.process_allocator()) }
+
 	collections.destroy(&o.candidates)
 	o.candidates, o.next = {}, 0
 	o.state = .None
@@ -1200,7 +1220,7 @@ rows_refresh :: proc(v: ^Vault) {
 
 @(private)
 ensure_helper :: proc(v: ^Vault) -> bool {
-	if v.demo { return false }   // (a demo's account is made up: no helper ever holds it, demo.odin)
+	if v.demo { return false } // (a demo's account is made up: no helper ever holds it, demo.odin)
 	if v.t != nil { return true }
 	if v.helper == "" {
 		set_state(v, .Helper_Missing)
@@ -1211,9 +1231,9 @@ ensure_helper :: proc(v: ^Vault) -> bool {
 		set_message(v, i18n.tr("Type the address of your server first (vault.server.url)."))
 		return false
 	}
-	v.t = v.spawn(v, v.helper)
-	state_dir := v.profile_dir != "" ? join_path({v.profile_dir, "vault"}) : ""
-	idle_s := v.settings.idle_minutes > 0 ? v.settings.idle_minutes * 60 + HELPER_IDLE_MARGIN_S : 0
+	v.t        = v.spawn(v, v.helper)
+	state_dir := v.profile_dir != "" ?join_path({v.profile_dir, "vault"}): ""
+	idle_s    := v.settings.idle_minutes > 0 ?v.settings.idle_minutes * 60 + HELPER_IDLE_MARGIN_S: 0
 	r: Request
 	request_begin(&r, next_id(v), .Hello, len(state_dir) + len(identity) + len(api) + len(v.client_version) + 32)
 	request_int(&r, "protocol", PROTOCOL_VERSION)
@@ -1239,7 +1259,7 @@ close_helper :: proc(v: ^Vault) {
 	string_wipe(&v.fingerprint)
 	string_wipe(&v.passkey_options)
 	v.passkey_taken = false
-	v.hint_busy = false
+	v.hint_busy     = false
 	v.unlocking_remembered = false
 	if v.t == nil { return }
 	v.t.close(v.t)
@@ -1253,12 +1273,12 @@ lock_down :: proc(v: ^Vault) {
 	close_helper(v)
 	rows_reset(v)
 	string_wipe(&v.login_email)
-	set_state(v, v.email != "" ? .Locked : .Logged_Out)
+	set_state(v, v.email != "" ? .Locked: .Logged_Out)
 }
 
 @(private)
 became_unlocked :: proc(v: ^Vault) {
-	v.active_ns = host.now_ns(v.loop)
+	v.active_ns    = host.now_ns(v.loop)
 	v.keepalive_ns = v.active_ns
 	// (an unlock the person made: the keyring keeps it again, as the setting says)
 	v.remember_refused = false
@@ -1276,7 +1296,7 @@ next_id :: proc(v: ^Vault) -> u64 {
 // Ends the request, queues it, and arms its deadline. nil when it could not be written (the request is dropped).
 @(private)
 send :: proc(v: ^Vault, r: ^Request, op: Op) -> ^Pending {
-	id := v.next_id
+	id        := v.next_id
 	frame, ok := request_end(r)
 	if !ok || v.t == nil {
 		frame_free(frame)
@@ -1284,9 +1304,9 @@ send :: proc(v: ^Vault, r: ^Request, op: Op) -> ^Pending {
 	}
 	v.t.send(v.t, frame)
 	to, _ := memory.new(Timeout, context.allocator)
-	to^ = {v = v, id = id}
+	to^    = {v = v, id = id}
 	timer := host.set_timer(v.loop, f64(v.settings.timeout_ms), 0, request_timed_out, to)
-	collections.append(&v.pending, Pending{id = id, op = op, timer = timer, timeout = to})
+	collections.append(&v.pending, Pending {id = id, op = op, timer = timer, timeout = to})
 	return &v.pending.data[v.pending.count - 1]
 }
 
@@ -1303,13 +1323,16 @@ pending_free :: proc(v: ^Vault, p: ^Pending, clear_timer: bool) {
 @(private)
 drop_pending :: proc(v: ^Vault, notify: bool = true) {
 	waiting := collections.array_make(Pending, 0, context.temp_allocator)
+
 	for &p in collections.to_slice(&v.pending) {
 		if p.op == .Fill && !p.copy && p.offer == 0 { v.fill_state = .Dropped }
 		if notify && p.passkey_done != nil { collections.append(&waiting, p) }
 		pending_free(v, &p, true)
 	}
+
 	collections.clear(&v.pending)
 	v.syncing = false
+
 	for &p in collections.to_slice(&waiting) { passkey_fail(&p, "locked") }
 }
 
@@ -1321,19 +1344,20 @@ take_pending :: proc(v: ^Vault, id: u64) -> (p: Pending, ok: bool) {
 			return x, true
 		}
 	}
+
 	return {}, false
 }
 
 @(private)
 request_timed_out :: proc(data: rawptr) {
-	to := (^Timeout)(data)
-	v := to.v
+	to    := (^Timeout)(data)
+	v     := to.v
 	p, ok := take_pending(v, to.id)
 	if !ok { return }
 	// (an ask that was replaced or released: the set is another's)
 	current := (p.op == .Logins_For || p.op == .Search) && p.gen == v.sets[p.slot].gen
-	key := (strings.clone(p.key, context.temp_allocator) or_else "")
-	pending_free(v, &p, false)   // (frees `to`, wipes p.key)
+	key     := (strings.clone(p.key, context.temp_allocator) or_else "")
+	pending_free(v, &p, false) // (frees `to`, wipes p.key)
 	switch p.op {
 	case .Logins_For, .Search:
 		if !current { return }
@@ -1371,7 +1395,7 @@ request_timed_out :: proc(data: rawptr) {
 		// (the page's request goes on without the Vault, or fails: its caller decides; the helper is not stopped)
 		passkey_fail(&p, "timeout")
 	case .Hello, .Login, .Login_Api_Key, .Unlock, .Lock, .Logout, .Sync, .Pin_Set, .Pin_Clear, .Keepalive,
-	     .Password_Hint, .Device_Request, .Device_Poll, .Passkey_Options, .Login_Passkey, .Remember_Unlock:
+		.Password_Hint, .Device_Request, .Device_Poll, .Passkey_Options, .Login_Passkey, .Remember_Unlock:
 		// (the helper answers in order: one that does not answer holds every later request)
 		fail(v, i18n.tr("The Vault helper did not answer in time. It was stopped."))
 	}
@@ -1411,9 +1435,9 @@ set_error :: proc(v: ^Vault, code: string) {
 refusal_words :: proc(code, message: string) -> string {
 	switch code {
 	case "bad_credentials":
-		return message != "" ? message : i18n.tr("The email or the master password is wrong.")
+		return message != "" ?message: i18n.tr("The email or the master password is wrong.")
 	case "account_locked":
-		return message != "" ? message : i18n.tr("The server says that this account is locked.")
+		return message != "" ?message: i18n.tr("The server says that this account is locked.")
 	case "bad_password":
 		return i18n.tr("The master password is wrong.")
 	case "network":
@@ -1437,7 +1461,7 @@ refusal_words :: proc(code, message: string) -> string {
 	case "no_passkey":
 		return i18n.tr("No passkey of this account unlocks the vault. Unlock with the master password.")
 	case "save_failed":
-		return message != "" ? (strings.concatenate([]string{i18n.tr("The login was not saved: "), message}, context.temp_allocator) or_else "") : i18n.tr("The login was not saved: the server refused it or cannot be reached.")
+		return message != "" ? (strings.concatenate([]string {i18n.tr("The login was not saved: "), message}, context.temp_allocator) or_else ""): i18n.tr("The login was not saved: the server refused it or cannot be reached.")
 	}
 	return message
 }
@@ -1461,7 +1485,7 @@ timers_start :: proc(v: ^Vault) {
 	if v.settings.idle_minutes > 0 {
 		v.idle_timer = host.set_timer(v.loop, f64(v.settings.idle_minutes) * 60_000, 0, idle_due, v)
 	}
-	every := f64(max(v.settings.sync_minutes, 1)) * 60_000
+	every       := f64(max(v.settings.sync_minutes, 1)) * 60_000
 	v.sync_timer = host.set_timer(v.loop, every, every, sync_due, v)
 }
 
@@ -1500,7 +1524,7 @@ vault_deliver :: proc(v: ^Vault, t: ^Transport, a: ^Answer, exited, broken: bool
 		if t == v.t {
 			v.t = nil
 			if v.state != .Disabled {
-				fail(v, broken ? i18n.tr("The Vault helper sent a wrong answer and was stopped.") : i18n.tr("The Vault helper stopped."))
+				fail(v, broken ?i18n.tr("The Vault helper sent a wrong answer and was stopped."): i18n.tr("The Vault helper stopped."))
 			}
 		} else {
 			for x, i in collections.to_slice(&v.closed) { if x == t { collections.unordered_remove(&v.closed, i); break } }
@@ -1509,7 +1533,7 @@ vault_deliver :: proc(v: ^Vault, t: ^Transport, a: ^Answer, exited, broken: bool
 		return
 	}
 	defer answer_free(a)
-	if t != v.t { return }   // a helper that was closed: dropped
+	if t != v.t { return } // a helper that was closed: dropped
 	if a.id == 0 {
 		// an event: the helper locked itself at its own idle deadline (its exit follows)
 		if a.event == "locked" {
@@ -1519,18 +1543,18 @@ vault_deliver :: proc(v: ^Vault, t: ^Transport, a: ^Answer, exited, broken: bool
 		return
 	}
 	p, found := take_pending(v, a.id)
-	if !found { return }   // late (its deadline passed) or unknown: dropped
+	if !found { return } // late (its deadline passed) or unknown: dropped
 	defer pending_free(v, &p, true)
 	switch p.op {
 	case .Hello:
-		if !a.ok { fail(v, a.message != "" ? a.message : i18n.tr("The Vault helper refused to start.")); return }
+		if !a.ok { fail(v, a.message != "" ?a.message: i18n.tr("The Vault helper refused to start.")); return }
 		if a.account == "locked" && a.email != "" {
 			if a.email != v.email {
 				string_wipe(&v.email)
 				v.email = (strings.clone(a.email, base.process_allocator()) or_else "")
 			}
 			if v.pin != a.pin || v.passkey != a.passkey {
-				v.pin = a.pin
+				v.pin     = a.pin
 				v.passkey = a.passkey
 				write_account(v)
 			}
@@ -1538,7 +1562,7 @@ vault_deliver :: proc(v: ^Vault, t: ^Transport, a: ^Answer, exited, broken: bool
 	case .Login, .Login_Api_Key, .Login_Passkey, .Device_Request, .Device_Poll:
 		if !a.ok {
 			set_error(v, a.error)
-			words := refusal_words(a.error, a.message != "" ? a.message : i18n.tr("The login failed."))
+			words := refusal_words(a.error, a.message != "" ?a.message: i18n.tr("The login failed."))
 			if p.resend {
 				// (the code was not sent again; the login still waits for one)
 				set_message(v, words)
@@ -1554,7 +1578,7 @@ vault_deliver :: proc(v: ^Vault, t: ^Transport, a: ^Answer, exited, broken: bool
 			close_helper(v)
 			string_wipe(&v.login_email)
 			set_message(v, words)
-			set_state(v, v.email != "" ? .Locked : .Logged_Out)
+			set_state(v, v.email != "" ? .Locked: .Logged_Out)
 			return
 		}
 		if p.op == .Device_Request {
@@ -1567,10 +1591,10 @@ vault_deliver :: proc(v: ^Vault, t: ^Transport, a: ^Answer, exited, broken: bool
 		}
 		#partial switch a.result {
 		case .Need_Two_Factor:
-			v.factors = a.factors
+			v.factors    = a.factors
 			v.email_sent = a.email_sent
 			// (the email's code when it was mailed, or when the account has no authenticator app)
-			v.factor = (a.email_sent || .Authenticator not_in a.factors) ? Factor.Email : Factor.Authenticator
+			v.factor = (a.email_sent || .Authenticator not_in a.factors) ?Factor.Email: Factor.Authenticator
 			set_state(v, .Need_Two_Factor)
 			return
 		case .Need_Device_Code:
@@ -1593,8 +1617,8 @@ vault_deliver :: proc(v: ^Vault, t: ^Transport, a: ^Answer, exited, broken: bool
 			string_wipe(&v.remembered)
 			v.remembered = (strings.clone(v.email, base.process_allocator()) or_else "")
 		}
-		v.pin = a.pin   // (a login of the account that had a PIN keeps it, when its vault key was not changed)
-		v.passkey = a.passkey   // (the login's sync says whether a passkey of the account unlocks it)
+		v.pin     = a.pin // (a login of the account that had a PIN keeps it, when its vault key was not changed)
+		v.passkey = a.passkey // (the login's sync says whether a passkey of the account unlocks it)
 		write_account(v)
 		became_unlocked(v)
 	case .Password_Hint:
@@ -1608,7 +1632,7 @@ vault_deliver :: proc(v: ^Vault, t: ^Transport, a: ^Answer, exited, broken: bool
 	case .Passkey_Options:
 		if !a.ok || a.options == "" {
 			set_error(v, a.error)
-			back_out(v, refusal_words(a.error, a.message != "" ? a.message : i18n.tr("The server does not offer a login with a passkey.")))
+			back_out(v, refusal_words(a.error, a.message != "" ?a.message: i18n.tr("The server does not offer a login with a passkey.")))
 			return
 		}
 		string_wipe(&v.passkey_options)
@@ -1636,16 +1660,16 @@ vault_deliver :: proc(v: ^Vault, t: ^Transport, a: ^Answer, exited, broken: bool
 				v.passkey = false
 				write_account(v)
 			}
-			set_message(v, refusal_words(a.error, a.message != "" ? a.message : i18n.tr("The vault cannot be unlocked.")))
+			set_message(v, refusal_words(a.error, a.message != "" ?a.message: i18n.tr("The vault cannot be unlocked.")))
 			if a.error == "no_account" {
 				string_wipe(&v.email)
 				v.pin = false
 			}
-			set_state(v, a.error == "no_account" ? .Logged_Out : .Locked)
+			set_state(v, a.error == "no_account" ? .Logged_Out: .Locked)
 			return
 		}
 		became_unlocked(v)
-		vault_sync(v)   // (the items may have changed since the last run)
+		vault_sync(v) // (the items may have changed since the last run)
 	case .Sync:
 		v.syncing = false
 		changed(v)
@@ -1654,19 +1678,19 @@ vault_deliver :: proc(v: ^Vault, t: ^Transport, a: ^Answer, exited, broken: bool
 			// copy would go stale while it stays open, so the account is logged out, its email remembered for the login;
 			// the person did not ask for it: its PIN stays for that login)
 			vault_logout(v, keep_pin = true)
-			set_message(v, a.message != "" ? a.message : i18n.tr("The server ended this session. Log in again with the master password."))
+			set_message(v, a.message != "" ?a.message: i18n.tr("The server ended this session. Log in again with the master password."))
 			return
 		}
-		if !a.ok { set_message(v, a.message != "" ? a.message : i18n.tr("The vault could not be synced.")); return }
+		if !a.ok { set_message(v, a.message != "" ?a.message: i18n.tr("The vault could not be synced.")); return }
 		v.last_sync = a.last_sync
 		if a.passkey != v.passkey {
 			// (a passkey for the vault's encryption was added or removed in the web vault)
 			v.passkey = a.passkey
 			write_account(v)
 		}
-		rows_refresh(v)   // (the rows kept may be older than the sync)
+		rows_refresh(v) // (the rows kept may be older than the sync)
 	case .Pin_Set:
-		if !a.ok { set_message(v, a.message != "" ? a.message : i18n.tr("The PIN could not be set.")); return }
+		if !a.ok { set_message(v, a.message != "" ?a.message: i18n.tr("The PIN could not be set.")); return }
 		v.pin = true
 		write_account(v)
 		set_message(v, i18n.tr("The PIN is set: it unlocks the Vault in this profile."))
@@ -1679,7 +1703,7 @@ vault_deliver :: proc(v: ^Vault, t: ^Transport, a: ^Answer, exited, broken: bool
 		// (no keyring answers: the setting cannot be followed; the person learns why, the Vault stays as it is)
 		if !a.ok {
 			v.remember_refused = true
-			set_message(v, a.message != "" ? a.message : i18n.tr("The system's keyring cannot keep the unlock."))
+			set_message(v, a.message != "" ?a.message: i18n.tr("The system's keyring cannot keep the unlock."))
 		}
 		changed(v)
 	case .Logins_For, .Search:
@@ -1703,7 +1727,7 @@ vault_deliver :: proc(v: ^Vault, t: ^Transport, a: ^Answer, exited, broken: bool
 			rows_free(&set.rows)
 			set.rows, a.rows = a.rows, {}
 			// (a helper that does not count says nothing of other pages: what it sent is all)
-			set.total = a.total >= set.rows.count ? a.total : set.rows.count
+			set.total = a.total >= set.rows.count ?a.total: set.rows.count
 			set.state = .Ready
 			changed(v)
 			return
@@ -1716,10 +1740,10 @@ vault_deliver :: proc(v: ^Vault, t: ^Transport, a: ^Answer, exited, broken: bool
 	case .Fill:
 		if p.offer != 0 {
 			o := &v.offer
-			if o.id != p.offer || o.state != .Checking { return }   // (another capture, or dismissed)
+			if o.id != p.offer || o.state != .Checking { return } // (another capture, or dismissed)
 			if !a.ok { offer_reset(v); changed(v); return }
 			if a.values[.Password] == o.password {
-				offer_reset(v)   // (a login is as it was sent: nothing to offer)
+				offer_reset(v) // (a login is as it was sent: nothing to offer)
 				changed(v)
 				return
 			}
@@ -1728,7 +1752,7 @@ vault_deliver :: proc(v: ^Vault, t: ^Transport, a: ^Answer, exited, broken: bool
 			// (none holds this password: the one login it can be is updated; among several, a new one is saved)
 			if o.candidates.count == 1 {
 				string_wipe(&o.item)
-				o.item = (strings.clone(o.candidates.data[0], base.process_allocator()) or_else "")
+				o.item  = (strings.clone(o.candidates.data[0], base.process_allocator()) or_else "")
 				o.state = .Update
 			} else {
 				o.state = .Save
@@ -1744,9 +1768,9 @@ vault_deliver :: proc(v: ^Vault, t: ^Transport, a: ^Answer, exited, broken: bool
 				missing := i18n.tr("This login has no user name.")
 				#partial switch p.copy_what {
 				case .Password: missing = i18n.tr("This login has no password.")
-				case .Number:   missing = i18n.tr("This card has no number.")
-				case .Code:     missing = i18n.tr("This card has no security code.")
-				case .Email:    missing = i18n.tr("This identity has no email.")
+				case .Number: missing = i18n.tr("This card has no number.")
+				case .Code: missing = i18n.tr("This card has no security code.")
+				case .Email: missing = i18n.tr("This identity has no email.")
 				}
 				set_message(v, missing)
 				return
@@ -1757,9 +1781,9 @@ vault_deliver :: proc(v: ^Vault, t: ^Transport, a: ^Answer, exited, broken: bool
 			return
 		}
 		v.fill_state = .Answered
-		values := Fill_Values{ticket = p.ticket, values = a.values, has = a.has}   // (the strings stay the answer's: zeroed with it)
-		applied := a.ok && v.hooks.fill != nil && v.hooks.fill(v.hooks.user, &values)
-		v.fill_state = applied ? .Applied : .Dropped
+		values      := Fill_Values {ticket = p.ticket, values = a.values, has = a.has} // (the strings stay the answer's: zeroed with it)
+		applied     := a.ok && v.hooks.fill != nil && v.hooks.fill(v.hooks.user, &values)
+		v.fill_state = applied ? .Applied: .Dropped
 		switch {
 		case !a.ok: set_message(v, a.message)
 		case !applied: set_message(v, i18n.tr("Nothing was filled: the page changed, or it has no login field."))
@@ -1769,22 +1793,22 @@ vault_deliver :: proc(v: ^Vault, t: ^Transport, a: ^Answer, exited, broken: bool
 	case .Save:
 		if p.offer != 0 && p.offer == v.offer.id { offer_reset(v) }
 		if !a.ok {
-			set_message(v, refusal_words(a.error == "" ? "save_failed" : a.error, a.message))
+			set_message(v, refusal_words(a.error == "" ?"save_failed": a.error, a.message))
 			return
 		}
-		set_message(v, p.key == "" ? i18n.tr("The login is saved in the Vault.") : i18n.tr("The login is updated in the Vault."))
-		rows_refresh(v)   // (the helper's copy has it now: the rows are asked again)
+		set_message(v, p.key == "" ?i18n.tr("The login is saved in the Vault."): i18n.tr("The login is updated in the Vault."))
+		rows_refresh(v) // (the helper's copy has it now: the rows are asked again)
 	case .Generate:
 		if !a.ok || a.value == "" {
-			set_message(v, refusal_words(a.error, a.message != "" ? a.message : i18n.tr("No password was generated.")))
+			set_message(v, refusal_words(a.error, a.message != "" ?a.message: i18n.tr("No password was generated.")))
 			return
 		}
 		string_wipe(&v.generated)
 		v.generated, a.value = a.value, ""
-		v.generated_id = p.id
+		v.generated_id       = p.id
 		changed(v)
 	case .Passkeys_For, .Passkey_Assert:
-		answer := Passkey_Answer{ok = a.ok, error = a.error, rows = collections.to_slice(&a.passkeys), signed = a.signed}
+		answer := Passkey_Answer {ok = a.ok, error = a.error, rows = collections.to_slice(&a.passkeys), signed = a.signed}
 		if a.ok && p.op == .Passkey_Assert && (a.signed.authenticator_data == "" || a.signed.signature == "" || a.signed.credential_id == "") {
 			// (an answer without what the page needs is no assertion)
 			answer.ok, answer.error = false, "assert_failed"
@@ -1808,8 +1832,10 @@ search_page_came :: proc(v: ^Vault, set: ^Row_Set, offset: int, a: ^Answer) {
 		return
 	}
 	n := a.rows.count
+
 	for r in collections.to_slice(&a.rows) { collections.append(&set.rows, r) }
-	collections.clear(&a.rows)   // (the set owns the rows now)
+
+	collections.clear(&a.rows) // (the set owns the rows now)
 	if a.total >= 0 { set.total = a.total }
 	// (an empty page, or a helper that does not count: no page after this one, which would be asked again and again)
 	if n == 0 || a.total < 0 || set.total < set.rows.count { set.total = set.rows.count }
@@ -1819,6 +1845,7 @@ search_page_came :: proc(v: ^Vault, set: ^Row_Set, offset: int, a: ^Answer) {
 // Whether a request of `op` is on its way (the shell shows its wait).
 vault_waits_for :: proc(v: ^Vault, op: Op) -> bool {
 	for p in collections.to_slice(&v.pending) { if p.op == op { return true } }
+
 	return false
 }
 
@@ -1850,6 +1877,7 @@ changed :: proc(v: ^Vault) {
 @(private)
 rows_reset :: proc(v: ^Vault) {
 	for slot in Row_Slot { set_reset(v, slot) }
+
 	offer_reset(v)
 	string_wipe(&v.generated)
 	v.generated_id = 0
@@ -1866,9 +1894,10 @@ set_reset :: proc(v: ^Vault, slot: Row_Slot, keep_rows: bool = false) {
 	}
 	string_wipe(&set.key)
 	set.state = .None
-	set.gen += 1
+	set.gen  += 1
 	set.kinds, set.limit = {}, 0
 	set.more_asked, set.more_failed = false, false
+
 	// (an ask on its way is forgotten: its answer finds another key)
 	for &p in collections.to_slice(&v.pending) {
 		if (p.op == .Logins_For || p.op == .Search) && p.slot == slot { string_wipe(&p.key) }
@@ -1884,8 +1913,8 @@ Reap_Job :: struct { v: ^Vault, t: ^Transport }
 // A helper that exited: its threads are joined and it is freed on the pool (a join is a system call).
 @(private)
 reap :: proc(v: ^Vault, t: ^Transport) {
-	j, _ := memory.new(Reap_Job, base.process_allocator())
-	j^ = {v = v, t = t}
+	j, _   := memory.new(Reap_Job, base.process_allocator())
+	j^      = {v = v, t = t}
 	v.jobs += 1
 	host.run_blocking(v.pool, reap_work, reap_done, j, reap_discard)
 }
@@ -1898,7 +1927,7 @@ reap_work :: proc(data: rawptr) {
 
 @(private)
 reap_done :: proc(data: rawptr) {
-	job := (^Reap_Job)(data)
+	job        := (^Reap_Job)(data)
 	job.v.jobs -= 1
 	memory.free(job, base.process_allocator())
 }
@@ -1911,48 +1940,50 @@ reap_discard :: proc(data: rawptr) {
 
 @(private)
 Check_Job :: struct {
-	v:          ^Vault,
-	slot:       Row_Slot,
-	gen:        u64,
-	url:        string,            // owned
-	rows:       collections.Array(Row),      // owned: the helper's, then the kept ones
-	equivalent: collections.Array(string),   // owned: the answer's equivalent domains
+	v:    ^Vault,
+	slot: Row_Slot,
+	gen:  u64,
+	url:  string, // owned
+	rows: collections.Array(Row), // owned: the helper's, then the kept ones
+	equivalent: collections.Array(string), // owned: the answer's equivalent domains
 }
 
 // The rows of an answer, checked with Wren's Public Suffix List on the pool (docs/bitwarden.md 3.5, rule 4).
 @(private)
 check_rows :: proc(v: ^Vault, slot: Row_Slot, a: ^Answer) {
-	set := &v.sets[slot]
+	set  := &v.sets[slot]
 	j, _ := memory.new(Check_Job, base.process_allocator())
-	j^ = {v = v, slot = slot, gen = set.gen, url = (strings.clone(set.key, base.process_allocator()) or_else ""), rows = a.rows, equivalent = a.equivalent}
-	a.rows, a.equivalent = {}, {}   // (the job owns them now)
+	j^    = {v = v, slot = slot, gen = set.gen, url = (strings.clone(set.key, base.process_allocator()) or_else ""), rows = a.rows, equivalent = a.equivalent}
+	a.rows, a.equivalent = {}, {} // (the job owns them now)
 	set.state = .Checking
-	v.jobs += 1
+	v.jobs   += 1
 	host.run_blocking(v.pool, check_work, check_done, j, check_discard)
 }
 
 @(private)
 check_work :: proc(data: rawptr) {
-	j := (^Check_Job)(data)
+	j        := (^Check_Job)(data)
 	site, ok := site_of(j.url)
-	kept := collections.array_make(Row, j.rows.count, base.process_allocator())
+	kept     := collections.array_make(Row, j.rows.count, base.process_allocator())
+
 	for &r in collections.to_slice(&j.rows) {
 		if ok && row_matches(site, r.uri, r.match, collections.to_slice(&j.equivalent)) { collections.append(&kept, r) } else { row_free(&r) }
 	}
+
 	collections.destroy(&j.rows)
 	j.rows = kept
 }
 
 @(private)
 check_done :: proc(data: rawptr) {
-	j := (^Check_Job)(data)
-	v := j.v
+	j      := (^Check_Job)(data)
+	v      := j.v
 	v.jobs -= 1
-	set := &v.sets[j.slot]
+	set    := &v.sets[j.slot]
 	if j.gen == set.gen && v.state == .Unlocked {
 		rows_free(&set.rows)
-		set.rows = j.rows
-		j.rows = {}
+		set.rows  = j.rows
+		j.rows    = {}
 		set.state = .Ready
 		offer_rows_came(v)
 		changed(v)
@@ -1962,7 +1993,7 @@ check_done :: proc(data: rawptr) {
 
 @(private)
 check_discard :: proc(data: rawptr) {
-	j := (^Check_Job)(data)
+	j        := (^Check_Job)(data)
 	j.v.jobs -= 1
 	check_free(j)
 }
@@ -1977,19 +2008,19 @@ check_free :: proc(j: ^Check_Job) {
 
 @(private)
 Setup_Job :: struct {
-	v:              ^Vault,
-	gen:            u64,
-	profile_dir:    string,   // owned
-	find:           Helper_Find,   // (its strings owned)
-	identity:       string,   // owned: the server's identity address (an account of another server is not this one's)
-	helper:         string,   // owned: found
-	target:         string,   // owned: no helper found: where the pinned one goes ("": none can be fetched)
-	missing:        Missing,  // no helper found: why
-	email:          string,   // owned: from the account file
-	pin:            bool,     // from the account file
-	passkey:        bool,     // from the account file: a passkey of the account can unlock it
-	remembered:     string,   // owned: from the account file: the last email that logged in
-	never:          collections.Array(string),   // owned: from the never-save list
+	v:   ^Vault,
+	gen: u64,
+	profile_dir: string, // owned
+	find:        Helper_Find, // (its strings owned)
+	identity:    string, // owned: the server's identity address (an account of another server is not this one's)
+	helper:      string, // owned: found
+	target:      string, // owned: no helper found: where the pinned one goes ("": none can be fetched)
+	missing:     Missing, // no helper found: why
+	email:       string, // owned: from the account file
+	pin:         bool, // from the account file
+	passkey:     bool, // from the account file: a passkey of the account can unlock it
+	remembered:  string, // owned: from the account file: the last email that logged in
+	never:       collections.Array(string), // owned: from the never-save list
 }
 
 // Off the loop: where the helper is, and which account the profile remembers for this server.
@@ -2009,7 +2040,7 @@ setup_work :: proc(data: rawptr) {
 			// (the remembered email is the profile's, whatever the server: a logout keeps it)
 			if f.remembered != "" { j.remembered = (strings.clone(f.remembered, context.allocator) or_else "") }
 		}
-		if bytes, err := os.read_entire_file(join_path({j.profile_dir, "vault", NEVER_FILE}), context.temp_allocator); err == .None {
+		if bytes, err := os.read_entire_file(join_path({ j.profile_dir, "vault", NEVER_FILE }), context.temp_allocator); err == .None {
 			j.never = never_parse(string(bytes))
 		}
 	}
@@ -2020,22 +2051,28 @@ setup_work :: proc(data: rawptr) {
 never_parse :: proc(text: string) -> (hosts: collections.Array(string)) {
 	hosts = collections.array_make(string, 0, base.process_allocator())
 	rest := text
+
 	for line in strings.lines_iterator(&rest) {
 		h := base.ascii_lower(strings.trim_space(line), context.temp_allocator)
 		if h == "" { continue }
 		seen := false
+
 		for x in collections.to_slice(&hosts) { if x == h { seen = true; break } }
+
 		if !seen { collections.append(&hosts, (strings.clone(h, base.process_allocator()) or_else "")) }
 	}
+
 	return
 }
 
 never_text :: proc(hosts: []string, allocator: Allocator = context.temp_allocator) -> string {
 	b := strings.builder_make(allocator = allocator)
+
 	for h in hosts {
 		strings.builder_write_string(&b, h)
 		strings.builder_write_byte(&b, '\n')
 	}
+
 	return strings.to_string(&b)
 }
 
@@ -2051,8 +2088,8 @@ Account_File :: struct {
 // One value per line: the email, the server, the marks ("pin", "passkey", separated by spaces), the remembered email.
 // A file of an earlier version has fewer lines: what is missing is empty.
 account_text :: proc(f: Account_File, allocator: Allocator = context.temp_allocator) -> string {
-	marks := f.pin && f.passkey ? "pin passkey" : (f.pin ? "pin" : (f.passkey ? "passkey" : ""))
-	return (strings.concatenate([]string{f.email, "\n", f.identity, "\n", marks, "\n", f.remembered, "\n"}, allocator) or_else "")
+	marks := f.pin && f.passkey ?"pin passkey": (f.pin ?"pin": (f.passkey ?"passkey": ""))
+	return (strings.concatenate([]string {f.email, "\n", f.identity, "\n", marks, "\n", f.remembered, "\n"}, allocator) or_else "")
 }
 
 // The values are slices of `text`.
@@ -2060,22 +2097,24 @@ account_parse :: proc(text: string) -> (f: Account_File) {
 	e, _, r1 := strings.partition(text, "\n")
 	s, _, r2 := strings.partition(r1, "\n")
 	m, _, r3 := strings.partition(r2, "\n")
-	r, _, _ := strings.partition(r3, "\n")
+	r, _, _  := strings.partition(r3, "\n")
 	f.email, f.identity, f.remembered = strings.trim_space(e), strings.trim_space(s), strings.trim_space(r)
 	marks := strings.trim_space(m)
+
 	for word in strings.split_iterator(&marks, " ") {
 		switch word {
-		case "pin":     f.pin = true
+		case "pin": f.pin = true
 		case "passkey": f.passkey = true
 		}
 	}
+
 	return
 }
 
 @(private)
 setup_done :: proc(data: rawptr) {
-	j := (^Setup_Job)(data)
-	v := j.v
+	j      := (^Setup_Job)(data)
+	v      := j.v
 	v.jobs -= 1
 	defer setup_free(j)
 	if j.gen != v.setup_gen || v.state != .Locating { return }
@@ -2083,7 +2122,7 @@ setup_done :: proc(data: rawptr) {
 	v.helper, j.helper = j.helper, ""
 	string_wipe(&v.email)
 	v.email, j.email = j.email, ""
-	v.pin = v.email != "" && j.pin
+	v.pin     = v.email != "" && j.pin
 	v.passkey = v.email != "" && j.passkey
 	if j.remembered != "" && v.settings.remember_email {
 		string_wipe(&v.remembered)
@@ -2100,7 +2139,7 @@ setup_done :: proc(data: rawptr) {
 			v.install_target, j.target = j.target, ""
 			set_state(v, .Installing)
 			a, _ := vault_pin.asset_of(v.helper_options.pin, update.PLATFORM)
-			url := (strings.concatenate([]string{vault_pin.release_folder(v.helper_options.pin.version, context.temp_allocator), vault_pin.file_name(v.helper_options.pin.version, a.platform, context.temp_allocator)}, context.temp_allocator) or_else "")
+			url  := (strings.concatenate([]string {vault_pin.release_folder(v.helper_options.pin.version, context.temp_allocator), vault_pin.file_name(v.helper_options.pin.version, a.platform, context.temp_allocator)}, context.temp_allocator) or_else "")
 			v.hooks.download(v.hooks.user, url, a.size)
 			return
 		}
@@ -2108,7 +2147,7 @@ setup_done :: proc(data: rawptr) {
 		set_state(v, .Helper_Missing)
 		return
 	}
-	set_state(v, v.email != "" ? .Locked : .Logged_Out)
+	set_state(v, v.email != "" ? .Locked: .Logged_Out)
 	// (the browser starts: the unlock the keyring keeps opens the Vault now, once a run; a later lock asks again)
 	if v.state == .Locked && !v.remember_tried {
 		v.remember_tried = true
@@ -2118,7 +2157,7 @@ setup_done :: proc(data: rawptr) {
 
 @(private)
 setup_discard :: proc(data: rawptr) {
-	j := (^Setup_Job)(data)
+	j        := (^Setup_Job)(data)
 	j.v.jobs -= 1
 	setup_free(j)
 }
@@ -2150,10 +2189,10 @@ join_path :: proc(parts: []string, allocator: Allocator = context.temp_allocator
 File_Job :: struct {
 	v:      ^Vault,
 	queue:  ^File_Queue,
-	dir:    string,   // owned: <profile>/vault
-	name:   string,   // the file's name in it (a constant)
-	text:   string,   // owned: what the file holds ("" with `remove`)
-	remove: bool,     // the file goes
+	dir:    string, // owned: <profile>/vault
+	name:   string, // the file's name in it (a constant)
+	text:   string, // owned: what the file holds ("" with `remove`)
+	remove: bool, // the file goes
 	ok:     bool,
 }
 
@@ -2161,10 +2200,10 @@ File_Job :: struct {
 @(private)
 write_account :: proc(v: ^Vault) {
 	if v.profile_dir == "" { return }
-	if v.email == "" && v.remembered == "" { file_job(v, &v.account_file, ACCOUNT_FILE, "", true); return }   // (nothing to remember: the file goes)
+	if v.email == "" && v.remembered == "" { file_job(v, &v.account_file, ACCOUNT_FILE, "", true); return } // (nothing to remember: the file goes)
 	identity, _ := server_urls(v.settings)
-	if v.email == "" { identity = "" }   // (no account: the email to offer only, of no server)
-	f := Account_File{email = v.email, identity = identity, pin = v.pin, passkey = v.passkey, remembered = v.remembered}
+	if v.email == "" { identity = "" } // (no account: the email to offer only, of no server)
+	f := Account_File {email = v.email, identity = identity, pin = v.pin, passkey = v.passkey, remembered = v.remembered}
 	file_job(v, &v.account_file, ACCOUNT_FILE, account_text(f, base.process_allocator()), false)
 }
 
@@ -2189,31 +2228,31 @@ file_job :: proc(v: ^Vault, q: ^File_Queue, name, text: string, remove: bool) {
 		q.next, q.queued, q.next_remove = text, true, remove
 		return
 	}
-	j, _ := memory.new(File_Job, base.process_allocator())
-	j^ = {v = v, queue = q, dir = join_path({v.profile_dir, "vault"}, base.process_allocator()), name = name, text = text, remove = remove}
+	j, _   := memory.new(File_Job, base.process_allocator())
+	j^      = {v = v, queue = q, dir = join_path({v.profile_dir, "vault"}, base.process_allocator()), name = name, text = text, remove = remove}
 	v.jobs += 1
-	q.busy = true
+	q.busy  = true
 	host.run_blocking(v.pool, file_work, file_done, j, file_discard)
 }
 
 @(private)
 file_work :: proc(data: rawptr) {
-	job := (^File_Job)(data)
+	job  := (^File_Job)(data)
 	path := join_path({job.dir, job.name})
 	if job.remove {
 		job.ok = host.file_drop(job.v.writer, path)
 		return
 	}
-	_ = os.make_directory_all(job.dir)
-	job.ok = host.file_put(job.v.writer, path, transmute([]byte)job.text, private = true)
+	_      = os.make_directory_all(job.dir)
+	job.ok = host.file_put(job.v.writer, path, transmute([]byte) job.text, private = true)
 }
 
 @(private)
 file_done :: proc(data: rawptr) {
-	job := (^File_Job)(data)
+	job        := (^File_Job)(data)
 	v, q, name := job.v, job.queue, job.name
-	v.jobs -= 1
-	q.busy = false
+	v.jobs     -= 1
+	q.busy      = false
 	file_free(job)
 	if q.queued {
 		text := q.next
@@ -2225,7 +2264,7 @@ file_done :: proc(data: rawptr) {
 // The pool ended before the job ran: nothing more is started.
 @(private)
 file_discard :: proc(data: rawptr) {
-	job := (^File_Job)(data)
+	job        := (^File_Job)(data)
 	job.v.jobs -= 1
 	job.queue.busy = false
 	file_free(job)

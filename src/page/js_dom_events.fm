@@ -18,12 +18,12 @@ window_phase :: proc(user: rawptr, eh: base.Handle, capture: bool) -> bool {
 	p := (^Page)(user)
 	if p.closed || p.web == nil || p.web.window == 0 { return true }
 	win := p.web.window
-	o := object_get(p, win)
+	o   := object_get(p, win)
 	if o == nil || o.listeners.count == 0 { return true }
 	e := base.pool_get(&p.dp.events, eh)
 	if e == nil { return true }
 	e.current_target = base.Handle(win)
-	snapshot := collections.array_make(dom.Listener, 4, context.temp_allocator)
+	snapshot        := collections.array_make(dom.Listener, 4, context.temp_allocator)
 	dom.listeners_snapshot(collections.array_to_slice(&o.listeners), e.atom, e.type, capture, false, &snapshot)
 	run_object_listeners(p, win, eh, collections.array_to_slice(&snapshot), "")
 	return true
@@ -63,12 +63,12 @@ Event_uiData :: proc(c: ^Call, event: Api_Event) -> Api_UiEventData {
 
 @(private)
 ui_event_data_of :: proc(c: ^Call, p: ^Page, e: ^dom.Event) -> Api_UiEventData {
-	r := Api_UiEventData{
+	r := Api_UiEventData {
 		client_x = e.x, client_y = e.y,
-		screen_x = e.screen_x != 0 ? e.screen_x : e.x, screen_y = e.screen_y != 0 ? e.screen_y : e.y,
+		screen_x = e.screen_x != 0 ?e.screen_x: e.x, screen_y = e.screen_y != 0 ?e.screen_y: e.y,
 		delta_x = e.delta[0], delta_y = e.delta[1], delta_z = e.delta[2],
 		related = e.related, mods = e.mods, button = e.button, buttons = derived_buttons(e), detail = derived_detail(e),
-		key_code = e.key, location = u32(e.location), repeat = e.repeat ? 1 : 0, delta_mode = u32(e.delta_mode),
+		key_code = e.key, location = u32(e.location), repeat = e.repeat ?1: 0, delta_mode = u32(e.delta_mode),
 	}
 	// Pointer Events: the device's details, or the mouse's (id 1, primary, half pressure with a button held)
 	pd := e.pointer
@@ -79,13 +79,13 @@ ui_event_data_of :: proc(c: ^Call, p: ^Page, e: ^dom.Event) -> Api_UiEventData {
 	r.tilt_x, r.tilt_y, r.twist = f64(turn.to_degrees(pd.tilt.x)), f64(turn.to_degrees(pd.tilt.y)), f64(turn.to_degrees(pd.twist))
 	if pd.kind == .Mouse {
 		r.pointer_id = MOUSE_POINTER_ID
-		r.pressure = r.buttons != 0 ? 0.5 : 0
+		r.pressure   = r.buttons != 0 ?0.5: 0
 	} else {
-		r.is_primary = pd.primary ? 1 : 0
+		r.is_primary = pd.primary ?1: 0
 	}
 	if r.width <= 0 { r.width = 1 }
 	if r.height <= 0 { r.height = 1 }
-	r.page_x, r.page_y = e.x, e.y
+	r.page_x, r.page_y     = e.x, e.y
 	r.offset_x, r.offset_y = e.x, e.y
 	if p.worker == nil && (e.x != 0 || e.y != 0 || dom.event_info(event_atom_of(e)).pointer) {
 		vp := viewport_now(c)
@@ -93,7 +93,7 @@ ui_event_data_of :: proc(c: ^Call, p: ^Page, e: ^dom.Event) -> Api_UiEventData {
 		// offsetX / offsetY: from the target's padding edge
 		if t := e.target; jd_is_element(p.doc, t) {
 			if g, _, _ := element_geometry(p, t); g.ok && g.box != nil {
-				s := vp.scale > 0 ? vp.scale : 1
+				s         := vp.scale > 0 ?vp.scale: 1
 				r.offset_x = e.x - (g.client.x + f64(g.box.border[3]) / s)
 				r.offset_y = e.y - (g.client.y + f64(g.box.border[0]) / s)
 			}
@@ -119,10 +119,10 @@ UiEvent_key :: proc(c: ^Call, event: Api_Event) -> string {
 UiEvent_code :: proc(c: ^Call, event: Api_Event) -> string {
 	k := event.data.key
 	switch k {
-	case 'A' ..= 'Z': return fmt.temp("Key{:c}", rune(k))
-	case '0' ..= '9': return fmt.temp("Digit{:c}", rune(k))
-	case 0x70 ..= 0x87: return fmt.temp("F{}", k - 0x70 + 1)
-	case 0x60 ..= 0x69: return fmt.temp("Numpad{}", k - 0x60)
+	case 'A'..='Z': return fmt.temp("Key{:c}", rune(k))
+	case '0'..='9': return fmt.temp("Digit{:c}", rune(k))
+	case 0x70..=0x87: return fmt.temp("F{}", k - 0x70 + 1)
+	case 0x60..=0x69: return fmt.temp("Numpad{}", k - 0x60)
 	case 8: return "Backspace"
 	case 9: return "Tab"
 	case 13: return "Enter"

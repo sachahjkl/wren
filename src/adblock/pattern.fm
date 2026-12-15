@@ -12,10 +12,11 @@
 seg_at :: #force_inline proc "contextless" (seg, url: string, pos: int) -> (end: int, ok: bool) {
 	p := pos
 	n := len(url)
-	for i in 0 ..< len(seg) {
+
+	for i in 0..<len(seg) {
 		c := seg[i]
 		if c == '^' {
-			if p >= n { return p, i == len(seg) - 1 }   // the end of the URL, zero width, only as the last character
+			if p >= n { return p, i == len(seg) - 1 } // the end of the URL, zero width, only as the last character
 			if !is_separator(url[p]) { return 0, false }
 			p += 1
 		} else {
@@ -23,6 +24,7 @@ seg_at :: #force_inline proc "contextless" (seg, url: string, pos: int) -> (end:
 			p += 1
 		}
 	}
+
 	return p, true
 }
 
@@ -30,7 +32,7 @@ seg_at :: #force_inline proc "contextless" (seg, url: string, pos: int) -> (end:
 @(private)
 seg_find :: proc "contextless" (seg, url: string, from: int, to_end: bool) -> (end: int, ok: bool) {
 	n := len(url)
-	if len(seg) == 0 { return to_end ? n : from, true }
+	if len(seg) == 0 { return to_end ?n: from, true }
 	start := from
 	if to_end {
 		// the segment must end at n: it can only start in the last len(seg) positions
@@ -38,21 +40,25 @@ seg_find :: proc "contextless" (seg, url: string, from: int, to_end: bool) -> (e
 	}
 	if seg[0] != '^' {
 		c := seg[0]
+
 		for start <= n {
 			rest := url[start:]
-			j := strings.index_byte(rest, c)
+			j    := strings.index_byte(rest, c)
 			if j < 0 { return 0, false }
-			p := start + j
+			p    := start + j
 			e, m := seg_at(seg, url, p)
 			if m && (!to_end || e == n) { return e, true }
 			start = p + 1
 		}
+
 		return 0, false
 	}
+
 	for p := start; p <= n; p += 1 {
 		e, m := seg_at(seg, url, p)
 		if m && (!to_end || e == n) { return e, true }
 	}
+
 	return 0, false
 }
 
@@ -60,15 +66,18 @@ seg_find :: proc "contextless" (seg, url: string, from: int, to_end: bool) -> (e
 pattern_match :: proc "contextless" (pat: string, flags: Filter_Flags, url: string, hs, he: int) -> bool {
 	n := len(url)
 	if len(pat) == 0 { return true }
-	right := .Right_Anchor in flags
-	pos := 0
+	right     := .Right_Anchor in flags
+	pos       := 0
 	seg_start := 0
-	first := true
+	first     := true
+
 	for {
 		seg_end := seg_start
+
 		for seg_end < len(pat) && pat[seg_end] != '*' { seg_end += 1 }
-		seg := pat[seg_start:seg_end]
-		last := seg_end >= len(pat)
+
+		seg    := pat[seg_start:seg_end]
+		last   := seg_end >= len(pat)
 		to_end := last && right
 		end: int
 		ok: bool
@@ -77,12 +86,15 @@ pattern_match :: proc "contextless" (pat: string, flags: Filter_Flags, url: stri
 			case .Host_Anchor in flags:
 				if he <= hs { return false }
 				p := hs
+
 				for {
 					e, m := seg_at(seg, url, p)
 					if m && (!to_end || e == n) { end, ok = e, true; break }
 					// next label start inside the host
 					q := p
+
 					for q < he && url[q] != '.' { q += 1 }
+
 					if q >= he { break }
 					p = q + 1
 				}

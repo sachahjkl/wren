@@ -10,16 +10,16 @@
 frame :: proc(s: ^Track_Store, pts_ms, dur_ms: i64, key: bool) {
 	data := (memory.make_slice(u8, 10, os.heap_allocator()) or_else nil)
 	flags: Sample_Flags
-	if key { flags += {.Keyframe} }
+	if key { flags += { .Keyframe } }
 	t := Time(pts_ms) * 1_000_000
 	d := Time(dur_ms) * 1_000_000
 	store_replace_overlap(s, t, t, t + max(d, 1), key)
-	store_append(s, Sample{dts = t, pts = t, duration = d, flags = flags, data = data})
+	store_append(s, Sample {dts = t, pts = t, duration = d, flags = flags, data = data})
 }
 
 @(private = "file")
 gop :: proc(s: ^Track_Store, start_ms: i64, frames: int) {
-	for i in 0 ..< frames { frame(s, start_ms + i64(i) * 100, 100, i == 0) }
+	for i in 0..<frames { frame(s, start_ms + i64(i) * 100, 100, i == 0) }
 }
 
 @(test)

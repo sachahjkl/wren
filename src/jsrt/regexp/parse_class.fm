@@ -14,9 +14,9 @@ uni :: #import "../unicode"
 @(private)
 parse_class :: proc(p: ^Parser) -> ^Node {
 	p.pos += 1 // '['
-	spec := parse_class_body(p)
+	spec  := parse_class_body(p)
 	if p.err != "" { return nil }
-	n := new_node(p, .Class)
+	n      := new_node(p, .Class)
 	n.class = spec
 	return n
 }
@@ -32,8 +32,8 @@ parse_class_body :: proc(p: ^Parser) -> ^Class_Spec {
 		if op := class_set_operator(p); op != .None {
 			if spec.op != .None && spec.op != op { p_fail(p, "mixed set operators in a class"); return nil }
 			spec.op = op
-			p.pos += 2
-			right := parse_class_body_until_op(p)
+			p.pos  += 2
+			right  := parse_class_body_until_op(p)
 			if p.err != "" { return nil }
 			collections.append(&spec.operands, right)
 			continue
@@ -42,6 +42,7 @@ parse_class_body :: proc(p: ^Parser) -> ^Class_Spec {
 		parse_class_member_into(p, spec)
 		if p.err != "" { return nil }
 	}
+
 	if !p_eat(p, ']') { p_fail(p, "unterminated character class"); return nil }
 	return spec
 }
@@ -61,10 +62,12 @@ class_set_operator :: proc(p: ^Parser) -> Set_Operator {
 @(private)
 parse_class_body_until_op :: proc(p: ^Parser) -> ^Class_Spec {
 	sub := (memory.new(Class_Spec, p.allocator) or_else nil)
+
 	for !p_eof(p) && p_peek_byte(p) != ']' && class_set_operator(p) == .None {
 		parse_class_member_into(p, sub)
 		if p.err != "" { return nil }
 	}
+
 	return sub
 }
 
@@ -73,7 +76,7 @@ parse_class_body_until_op :: proc(p: ^Parser) -> ^Class_Spec {
 parse_class_member_into :: proc(p: ^Parser, spec: ^Class_Spec) {
 	if .Unicode_Sets in p.flags && p_peek_byte(p) == '[' {
 		p.pos += 1
-		sub := parse_class_body(p)
+		sub   := parse_class_body(p)
 		if p.err == "" { collections.append(&spec.nested, sub) }
 		return
 	}
@@ -92,7 +95,7 @@ parse_class_atom_into :: proc(p: ^Parser, spec: ^Class_Spec) {
 	// Possible range: lo '-' hi, but not if '-' is the last char before ']'.
 	if p_peek_byte(p) == '-' && p.pos + 1 < len(p.src) && p.src[p.pos + 1] != ']' && class_set_operator(p) == .None {
 		// Peek: a '-' followed by a class escape is not a range in unicode mode (error) / literal in Annex B.
-		p.pos += 1 // consume '-'
+		p.pos         += 1 // consume '-'
 		hi, hi_is_set := parse_class_single(p, spec)
 		if p.err != "" { return }
 		if hi_is_set {
@@ -138,7 +141,7 @@ parse_class_single :: proc(p: ^Parser, spec: ^Class_Spec) -> (rune, bool) {
 				return 0, true
 			}
 			p.pos += 1
-			return e == 'p' ? 'p' : 'P', false
+			return e == 'p' ?'p': 'P', false
 		}
 		// `v` mode: a reserved punctuator of class set syntax stands for itself escaped (\: \- \&...)
 		if .Unicode_Sets in p.flags && is_class_set_reserved_punctuator(e) {
@@ -164,12 +167,12 @@ is_class_set_reserved_punctuator :: proc(b: u8) -> bool {
 
 @(private)
 append_char :: proc(spec: ^Class_Spec, r: rune) {
-	collections.append(&spec.items, Class_Item{kind = .Char, lo = r, hi = r})
+	collections.append(&spec.items, Class_Item {kind = .Char, lo = r, hi = r})
 }
 
 @(private)
 append_range :: proc(spec: ^Class_Spec, lo, hi: rune) {
-	collections.append(&spec.items, Class_Item{kind = .Range, lo = lo, hi = hi})
+	collections.append(&spec.items, Class_Item {kind = .Range, lo = lo, hi = hi})
 }
 
 @(private)
@@ -190,16 +193,18 @@ append_class_escape :: proc(spec: ^Class_Spec, e: u8) {
 append_prop :: proc(p: ^Parser, spec: ^Class_Spec, negated: bool) {
 	if !p_eat(p, '{') { p_fail(p, "\\p must be followed by {"); return }
 	start := p.pos
+
 	for p.pos < len(p.src) && p.src[p.pos] != '}' { p.pos += 1 }
+
 	if p.pos >= len(p.src) { p_fail(p, "unterminated \\p{} in class"); return }
-	body := p.src[start:p.pos]
-	p.pos += 1
+	body        := p.src[start:p.pos]
+	p.pos       += 1
 	name, value := split_prop(body)
-	collections.append(&spec.items, Class_Item{
-		kind = negated ? .Not_Prop : .Prop,
-		prop_name = name,
-		prop_value = value,
-	})
+	collections.append(&spec.items, Class_Item {
+			kind       = negated ? .Not_Prop: .Prop,
+			prop_name  = name,
+			prop_value = value,
+		})
 }
 
 _ :: uni

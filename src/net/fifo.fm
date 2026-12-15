@@ -5,7 +5,7 @@
 // A first-in first-out queue over a dynamic array and a head index: taking the first item is an index step, not a move
 // of every item behind it (ordered_remove(..., 0) made draining a queue of n items cost n^2 / 2 moves). The slots before
 // the head are given back when the queue empties, or when they are more than half of it: each item moves at most once.
-Fifo :: struct($T: typeid) {
+Fifo :: struct ($T: typeid) {
 	items: collections.Array(T),
 	head:  int,
 }
@@ -32,8 +32,8 @@ fifo_pop :: proc(q: ^Fifo($T)) -> T {
 		collections.clear(&q.items)
 		q.head = 0
 	} else if q.head > q.items.count / 2 {
-		n := copy(collections.to_slice(&q.items), collections.to_slice(&q.items)[q.head:])
-		_ = collections.resize(&q.items, n)
+		n     := copy(collections.to_slice(&q.items), collections.to_slice(&q.items)[q.head:])
+		_      = collections.resize(&q.items, n)
 		q.head = 0
 	}
 	return v

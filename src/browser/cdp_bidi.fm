@@ -27,7 +27,7 @@ cdp_bidi_dispatch :: proc(app: ^App, cl: ^Cdp_Client, id_text, method: string, p
 		cdp_run(app, cl, id_text, method, "Wren.stats", "{}", .Bidi_Tree, true)
 	case "browsingContext.navigate":
 		url, _ := remote.param_string(params, "url")
-		tab := cdp_bidi_context(params)
+		tab    := cdp_bidi_context(params)
 		cdp_run(app, cl, id_text, method, "Page.navigate", fmt.temp(`{{"url":{},"wait":"load"{}}}`, base.json_quote(url), cdp_bidi_tab_param(tab)), .Bidi_Navigate, true)
 	case "browsingContext.reload":
 		tab := cdp_bidi_context(params)
@@ -48,9 +48,9 @@ cdp_bidi_dispatch :: proc(app: ^App, cl: ^Cdp_Client, id_text, method: string, p
 			expr, _ = remote.param_string(params, "expression")
 		} else {
 			decl, _ := remote.param_string(params, "functionDeclaration")
-			expr = fmt.temp("({}).call(globalThis)", decl)
+			expr     = fmt.temp("({}).call(globalThis)", decl)
 		}
-		tab := cdp_bidi_context(params)
+		tab       := cdp_bidi_context(params)
 		awaitp, _ := remote.param_bool(params, "awaitPromise", true)
 		cdp_run(app, cl, id_text, method, "Runtime.evaluate", fmt.temp(`{{"expression":{},"awaitPromise":{}{}}}`, base.json_quote(expr), awaitp, cdp_bidi_tab_param(tab)), .Bidi_Evaluate, true)
 	case "input.performActions":
@@ -80,8 +80,8 @@ cdp_bidi_tab_param :: proc(tab: u64) -> string {
 // remote value of the matching primitive type (strings, numbers, booleans, null); anything else is a string.
 cdp_bidi_evaluate_result :: proc(wren_result: json_obj) -> string {
 	inner, _ := (json.object_get(&wren_result, "result") or_else nil).(json_obj)
-	kind, _ := remote.param_string(inner, "type")
-	b := strings.builder_make(0, context.temp_allocator)
+	kind, _  := remote.param_string(inner, "type")
+	b        := strings.builder_make(0, context.temp_allocator)
 	strings.builder_write_string(&b, `{"type":"success","result":`)
 	switch kind {
 	case "string":
@@ -107,12 +107,14 @@ cdp_bidi_tree_result :: proc(app: ^App) -> string {
 	b := strings.builder_make(0, context.temp_allocator)
 	strings.builder_write_string(&b, `{"contexts":[`)
 	first := true
+
 	for t in tabs_all(app) {
 		if t.view != nil { continue }
 		if !first { strings.builder_write_byte(&b, ',') }
 		first = false
 		fmt.write(&b, `{{"context":"{}","url":{},"children":[],"userContext":"default"}}`, t.id, base.json_quote(t.url))
 	}
+
 	strings.builder_write_string(&b, "]}")
 	return strings.to_string(&b)
 }

@@ -23,8 +23,8 @@ filepath :: #import "std:path"
 #import "std:memory"
 
 Cache_Settings :: struct {
-	memory_bytes:     i64,
-	disk:             bool,
+	memory_bytes: i64,
+	disk:         bool,
 	disk_max_bytes:   i64,
 	min_source_bytes: int,
 	profile_dir:      string,
@@ -34,7 +34,7 @@ Key :: wasm.Digest
 
 Cache_Stats :: struct {
 	lookups, memory_hits, disk_hits, stores, disk_writes, disk_rejects, evictions: int,
-	entries, bytes: int,   // bytecode in memory now
+	entries, bytes: int, // bytecode in memory now
 }
 
 @(private) DISK_MAGIC :: "WRENQBC1"
@@ -48,15 +48,15 @@ Entry :: struct {
 
 @(private)
 Cache :: struct {
-	lock:      sync.Mutex,
-	started:   bool,
-	settings:  Cache_Settings,
-	entries:   collections.Map(Key, Entry),
-	total:     i64,
-	clock:     u64,
-	disk:      bool,
-	files:     wasm.Disk_Cache,
-	stats:     Cache_Stats,
+	lock:     sync.Mutex,
+	started:  bool,
+	settings: Cache_Settings,
+	entries:  collections.Map(Key, Entry),
+	total:    i64,
+	clock:    u64,
+	disk:     bool,
+	files:    wasm.Disk_Cache,
+	stats:    Cache_Stats,
 }
 
 @(private)
@@ -68,13 +68,13 @@ cache_start :: proc(s: Cache_Settings) {
 	defer sync.mutex_unlock(&cache.lock)
 	if cache.started { return }
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
-	cache.started = true
+	cache.started  = true
 	cache.settings = s
 	cache.settings.profile_dir = (strings.clone(s.profile_dir, context.allocator) or_else "")
 	if s.disk && s.profile_dir != "" {
-		dir, _ := strings.join([]string{s.profile_dir, "js-cache"}, "/", context.temp_allocator)
+		dir, _     := strings.join([]string {s.profile_dir, "js-cache"}, "/", context.temp_allocator)
 		cache.files = {magic = DISK_MAGIC, ext = DISK_EXT, max_bytes = s.disk_max_bytes}
-		cache.disk = wasm.disk_start(&cache.files, dir)
+		cache.disk  = wasm.disk_start(&cache.files, dir)
 	}
 }
 
@@ -86,7 +86,9 @@ cache_stop :: proc() {
 	wasm.disk_stop(&cache.files)
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
 	sync.mutex_lock(&cache.lock)
+
 	for _me0 in cache.entries.entries { if _me0.state != .Occupied do continue; e := _me0.value; memory.free(e.code, context.allocator) }
+
 	collections.destroy(&cache.entries)
 	memory.free(cache.settings.profile_dir, context.allocator)
 	cache = {}
@@ -113,9 +115,9 @@ cacheable :: proc(source_len: int) -> bool {
 
 // The cache key of a script.
 key_of :: proc(engine_version: string, flags: i32, url: string, source: []byte) -> Key {
-	f := transmute([4]u8)flags
-	zero := [1]u8{0}
-	k, _ := wasm.digest(transmute([]byte)engine_version, f[:], transmute([]byte)url, zero[:], source)
+	f    := transmute([4]u8) flags
+	zero := [1]u8 {0}
+	k, _ := wasm.digest(transmute([]byte) engine_version, f[:], transmute([]byte) url, zero[:], source)
 	return k
 }
 
@@ -124,7 +126,7 @@ lookup :: proc(key: Key, allocator: Allocator = context.allocator) -> []byte {
 	sync.mutex_lock(&cache.lock)
 	if !cache.started { sync.mutex_unlock(&cache.lock); return nil }
 	cache.stats.lookups += 1
-	cache.clock += 1
+	cache.clock         += 1
 	if e := collections.get_ptr(&cache.entries, key); e != nil {
 		e.last_use = cache.clock
 		cache.stats.memory_hits += 1
@@ -169,12 +171,15 @@ memory_put :: proc(key: Key, code: []byte) {
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
 	cache.clock += 1
 	if e := collections.get_ptr(&cache.entries, key); e != nil { e.last_use = cache.clock; return }
-	collections.set(&cache.entries, key, Entry{code = (slice.clone(code, context.allocator) or_else nil), last_use = cache.clock})
+	collections.set(&cache.entries, key, Entry {code = (slice.clone(code, context.allocator) or_else nil), last_use = cache.clock})
 	cache.total += i64(len(code))
+
 	for cache.total > limit {
 		oldest: Key
 		best := max(u64)
+
 		for _me0 in cache.entries.entries { if _me0.state != .Occupied do continue; k := _me0.key; e := _me0.value; if e.last_use < best { best = e.last_use; oldest = k } }
+
 		e := (collections.get(&cache.entries, oldest) or_else {})
 		cache.total -= i64(len(e.code))
 		memory.free(e.code, context.allocator)
@@ -187,7 +192,9 @@ memory_put :: proc(key: Key, code: []byte) {
 cache_clear_memory :: proc() {
 	sync.mutex_lock(&cache.lock)
 	defer sync.mutex_unlock(&cache.lock)
+
 	for _me0 in cache.entries.entries { if _me0.state != .Occupied do continue; e := _me0.value; memory.free(e.code, base.process_allocator()) }
+
 	collections.clear(&cache.entries)
 	cache.total = 0
 }

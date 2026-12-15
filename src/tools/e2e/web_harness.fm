@@ -13,7 +13,6 @@
 // end a run that fails.
 #module e2e_scenarios
 
-
 fmt :: #import "std:format"
 #import "std:os"
 #import "std:strings"
@@ -35,10 +34,10 @@ lay :: #import "wb:layout"
 
 BLOCKING_THREADS :: 2
 SCRIPT_CACHE_BYTES :: 16 << 20
-STORAGE_ROOT :: "build/web_profile"   // a folder per process in it: subjects run side by side, and each empties its profile first
-TEST_LIMIT :: 5 * time.Minute          // ends a test that hangs outside a wait
-DEFAULT_WAIT :: 60.0                   // seconds, under TEST_LIMIT: only ends a run that fails. The one limit of what waits: no passing test depends on the speed of the machine (a limit per test was raised by hand each time a runner was slower); the slowest passing step of the CI is far from one wait of 60 s
-LOOP_LOOK_MS :: 5                      // the most the loop waits before a test looks again: anything that happens ends the wait sooner
+STORAGE_ROOT :: "build/web_profile" // a folder per process in it: subjects run side by side, and each empties its profile first
+TEST_LIMIT :: 5 * time.Minute // ends a test that hangs outside a wait
+DEFAULT_WAIT :: 60.0 // seconds, under TEST_LIMIT: only ends a run that fails. The one limit of what waits: no passing test depends on the speed of the machine (a limit per test was raised by hand each time a runner was slower); the slowest passing step of the CI is far from one wait of 60 s
+LOOP_LOOK_MS :: 5 // the most the loop waits before a test looks again: anything that happens ends the wait sooner
 DRAIN_MAX_TURNS :: 1000
 UNCAUGHT :: "Uncaught"
 LAST_LINES_ON_TIMEOUT :: 6
@@ -50,13 +49,13 @@ X_HEIGHT_EM :: 0.5
 // How far the world is made.
 Level :: enum {
 	None,
-	Net,      // the loop, the network, fetch's loader
-	Pages,    // and the Wasm runtime, the script engine, the process's scope
+	Net, // the loop, the network, fetch's loader
+	Pages, // and the Wasm runtime, the script engine, the process's scope
 }
 
 world_level: Level
 current: ^testing.T
-began: time.Monotonic_Instant                      // of the test that runs, and its name: WREN_E2E_TRACE says how long each took
+began: time.Monotonic_Instant // of the test that runs, and its name: WREN_E2E_TRACE says how long each took
 began_name: string
 // The test whose wait ran out of time ("": none). Its world (the loop, the pages, the stores) still holds what never came, so every later test of the
 // process fails at once instead of waiting out its own limit on it: a broken world ends its step in seconds, not at the step's limit.
@@ -78,10 +77,10 @@ begin :: proc(t: ^testing.T, level: Level = Level.Pages, loc := #caller_location
 	if level == .Pages && world_level == .Net {
 		world_level = .Pages
 		testing.expect(t, embed.world_enable_pages(&world, {
-			configure_wasm = true,
-			shipped_js     = true,
-			js_cache_bytes = SCRIPT_CACHE_BYTES,
-		}), "world enable pages", loc = loc)
+					configure_wasm = true,
+					shipped_js     = true,
+					js_cache_bytes = SCRIPT_CACHE_BYTES,
+				}), "world enable pages", loc = loc)
 	}
 	embed.world_bind(&world)
 	embed.world_reset_settings(&world)
@@ -101,7 +100,7 @@ storage_dir :: proc() -> string { return fmt.temp("{}/{}", STORAGE_ROOT, os.pid(
 // The profile's stores for a page's embedder.
 storage_world :: proc() -> ^page.Storage_Manager {
 	if !embed.world_has_storage(&world) {
-		testenv.remove_tree(storage_dir())   // (a process of the same number, long gone, may have been killed before its end)
+		testenv.remove_tree(storage_dir()) // (a process of the same number, long gone, may have been killed before its end)
 		embed.world_enable_storage(&world, storage_dir())
 	}
 	return embed.world_storage(&world)
@@ -113,16 +112,18 @@ serve :: proc(t: ^testing.T, loc := #caller_location) { testenv.serve(t, loc) }
 // Runs the loop until `ready` says so. The limit only ends a run that fails.
 wait_until :: proc(t: ^testing.T, what: string, data: $T, ready: proc(data: T) -> bool, seconds := DEFAULT_WAIT, loc := #caller_location) -> bool {
 	start := time.monotonic_now()
+
 	for !ready(data) {
 		if time.duration_seconds(time.monotonic_since(start)) > seconds { world_timeout(t, fmt.temp("timeout waiting for {}", what), loc) }
 		host.loop_wait(&world.loop, LOOP_LOOK_MS)
 	}
+
 	return true
 }
 
 // A wait ran out of time: the test ends here, and the world is marked broken. The first timeout is final: a test that went on would wait
 // out each of its later waits on what never comes. (The thread is ended at a turn of the loop, never inside one.)
-world_timeout :: proc(t: ^testing.T, why: string, loc := #caller_location) -> ! {
+world_timeout :: proc(t: ^testing.T, why: string, loc := #caller_location) -> !{
 	broken = began_name
 	e2e.stop_test(t, why, loc)
 }
@@ -135,18 +136,18 @@ Get :: struct { done: bool, body: string }
 http_get :: proc(t: ^testing.T, u: string) -> string {
 	g := (memory.new(Get, context.temp_allocator) or_else nil)
 	fetch.start(&world.loader, {
-		request = {url = u, mode = .Cors, credentials = .Omit},
-		on_event = proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
-			g := (^Get)(user)
-			#partial switch ev.kind {
-			case .Done:
-				g.body = (strings.clone(string(ev.data), base.process_context().temp_allocator) or_else "")
-				g.done = true
-			case .Failed:
-				g.done = true
-			}
-		}, user = g, collect = true,
-	})
+			request = {url = u, mode = .Cors, credentials = .Omit},
+			on_event = proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
+				g := (^Get)(user)
+				#partial switch ev.kind {
+				case .Done:
+					g.body = (strings.clone(string(ev.data), base.process_context().temp_allocator) or_else "")
+					g.done = true
+				case .Failed:
+					g.done = true
+				}
+			}, user = g, collect = true,
+		})
 	wait_until(t, u, g, proc(g: ^Get) -> bool { return g.done })
 	return g.body
 }
@@ -154,13 +155,13 @@ http_get :: proc(t: ^testing.T, u: string) -> string {
 // The same from the network client alone (no page, no fetch policy).
 net_get :: proc(t: ^testing.T, u: string) -> string {
 	g := (memory.new(Get, context.temp_allocator) or_else nil)
-	net.fetch(&world.client, {url = u, collect = true, user = g, on_event = proc(user: rawptr, req: base.Handle, ev: ^net.Event) {
-		g := (^Get)(user)
-		#partial switch ev.kind {
-		case .Done:   g.done, g.body = true, (strings.clone(string(ev.data), base.process_context().temp_allocator) or_else "")
-		case .Failed: g.done = true
-		}
-	}})
+	net.fetch(&world.client, { url = u, collect = true, user = g, on_event = proc(user: rawptr, req: base.Handle, ev: ^net.Event) {
+				g := (^Get)(user)
+				#partial switch ev.kind {
+				case .Done: g.done, g.body = true, (strings.clone(string(ev.data), base.process_context().temp_allocator) or_else "")
+				case .Failed: g.done = true
+				}
+			}})
 	wait_until(t, u, g, proc(g: ^Get) -> bool { return g.done })
 	return g.body
 }
@@ -170,11 +171,11 @@ enc :: proc(s: string) -> string { return url.percent_encoded(s, url.UNRESERVED)
 
 navigate_kind_name :: proc(kind: page.Navigate_Kind) -> string {
 	switch kind {
-	case .Assign:          return "Assign"
-	case .Replace:         return "Replace"
-	case .Reload:          return "Reload"
-	case .Traverse:        return "Traverse"
-	case .Url_Changed:     return "Url_Changed"
+	case .Assign: return "Assign"
+	case .Replace: return "Replace"
+	case .Reload: return "Reload"
+	case .Traverse: return "Traverse"
+	case .Url_Changed: return "Url_Changed"
 	case .History_Changed: return "History_Changed"
 	}
 	return ""
@@ -182,9 +183,11 @@ navigate_kind_name :: proc(kind: page.Navigate_Kind) -> string {
 
 // Fixed text metrics for the layout of a page under test: every character GLYPH_EM wide, whatever the font.
 fake_font :: proc(user: rawptr, families: []string, weight: u16, italic: bool) -> lay.Font { return lay.Font(1) }
+
 fake_width :: proc(user: rawptr, f: lay.Font, size: f32, text: string) -> f32 { return GLYPH_EM * size * f32(strings.rune_count(text)) }
-fake_metrics :: proc(user: rawptr, f: lay.Font, size: f32) -> lay.Font_Metrics { return {ascent = ASCENT_EM * size, descent = DESCENT_EM * size, x_height = X_HEIGHT_EM * size} }
-FAKE_TEXT :: lay.Text_Api{font = fake_font, width = fake_width, metrics = fake_metrics}
+
+fake_metrics :: proc(user: rawptr, f: lay.Font, size: f32) -> lay.Font_Metrics { return { ascent = ASCENT_EM * size, descent = DESCENT_EM * size, x_height = X_HEIGHT_EM * size } }
+FAKE_TEXT :: lay.Text_Api {font = fake_font, width = fake_width, metrics = fake_metrics}
 
 // The loop's time stands still from now on, until the test moves it (host.clock_advance) or ends: for what happens on a timer of the
 // loop, or must not. The network does not wait for it.
@@ -197,7 +200,7 @@ virtual_clock :: proc(t: ^testing.T) {
 
 // Runs what is ready now (posted tasks, due timers), turn after turn, until nothing is.
 drain :: proc() {
-	for _ in 0 ..< DRAIN_MAX_TURNS {
+	for _ in 0..<DRAIN_MAX_TURNS {
 		if host.next_timeout_ms(&world.loop) != 0 { return }
 		host.loop_wait(&world.loop, 0)
 	}
@@ -205,11 +208,11 @@ drain :: proc() {
 
 // One page and what it tells its test.
 Probe :: struct {
-	t:          ^testing.T,
-	p:          ^page.Page,
-	section:    testhost.Section,
-	lines:      collections.Array(string),   // its console, the end of which is said when it times out
-	uncaught:   collections.Array(string),   // what nothing in the page caught: a failure, unless the test expects it
+	t:        ^testing.T,
+	p:        ^page.Page,
+	section:  testhost.Section,
+	lines:    collections.Array(string), // its console, the end of which is said when it times out
+	uncaught: collections.Array(string), // what nothing in the page caught: a failure, unless the test expects it
 	expect_uncaught: bool,
 }
 
@@ -222,7 +225,7 @@ console :: proc(user: rawptr, level: page.Log_Level, message: string) {
 
 // A page connected to its test (`wrenTest`), not loaded yet: `page.set_embedder` and the like go here. `name` is the section's.
 page_make :: proc(t: ^testing.T, name, address: string) -> ^Probe {
-	pr := (memory.new(Probe, context.allocator) or_else nil)
+	pr  := (memory.new(Probe, context.allocator) or_else nil)
 	pr.t = t
 	pr.section.name = name
 	pr.p = page.page_create(&world.loop, &world.loader, &world.settings, world.process, address, console, pr)
@@ -232,7 +235,7 @@ page_make :: proc(t: ^testing.T, name, address: string) -> ^Probe {
 
 // Loads this markup, runs its scripts.
 page_load :: proc(pr: ^Probe, html: string, mime: string = "") {
-	page.load_html(pr.p, transmute([]byte)html, mime)
+	page.load_html(pr.p, transmute([]byte) html, mime)
 	page.scripts_start(pr.p)
 }
 
@@ -245,7 +248,7 @@ open_page :: proc(t: ^testing.T, name, html, address: string) -> ^Probe {
 
 // Runs a script in the page, and passes on what it said (`wrenTest.check(...)`). A script that throws is a failure at the end of the page.
 run :: proc(pr: ^Probe, script: string, loc := #caller_location) {
-	page.js_run(pr.p, transmute([]byte)script, "test.js")
+	page.js_run(pr.p, transmute([]byte) script, "test.js")
 	testhost.flush(&pr.section, pr.t, loc)
 }
 
@@ -259,19 +262,19 @@ Wait_Note :: struct { pr: ^Probe, text: string }
 
 // Runs the loop until the page has said `wrenTest.note(text)`.
 wait_note :: proc(pr: ^Probe, text: string, seconds := DEFAULT_WAIT, loc := #caller_location) -> bool {
-	ok := wait_until(pr.t, fmt.temp("{:q} from the page; its last lines: {}", text, fmt.temp("[len={}]", len(collections.to_slice(&pr.lines)[max(0, pr.lines.count - LAST_LINES_ON_TIMEOUT):]))), Wait_Note{pr, text}, proc(w: Wait_Note) -> bool {
-		testhost.flush(&w.pr.section, w.pr.t)
-		return testhost.noted(&w.pr.section, w.text)
-	}, seconds, loc)
+	ok := wait_until(pr.t, fmt.temp("{:q} from the page; its last lines: {}", text, fmt.temp("[len={}]", len(collections.to_slice(&pr.lines)[max(0, pr.lines.count - LAST_LINES_ON_TIMEOUT):]))), Wait_Note { pr, text }, proc(w: Wait_Note) -> bool {
+			testhost.flush(&w.pr.section, w.pr.t)
+			return testhost.noted(&w.pr.section, w.text)
+		}, seconds, loc)
 	return ok
 }
 
 // The page's script says it is over (`wrenTest.done()`), and the test waits for that.
 wait_done :: proc(pr: ^Probe, seconds := DEFAULT_WAIT, loc := #caller_location) -> bool {
 	return wait_until(pr.t, fmt.temp("the end of {}; its last lines: {}", pr.section.name, fmt.temp("[len={}]", len(collections.to_slice(&pr.lines)[max(0, pr.lines.count - LAST_LINES_ON_TIMEOUT):]))), pr, proc(pr: ^Probe) -> bool {
-		testhost.flush(&pr.section, pr.t)
-		return pr.section.finished
-	}, seconds, loc)
+			testhost.flush(&pr.section, pr.t)
+			return pr.section.finished
+		}, seconds, loc)
 }
 
 // The page's end, and its verdict (testhost.finish): at least `min_checks` checks held, or `tests` tests ran; none of it is forgiven when
@@ -283,9 +286,13 @@ close_page :: proc(pr: ^Probe, tests := -1, min_checks: int = 0, script_ends: bo
 		for u in collections.to_slice(&pr.uncaught) { testhost.expect(&pr.section, pr.t, false, u, loc) }
 	}
 	testhost.finish(&pr.section, pr.t, tests, min_checks, verify_skip, loc)
+
 	for l in collections.to_slice(&pr.lines) { memory.free(l, context.allocator) }
+
 	collections.destroy(&pr.lines)
+
 	for l in collections.to_slice(&pr.uncaught) { memory.free(l, context.allocator) }
+
 	collections.destroy(&pr.uncaught)
 	memory.free(pr, context.allocator)
 }
@@ -303,5 +310,5 @@ zz_the_process_ends_with_nothing_left :: proc(t: ^testing.T) {
 	world_level = .None
 	testing.expect_value(t, testenv.mem_check("the web tests"), 0)
 	all := testhost.totals
-	_ = os.write_standard_output(fmt.temp("\n{} sections\n{} passed, {} failure(s), {} skipped\n", all.sections, all.passes, all.failures, all.skips))
+	_    = os.write_standard_output(fmt.temp("\n{} sections\n{} passed, {} failure(s), {} skipped\n", all.sections, all.passes, all.failures, all.skips))
 }

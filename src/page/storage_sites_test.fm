@@ -14,11 +14,13 @@ storage_keys_round_trip_through_file_names :: proc(t: ^testing.T) {
 	test_pages(t)
 	m: Storage_Manager
 	m.dir = "x"
-	for key in ([]string{"https://a.example", "http://127.0.0.1:8765", "https://a.example:8443^https://b.example", "https://[::1]:3000^null"}) {
-		name := filepath.base_name(area_path(&m, key))
+
+	for key in ([]string { "https://a.example", "http://127.0.0.1:8765", "https://a.example:8443^https://b.example", "https://[::1]:3000^null" }) {
+		name     := filepath.base_name(area_path(&m, key))
 		back, ok := key_of_file(name, ".wls")
 		testing.expect(t, ok && back == key, fmt.temp("{:q} came back as {:q}", key, back))
 	}
+
 	_, ok := key_of_file("plain.txt", ".wls")
 	testing.expect(t, !ok, "another extension")
 	_, ok = key_of_file("bad_Z1.wls", ".wls")
@@ -39,17 +41,18 @@ site_data_is_listed_and_cleared_by_type :: proc(t: ^testing.T) {
 		storage_manager_destroy(&m)
 		base.remove_tree(dir)
 	}
-	a := area_new(&m, "https://a.example", "https://a.example", .Local)
+	a      := area_new(&m, "https://a.example", "https://a.example", .Local)
 	a.state = .Loaded
 	area_put(a, "k", "value")
 	a.dirty = true
 	storage_flush(&m)
-	s := area_new(&m, "tab-1\x00https://a.example:8443", "https://a.example:8443", .Session)
+	s      := area_new(&m, "tab-1\x00https://a.example:8443", "https://a.example:8443", .Session)
 	s.state = .Loaded
 	area_put(s, "x", "yy")
 
 	sites := storage_sites(&m)
 	testing.expect_value(t, len(sites), 2)
+
 	for site in sites {
 		switch site.key {
 		case "https://a.example":
@@ -57,7 +60,7 @@ site_data_is_listed_and_cleared_by_type :: proc(t: ^testing.T) {
 			testing.expect_value(t, site.session_keys, 0)
 		case "https://a.example:8443":
 			testing.expect_value(t, site.session_keys, 1)
-			testing.expect_value(t, site.session_bytes, 6)   // (UTF-16 units of "x" and "yy") * 2
+			testing.expect_value(t, site.session_bytes, 6) // (UTF-16 units of "x" and "yy") * 2
 		case:
 			testing.fail_now(t, "an unexpected site")
 		}
@@ -78,16 +81,17 @@ site_data_is_listed_and_cleared_by_type :: proc(t: ^testing.T) {
 @(test)
 local_storage_is_put_back_from_its_images :: proc(t: ^testing.T) {
 	test_pages(t)
-	for persisted in ([]bool{true, false}) {
+
+	for persisted in ([]bool { true, false }) {
 		dir := fmt.temp("{}/wren_images_test_{}", base.temp_dir(context.temp_allocator), persisted)
 		base.remove_tree(dir)
 		m: Storage_Manager
-		storage_manager_init(&m, nil, nil, persisted ? dir : "")
-		a := area_new(&m, "https://a.example", "https://a.example", .Local)
+		storage_manager_init(&m, nil, nil, persisted ?dir: "")
+		a      := area_new(&m, "https://a.example", "https://a.example", .Local)
 		a.state = .Loaded
 		area_put(a, "k", "one")
 		a.dirty = true
-		b := area_new(&m, "https://b.example", "https://b.example", .Local)
+		b      := area_new(&m, "https://b.example", "https://b.example", .Local)
 		b.state = .Loaded
 		area_put(b, "x", "y")
 		storage_flush(&m)
@@ -98,7 +102,7 @@ local_storage_is_put_back_from_its_images :: proc(t: ^testing.T) {
 		area_put(a, "k", "two")
 		area_put(a, "more", "z")
 		area_clear(b)
-		c := area_new(&m, "https://c.example", "https://c.example", .Local)
+		c      := area_new(&m, "https://c.example", "https://c.example", .Local)
 		c.state = .Loaded
 		area_put(c, "new", "1")
 		a.dirty, c.dirty = true, true
@@ -108,14 +112,16 @@ local_storage_is_put_back_from_its_images :: proc(t: ^testing.T) {
 		storage_images_destroy(images)
 		// the pages are closed: the areas are read again, from the files (or made from the images)
 		Want :: struct { key, item, value: string }
-		for want in ([]Want{{"https://a.example", "k", "one"}, {"https://b.example", "x", "y"}}) {
+
+		for want in ([]Want { { "https://a.example", "k", "one" }, { "https://b.example", "x", "y" } }) {
 			key := want.key
-			ar := (collections.map_get(&m.areas, key) or_else {})
+			ar  := (collections.map_get(&m.areas, key) or_else {})
 			if ar == nil { ar = area_new(&m, key, key, .Local) }
 			area_load_now(&m, ar)
 			i, ok := collections.map_get(&ar.index, want.item)
 			testing.expectf(t, ok && ar.items.data[i].value == want.value && ar.items.count == 1, "persisted={}: {} should hold only {}={}", persisted, key, want.item, want.value)
 		}
+
 		cr := (collections.map_get(&m.areas, "https://c.example") or_else {})
 		if cr == nil { cr = area_new(&m, "https://c.example", "https://c.example", .Local) }
 		area_load_now(&m, cr)
@@ -136,7 +142,7 @@ cleared_local_storage_is_absent_while_async_write_is_pending :: proc(t: ^testing
 	; {
 		seed: Storage_Manager
 		storage_manager_init(&seed, nil, nil, dir)
-		a := area_new(&seed, "http://127.0.0.1:8765", "http://127.0.0.1:8765", .Local)
+		a      := area_new(&seed, "http://127.0.0.1:8765", "http://127.0.0.1:8765", .Local)
 		a.state = .Loaded
 		area_put(a, "reset_key", "kept?")
 		a.dirty = true

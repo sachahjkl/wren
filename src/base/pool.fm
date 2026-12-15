@@ -18,27 +18,29 @@ Handle :: distinct u64
 NIL_HANDLE :: Handle(0)
 
 handle_index :: #force_inline proc "contextless" (h: Handle) -> u32 { return u32(u64(h)) }
-handle_gen   :: #force_inline proc "contextless" (h: Handle) -> u32 { return u32(u64(h) >> 32) }
-handle_make  :: #force_inline proc "contextless" (index, gen: u32) -> Handle { return Handle(u64(gen) << 32 | u64(index)) }
+
+handle_gen :: #force_inline proc "contextless" (h: Handle) -> u32 { return u32(u64(h) >> 32) }
+
+handle_make :: #force_inline proc "contextless" (index, gen: u32) -> Handle { return Handle(u64(gen) << 32 | u64(index)) }
 
 POOL_CHUNK_SHIFT :: 10
-POOL_CHUNK_SIZE  :: 1 << POOL_CHUNK_SHIFT
-POOL_CHUNK_MASK  :: POOL_CHUNK_SIZE - 1
+POOL_CHUNK_SIZE :: 1 << POOL_CHUNK_SHIFT
+POOL_CHUNK_MASK :: POOL_CHUNK_SIZE - 1
 
-Slot :: struct($T: typeid) {
+Slot :: struct ($T: typeid) {
 	value:     T,
-	gen:       u32,    // 0 until first use; live slots have gen >= 1; at max(u32) a removal retires the slot
+	gen:       u32, // 0 until first use; live slots have gen >= 1; at max(u32) a removal retires the slot
 	live:      bool,
-	next_free: u32,    // index + 1 of the next free slot, 0 = end of list (only meaningful when not live)
+	next_free: u32, // index + 1 of the next free slot, 0 = end of list (only meaningful when not live)
 }
 
 // Objects live in fixed-size chunks that never move: a `^T` returned by `pool_get` stays valid until that object
 // is removed, however much the pool grows. Insert and remove are O(1); there is no per-object allocation.
-Pool :: struct($T: typeid) {
+Pool :: struct ($T: typeid) {
 	chunks:    collections.Array(^[POOL_CHUNK_SIZE]Slot(T)),
-	free_head: u32,    // index + 1
-	used:      u32,    // slots ever handed out (high-water mark)
-	count:     int,    // live objects
+	free_head: u32, // index + 1
+	used:      u32, // slots ever handed out (high-water mark)
+	count:     int, // live objects
 }
 
 pool_insert :: proc(p: ^Pool($T), value: T) -> (h: Handle, ptr: ^T) {
@@ -55,11 +57,11 @@ pool_insert :: proc(p: ^Pool($T), value: T) -> (h: Handle, ptr: ^T) {
 	}
 	slot := &p.chunks.data[index >> POOL_CHUNK_SHIFT][index & POOL_CHUNK_MASK]
 	if p.free_head != 0 { p.free_head = slot.next_free }
-	slot.gen += 1
-	slot.live = true
-	slot.value = value
+	slot.gen      += 1
+	slot.live      = true
+	slot.value     = value
 	slot.next_free = 0
-	p.count += 1
+	p.count       += 1
 	return handle_make(index, slot.gen), &slot.value
 }
 
@@ -83,13 +85,13 @@ pool_valid :: proc(p: ^Pool($T), h: Handle) -> bool { return pool_slot(p, h) != 
 pool_remove_inner :: proc(p: ^Pool($T), h: Handle) -> (value: T, ok: bool) {
 	slot := pool_slot(p, h)
 	if slot == nil { return {}, false }
-	value = slot.value
+	value      = slot.value
 	slot.value = {}
-	slot.live = false
-	p.count -= 1
-	if slot.gen == max(u32) { return value, true }   // its generations are spent: it is never used again, or an old handle would come back
+	slot.live  = false
+	p.count   -= 1
+	if slot.gen == max(u32) { return value, true } // its generations are spent: it is never used again, or an old handle would come back
 	slot.next_free = p.free_head
-	p.free_head = handle_index(h) + 1
+	p.free_head    = handle_index(h) + 1
 	return value, true
 }
 
@@ -119,15 +121,17 @@ pool_handle_at :: proc(p: ^Pool($T), index: u32) -> Handle {
 pool_next :: proc(p: ^Pool($T), it: ^u32) -> (h: Handle, value: ^T, ok: bool) {
 	for it^ < p.used {
 		index := it^
-		it^ += 1
-		slot := &p.chunks.data[index >> POOL_CHUNK_SHIFT][index & POOL_CHUNK_MASK]
+		it^   += 1
+		slot  := &p.chunks.data[index >> POOL_CHUNK_SHIFT][index & POOL_CHUNK_MASK]
 		if slot.live { return handle_make(index, slot.gen), &slot.value, true }
 	}
+
 	return NIL_HANDLE, nil, false
 }
 
 pool_destroy :: proc(p: ^Pool($T)) {
 	for c in collections.to_slice(&p.chunks) { memory.free(c, context.allocator) }
+
 	collections.destroy(&p.chunks)
 	p^ = {}
 }
@@ -172,10 +176,10 @@ tag_new :: proc "contextless" () -> u32 {
 pool_insert_tagged :: proc(p: ^Pool($T), tag: u32, value: T) -> (h: Handle, ptr: ^T) {
 	h, ptr = pool_insert(p, value)
 	index := handle_index(h)
-	slot := &p.chunks.data[index >> POOL_CHUNK_SHIFT][index & POOL_CHUNK_MASK]
-	if slot.gen >> HANDLE_GEN_BITS != tag {   // a fresh slot; a reused one keeps the tag of its pool
+	slot  := &p.chunks.data[index >> POOL_CHUNK_SHIFT][index & POOL_CHUNK_MASK]
+	if slot.gen >> HANDLE_GEN_BITS != tag { // a fresh slot; a reused one keeps the tag of its pool
 		slot.gen = tag << HANDLE_GEN_BITS | (slot.gen & HANDLE_GEN_MASK)
-		h = handle_make(index, slot.gen)
+		h        = handle_make(index, slot.gen)
 	}
 	return h, ptr
 }
@@ -184,7 +188,7 @@ pool_remove_tagged :: proc(p: ^Pool($T), h: Handle) -> (value: T, ok: bool) {
 	value, ok = pool_remove(p, h)
 	if ok && handle_gen(h) & HANDLE_GEN_MASK == HANDLE_GEN_MASK {
 		// its last generation: taken back out of the free list (never reused: pool_insert would carry into the tag)
-		index := handle_index(h)
+		index      := handle_index(h)
 		p.free_head = p.chunks.data[index >> POOL_CHUNK_SHIFT][index & POOL_CHUNK_MASK].next_free
 	}
 	return

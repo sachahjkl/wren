@@ -6,7 +6,6 @@
 //   apiconformance.exe build\apiconformance.wasm
 #module apiconformance
 
-
 fmt :: #import "std:format"
 #import "std:os"
 #import "std:strings"
@@ -26,7 +25,7 @@ main :: proc() {
 	if err != .None { _ = os.write_standard_error("cannot read the module\n"); os.exit(2) }
 
 	world: embed.World
-	if !embed.world_init(&world, {blocking_threads = 1, wasm_args = os.args[1:]}) {
+	if !embed.world_init(&world, { blocking_threads = 1, wasm_args = os.args[1:] }) {
 		_ = os.write_standard_error("world init failed\n")
 		os.exit(2)
 	}
@@ -39,16 +38,17 @@ main :: proc() {
 	counts: [Expect]int
 	capacity_skipped := 0
 	fns := collections.map_make(string, bool, 0, context.allocator)
+
 	for c in CASES {
 		argv: [2]u32
-		res := page.call_export(p, inst, c.export, argv[:])
+		res    := page.call_export(p, inst, c.export, argv[:])
 		result := i64(u64(argv[0]) | u64(argv[1]) << 32)
-		pass := false
+		pass   := false
 		switch c.expect {
-		case .Trap_Bounds:  pass = res == .Trapped && strings.contains(inst.last_error, "out of bounds")
+		case .Trap_Bounds: pass = res == .Trapped && strings.contains(inst.last_error, "out of bounds")
 		case .Trap_Message: pass = res == .Trapped && strings.contains(inst.last_error, c.function)
-		case .Error_Code:   pass = res == .Ok && result == c.code
-		case .Error_Any:    pass = res == .Ok && result < 0
+		case .Error_Code: pass = res == .Ok && result == c.code
+		case .Error_Any: pass = res == .Ok && result < 0
 		case .Capacity:
 			pass = res == .Ok && result >= 0
 			if result > 0 { capacity_skipped += 1 }
@@ -57,10 +57,11 @@ main :: proc() {
 		collections.set(&fns, c.function, true)
 		if !pass {
 			failures += 1
-			_ = os.write_standard_output(fmt.temp("FAIL {} ({}): expected {} {}, got {} {} {:q}\n", c.function, c.what, (proc "contextless" (_v: Expect) -> string { #partial switch _v { case .Trap_Bounds: return "Trap_Bounds"; case .Trap_Message: return "Trap_Message"; case .Error_Code: return "Error_Code"; case .Error_Any: return "Error_Any"; case .Capacity: return "Capacity"; }; return "" })(c.expect), c.code, int(res), result, inst.last_error))
+			_         = os.write_standard_output(fmt.temp("FAIL {} ({}): expected {} {}, got {} {} {:q}\n", c.function, c.what, (proc "contextless" (_v: Expect) -> string { #partial switch _v { case .Trap_Bounds: return "Trap_Bounds"; case .Trap_Message: return "Trap_Message"; case .Error_Code: return "Error_Code"; case .Error_Any: return "Error_Any"; case .Capacity: return "Capacity"; }; return "" })(c.expect), c.code, int(res), result, inst.last_error))
 		}
 	}
-	_ = os.write_standard_output(fmt.temp("{} cases over {} of {} functions: {} out-of-bounds traps, {} other traps, {} exact errors, {} errors, {} capacity checks ({} without a result to measure)\n", len(CASES), fns.count, FUNCTIONS, counts[.Trap_Bounds], counts[.Trap_Message], counts[.Error_Code], counts[.Error_Any], counts[.Capacity], capacity_skipped))
+
+	_       = os.write_standard_output(fmt.temp("{} cases over {} of {} functions: {} out-of-bounds traps, {} other traps, {} exact errors, {} errors, {} capacity checks ({} without a result to measure)\n", len(CASES), fns.count, FUNCTIONS, counts[.Trap_Bounds], counts[.Trap_Message], counts[.Error_Code], counts[.Error_Any], counts[.Capacity], capacity_skipped))
 	r, res := wasm.call_i32(inst, "case_count")
 	if res != .Ok || int(r) != len(CASES) { _ = os.write_standard_output("FAIL the guest and the table disagree\n"); failures += 1 }
 	page.page_close(p)
@@ -68,6 +69,6 @@ main :: proc() {
 	memory.free(image, context.allocator)
 	embed.world_destroy(&world)
 	failures += testenv.mem_check("apiconformance")
-	_ = os.write_standard_output(fmt.temp("{} failure(s)\n", failures))
-	os.exit(failures == 0 ? 0 : 1)
+	_         = os.write_standard_output(fmt.temp("{} failure(s)\n", failures))
+	os.exit(failures == 0 ?0: 1)
 }

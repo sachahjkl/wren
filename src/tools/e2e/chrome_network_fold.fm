@@ -14,22 +14,22 @@ session :: #import "trame:testkit/session"
 #import "std:collections"
 #import "std:os"
 
-@(private = "file") FOLD_WINDOW :: [2]int{1700, 800}
+@(private = "file") FOLD_WINDOW :: [2]int {1700, 800}
 // The table keeps 30 % of the split: with the Name column at its 260 px, the detail folds under about 900 px of panel.
 @(private = "file") FOLD_SPLIT :: "browser.devtools.network.split=0.3"
 @(private = "file") WIDE :: 1100
-@(private = "file") WIDER :: 1050       // wide still: no crossing
-@(private = "file") NARROW :: 700       // beside the table still (640 px or more), but the table would get 210 px
+@(private = "file") WIDER :: 1050 // wide still: no crossing
+@(private = "file") NARROW :: 700 // beside the table still (640 px or more), but the table would get 210 px
 @(private = "file") NARROWER :: 720
-@(private = "file") WIDTH_WITHIN :: 4   // the handle's grab, a rounding
-@(private = "file") RAIL_MOST :: 60     // the rail: the fold button and its gaps
+@(private = "file") WIDTH_WITHIN :: 4 // the handle's grab, a rounding
+@(private = "file") RAIL_MOST :: 60 // the rail: the fold button and its gaps
 
 @(private = "file")
 fold_world :: proc(t: ^testing.T, prefs: []string = nil, loc := #caller_location) -> ^Chrome_World {
 	all := collections.array_make(string, 0, context.temp_allocator)
-	collections.append_slice(&all, []string{"browser.devtools.visible=true", "browser.devtools.tab=network", FOLD_SPLIT})
+	collections.append_slice(&all, []string {"browser.devtools.visible=true", "browser.devtools.tab=network", FOLD_SPLIT})
 	collections.append_slice(&all, prefs)
-	w := chrome_start(t, {size = FOLD_WINDOW, prefs = collections.to_slice(&all)}, loc)
+	w   := chrome_start(t, {size = FOLD_WINDOW, prefs = collections.to_slice(&all)}, loc)
 	why := browser.control_devtools(w.app, "network", "right")
 	testing.expectf(t, why == "", "docked at the right: {}", why, loc = loc)
 	session.frames(w.s, 2)
@@ -40,11 +40,11 @@ fold_world :: proc(t: ^testing.T, prefs: []string = nil, loc := #caller_location
 // The docked panel at this width, by its zone's handle.
 @(private = "file")
 fold_panel_width :: proc(w: ^Chrome_World, width: int, loc := #caller_location) {
-	panel := proc(w: ^Chrome_World) -> f32 { r := w.wnd.own.devtools.rect; return r.max.x - r.min.x }
+	panel  := proc(w: ^Chrome_World) -> f32 { r := w.wnd.own.devtools.rect; return r.max.x - r.min.x }
 	handle := session.get(w.s, "view_handle_Right", loc = loc)
-	from := (handle.rect.min + handle.rect.max) * 0.5
-	to := from
-	to.x -= f32(width) - panel(w)   // (the handle is on the page's side: towards it, the panel grows)
+	from   := (handle.rect.min + handle.rect.max) * 0.5
+	to     := from
+	to.x   -= f32(width) - panel(w) // (the handle is on the page's side: towards it, the panel grows)
 	session.drag(w.s, from, to)
 	chrome_still(w, loc)
 	testing.expectf(w.s.t, abs(panel(w) - f32(width)) <= WIDTH_WITHIN, "a panel of {}: it has {}", width, panel(w), loc = loc)
@@ -55,8 +55,8 @@ fold_panel_width :: proc(w: ^Chrome_World, width: int, loc := #caller_location) 
 fold_select_request :: proc(w: ^Chrome_World, loc := #caller_location) {
 	tab := browser.current_tab(w.app)
 	tab.net.next_seq += 1
-	collections.append(&tab.net.entries, browser.Net_Entry{id = 1, seq = tab.net.next_seq, method = (strings.clone("GET", context.allocator) or_else ""), url = (strings.clone("https://blank.test/app.js", context.allocator) or_else ""),
-		type = .JS, status = 200, status_text = (strings.clone("OK", context.allocator) or_else ""), ms = 12})
+	collections.append(&tab.net.entries, browser.Net_Entry {id = 1, seq = tab.net.next_seq, method = (strings.clone("GET", context.allocator) or_else ""), url = (strings.clone("https://blank.test/app.js", context.allocator) or_else ""),
+			type = .JS, status = 200, status_text = (strings.clone("OK", context.allocator) or_else ""), ms = 12})
 	tab.net.version += 1
 	v := &browser.dev().net
 	v.has_sel, v.sel_id = true, 1
@@ -138,7 +138,7 @@ chrome_network_detail_manual_fold_holds_until_a_crossing :: proc(t: ^testing.T) 
 fold_restart :: proc(t: ^testing.T, pref: string, width: int, folded: bool, loc := #caller_location) {
 	w := fold_world(t, {fmt.temp("{}={}", browser.NET_DETAIL_FOLD_PREF, pref)}, loc)
 	fold_panel_width(w, width, loc)
-	fold_select_request(w, loc)   // (after the width: the first measure is the restarted panel's own)
+	fold_select_request(w, loc) // (after the width: the first measure is the restarted panel's own)
 	expect_folded(w, folded, pref, fmt.temp("started with {:q} at {} px", pref, width), loc)
 }
 

@@ -47,8 +47,8 @@ Wm_Byte_Sink :: struct {
 	wm_woff2_decode :: proc(data: [^]u8, len: uint, max_bytes: u64, sink: ^Wm_Byte_Sink) -> i32 ---
 }
 
-SFNT_MAX_TABLES :: 4096     // a font that says it has more tables is refused
-TTC_MAX_FACES :: 65536      // a collection that says it has more faces is refused
+SFNT_MAX_TABLES :: 4096 // a font that says it has more tables is refused
+TTC_MAX_FACES :: 65536 // a collection that says it has more faces is refused
 
 Format :: enum u8 { Unknown, Truetype, Opentype, Collection, Woff, Woff2, Eot }
 
@@ -57,27 +57,30 @@ Error :: enum u8 {
 	Too_Small,
 	Unknown_Format,
 	Unsupported_Woff2,
-	Unsupported_Collection,   // .ttc: one file, several faces; not chosen from here
+	Unsupported_Collection, // .ttc: one file, several faces; not chosen from here
 	Unsupported_Eot,
 	Malformed,
-	Too_Large,                // the file or what it expands to is over the limit
+	Too_Large, // the file or what it expands to is over the limit
 	Decompression_Failed,
 }
 
 @(private)
 be16 :: #force_inline proc(b: []byte, at: int) -> u32 { return u32((proc "contextless" (_v: int, _ok: bool) -> int { return _v })(tkbase.read_be16(b, at))) }
+
 @(private)
 be32 :: #force_inline proc(b: []byte, at: int) -> u32 { return u32((proc "contextless" (_v: int, _ok: bool) -> int { return _v })(tkbase.read_be32(b, at))) }
+
 @(private)
 put16 :: #force_inline proc(b: []byte, at: int, v: u32) { b[at], b[at + 1] = u8(v >> 8), u8(v) }
+
 @(private)
 put32 :: #force_inline proc(b: []byte, at: int, v: u32) { b[at], b[at + 1], b[at + 2], b[at + 3] = u8(v >> 24), u8(v >> 16), u8(v >> 8), u8(v) }
 
-TAG_TRUE :: 0x74727565   // 'true' (Apple TrueType)
-TAG_OTTO :: 0x4F54544F   // 'OTTO' (CFF outlines)
-TAG_TTCF :: 0x74746366   // 'ttcf'
-TAG_WOFF :: 0x774F4646   // 'wOFF'
-TAG_WOF2 :: 0x774F4632   // 'wOF2'
+TAG_TRUE :: 0x74727565 // 'true' (Apple TrueType)
+TAG_OTTO :: 0x4F54544F // 'OTTO' (CFF outlines)
+TAG_TTCF :: 0x74746366 // 'ttcf'
+TAG_WOFF :: 0x774F4646 // 'wOFF'
+TAG_WOF2 :: 0x774F4632 // 'wOF2'
 
 // The container format, from the first bytes.
 sniff :: proc(data: []byte) -> Format {
@@ -89,7 +92,7 @@ sniff :: proc(data: []byte) -> Format {
 	case TAG_WOFF: return .Woff
 	case TAG_WOF2: return .Woff2
 	}
-	if len(data) >= 36 && data[34] == 0x4C && data[35] == 0x50 { return .Eot }   // 'LP' magic of embedded OpenType
+	if len(data) >= 36 && data[34] == 0x4C && data[35] == 0x50 { return .Eot } // 'LP' magic of embedded OpenType
 	return .Unknown
 }
 
@@ -133,12 +136,14 @@ read_tables :: proc(data: []byte, allocator: Allocator = context.temp_allocator)
 	if n == 0 || n > SFNT_MAX_TABLES { return nil, .Malformed }
 	if 12 + 16 * n > len(data) { return nil, .Malformed }
 	out, _ := memory.make_slice(Table, int(n), allocator)
-	for i in 0 ..< n {
+
+	for i in 0..<n {
 		at := 12 + 16 * i
-		t := Table{tag = be32(data, at), checksum = be32(data, at + 4), offset = be32(data, at + 8), length = be32(data, at + 12)}
+		t  := Table {tag = be32(data, at), checksum = be32(data, at + 4), offset = be32(data, at + 8), length = be32(data, at + 12)}
 		if u64(t.offset) + u64(t.length) > u64(len(data)) { return nil, .Malformed }
 		out[i] = t
 	}
+
 	return out, .None
 }
 
@@ -149,10 +154,14 @@ validate_sfnt :: proc(data: []byte) -> Error {
 	if err != .None { return err }
 	has :: proc(ts: []Table, tag: string) -> bool {
 		t := u32(tag[0]) << 24 | u32(tag[1]) << 16 | u32(tag[2]) << 8 | u32(tag[3])
+
 		for x in ts { if x.tag == t { return true } }
+
 		return false
 	}
-	for req in ([5]string{"cmap", "head", "hhea", "hmtx", "maxp"}) { if !has(tables, req) { return .Malformed } }
+
+	for req in ([5]string { "cmap", "head", "hhea", "hmtx", "maxp" }) { if !has(tables, req) { return .Malformed } }
+
 	if !(has(tables, "glyf") && has(tables, "loca")) && !has(tables, "CFF ") && !has(tables, "CFF2") { return .Malformed }
 	return .None
 }
@@ -173,33 +182,39 @@ unwoff :: proc(data: []byte, max_bytes: int, allocator: Allocator) -> ([]byte, E
 	if len(data) < WOFF_HEADER { return nil, .Too_Small }
 	flavor := be32(data, 4)
 	length := int(be32(data, 8))
-	n := int(be16(data, 12))
+	n      := int(be16(data, 12))
 	if length != len(data) || n == 0 || n > SFNT_MAX_TABLES || be16(data, 14) != 0 { return nil, .Malformed }
 	if WOFF_HEADER + WOFF_ENTRY * n > len(data) { return nil, .Malformed }
 	Entry :: struct { tag, offset, comp, orig, checksum: u32 }
 	entries, _ := memory.make_slice(Entry, int(n), context.temp_allocator)
-	total := 12 + 16 * n
-	for i in 0 ..< n {
+	total      := 12 + 16 * n
+
+	for i in 0..<n {
 		at := WOFF_HEADER + WOFF_ENTRY * i
-		e := Entry{tag = be32(data, at), offset = be32(data, at + 4), comp = be32(data, at + 8), orig = be32(data, at + 12), checksum = be32(data, at + 16)}
+		e  := Entry {tag = be32(data, at), offset = be32(data, at + 4), comp = be32(data, at + 8), orig = be32(data, at + 12), checksum = be32(data, at + 16)}
 		if u64(e.offset) + u64(e.comp) > u64(len(data)) || e.comp > e.orig { return nil, .Malformed }
 		total += align4(int(e.orig))
 		if total > max_bytes { return nil, .Too_Large }
 		entries[i] = e
 	}
+
 	slice.sort_by(entries, proc(a, b: Entry) -> bool { return a.tag < b.tag })
-	for i in 1 ..< n { if entries[i].tag == entries[i - 1].tag { return nil, .Malformed } }
+
+	for i in 1..<n { if entries[i].tag == entries[i - 1].tag { return nil, .Malformed } }
 
 	out, _ := memory.make_slice(byte, int(total), allocator)
 	put32(out, 0, flavor)
 	put16(out, 4, u32(n))
 	sel := 0
+
 	for (1 << uint(sel + 1)) <= n { sel += 1 }
+
 	search := (1 << uint(sel)) * 16
 	put16(out, 6, u32(search))
 	put16(out, 8, u32(sel))
 	put16(out, 10, u32(n * 16 - search))
 	pos := 12 + 16 * n
+
 	for e, i in entries {
 		rec := 12 + 16 * i
 		put32(out, rec, e.tag)
@@ -216,6 +231,7 @@ unwoff :: proc(data: []byte, max_bytes: int, allocator: Allocator) -> ([]byte, E
 		}
 		pos += align4(int(e.orig))
 	}
+
 	if e := validate_sfnt(out); e != .None {
 		memory.free(out, allocator)
 		return nil, e
@@ -234,9 +250,9 @@ unwoff2 :: proc(data: []byte, max_bytes: int, allocator: Allocator) -> ([]byte, 
 		ctx:       Context,
 		max:       int,
 	}
-	st := State{allocator = allocator, ctx = context, max = max_bytes}
+	st := State {allocator = allocator, ctx = context, max = max_bytes}
 	give :: proc "c" (user: rawptr, n: uint) -> [^]u8 {
-		s := (^State)(user)
+		s      := (^State)(user)
 		context = s.ctx
 		if n == 0 || n > uint(s.max) || s.out != nil { return nil }
 		buf, err := memory.make_slice(byte, int(n), s.allocator)
@@ -244,12 +260,12 @@ unwoff2 :: proc(data: []byte, max_bytes: int, allocator: Allocator) -> ([]byte, 
 		s.out = buf
 		return raw_data(buf)
 	}
-	sink := Wm_Byte_Sink{user = &st, alloc = give}
-	rc := wm_woff2_decode(raw_data(data), uint(len(data)), u64(max(max_bytes, 0)), &sink)
+	sink := Wm_Byte_Sink {user = &st, alloc = give}
+	rc   := wm_woff2_decode(raw_data(data), uint(len(data)), u64(max(max_bytes, 0)), &sink)
 	if rc != 0 {
 		if st.out != nil { memory.free(st.out, allocator) }
 		switch rc {
-		case 3: return nil, .Unsupported_Woff2      // a transform the format does not define
+		case 3: return nil, .Unsupported_Woff2 // a transform the format does not define
 		case 9: return nil, .Too_Large
 		case 10: return nil, .Malformed
 		}
@@ -284,18 +300,21 @@ collection_face :: proc(ttc: []byte, index: int, max_bytes: int, allocator: Allo
 	count := int(be16(ttc, off + 4))
 	if count == 0 || count > SFNT_MAX_TABLES || off + 12 + 16 * count > len(ttc) { return nil, .Malformed }
 	total := 12 + 16 * count
-	for i in 0 ..< count {
+
+	for i in 0..<count {
 		rec := off + 12 + 16 * i
 		t_off, t_len := u64(be32(ttc, rec + 8)), u64(be32(ttc, rec + 12))
 		if t_off + t_len > u64(len(ttc)) { return nil, .Malformed }
 		total += align4(int(t_len))
 		if total > max_bytes { return nil, .Too_Large }
 	}
+
 	out, aerr := memory.make_slice(byte, int(total), allocator)
 	if aerr != .None { return nil, .Too_Large }
 	copy(out[:12], ttc[off:off + 12])
 	pos := 12 + 16 * count
-	for i in 0 ..< count {
+
+	for i in 0..<count {
 		rec := off + 12 + 16 * i
 		dst := 12 + 16 * i
 		copy(out[dst:dst + 16], ttc[rec:rec + 16])
@@ -304,6 +323,7 @@ collection_face :: proc(ttc: []byte, index: int, max_bytes: int, allocator: Allo
 		copy(out[pos:pos + t_len], ttc[t_off:t_off + t_len])
 		pos += align4(t_len)
 	}
+
 	if e := validate_sfnt(out); e != .None {
 		memory.free(out, allocator)
 		return nil, e

@@ -17,14 +17,14 @@
 // its own (`.Isolate`), painted in a layer; the root stacking context blends with the canvas directly.
 
 Group_Effect :: enum u8 {
-	Opacity,      // opacity below 1
-	Filter,       // filter: a list (functions that change nothing are skipped by the painter)
-	Backdrop,     // backdrop-filter
-	Blend,        // mix-blend-mode other than normal
-	Isolate,      // an isolated group for blending descendants
-	Clip_Path,    // clip-path other than none, or the clip property's rect()
-	Mask,         // a mask-image layer with an image
-	Plane,        // a 3D plane: the box and its content drawn offscreen, projected (plane.odin)
+	Opacity, // opacity below 1
+	Filter, // filter: a list (functions that change nothing are skipped by the painter)
+	Backdrop, // backdrop-filter
+	Blend, // mix-blend-mode other than normal
+	Isolate, // an isolated group for blending descendants
+	Clip_Path, // clip-path other than none, or the clip property's rect()
+	Mask, // a mask-image layer with an image
+	Plane, // a 3D plane: the box and its content drawn offscreen, projected (plane.odin)
 }
 Group_Effects :: bit_set[Group_Effect; u8]
 
@@ -33,12 +33,12 @@ Group_Effects :: bit_set[Group_Effect; u8]
 box_effects :: proc(cs: ^style.Computed) -> Group_Effects {
 	if cs == nil { return {} }
 	fx: Group_Effects
-	if cs.opacity < 1 || .Opacity in cs.compositing { fx += {.Opacity} }
-	if len(cs.filter) > 0 || .Filter in cs.compositing { fx += {.Filter} }
-	if len(cs.backdrop_filter) > 0 { fx += {.Backdrop} }
-	if cs.mix_blend_mode != .Normal { fx += {.Blend} }
-	if cs.clip_path != nil || style.has_clip_rect(cs) || .Clip_Path in cs.compositing { fx += {.Clip_Path} }
-	if style.has_mask(cs) { fx += {.Mask} }
+	if cs.opacity < 1 || .Opacity in cs.compositing { fx += { .Opacity } }
+	if len(cs.filter) > 0 || .Filter in cs.compositing { fx += { .Filter } }
+	if len(cs.backdrop_filter) > 0 { fx += { .Backdrop } }
+	if cs.mix_blend_mode != .Normal { fx += { .Blend } }
+	if cs.clip_path != nil || style.has_clip_rect(cs) || .Clip_Path in cs.compositing { fx += { .Clip_Path } }
+	if style.has_mask(cs) { fx += { .Mask } }
 	return fx
 }
 
@@ -46,17 +46,20 @@ box_effects :: proc(cs: ^style.Computed) -> Group_Effects {
 // blending box, unless that is the root stacking context.
 @(private)
 isolated_contexts :: proc(l: ^Layout) -> []bool {
-	out := (memory.make_slice(bool, l.boxes.count, context.temp_allocator) or_else nil)
-	root_el := l.boxes.count > 0 ? l.boxes.data[0].first : NONE
+	out     := (memory.make_slice(bool, l.boxes.count, context.temp_allocator) or_else nil)
+	root_el := l.boxes.count > 0 ?l.boxes.data[0].first: NONE
+
 	for &b in collections.to_slice(&l.boxes) {
 		// dead boxes (left by partial rebuilds) keep a stale style pointer
 		if .Blends not_in b.flags || .Dead in b.flags || b.cs == nil || b.cs.mix_blend_mode == .Normal || .Root in b.flags { continue }
+
 		for p := b.parent; p != NONE; p = l.boxes.data[p].parent {
 			pb := &l.boxes.data[p]
 			if .Root in pb.flags || p == root_el { break }
 			if .Stacking in pb.flags { out[p] = true; break }
 		}
 	}
+
 	return out
 }
 
@@ -65,17 +68,19 @@ isolated_contexts :: proc(l: ^Layout) -> []bool {
 // (half the blur radius, as box-shadow).
 filter_outset :: proc(filters: []style.Filter_Op, scale: f32) -> [4]f32 {
 	o: [4]f32
+
 	for f in filters {
 		#partial switch f.kind {
 		case .Blur:
 			o += math.ceiling(3 * max(f.v, 0) * scale)
 		case .Drop_Shadow:
 			if f.shadow.color.a <= 0 { continue }
-			e := math.ceiling(1.5 * max(f.shadow.blur, 0) * scale)
+			e      := math.ceiling(1.5 * max(f.shadow.blur, 0) * scale)
 			dx, dy := f.shadow.x * scale, f.shadow.y * scale
-			o = {max(o[0], o[0] + e - dx), max(o[1], o[1] + e - dy), max(o[2], o[2] + e + dx), max(o[3], o[3] + e + dy)}
+			o       = {max(o[0], o[0] + e - dx), max(o[1], o[1] + e - dy), max(o[2], o[2] + e + dx), max(o[3], o[3] + e + dy)}
 		}
 	}
+
 	return o
 }
 
@@ -85,10 +90,10 @@ groups_reach :: proc(l: ^Layout) {
 	for &g, i in collections.to_slice(&l.groups) {
 		own: f32
 		if .Filter in g.effects {
-			o := filter_outset(l.boxes.data[g.box].cs.filter, l.scale)
+			o  := filter_outset(l.boxes.data[g.box].cs.filter, l.scale)
 			own = max(o[0], o[1], o[2], o[3])
 		}
-		g.reach = own + (g.parent != NONE && int(g.parent) < i ? l.groups.data[g.parent].reach : 0)
+		g.reach = own + (g.parent != NONE && int(g.parent) < i ?l.groups.data[g.parent].reach: 0)
 	}
 }
 
@@ -100,11 +105,11 @@ Clip_Shape_Kind :: enum u8 { None, Rect, Ellipse, Polygon }
 // A resolved clip-path, in layout coordinates of the box's own space (device px, before scrolling and transforms).
 Clip_Shape :: struct {
 	kind:    Clip_Shape_Kind,
-	rect:    Rect,           // Rect: inset() or a reference box alone
-	radii:   [4]f32,         // Rect: corners in draw order (top-left, bottom-left, top-right, bottom-right)
-	center:  Vec2,           // Ellipse (a circle has equal radii)
+	rect:    Rect, // Rect: inset() or a reference box alone
+	radii:   [4]f32, // Rect: corners in draw order (top-left, bottom-left, top-right, bottom-right)
+	center:  Vec2, // Ellipse (a circle has equal radii)
 	radius:  Vec2,
-	points:  []Vec2,         // Polygon
+	points:  []Vec2, // Polygon
 	evenodd: bool,
 }
 
@@ -113,7 +118,7 @@ Clip_Shape :: struct {
 @(private)
 reference_box :: proc(l: ^Layout, b: ^Box, gb: style.Geometry_Box) -> (r: Rect, radii: [4]f32) {
 	border := border_rect(b)
-	outer := border_radii(b.cs, border.max.x - border.min.x, border.max.y - border.min.y, l.scale)
+	outer  := border_radii(b.cs, border.max.x - border.min.x, border.max.y - border.min.y, l.scale)
 	bt, br, bb, bl := b.border[0], b.border[1], b.border[2], b.border[3]
 	pt, pr, pb, pl := b.padding[0], b.padding[1], b.padding[2], b.padding[3]
 	shrink :: proc(o: [4]f32, l, t, r, b: f32) -> [4]f32 {
@@ -123,15 +128,15 @@ reference_box :: proc(l: ^Layout, b: ^Box, gb: style.Geometry_Box) -> (r: Rect, 
 	case .Border_Box, .Stroke_Box, .View_Box:
 		return border, outer
 	case .Padding_Box:
-		return Rect{border.min + {bl, bt}, border.max - {br, bb}}, shrink(outer, bl, bt, br, bb)
+		return Rect {border.min + {bl, bt}, border.max - {br, bb}}, shrink(outer, bl, bt, br, bb)
 	case .Content_Box, .Fill_Box:
-		return Rect{border.min + {bl + pl, bt + pt}, border.max - {br + pr, bb + pb}}, shrink(outer, bl + pl, bt + pt, br + pr, bb + pb)
+		return Rect {border.min + {bl + pl, bt + pt}, border.max - {br + pr, bb + pb}}, shrink(outer, bl + pl, bt + pt, br + pr, bb + pb)
 	case .Margin_Box:
 		m := b.margin
 		grow :: proc(o: [4]f32, l, t, r, b: f32) -> [4]f32 {
-			return {o[0] > 0 ? o[0] + max(l, t) : 0, o[1] > 0 ? o[1] + max(l, b) : 0, o[2] > 0 ? o[2] + max(r, t) : 0, o[3] > 0 ? o[3] + max(r, b) : 0}
+			return {o[0] > 0 ?o[0] + max(l, t): 0, o[1] > 0 ?o[1] + max(l, b): 0, o[2] > 0 ?o[2] + max(r, t): 0, o[3] > 0 ?o[3] + max(r, b): 0}
 		}
-		return Rect{border.min - {m[3], m[0]}, border.max + {m[1], m[2]}}, grow(outer, m[3], m[0], m[1], m[2])
+		return Rect {border.min - {m[3], m[0]}, border.max + {m[1], m[2]}}, grow(outer, m[3], m[0], m[1], m[2])
 	}
 	return border, outer
 }
@@ -142,15 +147,15 @@ clip_path_shape :: proc(l: ^Layout, bi: i32, allocator: Allocator = context.temp
 	if bi < 0 || int(bi) >= l.boxes.count { return {} }
 	b := &l.boxes.data[bi]
 	if b.cs == nil { return {} }
-	sh := b.cs.clip_path != nil ? path_shape(l, b, b.cs.clip_path, allocator) : Clip_Shape{}
+	sh := b.cs.clip_path != nil ?path_shape(l, b, b.cs.clip_path, allocator): Clip_Shape {}
 	if !style.has_clip_rect(b.cs) { return sh }
 	r := clip_rect(l, b, b.cs.clip)
 	switch sh.kind {
-	case .None: return Clip_Shape{kind = .Rect, rect = r}
+	case .None: return Clip_Shape {kind = .Rect, rect = r}
 	case .Rect:
-		sh.rect = rect_intersect(sh.rect, r)
+		sh.rect     = rect_intersect(sh.rect, r)
 		sh.rect.max = {max(sh.rect.max.x, sh.rect.min.x), max(sh.rect.max.y, sh.rect.min.y)}
-	case .Ellipse, .Polygon:   // (the rect does not cut other shapes)
+	case .Ellipse, .Polygon: // (the rect does not cut other shapes)
 	}
 	return sh
 }
@@ -160,9 +165,9 @@ clip_path_shape :: proc(l: ^Layout, bi: i32, allocator: Allocator = context.temp
 @(private)
 clip_rect :: proc(l: ^Layout, b: ^Box, cp: ^style.Clip_Path) -> Rect {
 	border := border_rect(b)
-	s := l.scale > 0 ? l.scale : 1
-	edge :: proc(v: style.Length, origin, auto_at, s: f32) -> f32 { return v.kind == .Auto ? auto_at : origin + style.resolve(v, 0) * s }
-	r := Rect{
+	s      := l.scale > 0 ?l.scale: 1
+	edge :: proc(v: style.Length, origin, auto_at, s: f32) -> f32 { return v.kind == .Auto ?auto_at: origin + style.resolve(v, 0) * s }
+	r := Rect {
 		{edge(cp.inset[.Left], border.min.x, border.min.x, s), edge(cp.inset[.Top], border.min.y, border.min.y, s)},
 		{edge(cp.inset[.Right], border.min.x, border.max.x, s), edge(cp.inset[.Bottom], border.min.y, border.max.y, s)},
 	}
@@ -172,7 +177,7 @@ clip_rect :: proc(l: ^Layout, b: ^Box, cp: ^style.Clip_Path) -> Rect {
 
 @(private)
 path_shape :: proc(l: ^Layout, b: ^Box, cp: ^style.Clip_Path, allocator: Allocator) -> Clip_Shape {
-	s := l.scale > 0 ? l.scale : 1
+	s := l.scale > 0 ?l.scale: 1
 	ref, ref_radii := reference_box(l, b, cp.box)
 	w, h := max(ref.max.x - ref.min.x, 0), max(ref.max.y - ref.min.y, 0)
 	// lengths are CSS px, percentages of a reference size in device px
@@ -180,36 +185,36 @@ path_shape :: proc(l: ^Layout, b: ^Box, cp: ^style.Clip_Path, allocator: Allocat
 	switch cp.kind {
 	case .None, .Url, .Rect: return {}
 	case .Box:
-		return Clip_Shape{kind = .Rect, rect = ref, radii = ref_radii}
+		return Clip_Shape {kind = .Rect, rect = ref, radii = ref_radii}
 	case .Inset:
-		t := res(cp.inset[.Top], h, s)
-		r := res(cp.inset[.Right], w, s)
-		bo := res(cp.inset[.Bottom], h, s)
-		le := res(cp.inset[.Left], w, s)
-		rect := Rect{ref.min + {le, t}, ref.max - {r, bo}}
+		t    := res(cp.inset[.Top], h, s)
+		r    := res(cp.inset[.Right], w, s)
+		bo   := res(cp.inset[.Bottom], h, s)
+		le   := res(cp.inset[.Left], w, s)
+		rect := Rect {ref.min + {le, t}, ref.max - {r, bo}}
 		// insets that cross collapse to an empty rect at their meeting point (CSS Shapes §3.1)
 		if rect.max.x < rect.min.x { mid := (rect.min.x + rect.max.x) * 0.5; rect.min.x, rect.max.x = mid, mid }
 		if rect.max.y < rect.min.y { mid := (rect.min.y + rect.max.y) * 0.5; rect.min.y, rect.max.y = mid, mid }
 		rw, rh := rect.max.x - rect.min.x, rect.max.y - rect.min.y
 		rad :: proc(cr: style.Corner_Radius, w, h, s: f32) -> f32 {
 			hv := style.resolve(cr.h, w / s) * s
-			vv := cr.v.kind == .Auto ? hv : style.resolve(cr.v, h / s) * s
+			vv := cr.v.kind == .Auto ?hv: style.resolve(cr.v, h / s) * s
 			return max(min(hv, vv), 0)
 		}
-		tl := rad(cp.round[.Top_Left], rw, rh, s)
-		tr := rad(cp.round[.Top_Right], rw, rh, s)
-		br := rad(cp.round[.Bottom_Right], rw, rh, s)
-		bl := rad(cp.round[.Bottom_Left], rw, rh, s)
+		tl    := rad(cp.round[.Top_Left], rw, rh, s)
+		tr    := rad(cp.round[.Top_Right], rw, rh, s)
+		br    := rad(cp.round[.Bottom_Right], rw, rh, s)
+		bl    := rad(cp.round[.Bottom_Left], rw, rh, s)
 		f: f32 = 1
 		if tl + tr > rw && rw > 0 { f = min(f, rw / (tl + tr)) }
 		if bl + br > rw && rw > 0 { f = min(f, rw / (bl + br)) }
 		if tl + bl > rh && rh > 0 { f = min(f, rh / (tl + bl)) }
 		if tr + br > rh && rh > 0 { f = min(f, rh / (tr + br)) }
-		return Clip_Shape{kind = .Rect, rect = rect, radii = {tl * f, bl * f, tr * f, br * f}}
+		return Clip_Shape {kind = .Rect, rect = rect, radii = {tl * f, bl * f, tr * f, br * f}}
 	case .Circle, .Ellipse:
 		c := ref.min + {res(cp.center[0], w, s), res(cp.center[1], h, s)}
 		dl, dr, dt, db := abs(c.x - ref.min.x), abs(ref.max.x - c.x), abs(c.y - ref.min.y), abs(ref.max.y - c.y)
-		side :: proc(e: style.Radial_Extent, a, b: f32) -> f32 { return e == .Farthest_Side ? max(a, b) : min(a, b) }
+		side :: proc(e: style.Radial_Extent, a, b: f32) -> f32 { return e == .Farthest_Side ?max(a, b): min(a, b) }
 		rad: Vec2
 		if cp.kind == .Circle {
 			switch cp.extent[0] {
@@ -222,14 +227,16 @@ path_shape :: proc(l: ^Layout, b: ^Box, cp: ^style.Clip_Path, allocator: Allocat
 			}
 			rad.y = rad.x
 		} else {
-			rad.x = cp.extent[0] == .Explicit ? res(cp.radius[0], w, s) : side(cp.extent[0], dl, dr)
-			rad.y = cp.extent[1] == .Explicit ? res(cp.radius[1], h, s) : side(cp.extent[1], dt, db)
+			rad.x = cp.extent[0] == .Explicit ?res(cp.radius[0], w, s): side(cp.extent[0], dl, dr)
+			rad.y = cp.extent[1] == .Explicit ?res(cp.radius[1], h, s): side(cp.extent[1], dt, db)
 		}
-		return Clip_Shape{kind = .Ellipse, center = c, radius = {max(rad.x, 0), max(rad.y, 0)}}
+		return Clip_Shape {kind = .Ellipse, center = c, radius = {max(rad.x, 0), max(rad.y, 0)}}
 	case .Polygon:
 		pts := (memory.make_slice(Vec2, len(cp.points), allocator) or_else nil)
-		for p, i in cp.points { pts[i] = ref.min + {res(p[0], w, s), res(p[1], h, s)} }
-		return Clip_Shape{kind = .Polygon, points = pts, evenodd = cp.evenodd}
+
+		for p, i in cp.points { pts[i] = ref.min + { res(p[0], w, s), res(p[1], h, s) } }
+
+		return Clip_Shape {kind = .Polygon, points = pts, evenodd = cp.evenodd}
 	}
 	return {}
 }
@@ -239,11 +246,13 @@ clip_shape_bounds :: proc(sh: Clip_Shape) -> Rect {
 	switch sh.kind {
 	case .None: return {}
 	case .Rect: return sh.rect
-	case .Ellipse: return Rect{sh.center - sh.radius, sh.center + sh.radius}
+	case .Ellipse: return Rect {sh.center - sh.radius, sh.center + sh.radius}
 	case .Polygon:
 		if len(sh.points) == 0 { return {} }
-		r := Rect{sh.points[0], sh.points[0]}
-		for p in sh.points { r = Rect{{min(r.min.x, p.x), min(r.min.y, p.y)}, {max(r.max.x, p.x), max(r.max.y, p.y)}} }
+		r := Rect {sh.points[0], sh.points[0]}
+
+		for p in sh.points { r = Rect { { min(r.min.x, p.x), min(r.min.y, p.y) }, { max(r.max.x, p.x), max(r.max.y, p.y) } } }
+
 		return r
 	}
 	return {}
@@ -262,7 +271,8 @@ clip_shape_contains :: proc(sh: Clip_Shape, p: Vec2) -> bool {
 		n := len(sh.points)
 		if n < 3 { return false }
 		winding := 0
-		a := sh.points[n - 1]
+		a       := sh.points[n - 1]
+
 		for bp in sh.points {
 			side := (bp.x - a.x) * (p.y - a.y) - (bp.y - a.y) * (p.x - a.x)
 			if a.y <= p.y {
@@ -270,7 +280,8 @@ clip_shape_contains :: proc(sh: Clip_Shape, p: Vec2) -> bool {
 			} else if bp.y <= p.y && side < 0 { winding -= 1 }
 			a = bp
 		}
-		return sh.evenodd ? winding % 2 != 0 : winding != 0
+
+		return sh.evenodd ?winding % 2 != 0: winding != 0
 	}
 	return true
 }
@@ -286,5 +297,6 @@ group_clips_contain :: proc(l: ^Layout, v: ^View, g: i32, p: Vec2) -> bool {
 		q, ok := view_to_local(l, v, l.boxes.data[gr.box].space, p)
 		if !ok || !clip_shape_contains(sh, q) { return false }
 	}
+
 	return true
 }

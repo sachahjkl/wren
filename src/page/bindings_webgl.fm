@@ -34,12 +34,12 @@ WebGL_Token :: struct {
 }
 
 WebGL_State :: struct {
-	handle:   webgl.Handle,
+	handle: webgl.Handle,
 	callback, user, owner: u32,
-	dirty:    bool,          // drawn on since the frame last asked for
-	version:  u64,           // what the canvas's generation sees
+	dirty:     bool, // drawn on since the frame last asked for
+	version:   u64, // what the canvas's generation sees
 	lost_said: bool,
-	token:    ^WebGL_Token,
+	token:     ^WebGL_Token,
 }
 
 // Why the last getContext gave nothing (read at once by the realm's script, on its thread). In the thread's own memory: a worker's
@@ -63,7 +63,7 @@ state_of :: proc(c: ^Call, h: u64) -> ^WebGL_State {
 @(private = "file")
 gl_notify :: proc "c" (user: rawptr) {
 	context = base.process_context()
-	tok := (^WebGL_Token)(user)
+	tok    := (^WebGL_Token)(user)
 	if tok.worker {
 		host.signal(tok.loop)
 		return
@@ -71,13 +71,13 @@ gl_notify :: proc "c" (user: rawptr) {
 	// (before getContext has its object there is nothing to look at yet: it looks itself, once it has)
 	self := intrinsics.atomic_load(&tok.self)
 	if self == 0 { return }
-	t := (proc(_alloc: Allocator, _val: WebGL_Token) -> ^WebGL_Token { _p := (memory.new(WebGL_Token, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(base.process_allocator(), WebGL_Token{tok.loop, tok.page_id, self, false})
+	t := (proc(_alloc: Allocator, _val: WebGL_Token) -> ^WebGL_Token { _p := (memory.new(WebGL_Token, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(base.process_allocator(), WebGL_Token { tok.loop, tok.page_id, self, false })
 	host.post(t.loop, gl_pump, t)
 }
 
 @(private = "file")
 gl_pump :: proc(data: rawptr) {
-	t := (^WebGL_Token)(data)
+	t        := (^WebGL_Token)(data)
 	id, self := t.page_id, t.self
 	memory.free_ptr(t, base.process_allocator())
 	p := page_by_id(id)
@@ -97,7 +97,7 @@ webgl_take_frame :: proc(p: ^Page, o: ^Canvas_Obj) {
 	if taken != webgl.FRAME_NONE {
 		canvas2d.bitmap_touch_all(&b.bmp)
 		b.bmp.all_opaque = taken == webgl.FRAME_OPAQUE
-		o.gl.version += 1
+		o.gl.version    += 1
 	}
 }
 
@@ -107,15 +107,16 @@ webgl_say_lost :: proc(p: ^Page, o: ^Canvas_Obj) {
 	webgl_console(p, gl)
 	if gl.lost_said || webgl.wg_is_lost(gl.handle) == 0 { return }
 	gl.lost_said = true
-	inst := instance_by_index(p, gl.owner)
+	inst        := instance_by_index(p, gl.owner)
 	if inst == nil { return }
-	argv := [2]u32{gl.user, 1}
+	argv := [2]u32 {gl.user, 1}
 	call_guest(p, inst, gl.callback, argv[:])
 }
 
 @(private = "file")
 webgl_console :: proc(p: ^Page, gl: ^WebGL_State) {
 	buf: [WEBGL_MESSAGE_BYTES]u8
+
 	for {
 		n := webgl.wg_console(gl.handle, &buf[0], len(buf))
 		if n == 0 { return }
@@ -130,7 +131,7 @@ webgl_frame :: proc(p: ^Page, o: ^Canvas_Obj) {
 	if gl == nil { return }
 	webgl_take_frame(p, o)
 	// (an OffscreenCanvas no element shows has its frames when it is read: nothing would look at these)
-	b := o.backing
+	b     := o.backing
 	shown := b != nil && (b.node != base.NIL_HANDLE || b.placeholder != nil)
 	if gl.dirty && shown {
 		gl.dirty = false
@@ -152,7 +153,7 @@ webgl_destroy :: proc(o: ^Canvas_Obj) {
 	gl := o.gl
 	if gl == nil { return }
 	o.gl = nil
-	webgl.wg_destroy(gl.handle)   // (no callback after this returns)
+	webgl.wg_destroy(gl.handle) // (no callback after this returns)
 	memory.free_ptr(gl.token, base.process_allocator())
 	memory.free_ptr(gl, context.allocator)
 }
@@ -160,15 +161,17 @@ webgl_destroy :: proc(o: ^Canvas_Obj) {
 // How many contexts the page holds; the oldest goes when there are too many.
 @(private = "file")
 webgl_make_room :: proc(p: ^Page) {
-	cp := canvas_page(p)
+	cp    := canvas_page(p)
 	count := 0
 	oldest: ^Canvas_Obj
+
 	for b in collections.array_to_slice(&cp.all) {
 		o := b.ctx_obj
 		if o == nil || o.kind != .WebGL || o.gl == nil || webgl.wg_is_lost(o.gl.handle) != 0 { continue }
 		count += 1
 		if oldest == nil || o.self < oldest.self { oldest = o }
 	}
+
 	if count >= p.settings.webgl.max_contexts && oldest != nil {
 		log(p, .Warn, "Too many WebGL contexts: the oldest was lost (webgl.max_contexts).")
 		webgl.wg_lose(oldest.gl.handle)
@@ -180,7 +183,7 @@ webgl_make :: proc(c: ^Call, b: ^Canvas_Backing, flags, notify: u32, user: i32, 
 	p := c.page
 	set_create_error("")
 	if b.ctx_obj != nil {
-		return b.ctx_obj.kind == .WebGL ? b.ctx_handle : 0
+		return b.ctx_obj.kind == .WebGL ?b.ctx_handle: 0
 	}
 	s := &p.settings.webgl
 	if !s.enabled || (flags & 1 != 0 && !s.webgl2) {
@@ -188,16 +191,16 @@ webgl_make :: proc(c: ^Call, b: ^Canvas_Backing, flags, notify: u32, user: i32, 
 		return 0
 	}
 	webgl_make_room(p)
-	flag :: proc(flags: u32, bit: u32) -> i32 { return flags & bit != 0 ? 1 : 0 }
-	attrs := webgl.Attrs{
+	flag :: proc(flags: u32, bit: u32) -> i32 { return flags & bit != 0 ?1: 0 }
+	attrs := webgl.Attrs {
 		webgl2 = flag(flags, 1), alpha = flag(flags, 2), depth = flag(flags, 4), stencil = flag(flags, 8), antialias = flag(flags, 16),
 		premultiplied = flag(flags, 32), preserve = flag(flags, 64), fail_if_major_performance_caveat = flag(flags, 128),
 		width = u32(max(b.width, 0)), height = u32(max(b.height, 0)), max_dimension = u32(p.settings.canvas.max_dimension),
-		allow_software = s.allow_software ? 1 : 0, force_software = s.force_software ? 1 : 0, backend = s.backend, max_bytes = s.max_bytes, wait_ms = s.wait_ms,
-		hang_ms = s.gpu_hang_ms, max_restarts = s.gpu_max_restarts, restart_window_ms = s.gpu_restart_window_ms, idle_exit_ms = s.gpu_idle_exit_ms, keep_rights = s.gpu_keep_rights ? 1 : 0,
+		allow_software = s.allow_software ?1: 0, force_software = s.force_software ?1: 0, backend = s.backend, max_bytes = s.max_bytes, wait_ms = s.wait_ms,
+		hang_ms = s.gpu_hang_ms, max_restarts = s.gpu_max_restarts, restart_window_ms = s.gpu_restart_window_ms, idle_exit_ms = s.gpu_idle_exit_ms, keep_rights = s.gpu_keep_rights ?1: 0,
 	}
 	// (whole before wg_create: the device's thread may call from then on, a GPU process dying while this context is made; only its object comes later)
-	token := (proc(_alloc: Allocator, _val: WebGL_Token) -> ^WebGL_Token { _p := (memory.new(WebGL_Token, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(base.process_allocator(), WebGL_Token{p.loop, page_id(p), 0, p.worker != nil})
+	token := (proc(_alloc: Allocator, _val: WebGL_Token) -> ^WebGL_Token { _p := (memory.new(WebGL_Token, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(base.process_allocator(), WebGL_Token { p.loop, page_id(p), 0, p.worker != nil })
 	attrs.notify, attrs.notify_user = gl_notify, token
 	inf: webgl.Info
 	err: [WEBGL_MESSAGE_BYTES]u8
@@ -206,26 +209,26 @@ webgl_make :: proc(c: ^Call, b: ^Canvas_Backing, flags, notify: u32, user: i32, 
 	if h == nil {
 		memory.free_ptr(token, base.process_allocator())
 		set_create_error(string(err[:err_len]))
-		log(p, .Warn, (strings.concatenate([]string{"WebGL: ", string(err[:err_len])}, context.temp_allocator) or_else ""))
+		log(p, .Warn, (strings.concatenate([]string {"WebGL: ", string(err[:err_len])}, context.temp_allocator) or_else ""))
 		return 0
 	}
-	b.opaque = flags & 2 == 0
-	b.read_freq = true   // (never a canvas of canvas2d's GPU path: the frames are copied into its bitmap)
+	b.opaque    = flags & 2 == 0
+	b.read_freq = true // (never a canvas of canvas2d's GPU path: the frames are copied into its bitmap)
 	canvas_backing_alloc(b)
-	o, handle := canvas_new_object(p, c.owner, .WebGL)
+	o, handle         := canvas_new_object(p, c.owner, .WebGL)
 	o.backing, o.alpha = b, flags & 2 != 0
 	gl := (memory.new(WebGL_State, context.allocator) or_else nil)
 	gl.handle, gl.callback, gl.user, gl.owner, gl.token = h, notify, u32(user), c.owner, token
-	gl.dirty = true   // (what is shown before anything is drawn: the cleared buffer)
-	o.gl = gl
+	gl.dirty = true // (what is shown before anything is drawn: the cleared buffer)
+	o.gl     = gl
 	b.ctx_obj, b.ctx_handle = o, handle
 	intrinsics.atomic_store(&token.self, handle)
 	if p.worker == nil {
-		first_look := (proc(_alloc: Allocator, _val: WebGL_Token) -> ^WebGL_Token { _p := (memory.new(WebGL_Token, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(base.process_allocator(), token^)   // (what a call found no object for)
+		first_look := (proc(_alloc: Allocator, _val: WebGL_Token) -> ^WebGL_Token { _p := (memory.new(WebGL_Token, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(base.process_allocator(), token^) // (what a call found no object for)
 		host.post(p.loop, gl_pump, first_look)
 	}
 	if len(info) >= 8 * size_of(i32) {
-		out := ([^]i32)(raw_data(info))
+		out   := ([^]i32)(raw_data(info))
 		out[0] = inf.software
 		out[1] = inf.antialias
 		out[2] = inf.has_s3tc
@@ -266,7 +269,7 @@ WebGL_submit :: proc(c: ^Call, ctx: u64, commands: []u8, data: []u8, drew: bool)
 	if o.backing != nil { canvas_sync(o.backing) }
 	webgl.wg_submit(gl.handle, raw_data(commands), uint(len(commands)), raw_data(data), uint(len(data)))
 	if drew {
-		if !gl.dirty { gl.version += 1 }   // (a frame is wanted: the canvas's generation moves)
+		if !gl.dirty { gl.version += 1 } // (a frame is wanted: the canvas's generation moves)
 		gl.dirty = true
 	}
 }
@@ -320,7 +323,9 @@ WebGL_upload :: proc(c: ^Call, ctx: u64, command: []u8, source: u64) -> (i32, Ap
 				pixels = px.pixels[:w * h * WORD]
 			} else {
 				tight := (memory.make_slice(u8, int(w * h * WORD), context.temp_allocator) or_else nil)
-				for y in 0 ..< h { copy(tight[y * w * WORD:][:w * WORD], px.pixels[y * px.stride:]) }
+
+				for y in 0..<h { copy(tight[y * w * WORD:][:w * WORD], px.pixels[y * px.stride:]) }
+
 				pixels = tight
 			}
 		}
@@ -345,10 +350,10 @@ WebGL_upload :: proc(c: ^Call, ctx: u64, command: []u8, source: u64) -> (i32, Ap
 			pixels, w, h, premultiplied = bm.pix, bm.w, bm.h, true
 		}
 	}
-	words[SOURCE_SIZE_WORD] = i32(w)
+	words[SOURCE_SIZE_WORD]     = i32(w)
 	words[SOURCE_SIZE_WORD + 1] = i32(h)
-	words[SOURCE_SIZE_WORD + 2] = premultiplied ? 1 : 0
-	words[SOURCE_HEADER_WORDS] = i32(len(pixels))
+	words[SOURCE_SIZE_WORD + 2] = premultiplied ?1: 0
+	words[SOURCE_HEADER_WORDS]  = i32(len(pixels))
 	webgl.wg_submit(gl.handle, raw_data(head), uint(len(head)), raw_data(pixels), uint(len(pixels)))
 	return 0, .None
 }
@@ -391,7 +396,7 @@ WebGL_isLost :: proc(c: ^Call, ctx: u64) -> bool {
 WebGL_lose :: proc(c: ^Call, ctx: u64) {
 	gl := state_of(c, ctx)
 	if gl == nil { return }
-	gl.lost_said = true   // (the script says it itself)
+	gl.lost_said = true // (the script says it itself)
 	webgl.wg_lose(gl.handle)
 }
 
@@ -400,7 +405,7 @@ WebGL_restore :: proc(c: ^Call, ctx: u64) -> bool {
 	if gl == nil { return false }
 	if webgl.wg_restore(gl.handle) == 0 { return false }
 	gl.lost_said = false
-	gl.dirty = true
+	gl.dirty     = true
 	// (the canvas may have another size by now)
 	o := canvas_obj_of(c.page, ctx)
 	if o != nil && o.backing != nil { webgl_resized(o, o.backing.width, o.backing.height) }

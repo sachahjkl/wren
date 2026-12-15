@@ -10,11 +10,11 @@ FIXTURE_PARSE_MAX :: 2_000_000
 FIXTURE_JOURNAL :: 1 << 16
 
 Fixture_Options :: struct {
-	set:      ^Settings,    // the engine's (nil: the defaults)
-	journal:  int,          // entries of the style journal (0: none)
-	partial:  bool,         // documents of a few elements restyled in part all the same (inc_max_ratio 1), the DOM journal on
-	dark:     Maybe(bool),  // the environment prefers a dark scheme (nil: as the settings say)
-	timeline: bool,         // animations and transitions at time 0
+	set:      ^Settings, // the engine's (nil: the defaults)
+	journal:  int, // entries of the style journal (0: none)
+	partial:  bool, // documents of a few elements restyled in part all the same (inc_max_ratio 1), the DOM journal on
+	dark:     Maybe(bool), // the environment prefers a dark scheme (nil: as the settings say)
+	timeline: bool, // animations and transitions at time 0
 }
 
 Fixture :: struct {
@@ -24,14 +24,14 @@ Fixture :: struct {
 	tl:  ^Timeline,
 }
 
-fixture_load :: proc(src: string, o: Fixture_Options = Fixture_Options{}) -> ^Fixture {
-	f := (memory.new(Fixture, context.allocator) or_else nil)
+fixture_load :: proc(src: string, o: Fixture_Options = Fixture_Options {}) -> ^Fixture {
+	f    := (memory.new(Fixture, context.allocator) or_else nil)
 	f.doc = dom.document_create(nil)
-	html.parse_into(f.doc, f.doc.root, transmute([]byte)src, FIXTURE_PARSE_MAX)
+	html.parse_into(f.doc, f.doc.root, transmute([]byte) src, FIXTURE_PARSE_MAX)
 	if o.set != nil {
 		f.eng = engine_make(o.set^)
 	} else {
-		s := settings_default()
+		s    := settings_default()
 		f.eng = engine_make(s)
 		settings_destroy(&s)
 	}

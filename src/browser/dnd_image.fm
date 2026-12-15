@@ -26,7 +26,7 @@ config :: #import "trame:config"
 #import "std:memory"
 #import "std:os"
 
-DND_IMAGE_PREFS := [2]config.Def{
+DND_IMAGE_PREFS := [2]config.Def {
 	{name = "browser.dnd.image_opacity", kind = .Float, default = {f = 0.7}, bounded = true, min = 0, max = 1,
 		description = "Opacity of the picture of a dragged element that follows the pointer (the ghost; a picture the page gave with setDragImage is shown as it is). 0 hides it."},
 	{name = "browser.dnd.image_max_px", kind = .Int, default = {i = 480}, bounded = true, min = 16, max = 4096, value_kind = .Length,
@@ -47,23 +47,22 @@ Picture_State :: enum u8 { None, Wait_Layout, Readback, Ready }
 
 // A window's drag picture (Window_Own.dimg).
 Dnd_Image :: struct {
-	state:   Picture_State,
-	waited:  int,             // frames the picture waited for the layout to catch up with the page
+	state:    Picture_State,
+	waited:   int, // frames the picture waited for the layout to catch up with the page
 	readback: render.Readback_Id,
-	asked_ns: i64,            // when the read-back was recorded (the loop's clock): its deadline counts from there
-	mode:    Picture_Of,
-	el:      base.Handle,     // Element: what is painted
-	bounds:  draw.Rect,       // what is painted (page area px, the viewport's: scrolled)
-	hot:     [2]f32,          // where the pointer is in the picture
-	fade:    f32,             // opacity applied to the capture
-	img:     platform.Drag_Image,   // owned pixels (empty until ready)
-	tex:     render.Texture,
-	tex_ok:  bool,
-	pos:     [2]f32,          // the pointer (window px)
-	shown:   bool,            // drawn in the window (false while the system's drag shows it)
-	target:  [4]f32,          // a file input the drop would fill: outlined (empty: none)
+	asked_ns: i64, // when the read-back was recorded (the loop's clock): its deadline counts from there
+	mode:     Picture_Of,
+	el:       base.Handle, // Element: what is painted
+	bounds:   draw.Rect, // what is painted (page area px, the viewport's: scrolled)
+	hot:      [2]f32, // where the pointer is in the picture
+	fade:     f32, // opacity applied to the capture
+	img:      platform.Drag_Image, // owned pixels (empty until ready)
+	tex:      render.Texture,
+	tex_ok:   bool,
+	pos:      [2]f32, // the pointer (window px)
+	shown:    bool, // drawn in the window (false while the system's drag shows it)
+	target:   [4]f32, // a file input the drop would fill: outlined (empty: none)
 }
-
 
 @(private = "file")
 Picture_Of :: enum u8 { Element, Selection }
@@ -82,12 +81,12 @@ dnd_image_begin :: proc(app: ^App, t: ^Tab, p: ^page.Page, pointer: [2]f32) {
 	s := page.drag_session(p)
 	if s == nil { return }
 	window_own(app).dimg.state, window_own(app).dimg.pos, window_own(app).dimg.shown = .Ready, pointer, true
-	scale := page_scale(app)
-	limit := app.dnd.cfg.image_max_px
+	scale   := page_scale(app)
+	limit   := app.dnd.cfg.image_max_px
 	el, off := page.drag_session_image(p)
-	given := el != base.NIL_HANDLE
-	fade := given ? f32(1) : app.dnd.cfg.image_opacity
-	local := pointer - active_window(app).page_rect.min
+	given   := el != base.NIL_HANDLE
+	fade    := given ?f32(1): app.dnd.cfg.image_opacity
+	local   := pointer - active_window(app).page_rect.min
 	if !given {
 		if s.kind == .Selection && page.selection_active(p) {
 			// the selection of the document: its lines, as they are highlighted
@@ -101,14 +100,14 @@ dnd_image_begin :: proc(app: ^App, t: ^Tab, p: ^page.Page, pointer: [2]f32) {
 	}
 	// an image or a canvas: their pixels, at the size they are shown
 	if rgba, size, css, ok := page.drag_image_pixels(p, el, context.temp_allocator); ok {
-		want := [2]f32{f32(css.x) * scale, f32(css.y) * scale}
-		if want.x <= 0 || want.y <= 0 { want = {f32(size.x), f32(size.y)} }
-		k := want.x / f32(size.x)
+		want := [2]f32 {f32(css.x) * scale, f32(css.y) * scale}
+		if want.x <= 0 || want.y <= 0 { want = { f32(size.x), f32(size.y) } }
+		k        := want.x / f32(size.x)
 		px, w, h := rgba, size.x, size.y
 		if abs(k - 1) > 0.01 { px, w, h = scale_rgba(rgba, size.x, size.y, k) }
 		defer if abs(k - 1) > 0.01 { memory.free(px, context.allocator) }
-		hot := given ? [2]f32{f32(off.x) * scale, f32(off.y) * scale} : grab_point(app, t, el, pointer)
-		set_picture(app, active_window(app), platform.Drag_Image{px, {w, h}, {int(math.round(hot.x)), int(math.round(hot.y))}}, fade, limit)
+		hot := given ? [2]f32 {f32(off.x) * scale, f32(off.y) * scale}: grab_point(app, t, el, pointer)
+		set_picture(app, active_window(app), platform.Drag_Image {px, {w, h}, {int(math.round(hot.x)), int(math.round(hot.y))}}, fade, limit)
 		return
 	}
 	// another element: painted alone, wherever it is (an element that is not rendered at all, display: none, has no
@@ -119,7 +118,7 @@ dnd_image_begin :: proc(app: ^App, t: ^Tab, p: ^page.Page, pointer: [2]f32) {
 		b, ok = element_paint_bounds(app, t, el)
 	}
 	if !ok { window_own(app).dimg.state = .None; return }
-	hot := given ? [2]f32{f32(off.x) * scale, f32(off.y) * scale} : local - b.min
+	hot := given ? [2]f32 {f32(off.x) * scale, f32(off.y) * scale}: local - b.min
 	start_paint(app, .Element, el, b, b.min + hot, hot, fade)
 }
 
@@ -129,13 +128,13 @@ element_paint_bounds :: proc(app: ^App, t: ^Tab, el: base.Handle) -> (draw.Rect,
 	if t.page == nil || !t.layout.valid { return {}, false }
 	r, found := tab_box_of(t, el, draw.rect_size(active_window(app).page_rect), t.scroll)
 	if !found || r.bounds.max.x <= r.bounds.min.x || r.bounds.max.y <= r.bounds.min.y { return {}, false }
-	return draw.rect_shift(draw.Rect{r.bounds.min, r.bounds.max}, -doc_scroll_vec(t)), true
+	return draw.rect_shift(draw.Rect {r.bounds.min, r.bounds.max}, -doc_scroll_vec(t)), true
 }
 
 // The bounds of the selected text (page area px of the viewport): each text item's selected part.
 @(private = "file")
 selection_bounds :: proc(app: ^App, t: ^Tab) -> (draw.Rect, bool) {
-	p := t.page
+	p        := t.page
 	a, b, ok := page.selection_range(p)
 	if !ok || a == b || !t.layout.valid { return {}, false }
 	l := &t.layout
@@ -144,17 +143,19 @@ selection_bounds :: proc(app: ^App, t: ^Tab) -> (draw.Rect, bool) {
 	api := page_text_api(&app.page_render.fonts, &app.measure, &app.page_settings.style)
 	out: draw.Rect
 	found := false
-	for i in 0 ..< l.items.count {
+
+	for i in 0..<l.items.count {
 		it := &l.items.data[i]
 		if it.kind != .Text { continue }
 		ia, ib, in_range := lay.item_range(l, p.doc, i, a, b)
 		if !in_range || ia == ib { continue }
-		off := v.offsets[it.space]
+		off    := v.offsets[it.space]
 		x0, x1 := lay.item_caret_x(l, it, ia, api), lay.item_caret_x(l, it, ib, api)
-		r := draw.Rect{{it.rect.min.x + off.x + min(x0, x1), it.rect.min.y + off.y}, {it.rect.min.x + off.x + max(x0, x1), it.rect.max.y + off.y}}
-		out = found ? draw.Rect{{min(out.min.x, r.min.x), min(out.min.y, r.min.y)}, {max(out.max.x, r.max.x), max(out.max.y, r.max.y)}} : r
-		found = true
+		r      := draw.Rect {{it.rect.min.x + off.x + min(x0, x1), it.rect.min.y + off.y}, {it.rect.min.x + off.x + max(x0, x1), it.rect.max.y + off.y}}
+		out     = found ?draw.Rect {{min(out.min.x, r.min.x), min(out.min.y, r.min.y)}, {max(out.max.x, r.max.x), max(out.max.y, r.max.y)}}: r
+		found   = true
 	}
+
 	return out, found && out.max.x > out.min.x && out.max.y > out.min.y
 }
 
@@ -163,15 +164,17 @@ selection_bounds :: proc(app: ^App, t: ^Tab) -> (draw.Rect, bool) {
 @(private = "file")
 start_paint :: proc(app: ^App, mode: Picture_Of, el: base.Handle, bounds: draw.Rect, at, hot: [2]f32, fade: f32) {
 	b := bounds
-	for k in 0 ..< 2 {
+
+	for k in 0..<2 {
 		if b.max[k] - b.min[k] > PAINT_MAX_PX {
 			lo := clamp(at[k] - PAINT_MAX_PX / 2, b.min[k], b.max[k] - PAINT_MAX_PX)
 			b.min[k], b.max[k] = lo, lo + PAINT_MAX_PX
 		}
 	}
+
 	b.min, b.max = {math.floor(b.min.x), math.floor(b.min.y)}, {math.ceiling(b.max.x), math.ceiling(b.max.y)}
 	window_own(app).dimg.mode, window_own(app).dimg.el, window_own(app).dimg.bounds, window_own(app).dimg.fade = mode, el, b, fade
-	window_own(app).dimg.hot = hot - (b.min - bounds.min)
+	window_own(app).dimg.hot   = hot - (b.min - bounds.min)
 	window_own(app).dimg.state = .Wait_Layout
 	request_frames(app, 3)
 }
@@ -184,15 +187,15 @@ paint_picture :: proc(app: ^App, dc: ^draw.Context) -> render.Readback_Id {
 	t := current_tab(app)
 	if t == nil || t.page == nil || !t.layout.valid { return 0 }
 	p := t.page
-	if t.layout.mutations != p.doc.mutations { return 0 }   // (a dragstart handler changed the page: its items show strings that may be gone)
-	l := &t.layout
-	d := p.doc
-	b := window_own(app).dimg.bounds
-	size := [2]int{int(b.max.x - b.min.x), int(b.max.y - b.min.y)}
+	if t.layout.mutations != p.doc.mutations { return 0 } // (a dragstart handler changed the page: its items show strings that may be gone)
+	l    := &t.layout
+	d    := p.doc
+	b    := window_own(app).dimg.bounds
+	size := [2]int {int(b.max.x - b.min.x), int(b.max.y - b.min.y)}
 	if !draw.offscreen_begin(dc, size) { return 0 }
 	circular := draw.set_circular_corners(dc, true)
-	interp := draw.set_interpolation(dc, .Srgb)
-	v := tab_view(t, draw.rect_size(active_window(app).page_rect), t.scroll, cull = false)
+	interp   := draw.set_interpolation(dc, .Srgb)
+	v        := tab_view(t, draw.rect_size(active_window(app).page_rect), t.scroll, cull = false)
 	if v == nil {
 		draw.set_interpolation(dc, interp)
 		draw.set_circular_corners(dc, circular)
@@ -200,10 +203,11 @@ paint_picture :: proc(app: ^App, dc: ^draw.Context) -> render.Readback_Id {
 	}
 	sel_a, sel_b, has_sel := page.selection_range(p)
 	api := page_text_api(&app.page_render.fonts, &app.measure, &app.page_settings.style)
-	for i in 0 ..< l.items.count {
-		it := &l.items.data[i]
-		off := v.offsets[it.space] - b.min
-		r := draw.Rect{it.rect.min + off, it.rect.max + off}
+
+	for i in 0..<l.items.count {
+		it      := &l.items.data[i]
+		off     := v.offsets[it.space] - b.min
+		r       := draw.Rect {it.rect.min + off, it.rect.max + off}
 		clipped := false
 		switch window_own(app).dimg.mode {
 		case .Element:
@@ -226,6 +230,7 @@ paint_picture :: proc(app: ^App, dc: ^draw.Context) -> render.Readback_Id {
 		paint_item(l, dc, d, v, it, r, off, -b.min)
 		if clipped { draw.pop_clip(dc) }
 	}
+
 	draw.set_interpolation(dc, interp)
 	draw.set_circular_corners(dc, circular)
 	return draw.offscreen_end(dc)
@@ -234,16 +239,16 @@ paint_picture :: proc(app: ^App, dc: ^draw.Context) -> render.Readback_Id {
 // Where the pointer took an element (picture px from its top left).
 @(private = "file")
 grab_point :: proc(app: ^App, t: ^Tab, el: base.Handle, pointer: [2]f32) -> [2]f32 {
-	if er, ok := element_window_rect(app, t, el); ok { return pointer - {er[0], er[1]} }
+	if er, ok := element_window_rect(app, t, el); ok { return pointer - { er[0], er[1] } }
 	return {}
 }
 
 // The picture of window `w`'s drag (the active one, or the one whose read-back a timer took).
 @(private = "file")
 set_picture :: proc(app: ^App, w: ^Browser_Window, img: platform.Drag_Image, fade: f32, limit: int) {
-	d := &w.own.dimg
+	d   := &w.own.dimg
 	fit := platform.drag_image_fit(img, {limit, limit})
-	if !platform.drag_image_valid(fit) { d.state = .None; window_request(app, w, 2); return }   // (a hand-off waiting for it looks again)
+	if !platform.drag_image_valid(fit) { d.state = .None; window_request(app, w, 2); return } // (a hand-off waiting for it looks again)
 	platform.drag_image_fade(fit, fade)
 	memory.free(d.img.rgba, context.allocator)
 	d.img = fit
@@ -264,16 +269,18 @@ set_picture :: proc(app: ^App, w: ^Browser_Window, img: platform.Drag_Image, fad
 // was taken. Made at most browser.dnd.image_max_px a side: a box needs no detail.
 @(private = "file")
 set_plain_picture :: proc(app: ^App, w: ^Browser_Window) {
-	d := &w.own.dimg
+	d     := &w.own.dimg
 	limit := app.dnd.cfg.image_max_px
-	size := [2]f32{d.bounds.max.x - d.bounds.min.x, d.bounds.max.y - d.bounds.min.y}
+	size  := [2]f32 {d.bounds.max.x - d.bounds.min.x, d.bounds.max.y - d.bounds.min.y}
 	if size.x < 1 || size.y < 1 { d.state = .None; window_request(app, w, 2); return }
-	k := min(f32(1), f32(limit) / max(size.x, size.y))
+	k      := min(f32(1), f32(limit) / max(size.x, size.y))
 	pw, ph := max(int(size.x * k), 1), max(int(size.y * k), 1)
-	px := (memory.make_slice(u8, int(pw * ph * 4), context.temp_allocator) or_else nil)
-	for i in 0 ..< pw * ph { px[i * 4], px[i * 4 + 1], px[i * 4 + 2], px[i * 4 + 3] = PLAIN_GREY, PLAIN_GREY, PLAIN_GREY, PLAIN_ALPHA }
+	px     := (memory.make_slice(u8, int(pw * ph * 4), context.temp_allocator) or_else nil)
+
+	for i in 0..<pw * ph { px[i * 4], px[i * 4 + 1], px[i * 4 + 2], px[i * 4 + 3] = PLAIN_GREY, PLAIN_GREY, PLAIN_GREY, PLAIN_ALPHA }
+
 	hot := d.hot * k
-	set_picture(app, w, platform.Drag_Image{px, {pw, ph}, {int(math.round(hot.x)), int(math.round(hot.y))}}, 1, limit)
+	set_picture(app, w, platform.Drag_Image {px, {pw, ph}, {int(math.round(hot.x)), int(math.round(hot.y))}}, 1, limit)
 }
 
 // The plain picture's grey and opacity (straight RGBA bytes): neutral on a light or a dark page.
@@ -288,7 +295,7 @@ readback_tick :: proc(data: rawptr) {
 	app := the_app
 	if app == nil { return }
 	packed := u64(uintptr(data))
-	w := window_by_id(app, int(packed >> 32))
+	w      := window_by_id(app, int(packed >> 32))
 	if w == nil { return }
 	d := &w.own.dimg
 	if d.state != .Readback || u64(d.readback) != packed & 0xFFFF_FFFF { return }
@@ -307,7 +314,7 @@ readback_tick :: proc(data: rawptr) {
 		set_plain_picture(app, w)
 	case .Ready:
 		d.state, d.readback = .Ready, 0
-		set_picture(app, w, platform.Drag_Image{pixels, size, {int(math.round(d.hot.x)), int(math.round(d.hot.y))}}, d.fade, app.dnd.cfg.image_max_px)
+		set_picture(app, w, platform.Drag_Image {pixels, size, {int(math.round(d.hot.x)), int(math.round(d.hot.y))}}, d.fade, app.dnd.cfg.image_max_px)
 	}
 }
 
@@ -331,9 +338,9 @@ dnd_image_poll :: proc(app: ^App, dc: ^draw.Context) {
 			img.waited += 1
 			return
 		}
-		img.waited = 0
+		img.waited   = 0
 		img.readback = paint_picture(app, dc)
-		img.state = img.readback != 0 ? .Readback : .Ready   // (no readback on this renderer: the system's own picture)
+		img.state    = img.readback != 0 ? .Readback: .Ready // (no readback on this renderer: the system's own picture)
 		if img.readback != 0 {
 			img.asked_ns = host.now_ns(&app.loop)
 			readback_arm(app, active_window(app))
@@ -350,7 +357,7 @@ dnd_image_move :: proc(pos: [2]f32) { window_own(the_app).dimg.pos = pos }
 // The file input a drop would fill (outlined while the drag is over it), or none.
 dnd_image_target :: proc(rect: Maybe([4]f32)) {
 	r, ok := rect.?
-	window_own(the_app).dimg.target = ok ? r : {}
+	window_own(the_app).dimg.target = ok ?r: {}
 }
 
 // The picture for the system's drag (a view of the shell's: valid until dnd_image_end), nil while it is not ready.
@@ -385,14 +392,14 @@ dnd_image_state :: proc() -> (active, ready: bool, size, hot: [2]int) {
 dnd_paint :: proc(app: ^App, dc: ^draw.Context) {
 	dnd_image_poll(app, dc)
 	if window_own(app).dimg.target[2] > 0 && window_own(app).dimg.target[3] > 0 {
-		r := draw.Rect{{window_own(app).dimg.target[0], window_own(app).dimg.target[1]}, {window_own(app).dimg.target[0] + window_own(app).dimg.target[2], window_own(app).dimg.target[1] + window_own(app).dimg.target[3]}}
-		w := max(2 * page_scale(app), 1)
-		c := chrome_palette(app).accent
+		r      := draw.Rect {{window_own(app).dimg.target[0], window_own(app).dimg.target[1]}, {window_own(app).dimg.target[0] + window_own(app).dimg.target[2], window_own(app).dimg.target[1] + window_own(app).dimg.target[3]}}
+		w      := max(2 * page_scale(app), 1)
+		c      := chrome_palette(app).accent
 		accent := draw.srgb(f32(c >> 24) / 255, f32((c >> 16) & 255) / 255, f32((c >> 8) & 255) / 255, 1)
 		draw.rect(dc, draw.rect_pad(r, w), accent, 3 * page_scale(app), border = w)
 	}
 	if window_own(app).dimg.state == .None || !window_own(app).dimg.shown || !window_own(app).dimg.tex_ok { return }
 	img := window_own(app).dimg.img
-	at := window_own(app).dimg.pos - {f32(img.offset.x), f32(img.offset.y)}
+	at  := window_own(app).dimg.pos - {f32(img.offset.x), f32(img.offset.y)}
 	draw.image(dc, window_own(app).dimg.tex, {at, at + {f32(img.size.x), f32(img.size.y)}})
 }

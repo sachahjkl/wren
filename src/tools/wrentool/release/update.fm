@@ -39,11 +39,11 @@ run_update :: proc(args: []string) -> int {
 	if len(args) == 0 { _ = os.write_standard_error(UPDATE_USAGE); return EXIT_USAGE }
 	cmd, rest := args[0], args[1:]
 	switch cmd {
-	case "keygen":   return update_keygen(rest)
-	case "pubkey":   return update_pubkey(rest)
+	case "keygen": return update_keygen(rest)
+	case "pubkey": return update_pubkey(rest)
 	case "manifest": return update_manifest(rest)
-	case "sign":     return update_sign(rest)
-	case "verify":   return update_verify(rest)
+	case "sign": return update_sign(rest)
+	case "verify": return update_verify(rest)
 	}
 	_ = os.write_standard_error(fmt.to_string("unknown command {:q}\n", cmd))
 	_ = os.write_standard_error(UPDATE_USAGE)
@@ -59,13 +59,15 @@ update_inside_git_tree :: proc(path: string) -> bool {
 	// (the folder's absolute path, not the file's: the key does not exist yet, and an absolute path of a missing file fails,
 	// which refused every new key)
 	dir, abs_err := os.absolute_path(filepath.parent(path), context.temp_allocator)
-	if abs_err != .None { return true }   // cannot tell where it is: do not risk it
+	if abs_err != .None { return true } // cannot tell where it is: do not risk it
+
 	for dir != "" {
 		if os.exists(fmt.temp("{}/.git", dir)) { return true }
 		parent := filepath.parent(dir)
 		if parent == dir { break }
 		dir = parent
 	}
+
 	return false
 }
 
@@ -74,6 +76,7 @@ update_inside_git_tree :: proc(path: string) -> bool {
 update_read_seed_file :: proc(path: string) -> (seed: [32]byte, ok: bool) {
 	data, err := os.read_entire_file(path, context.temp_allocator)
 	if err != .None { _ = os.write_standard_error(fmt.to_string("cannot read the private key {}\n", path)); return {}, false }
+
 	for line in (strings.split_lines(string(data), context.temp_allocator) or_else nil) {
 		l := strings.trim_space(line)
 		if l == "" || strings.has_prefix(l, "#") { continue }
@@ -81,6 +84,7 @@ update_read_seed_file :: proc(path: string) -> (seed: [32]byte, ok: bool) {
 		if !good { _ = os.write_standard_error(fmt.to_string("{} is not an update private key file\n", path)); return {}, false }
 		return s, true
 	}
+
 	_ = os.write_standard_error(fmt.to_string("{} holds no key\n", path))
 	return {}, false
 }
@@ -106,20 +110,20 @@ update_keygen :: proc(args: []string) -> int {
 	vault := false
 	switch tooling.flag(f, "-Product", wren_update.PRODUCT.name) {
 	case wren_update.PRODUCT.name: vault = false
-	case vault_pin.PRODUCT.name:   vault = true
-	case:                          _ = os.write_standard_error(fmt.to_string("-Product is {} or {}\n", wren_update.PRODUCT.name, vault_pin.PRODUCT.name)); return EXIT_USAGE
+	case vault_pin.PRODUCT.name: vault = true
+	case: _ = os.write_standard_error(fmt.to_string("-Product is {} or {}\n", wren_update.PRODUCT.name, vault_pin.PRODUCT.name)); return EXIT_USAGE
 	}
 	if update_inside_git_tree(path) { return fail("refusing to write a signing key inside a git work tree:", path) }
 	if os.exists(path) { return fail(path, "exists already: a second key would orphan the releases signed with the first (delete it yourself if you mean it)") }
 	seed: [32]byte
 	crypto.rand_bytes(seed[:])
-	text := signing.key_encode(seed[:], context.temp_allocator)
+	text   := signing.key_encode(seed[:], context.temp_allocator)
 	pub, _ := signing.public_key_of(seed[:], context.temp_allocator)
-	body := vault ? fmt.temp("# wren-vault release signing key (Ed25519). SECRET: whoever has it can sign a wren-vault release.\n# Never commit it, never send it. Keep it in secrets/production.yaml (WREN_VAULT_SIGNING_KEY), in the secret of the same name of sachahjkl/wren-vault, and in a password manager.\n{}\n", text) : fmt.temp("# Wren update signing key (Ed25519). SECRET: whoever has it can ship an update to every Wren.\n# Never commit it, never send it. Keep it in secrets/production.yaml (UPDATE_SIGNING_KEY) and in a password manager.\n{}\n", text)
+	body   := vault ?fmt.temp("# wren-vault release signing key (Ed25519). SECRET: whoever has it can sign a wren-vault release.\n# Never commit it, never send it. Keep it in secrets/production.yaml (WREN_VAULT_SIGNING_KEY), in the secret of the same name of sachahjkl/wren-vault, and in a password manager.\n{}\n", text): fmt.temp("# Wren update signing key (Ed25519). SECRET: whoever has it can ship an update to every Wren.\n# Never commit it, never send it. Keep it in secrets/production.yaml (UPDATE_SIGNING_KEY) and in a password manager.\n{}\n", text)
 	if err := os.write_entire_file(path, transmute([]u8)(body)); err != .None { return fail("cannot write", path) }
 	_ = os.write_standard_output(fmt.to_string("private key written to {}\n", path))
 	_ = os.write_standard_output(fmt.to_string("public key: {}\n", pub))
-	product_file := vault ? "src/vault/pin/pin.fm" : "src/update/product.fm"
+	product_file := vault ?"src/vault/pin/pin.fm": "src/update/product.fm"
 	_ = os.write_standard_output(fmt.to_string("\nPut it in PRODUCT.public_key, {}, then rebuild Wren:\n\npublic_key = \"{}\",\n", product_file, pub))
 	return 0
 }
@@ -131,7 +135,7 @@ update_pubkey :: proc(args: []string) -> int {
 	seed, got := update_seed_chosen(f)
 	if !got { return 1 }
 	pub, _ := signing.public_key_of(seed[:], context.temp_allocator)
-	_ = os.write_standard_output(fmt.to_string("{}\n", pub))
+	_       = os.write_standard_output(fmt.to_string("{}\n", pub))
 	return 0
 }
 
@@ -150,7 +154,7 @@ update_make_manifest :: proc(exe, version, platform: string) -> (m: update.Manif
 	if !update.version_valid(version) { _ = os.write_standard_error(fmt.to_string("{:q} is not an X.Y.Z version\n", version)); return {}, nil, false }
 	data, err := os.read_entire_file(exe, context.temp_allocator)
 	if err != .None { _ = os.write_standard_error(fmt.to_string("cannot read {}\n", exe)); return {}, nil, false }
-	m = update.manifest_of(wren_update.PRODUCT, data, {version = version, platform = platform, published = update_today()}, context.temp_allocator)   // (Wren has no channels)
+	m = update.manifest_of(wren_update.PRODUCT, data, {version = version, platform = platform, published = update_today()}, context.temp_allocator) // (Wren has no channels)
 	return m, update.manifest_bytes(wren_update.PRODUCT, m, context.temp_allocator), true
 }
 
@@ -163,7 +167,7 @@ update_manifest :: proc(args: []string) -> int {
 	m, bytes, good := update_make_manifest(exe, version, tooling.flag(f, "-Platform", update.PLATFORM_WINDOWS_X64))
 	if !good { return 1 }
 	// what a client will accept: size and name checked as it will check them
-	if _, err := update.verify(wren_update.PRODUCT, bytes, "x", {platform = m.platform}, context.temp_allocator); err == .Too_Long { return fail("the manifest is too large") }
+	if _, err := update.verify(wren_update.PRODUCT, bytes, "x", { platform = m.platform }, context.temp_allocator); err == .Too_Long { return fail("the manifest is too large") }
 	if os.write_entire_file(out, bytes) != .None { return fail("cannot write", out) }
 	_ = os.write_standard_output(fmt.to_string("{}: {}, {} bytes, sha256 {}\n", out, m.file, m.size, m.sha256))
 	return 0
@@ -194,7 +198,7 @@ update_verify :: proc(args: []string) -> int {
 	mpath, spath := tooling.flag(f, "-Manifest", ""), tooling.flag(f, "-Sig", "")
 	if mpath == "" || spath == "" { _ = os.write_standard_error(UPDATE_USAGE); return EXIT_USAGE }
 	manifest, e1 := os.read_entire_file(mpath, context.temp_allocator)
-	sig, e2 := os.read_entire_file(spath, context.temp_allocator)
+	sig, e2      := os.read_entire_file(spath, context.temp_allocator)
 	if e1 != .None || e2 != .None { return fail("cannot read the manifest or its signature") }
 	product := wren_update.PRODUCT
 	product.public_key = tooling.flag(f, "-Public", product.public_key)
@@ -234,7 +238,7 @@ package_update_manifest :: proc(exe, version, platform, dist: string, require: b
 	if !signed { _ = os.write_standard_error("update: cannot sign with this key\n"); return false }
 	// the key built into Wren must verify it: otherwise no Wren accepts this release
 	built_in := wren_update.PRODUCT.public_key
-	pub, _ := signing.public_key_of(seed[:], context.temp_allocator)
+	pub, _   := signing.public_key_of(seed[:], context.temp_allocator)
 	if built_in == "" {
 		if require { _ = os.write_standard_error("update: src/update/product.fm has no key: no Wren could verify this release\n"); return false }
 		built_in = pub
@@ -242,9 +246,9 @@ package_update_manifest :: proc(exe, version, platform, dist: string, require: b
 	if built_in != pub { _ = os.write_standard_error(fmt.to_string("update: the key that signs ({}) is not the one built into Wren ({}): no Wren would accept this release\n", pub, built_in)); return false }
 	product := wren_update.PRODUCT
 	product.public_key = built_in
-	if _, err := update.verify(product, bytes, sig, {platform = platform}, context.temp_allocator); err != .None { _ = os.write_standard_error(fmt.to_string("update: the manifest made here does not verify: {}\n", update.error_text(err))); return false }
+	if _, err := update.verify(product, bytes, sig, { platform = platform }, context.temp_allocator); err != .None { _ = os.write_standard_error(fmt.to_string("update: the manifest made here does not verify: {}\n", update.error_text(err))); return false }
 	json_path := fmt.temp("{}/{}", dist, update.manifest_name(platform, "", context.temp_allocator))
-	sig_path := fmt.temp("{}.sig", json_path)
+	sig_path  := fmt.temp("{}.sig", json_path)
 	if os.write_entire_file(json_path, bytes) != .None || os.write_entire_file(sig_path, transmute([]u8)(fmt.temp("{}\n", sig))) != .None { _ = os.write_standard_error("update: cannot write the manifest\n"); return false }
 	_ = os.write_standard_output(fmt.to_string("update manifest  {} (Wren {}, {}, sha256 {}) signed -> {}\n", json_path, m.version, m.file, m.sha256, sig_path))
 	return true

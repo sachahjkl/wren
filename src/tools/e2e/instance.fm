@@ -22,11 +22,11 @@ ntdll :: #foreign "system:ntdll.lib"
 @(default_calling_convention = "system", private = "file")
 #foreign ntdll {
 	NtSuspendProcess :: proc(h: win.HANDLE) -> i32 ---
-	NtResumeProcess  :: proc(h: win.HANDLE) -> i32 ---
+	NtResumeProcess :: proc(h: win.HANDLE) -> i32 ---
 }
 
-@(private = "file") SINGLE_ON := []string{"WREN_SINGLE_INSTANCE=on"}
-@(private = "file") SINGLE_OFF := []string{"WREN_SINGLE_INSTANCE=off"}
+@(private = "file") SINGLE_ON := []string {"WREN_SINGLE_INSTANCE=on"}
+@(private = "file") SINGLE_OFF := []string {"WREN_SINGLE_INSTANCE=off"}
 // What restores the tabs a test reads back from the file a close leaves.
 @(private = "file") RESTORE_PREF :: "browser.session.restore=true"
 // How long a start waits for a first one that does not answer (instance_shell.odin, INSTANCE_ACQUIRE_WAIT_MS: 3 s); a little less, the clock's grain.
@@ -44,7 +44,7 @@ first :: proc(t: ^testing.T, profile: string, address: string = "about:config") 
 @(private = "file")
 later :: proc(t: ^testing.T, exe, profile: string, env: []string, extra: ..string) -> ^e2e.Program {
 	args := collections.array_make(string, 0, context.temp_allocator)
-	collections.append_slice(&args, []string{exe, "--hidden", "--profile", profile, "--pref", RESTORE_PREF, "--pref", "blocker.update.enabled=false", "--pref", "blocker.welcome_toast=false"})
+	collections.append_slice(&args, []string {exe, "--hidden", "--profile", profile, "--pref", RESTORE_PREF, "--pref", "blocker.update.enabled=false", "--pref", "blocker.welcome_toast=false"})
 	collections.append_slice(&args, extra)
 	return e2e.program(t, collections.to_slice(&args), {env = env})
 }
@@ -52,8 +52,10 @@ later :: proc(t: ^testing.T, exe, profile: string, env: []string, extra: ..strin
 @(private = "file")
 tabs_of :: proc(p: ^e2e.Wren_Process) -> string {
 	targets, _ := api.targets(p.s)
-	urls := collections.array_make(string, 0, context.temp_allocator)
+	urls       := collections.array_make(string, 0, context.temp_allocator)
+
 	for tab in targets.tabs { collections.append(&urls, tab.url) }
+
 	return (strings.join(collections.to_slice(&urls), " ", context.temp_allocator) or_else "")
 }
 
@@ -61,23 +63,23 @@ tabs_of :: proc(p: ^e2e.Wren_Process) -> string {
 @(private = "file")
 keeps_its_own :: proc(t: ^testing.T, p: ^e2e.Program, profile, what: string, loc := #caller_location) {
 	Look :: struct { p: ^e2e.Program, marker: string }
-	e2e.wait_for(t, Look{p, fmt.temp("{}/running.txt", profile)}, proc(l: Look) -> bool {
-		return !api.process_alive(&l.p.process) || strings.contains(e2e.read_text(l.marker), fmt.temp("pid {}", l.p.pid))
-	}, what, loc = loc)
+	e2e.wait_for(t, Look { p, fmt.temp("{}/running.txt", profile) }, proc(l: Look) -> bool {
+			return !api.process_alive(&l.p.process) || strings.contains(e2e.read_text(l.marker), fmt.temp("pid {}", l.p.pid))
+		}, what, loc = loc)
 	testing.expectf(t, api.process_alive(&p.process), "{}: a process of its own", what, loc = loc)
 }
 
 @(test)
 a_second_start_hands_its_addresses_over_and_ends_with_code_0 :: proc(t: ^testing.T) {
 	profile := e2e.temp_profile(t)
-	a := first(t, profile)
+	a       := first(t, profile)
 	api.wait_load(a.s)
 	b := later(t, e2e.wren_exe(), profile, SINGLE_ON, "about:wren", "about:about")
 	testing.expect_value(t, e2e.program_wait(b), 0)
 	api.wait_until(a.s, proc(s: ^api.Session) -> bool {
-		targets, _ := api.targets(s)
-		return len(targets.tabs) == 3
-	}, "the two addresses to open in the first window")
+			targets, _ := api.targets(s)
+			return len(targets.tabs) == 3
+		}, "the two addresses to open in the first window")
 	testing.expect_value(t, tabs_of(a), "about:config about:wren about:about")
 	e2e.quit(a)
 }
@@ -85,7 +87,7 @@ a_second_start_hands_its_addresses_over_and_ends_with_code_0 :: proc(t: ^testing
 @(test)
 a_start_with_no_address_brings_the_window_forward :: proc(t: ^testing.T) {
 	profile := e2e.temp_profile(t)
-	a := first(t, profile)
+	a       := first(t, profile)
 	api.set_window(a.s, {state = "minimized"})
 	api.wait_until(a.s, proc(s: ^api.Session) -> bool { b, _ := api.window_bounds(s); return b.state == "minimized" }, "the window to be minimized")
 	testing.expect_value(t, e2e.program_wait(later(t, e2e.wren_exe(), profile, SINGLE_ON)), 0)
@@ -97,9 +99,9 @@ a_start_with_no_address_brings_the_window_forward :: proc(t: ^testing.T) {
 
 @(test)
 what_must_not_hand_over_keeps_a_process_of_its_own :: proc(t: ^testing.T) {
-	root := e2e.temp_folder(t)
+	root    := e2e.temp_folder(t)
 	profile := fmt.temp("{}/p1", root)
-	a := first(t, profile)
+	a       := first(t, profile)
 
 	// (its own folder: two windows do not write one session)
 	own := fmt.temp("{}/p1nw", root)
@@ -108,12 +110,12 @@ what_must_not_hand_over_keeps_a_process_of_its_own :: proc(t: ^testing.T) {
 	keeps_its_own(t, later(t, e2e.wren_exe(), other, SINGLE_ON, "about:about"), other, "another profile")
 
 	// Setup must be able to replace the installed copy while it runs. (These two share the first one's profile, so its marker stays: the first's tabs are what says.)
-	dir := fmt.temp("{}/copy", root)
-	_ = os.make_directory_all(dir)
+	dir  := fmt.temp("{}/copy", root)
+	_     = os.make_directory_all(dir)
 	copy := fmt.temp("{}/wren.exe", dir)
 	testing.expect_value(t, os.copy_file(e2e.wren_exe(), copy), .None)
-	another := e2e.launch(t, {exe = copy, hidden = true, profile = profile, single_instance = true, prefs = {RESTORE_PREF}, no_address = true, extra = {"about:wren"}, start = {env = SINGLE_ON}})
-	off := e2e.launch(t, {hidden = true, profile = profile, single_instance = true, prefs = {RESTORE_PREF}, no_address = true, extra = {"about:about"}, start = {env = SINGLE_OFF}})
+	another    := e2e.launch(t, {exe = copy, hidden = true, profile = profile, single_instance = true, prefs = {RESTORE_PREF}, no_address = true, extra = {"about:wren"}, start = {env = SINGLE_ON}})
+	off        := e2e.launch(t, {hidden = true, profile = profile, single_instance = true, prefs = {RESTORE_PREF}, no_address = true, extra = {"about:about"}, start = {env = SINGLE_OFF}})
 	targets, _ := api.targets(a.s)
 	testing.expect_value(t, len(targets.tabs), 1)
 	e2e.quit(off)
@@ -124,11 +126,11 @@ what_must_not_hand_over_keeps_a_process_of_its_own :: proc(t: ^testing.T) {
 @(test)
 a_first_wren_that_does_not_answer_does_not_hold_the_second :: proc(t: ^testing.T) {
 	profile := e2e.temp_profile(t)
-	a := first(t, profile)
+	a       := first(t, profile)
 	api.wait_load(a.s)
 	NtSuspendProcess(a.wren.process.handle)
 	began := time.monotonic_now()
-	b := later(t, e2e.wren_exe(), profile, SINGLE_ON, "about:wren")
+	b     := later(t, e2e.wren_exe(), profile, SINGLE_ON, "about:wren")
 	// (the marker stays the first's: a Wren runs on the profile; the second start says it did not hand over by living past the wait and making its window)
 	e2e.wait_for(t, b.pid, proc(pid: int) -> bool { return has_a_window(pid) }, "the second start's own window")
 	waited := time.duration_milliseconds(time.monotonic_since(began))
@@ -148,21 +150,23 @@ a_first_wren_that_does_not_answer_does_not_hold_the_second :: proc(t: ^testing.T
 @(private = "file")
 has_a_window :: proc(pid: int) -> bool {
 	Find :: struct { pid: win.DWORD, found: bool }
-	f := Find{pid = win.DWORD(pid)}
+	f := Find {pid = win.DWORD(pid)}
 	win.EnumWindows(proc "system" (h: win.HWND, l: win.LPARAM) -> win.BOOL {
-		f := (^Find)(rawptr(uintptr(l)))
-		owner: win.DWORD
-		win.GetWindowThreadProcessId(h, &owner)
-		if owner != f.pid { return true }
-		// (a program window, of the toolkit's class: every process also has the crash package's hidden window, from the start)
-		class: [64]u16
-		n := int(win.GetClassNameW(h, win.wstring(&class[0]), len(class)))
-		if n != len(TOOLKIT_WINDOW_CLASS) { return true }
-		want := TOOLKIT_WINDOW_CLASS
-		for i in 0 ..< n { if class[i] != u16(want[i]) { return true } }   // (ASCII: no context here to convert)
-		f.found = true
-		return false
-	}, win.LPARAM(uintptr(&f)))
+			f := (^Find)(rawptr(uintptr(l)))
+			owner: win.DWORD
+			win.GetWindowThreadProcessId(h, &owner)
+			if owner != f.pid { return true }
+			// (a program window, of the toolkit's class: every process also has the crash package's hidden window, from the start)
+			class: [64]u16
+			n := int(win.GetClassNameW(h, win.wstring(&class[0]), len(class)))
+			if n != len(TOOLKIT_WINDOW_CLASS) { return true }
+			want := TOOLKIT_WINDOW_CLASS
+
+			for i in 0..<n { if class[i] != u16(want[i]) { return true } } // (ASCII: no context here to convert)
+
+			f.found = true
+			return false
+		}, win.LPARAM(uintptr(&f)))
 	return f.found
 }
 
@@ -170,11 +174,11 @@ has_a_window :: proc(pid: int) -> bool {
 // a refused one opens nothing and the start ends with its code.
 @(test)
 a_link_opens_as_a_tab_of_the_wren_that_runs :: proc(t: ^testing.T) {
-	page := e2e.url(e2e.test_server(t), "/site/index.html")
+	page    := e2e.url(e2e.test_server(t), "/site/index.html")
 	profile := e2e.temp_profile(t)
-	a := first(t, profile)
+	a       := first(t, profile)
 	api.wait_load(a.s)
-	testing.expect_value(t, e2e.program_wait(later(t, e2e.wren_exe(), profile, SINGLE_ON, "--open-url", (strings.concatenate([]string{"wren-", page}, context.temp_allocator) or_else ""))), 0)
+	testing.expect_value(t, e2e.program_wait(later(t, e2e.wren_exe(), profile, SINGLE_ON, "--open-url", (strings.concatenate([]string {"wren-", page}, context.temp_allocator) or_else ""))), 0)
 	api.wait_until(a.s, proc(s: ^api.Session) -> bool { targets, _ := api.targets(s); return len(targets.tabs) == 2 }, "the link's tab")
 	testing.expect_value(t, e2e.program_wait(later(t, e2e.wren_exe(), profile, SINGLE_ON, "--open-url", "wren-file:///c:/windows/win.ini")), wren_desktop.LINK_REFUSED_EXIT)
 	testing.expect_value(t, e2e.program_wait(later(t, e2e.wren_exe(), profile, SINGLE_ON, "--open-url", "wren-about:wren")), 0)
@@ -196,7 +200,7 @@ a_link_starts_a_wren_on_its_tab :: proc(t: ^testing.T) {
 @(test)
 a_start_while_the_first_one_closes_loses_nothing :: proc(t: ^testing.T) {
 	profile := e2e.temp_profile(t)
-	a := first(t, profile)
+	a       := first(t, profile)
 	api.wait_load(a.s)
 	// (told to close, not waited for: the second start comes right behind)
 	api.browser_close(a.s)
@@ -215,7 +219,7 @@ a_start_while_the_first_one_closes_loses_nothing :: proc(t: ^testing.T) {
 @(test)
 an_address_taken_as_the_loop_ends_goes_into_the_session :: proc(t: ^testing.T) {
 	ADDRESS :: "about:wren"
-	s := e2e.start(t)
+	s      := e2e.start(t)
 	context = s.ctx
 	browser.instance_accept(s.app, {addresses = {ADDRESS}})
 	browser.instance_end(s.app)

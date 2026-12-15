@@ -9,7 +9,7 @@ fmt :: #import "std:format"
 // renderer recorded no specific failure text.
 render_init_error_text :: proc(r: ^render.Renderer, fallback: string, allocator: Allocator = context.temp_allocator) -> string {
 	why := render.init_failure_text(r, allocator)
-	return why != "" ? why : fallback
+	return why != "" ?why: fallback
 }
 
 // Formats the standard-error line written on startup failure.

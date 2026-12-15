@@ -25,31 +25,31 @@ CSS_CHARSET_LABEL_MAX :: 64
 Style_Held_Event :: enum u8 { None, Load, Error, Imports }
 
 Style_Load :: struct {
-	page:         ^Page,
-	owner:        base.Handle,   // <link> element (links only)
-	href:         string,        // owned: the attribute as written, to notice a change
-	url:          string,        // owned: absolute
-	media:        string,        // owned
-	sheet_id:     u64,           // imports: the importing sheet
-	slot:         int,
-	task:         base.Handle,
-	bad_status:   bool,
-	is_import:    bool,
-	serial:       u64,           // tells a background parse whether this load is still the one it parses for
-	parser:       bool,          // part of the document as parsed (or blocking="render"): may block its first paint
-	failed:       bool,          // nothing will come of it (network error, HTTP error, refused)
-	integrity:    string,        // owned: links: the integrity attribute (SRI), "" none
-	opaque:       bool,          // a no-cors response from another origin (it matches no integrity)
-	scope:        base.Handle,   // links: the shadow root the <link> is in (NIL: the document)
-	held_event:   Style_Held_Event,   // settled before the parser revealed the <link>, or waiting for its imports (link_sheet_settled)
+	page:       ^Page,
+	owner:      base.Handle, // <link> element (links only)
+	href:       string, // owned: the attribute as written, to notice a change
+	url:        string, // owned: absolute
+	media:      string, // owned
+	sheet_id:   u64, // imports: the importing sheet
+	slot:       int,
+	task:       base.Handle,
+	bad_status: bool,
+	is_import:  bool,
+	serial:     u64, // tells a background parse whether this load is still the one it parses for
+	parser:     bool, // part of the document as parsed (or blocking="render"): may block its first paint
+	failed:     bool, // nothing will come of it (network error, HTTP error, refused)
+	integrity:  string, // owned: links: the integrity attribute (SRI), "" none
+	opaque:     bool, // a no-cors response from another origin (it matches no integrity)
+	scope:      base.Handle, // links: the shadow root the <link> is in (NIL: the document)
+	held_event: Style_Held_Event, // settled before the parser revealed the <link>, or waiting for its imports (link_sheet_settled)
 }
 
 @(private)
 styles_init :: proc(p: ^Page) {
-	p.engine = style.engine_make(page_style_settings(p))
-	p.link_loads = collections.map_make(base.Handle, ^Style_Load, 0, context.allocator)
+	p.engine       = style.engine_make(page_style_settings(p))
+	p.link_loads   = collections.map_make(base.Handle, ^Style_Load, 0, context.allocator)
 	p.import_loads = collections.array_make(^Style_Load, 0, context.allocator)
-	p.style_stale = true
+	p.style_stale  = true
 	animations_init(p)
 	fonts_init(p)
 }
@@ -64,13 +64,16 @@ free_load :: proc(p: ^Page, l: ^Style_Load) {
 @(private)
 styles_destroy :: proc(p: ^Page) {
 	for _me0 in p.link_loads.entries { if _me0.state != .Occupied do continue; l := _me0.value; free_load(p, l) }
+
 	collections.map_destroy(&p.link_loads)
 	link_preloads_free(p)
 	collections.array_destroy(&p.font_face_sheets)
+
 	for l in collections.array_to_slice(&p.import_loads) { free_load(p, l) }
+
 	collections.array_destroy(&p.import_loads)
 	fonts_destroy(p)
-	animations_destroy(p)   // puts the cascaded styles back before they go
+	animations_destroy(p) // puts the cascaded styles back before they go
 	style.styled_destroy(p.styled)
 	p.styled = nil
 	style.engine_destroy(p.engine)
@@ -79,7 +82,7 @@ styles_destroy :: proc(p: ^Page) {
 
 // Applies a changed configuration (preferences): the engine recompiles with the new limits and defaults.
 configure_styles :: proc(p: ^Page) {
-	if !style.engine_configure(p.engine, page_style_settings(p)) { return }   // (the same settings: the styles stand)
+	if !style.engine_configure(p.engine, page_style_settings(p)) { return } // (the same settings: the styles stand)
 	p.style_stale = true
 }
 
@@ -101,7 +104,7 @@ set_layout_journal :: proc(p: ^Page, max_entries: int) {
 // (a partial restyle, or nothing when no rule depends on what changed) happens once, in the next `styles` call.
 set_style_state :: proc(p: ^Page, state: style.State) {
 	if !style.state_equal(state, p.style_state) {
-		old := p.style_state.target_id   // (freed after the copy: `state` is often the page's own with a field changed)
+		old := p.style_state.target_id // (freed after the copy: `state` is often the page's own with a field changed)
 		p.style_state = state
 		p.style_state.target_id = (strings.clone(state.target_id, context.allocator) or_else "")
 		memory.free_string(old, context.allocator)
@@ -121,7 +124,7 @@ resolve_against :: proc(src, base_url: string) -> (string, bool) {
 resolve_against_url :: proc(src: string, b: ^url.URL) -> (string, bool) {
 	u, ok := url.parse(src, b)
 	if !ok { return "", false }
-	return u.href, true   // (the other fields are slices of it)
+	return u.href, true // (the other fields are slices of it)
 }
 
 // `src` resolved against the document's base URL, kept parsed between calls (Base_Url_Cache).
@@ -137,14 +140,14 @@ start_style_fetch :: proc(p: ^Page, l: ^Style_Load, crossorigin: string, has_cro
 	cred := fetch.Credentials.Include
 	if has_crossorigin {
 		mode = .Cors
-		cred = base.ascii_equal_fold(crossorigin, "use-credentials") ? .Include : .Same_Origin
+		cred = base.ascii_equal_fold(crossorigin, "use-credentials") ? .Include: .Same_Origin
 	}
 	p.offthread.next_serial += 1
 	l.serial = p.offthread.next_serial
 	l.task = fetch.start(p.loader, {
-		request = {url = l.url, mode = mode, credentials = cred, destination = .Style, initiator = &p.env, nonce = nonce},
-		on_event = style_event, user = l, scope = p.scope, collect = true,
-	})
+			request = {url = l.url, mode = mode, credentials = cred, destination = .Style, initiator = &p.env, nonce = nonce},
+			on_event = style_event, user = l, scope = p.scope, collect = true,
+		})
 }
 
 // Reads the document's stylesheets and starts what has to be loaded. Safe to call after any mutation.
@@ -154,15 +157,18 @@ sync_styles :: proc(p: ^Page) {
 	revealing := scripts_revealing(p)
 	// a sheet stays when its owner is in the part not revealed yet (not one a script removed)
 	pending :: proc(user: rawptr, owner: base.Handle) -> bool { return held_by_reveal((^Page)(user), owner) }
-	links := style.sync_document_sheets(p.engine, p.doc, document_base_url(p), keep_missing = revealing ? pending : nil, keep_user = p)
+	links := style.sync_document_sheets(p.engine, p.doc, document_base_url(p), keep_missing = revealing ?pending: nil, keep_user = p)
 
 	// links that disappeared (while the parser reveals the document, those of the part not revealed yet stay; one a
 	// script changed, no longer a stylesheet, goes: scripts that wait for stylesheets would wait for it for ever)
 	for _me0 in p.link_loads.entries { if _me0.state != .Occupied do continue; owner := _me0.key; l := _me0.value;
 		found := false
+
 		for k in links { if k.owner == owner { found = true; break } }
+
 		if !found && !(revealing && pending(p, owner)) { free_load(p, l); collections.map_remove(&p.link_loads, owner) }
 	}
+
 	// new or changed links
 	for k in links {
 		if old, ok := collections.map_get(&p.link_loads, k.owner); ok {
@@ -176,9 +182,9 @@ sync_styles :: proc(p: ^Page) {
 			collections.map_remove(&p.link_loads, k.owner)
 		}
 		abs, ok := resolve_in_document(p, k.href)
-		l := (memory.new(Style_Load, context.allocator) or_else nil)
+		l       := (memory.new(Style_Load, context.allocator) or_else nil)
 		l.page, l.owner, l.url = p, k.owner, abs
-		l.href, l.media = (strings.clone(k.href, context.allocator) or_else ""), (strings.clone(k.media, context.allocator) or_else "")
+		l.href, l.media        = (strings.clone(k.href, context.allocator) or_else ""), (strings.clone(k.media, context.allocator) or_else "")
 		l.scope = k.scope
 		collections.map_set(&p.link_loads, k.owner, l)
 		if !ok {
@@ -188,12 +194,13 @@ sync_styles :: proc(p: ^Page) {
 			link_sheet_settled(p, l, false)
 			continue
 		}
-		l.parser = render_blocking_candidate(p, k.owner)
+		l.parser    = render_blocking_candidate(p, k.owner)
 		co, has_co := dom.get_attribute(p.doc, k.owner, "crossorigin")
-		nonce, _ := dom.get_attribute(p.doc, k.owner, "nonce")
+		nonce, _   := dom.get_attribute(p.doc, k.owner, "nonce")
 		if integ, has := dom.get_attribute(p.doc, k.owner, "integrity"); has { l.integrity = (strings.clone(integ, context.allocator) or_else "") }
 		start_style_fetch(p, l, co, has_co, nonce)
 	}
+
 	start_pending_imports(p)
 }
 
@@ -211,7 +218,7 @@ start_pending_imports :: proc(p: ^Page) {
 		}
 		l := (memory.new(Style_Load, context.allocator) or_else nil)
 		l.page, l.url, l.is_import, l.sheet_id, l.slot = p, abs, true, pi.sheet_id, pi.slot
-		l.parser = p.render.collecting   // imports found before the first paint (of the document's own sheets) block it
+		l.parser = p.render.collecting // imports found before the first paint (of the document's own sheets) block it
 		collections.array_append(&p.import_loads, l)
 		start_style_fetch(p, l, "", false, "")
 	}
@@ -223,24 +230,24 @@ style_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
 	p := l.page
 	switch ev.kind {
 	case .Response:
-		r := ev.response
+		r       := ev.response
 		l.opaque = r.type == .Opaque
 		if r.type != .Opaque && (r.status < 200 || r.status >= 300) {
 			l.bad_status = true
-			l.failed = true
+			l.failed     = true
 			log(p, .Warn, fmt.temp("stylesheet {}: HTTP {}", l.url, r.status))
 		} else if !(r.has_mime && base.ascii_equal_fold(r.mime.type, "text") && base.ascii_equal_fold(r.mime.subtype, "css")) {
 			// HTML "process the linked resource" (stylesheet): a Content-Type that is not text/css fails it, except in
 			// a quirks-mode document for a same-origin response
 			if !(p.doc.mode == .Quirks && r.type == .Basic) {
 				l.bad_status = true
-				l.failed = true
+				l.failed     = true
 				log(p, .Warn, fmt.temp("stylesheet {}: not text/css ({}/{}), ignored", l.url, r.mime.type, r.mime.subtype))
 			}
 		}
 	case .Data:
 	case .Failed:
-		l.task = base.NIL_HANDLE
+		l.task   = base.NIL_HANDLE
 		l.failed = true
 		log(p, .Warn, fmt.temp("stylesheet {}: {}", l.url, ev.detail))
 		if l.is_import { import_failed(p, l) } else { link_sheet_settled(p, l, false) }
@@ -260,7 +267,7 @@ style_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
 			link_sheet_settled(p, l, false)
 			return
 		}
-		if parse_sheet_offthread(p, l, ev.data) { return }   // registered when parsed (offthread.odin)
+		if parse_sheet_offthread(p, l, ev.data) { return } // registered when parsed (offthread.odin)
 		text := decode_css(ev.data, p.settings.style.max_sheet_bytes)
 		defer memory.free_slice(text, context.allocator)
 		if l.is_import {
@@ -300,11 +307,11 @@ link_sheet_settled :: proc(p: ^Page, l: ^Style_Load, ok: bool) {
 @(private = "file")
 link_event :: proc(p: ^Page, l: ^Style_Load, ok: bool) {
 	if held_by_reveal(p, l.owner) {
-		l.held_event = ok ? .Load : .Error
+		l.held_event = ok ? .Load: .Error
 		return
 	}
 	l.held_event = .None
-	queue_element_event(p, l.owner, ok ? "load" : "error")
+	queue_element_event(p, l.owner, ok ?"load": "error")
 }
 
 // An import arrived or failed: the <link>s waiting for theirs may be done.
@@ -334,7 +341,7 @@ link_revealed :: proc(p: ^Page, node: base.Handle) {
 	if !ok || l.held_event == .None || l.held_event == .Imports { return }
 	ev := l.held_event
 	l.held_event = .None
-	queue_element_event(p, node, ev == .Load ? "load" : "error")
+	queue_element_event(p, node, ev == .Load ?"load": "error")
 }
 
 // A script inserted `node`: when it holds a <link> or <style>, the document's sheets are read again in a task of their
@@ -342,18 +349,21 @@ link_revealed :: proc(p: ^Page, node: base.Handle) {
 // without a window, a hidden tab). Many insertions in one script make one task.
 @(private)
 styles_note_inserted :: proc(p: ^Page, node: base.Handle) {
-	d := p.doc
+	d     := p.doc
 	stack := collections.array_make(base.Handle, 8, context.temp_allocator)
 	collections.array_append(&stack, node)
 	sheets := false
+
 	for stack.count > 0 {
 		cur := (collections.array_pop(&stack) or_else {})
-		n := dom.get(d, cur)
+		n   := dom.get(d, cur)
 		if n == nil || n.kind != .Element { continue }
 		if n.name == "link" { link_preload_note(p, cur) }
 		if n.name == "link" || n.name == "style" { sheets = true }
+
 		for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).next { collections.array_append(&stack, ch) }
 	}
+
 	if sheets { styles_sync_soon(p) }
 }
 
@@ -373,11 +383,11 @@ styles_note_attribute :: proc(p: ^Page, el: base.Handle, name: string) {
 styles_sync_soon :: proc(p: ^Page) {
 	if p.closed || p.link_sync_timer != base.NIL_HANDLE { return }
 	p.link_sync_timer = host.set_timer(p.loop, 0, 0, proc(data: rawptr) {
-		p := (^Page)(data)
-		p.link_sync_timer = base.NIL_HANDLE
-		if p.closed || p.engine == nil || p.doc == nil { return }
-		sync_styles(p)   // (what it changed marks the rules dirty)
-	}, p, p.scope, .Arrival)
+			p := (^Page)(data)
+			p.link_sync_timer = base.NIL_HANDLE
+			if p.closed || p.engine == nil || p.doc == nil { return }
+			sync_styles(p) // (what it changed marks the rules dirty)
+		}, p, p.scope, .Arrival)
 }
 
 // Whether `node` is in the part of the document the parser's reveal has not attached yet (js_load.odin).
@@ -389,7 +399,9 @@ held_by_reveal :: proc(p: ^Page, node: base.Handle) -> bool {
 	r := dom.shadow_including_root(d, node)
 	if r == d.root { return false }
 	ps := &p.scripts.parser
+
 	for it in collections.array_to_slice(&ps.queue)[ps.next:] { if it.node == r { return true } }
+
 	return false
 }
 
@@ -421,24 +433,26 @@ styles_parsed :: proc(p: ^Page) {
 //   * hover / focus / active / target  -> partial restyle of the elements those states can reach, or nothing
 // The result is cached; its `serial` changes exactly when some computed style changed, which is what layout watches.
 styles :: proc(p: ^Page, viewport_w, viewport_h: f32, dppx: f64) -> ^style.Styled {
-	e := p.engine
+	e  := p.engine
 	t0 := time.monotonic_now()
-	if the_pages.embedder.before_styles != nil && p.worker == nil { the_pages.embedder.before_styles(the_pages.embedder.user, p) }   // (embedder.odin)
+	if the_pages.embedder.before_styles != nil && p.worker == nil { the_pages.embedder.before_styles(the_pages.embedder.user, p) } // (embedder.odin)
 	env := page_media_env(e, f64(viewport_w), f64(viewport_h), dppx)
 	style.engine_set_environment(e, env)
-	media_queries_update(p, env)   // matchMedia lists (js_web_media.odin)
+	media_queries_update(p, env) // matchMedia lists (js_web_media.odin)
 
 	now := document_time_ms(p)
 	// sheets that arrived join the rules as they stand; restyle_arrivals below applies them
 	if p.styled != nil && !p.style_stale && !e.restyle_needed { _ = style.engine_extend(e, p.doc, p.styled) }
 	full := p.styled == nil || p.style_stale || e.dirty || e.restyle_needed
-	why := p.styled == nil ? "no styles yet" : p.style_stale ? "the page's styles were marked stale" : e.dirty ? e.last_restyle.fallback : e.restyle_needed ? e.restyle_why : ""
+	why  := p.styled == nil ?"no styles yet": p.style_stale ?"the page's styles were marked stale": e.dirty ?e.last_restyle.fallback: e.restyle_needed ?e.restyle_why: ""
 	partial, dom_partial := false, false
 	if !full && (p.styled.mutations != p.doc.mutations || e.shadow.dirty || e.controls_changed.count > 0) {
 		full, why = true, "shadow tree rules changed"
 		if e.settings.inc_enabled {
 			owners := collections.array_make(base.Handle, p.link_loads.count, context.temp_allocator)
+
 			for _me0 in p.link_loads.entries { if _me0.state != .Occupied do continue; o := _me0.key; collections.array_append(&owners, o) }
+
 			if style.dom_touches_sheets(e, p.doc, p.styled, collections.array_to_slice(&owners)) {
 				sync_styles(p)
 				_ = style.engine_extend(e, p.doc, p.styled)
@@ -475,7 +489,7 @@ styles :: proc(p: ^Page, viewport_w, viewport_h: f32, dppx: f64) -> ^style.Style
 
 	if full {
 		if p.styled == nil || p.style_stale || p.styled.mutations != p.doc.mutations { sync_styles(p) }
-		old := p.styled
+		old     := p.styled
 		p.styled = style.compute_styles(e, p.doc, effective_state(p), style_threads(p), p.settings.threads.style_min_nodes)
 		// what changed for an incremental layout (only when one asked: set_layout_journal)
 		if old != nil && p.doc.nodes.count >= p.settings.threads.style_min_nodes {
@@ -486,7 +500,7 @@ styles :: proc(p: ^Page, viewport_w, viewport_h: f32, dppx: f64) -> ^style.Style
 		// transitions compare against the old styles (animated values included): they go only after this
 		style.timeline_restyled(p.anim.timeline, p.doc, old, p.styled, now)
 		style.styled_recycle(e, old)
-		p.style_stale = false
+		p.style_stale    = false
 		e.restyle_needed = false
 		collections.array_clear(&e.controls_changed)
 		fonts_sync(p)
@@ -494,11 +508,11 @@ styles :: proc(p: ^Page, viewport_w, viewport_h: f32, dppx: f64) -> ^style.Style
 		if e.settings.inc_enabled {
 			if !p.doc.journal.on { dom.journal_enable(p.doc, e.settings.inc_journal) }
 			p.doc.journal.max = max(p.doc.journal.max, e.settings.inc_journal)
-			style.watch_prepare(e, p.doc)   // (what removed subtrees held, for the :has() anchors: dom.Watch)
+			style.watch_prepare(e, p.doc) // (what removed subtrees held, for the :has() anchors: dom.Watch)
 		}
 	} else if partial || dom_partial || cq_partial || mq_partial || sheet_partial {
 		style.timeline_restyled_dom(p.anim.timeline, p.doc, p.styled, now)
-		if sheet_partial { style.watch_refresh(e, p.doc) }   // (the rules changed: what the :has() anchors watch)
+		if sheet_partial { style.watch_refresh(e, p.doc) } // (the rules changed: what the :has() anchors watch)
 		if dom_partial || mq_partial || sheet_partial {
 			fonts_sync(p)
 			if e.settings.inc_verify {
@@ -513,7 +527,7 @@ styles :: proc(p: ^Page, viewport_w, viewport_h: f32, dppx: f64) -> ^style.Style
 	style.timeline_tick(p.anim.timeline, p.doc, p.styled, now)
 	animations_after_tick(p)
 	styles_note(full, dom_partial || sheet_partial, partial, cq_partial, mq_partial, time.monotonic_since(t0), why)
-	if style.trace_restyle() && (full || dom_partial || sheet_partial) { _ = os.write_standard_error(fmt.temp("style pass: {} {:.1f} ms, {} restyled, {} changed: {}\n", full ? "full" : "partial", time.duration_milliseconds(time.monotonic_since(t0)), e.last_restyle.marked, e.last_restyle.changed, full ? why : "")) }
+	if style.trace_restyle() && (full || dom_partial || sheet_partial) { _ = os.write_standard_error(fmt.temp("style pass: {} {:.1f} ms, {} restyled, {} changed: {}\n", full ?"full": "partial", time.duration_milliseconds(time.monotonic_since(t0)), e.last_restyle.marked, e.last_restyle.changed, full ?why: "")) }
 
 	if full { the_pages.styles_stats.full_bytes += i64(style.styled_bytes(p.styled)) }
 	return p.styled
@@ -521,20 +535,21 @@ styles :: proc(p: ^Page, viewport_w, viewport_h: f32, dppx: f64) -> ^style.Style
 // What the style passes cost, for the profile report (prof.odin) and the measuring scripts: how many passes of each kind and
 // the time they took, and the engine's rebuilds (style.rebuild_total).
 Styles_Stats :: struct {
-	calls, full, dom, state, none, cq, mq: int,   // cq: partial after a container's size changed; mq: after a media query changed value
+	calls, full, dom, state, none, cq, mq: int, // cq: partial after a container's size changed; mq: after a media query changed value
 	full_ns, dom_ns, state_ns, none_ns, cq_ns, mq_ns: i64,
-	full_bytes: i64,   // memory the styles of the full passes took (the arenas' use at the end of each, the style threads' included)
-	why: [24]Why_Count,   // the full passes by the reason the incremental one was not enough (the reasons are constant strings)
+	full_bytes: i64, // memory the styles of the full passes took (the arenas' use at the end of each, the style threads' included)
+	why:        [24]Why_Count, // the full passes by the reason the incremental one was not enough (the reasons are constant strings)
 }
 Why_Count :: struct { why: string, n: int, ns: i64 }
 
 @(private = "file")
 styles_note :: proc(full, dom, state, cq, mq: bool, d: time.Duration, why: string) {
-	s := &the_pages.styles_stats
+	s       := &the_pages.styles_stats
 	s.calls += 1
 	switch {
 	case full:
 		s.full += 1; s.full_ns += i64(d)
+
 		for &w in s.why {
 			if w.why == why || w.why == "" { w.why = why; w.n += 1; w.ns += i64(d); break }
 		}
@@ -551,8 +566,11 @@ styles_stats_text :: proc() -> string {
 	r := style.rebuild_total
 	return fmt.temp("style passes: {} | full {} ({:.0f} ms, {:.1f} MB of styles a pass) | partial after DOM changes {} ({:.0f} ms) | partial after state changes {} ({:.0f} ms) | partial after container sizes {} ({:.0f} ms) | partial after media queries {} ({:.0f} ms) | nothing to do {} ({:.0f} ms)\nstyle engine rebuilds (every sheet flattened again): {}, {:.0f} ms, {:.1f} sheets on average\nlayouts forced by scripts' readings (geometry, computed style; style passes included): {}, {:.0f} ms", s.calls, s.full, f64(s.full_ns) / 1e6, f64(s.full_bytes) / 1048576 / f64(max(s.full, 1)), s.dom, f64(s.dom_ns) / 1e6, s.state, f64(s.state_ns) / 1e6, s.cq, f64(s.cq_ns) / 1e6, s.mq, f64(s.mq_ns) / 1e6, s.none, f64(s.none_ns) / 1e6, r.n, f64(r.ns) / 1e6, f64(r.sheets) / f64(max(r.n, 1)), the_pages.forced_layouts.n, f64(the_pages.forced_layouts.ns) / 1e6)
 }
+
 styles_stats_why :: proc() -> string {
 	sb := strings.builder_make(0, context.temp_allocator)
+
 	for v in the_pages.styles_stats.why { if v.n > 0 { fmt.write(&sb, "  full pass x {}, {:.0f} ms: {}\n", v.n, f64(v.ns) / 1e6, v.why) } }
+
 	return strings.to_string(&sb)
 }

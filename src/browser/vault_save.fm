@@ -63,7 +63,7 @@ vault_save_frame :: proc(app: ^App, usable: bool) {
 		vault_totp_frame(app)
 		vault_offer_build(app)
 	}
-	window_view_follow(app, &s.gen_view, VAULT_GENERATOR_VIEW, app, s.gen_dialog ? 1 : 0)
+	window_view_follow(app, &s.gen_view, VAULT_GENERATOR_VIEW, app, s.gen_dialog ?1: 0)
 }
 
 ////////////////////////////////
@@ -73,13 +73,13 @@ vault_save_frame :: proc(app: ^App, usable: bool) {
 // Vault's offer; nothing else runs here (it is inside the submission).
 vault_form_sent :: proc(user: rawptr, p: ^page.Page, form: base.Handle) {
 	app := (^App)(user)
-	s := &app.vault
+	s   := &app.vault
 	// (a private window keeps nothing it was sent)
 	if !vault_usable(app) || app.private || s.v.state != .Unlocked || !s.v.settings.save_offer || p.formctl == nil { return }
 	f := p.formctl.model
 	username, password, ok := forms.sent_login(f, form)
 	defer {
-		vault.string_wipe(&s.gen_filled)   // (used or not: the form went)
+		vault.string_wipe(&s.gen_filled) // (used or not: the form went)
 		s.gen_filled_forms = 0
 	}
 	if !ok {
@@ -96,7 +96,7 @@ vault_form_sent :: proc(user: rawptr, p: ^page.Page, form: base.Handle) {
 // offer shows over the tab's next page. `p` may be closing: only its address is read.
 vault_login_left :: proc(user: rawptr, p: ^page.Page, username, password: string) {
 	app := (^App)(user)
-	s := &app.vault
+	s   := &app.vault
 	if !vault_usable(app) || app.private || s.v.state != .Unlocked || !s.v.settings.save_offer { return }
 	if vault.vault_offer_capture(&s.v, p.env.location.href, username, password) { request_frames(app, 2) }
 }
@@ -120,15 +120,15 @@ vault_offer_build :: proc(app: ^App) {
 		return
 	}
 	r := s.button_rect
-	if r.max.x <= r.min.x { return }   // (no button laid out: no place for it)
-	em := ui.font_size()
-	w := em * VAULT_OFFER_W_EM
-	title := o.state == .Update ? i18n.tr("Update the password of this login?") : i18n.tr("Save this login in the Vault?")
+	if r.max.x <= r.min.x { return } // (no button laid out: no place for it)
+	em    := ui.font_size()
+	w     := em * VAULT_OFFER_W_EM
+	title := o.state == .Update ?i18n.tr("Update the password of this login?"): i18n.tr("Save this login in the Vault?")
 	accept, later, never := false, false, false
 	if ui.tags("floating") {
 		// (its right edge on the button's, as the toolbar's menus: the toolbar's margin stays between it and the window's edge)
 		ui.next({fixed_x = r.max.x - w, fixed_y = r.max.y + em * 0.3, width = ui.px(w), height = ui.children_sum(), axis = .Y, radius = em * 0.5})
-		panel := ui.build_box({.Clickable, .Draw_Background, .Draw_Border, .Draw_Shadow, .Clip}, "###vault_offer")
+		panel       := ui.build_box({.Clickable, .Draw_Background, .Draw_Border, .Draw_Shadow, .Clip}, "###vault_offer")
 		panel.cursor = .Arrow
 		_ = ui.signal(panel)
 		ui.a11y_set(panel, {name = title})
@@ -140,23 +140,23 @@ vault_offer_build :: proc(app: ^App) {
 				ui.space(ui.CARD_PAD)
 				ui.next({width = ui.fill(), height = ui.children_sum()})
 				if ui.column(.Start, {}, "###vo_col") {
-					ui.paragraph((strings.concatenate([]string{title, "###vo_title"}, ui.frame_allocator()) or_else ""))
+					ui.paragraph((strings.concatenate([]string {title, "###vo_title"}, ui.frame_allocator()) or_else ""))
 					ui.space(ui.LINE_GAP)
-					if ui.tags("weak") { ui.paragraph((strings.concatenate([]string{o.host, "###vo_host"}, ui.frame_allocator()) or_else "")) }
-					if o.username != "" { if ui.tags("weak") { ui.paragraph((strings.concatenate([]string{o.username, "###vo_user"}, ui.frame_allocator()) or_else "")) } }
+					if ui.tags("weak") { ui.paragraph((strings.concatenate([]string { o.host, "###vo_host" }, ui.frame_allocator()) or_else "")) }
+					if o.username != "" { if ui.tags("weak") { ui.paragraph((strings.concatenate([]string { o.username, "###vo_user" }, ui.frame_allocator()) or_else "")) } }
 					ui.space(ui.LINE_GAP)
 					if o.state == .Saving {
-						if ui.tags("weak") { ui.paragraph((strings.concatenate([]string{i18n.tr("Saving…"), "###vo_saving"}, ui.frame_allocator()) or_else "")) }
+						if ui.tags("weak") { ui.paragraph((strings.concatenate([]string { i18n.tr("Saving…"), "###vo_saving" }, ui.frame_allocator()) or_else "")) }
 					} else {
 						ui.next({width = ui.fill(), height = ui.children_sum()})
 						if ui.row(.Center, {}, "###vo_acts") {
-							if ui.button("###vo_later", i18n.tr("Not now"), lucide.X, {width = ui.fill()}).clicked { later = true }
+							if ui.button("###vo_later", i18n.tr("Not now"), lucide.X, { width = ui.fill() }).clicked { later = true }
 							ui.space(ui.CONTROL_GAP)
-							words := o.state == .Update ? i18n.tr("Update") : i18n.tr("Save")
-							if ui.button("###vo_accept", words, lucide.SAVE, {intent = .Success, width = ui.fill()}).clicked { accept = true }
+							words := o.state == .Update ?i18n.tr("Update"): i18n.tr("Save")
+							if ui.button("###vo_accept", words, lucide.SAVE, { intent = .Success, width = ui.fill() }).clicked { accept = true }
 						}
 						ui.space(ui.CONTROL_GAP)
-						if ui.button("###vo_never", i18n.tr("Never for this site"), lucide.SHIELD, {width = ui.fill()}).clicked { never = true }
+						if ui.button("###vo_never", i18n.tr("Never for this site"), lucide.SHIELD, { width = ui.fill() }).clicked { never = true }
 					}
 				}
 				ui.space(ui.CARD_PAD)
@@ -180,10 +180,10 @@ vault_offer_build :: proc(app: ^App) {
 
 // The dropdown's entry: a generated password goes into the new password fields of the target's form when it comes.
 vault_generate_for_field :: proc(app: ^App, x: Vault_Target) {
-	s := &app.vault
+	s  := &app.vault
 	id := vault.vault_generate(&s.v, s.v.settings.generator)
 	if id == 0 { announce(app, .Warn, i18n.tr("The Vault cannot generate a password now.")); return }
-	s.gen_request, s.gen_for_fill = id, true
+	s.gen_request, s.gen_for_fill       = id, true
 	s.gen_tab, s.gen_forms, s.gen_field = x.tab.id, x.f.id, x.field
 }
 
@@ -194,7 +194,7 @@ vault_generated_frame :: proc(app: ^App) {
 	value, id, ok := vault.vault_generated_take(&s.v)
 	if !ok { return }
 	defer vault.string_wipe(&value)
-	if id != s.gen_request { return }   // (an older ask, or one given up)
+	if id != s.gen_request { return } // (an older ask, or one given up)
 	s.gen_request = 0
 	request_frames(app, 2)
 	if !s.gen_for_fill {
@@ -206,18 +206,20 @@ vault_generated_frame :: proc(app: ^App) {
 		return
 	}
 	s.gen_for_fill = false
-	x, has := vault_target(app)
+	x, has        := vault_target(app)
 	if !has || x.tab.id != s.gen_tab || x.f.id != s.gen_forms {
 		announce(app, .Warn, i18n.tr("Not filled: the page changed."))
 		return
 	}
 	filled := false
 	fields := forms.new_password_fields(x.f, s.gen_field)
-	if len(fields) == 0 && forms.input_type(x.f, s.gen_field) == .Password { fields = []base.Handle{s.gen_field} }
+	if len(fields) == 0 && forms.input_type(x.f, s.gen_field) == .Password { fields = []base.Handle { s.gen_field } }
+
 	for h in fields { if vault_field_shown(x.page, h) && forms.fill_field(x.f, h, value) { filled = true } }
+
 	if !filled { announce(app, .Warn, i18n.tr("Not filled: the form has no new password field.")); return }
 	vault.string_wipe(&s.gen_filled)
-	s.gen_filled = (strings.clone(value, base.process_allocator()) or_else "")
+	s.gen_filled       = (strings.clone(value, base.process_allocator()) or_else "")
 	s.gen_filled_forms = x.f.id
 	announce(app, .Info, i18n.tr("A new password was filled. Send the form, then save the login."))
 }
@@ -236,9 +238,9 @@ vault_generator_open :: proc(app: ^App) {
 @(private = "file")
 vault_generator_ask :: proc(app: ^App) {
 	s := &app.vault
-	s.gen_for_fill = false   // (a fill's generate on its way is given up: one at a time)
-	s.gen_request = vault.vault_generate(&s.v, s.gen_options)
-	s.gen_asked = s.gen_options
+	s.gen_for_fill = false // (a fill's generate on its way is given up: one at a time)
+	s.gen_request  = vault.vault_generate(&s.v, s.gen_options)
+	s.gen_asked    = s.gen_options
 }
 
 @(private = "file")
@@ -256,8 +258,8 @@ vault_generator_close :: proc(app: ^App) {
 @(private = "file")
 same_options :: proc(a, b: vault.Generate_Options) -> bool {
 	return a.passphrase == b.passphrase && a.length == b.length && a.uppercase == b.uppercase && a.lowercase == b.lowercase &&
-		a.numbers == b.numbers && a.special == b.special && a.words == b.words && a.capitalize == b.capitalize &&
-		a.include_number == b.include_number
+	a.numbers == b.numbers && a.special == b.special && a.words == b.words && a.capitalize == b.capitalize &&
+	a.include_number == b.include_number
 }
 
 // The generator's dialog (views.odin): a password or a passphrase, its length or its words, its classes; the value,
@@ -265,7 +267,7 @@ same_options :: proc(a, b: vault.Generate_Options) -> bool {
 // ends it (vault_save_frame closes it).
 vault_generator_view :: proc(view: ^ui.View, app: ^App) {
 	s := &app.vault
-	if s.v.state != .Unlocked { return }   // (locked: vault_save_frame closes it)
+	if s.v.state != .Unlocked { return } // (locked: vault_save_frame closes it)
 	em := ui.font_size()
 	close, again, copy_it := false, false, false
 	o := &s.gen_options
@@ -277,18 +279,18 @@ vault_generator_view :: proc(view: ^ui.View, app: ^App) {
 			ui.next({width = ui.fill(), height = ui.children_sum()})
 			if ui.column(.Start, {}, "###vg_col") {
 				ui.spacer(ui.px(em * 0.9))
-				kind := o.passphrase ? 1 : 0
+				kind := o.passphrase ?1: 0
 				ui.next({width = ui.fill(), height = ui.px(ui.dense(em * 2))})
-				if ui.segmented("###vg_kind", []string{i18n.tr("Password"), i18n.tr("Passphrase")}, &kind) { o.passphrase = kind == 1 }
+				if ui.segmented("###vg_kind", []string { i18n.tr("Password"), i18n.tr("Passphrase") }, &kind) { o.passphrase = kind == 1 }
 				ui.space(ui.LINE_GAP)
 				count_row :: proc(label, id: string, value: ^int, lo, hi: int) {
 					em := ui.font_size()
 					ui.next({width = ui.fill(), height = ui.children_sum()})
-					if ui.row(.Center, {}, (strings.concatenate([]string{"###", id, "_row"}, ui.frame_allocator()) or_else "")) {
+					if ui.row(.Center, {}, (strings.concatenate([]string { "###", id, "_row" }, ui.frame_allocator()) or_else "")) {
 						ui.next({width = ui.fill(), height = ui.text_size()})
-						ui.label((strings.concatenate([]string{label, "###", id, "_label"}, ui.frame_allocator()) or_else ""))
+						ui.label((strings.concatenate([]string {label, "###", id, "_label"}, ui.frame_allocator()) or_else ""))
 						ui.next({width = ui.px(em * 8), height = ui.px(ui.dense(em * 2))})
-						_ = ui.number((strings.concatenate([]string{"###", id}, ui.frame_allocator()) or_else ""), value, lo = lo, hi = hi)
+						_ = ui.number((strings.concatenate([]string {"###", id}, ui.frame_allocator()) or_else ""), value, lo = lo, hi = hi)
 					}
 				}
 				if o.passphrase {
@@ -319,13 +321,13 @@ vault_generator_view :: proc(view: ^ui.View, app: ^App) {
 				ui.space(ui.LINE_GAP)
 				ui.next({width = ui.fill(), height = ui.children_sum()})
 				if ui.row(.Center, {}, "###vg_value_acts") {
-					if ui.button("###vg_again", i18n.tr("Regenerate"), lucide.REFRESH_CW, {width = ui.fill()}).clicked { again = true }
+					if ui.button("###vg_again", i18n.tr("Regenerate"), lucide.REFRESH_CW, { width = ui.fill() }).clicked { again = true }
 					ui.space(ui.CONTROL_GAP)
-					if ui.button("###vg_copy", i18n.tr("Copy"), lucide.COPY, {intent = .Primary, width = ui.fill()}).clicked { copy_it = true }
+					if ui.button("###vg_copy", i18n.tr("Copy"), lucide.COPY, { intent = .Primary, width = ui.fill() }).clicked { copy_it = true }
 				}
 				if s.v.message != "" {
 					ui.space(ui.LINE_GAP)
-					if ui.tags("weak") { ui.paragraph((strings.concatenate([]string{s.v.message, "###vg_message"}, ui.frame_allocator()) or_else "")) }
+					if ui.tags("weak") { ui.paragraph((strings.concatenate([]string { s.v.message, "###vg_message" }, ui.frame_allocator()) or_else "")) }
 				}
 				ui.space(ui.LINE_GAP)
 			}
@@ -336,7 +338,7 @@ vault_generator_view :: proc(view: ^ui.View, app: ^App) {
 	ui.next({width = ui.fill(), height = ui.children_sum()})
 	if ui.row(.Center, {}, "###vg_buttons") {
 		ui.spacer(ui.fill())
-		if ui.button("###vg_close", i18n.tr("Close"), lucide.X, {width = ui.px(em * 8)}).clicked { close = true }
+		if ui.button("###vg_close", i18n.tr("Close"), lucide.X, { width = ui.px(em * 8) }).clicked { close = true }
 		ui.space(ui.CARD_PAD)
 	}
 	ui.spacer(ui.px(em * 0.8))
@@ -356,8 +358,8 @@ vault_fill_applied :: proc(app: ^App) {
 	if s.v.settings.totp_copy { s.totp_copy_due = true }
 	if s.v.settings.totp_autofill && s.fill_site != "" {
 		totp_clear(s)
-		s.totp_item = (strings.clone(s.fill_item, context.allocator) or_else "")
-		s.totp_site = (strings.clone(s.fill_site, context.allocator) or_else "")
+		s.totp_item  = (strings.clone(s.fill_item, context.allocator) or_else "")
+		s.totp_site  = (strings.clone(s.fill_site, context.allocator) or_else "")
 		s.totp_until = host.now_ns(&app.loop) + vault.TOTP_AUTOFILL_NS
 	}
 }
@@ -392,6 +394,6 @@ vault_totp_frame :: proc(app: ^App) {
 	s.totp_forms, s.totp_version = x.f.id, version
 	h := forms.one_time_code_field(x.f, vault_field_shown, x.page)
 	if h == base.NIL_HANDLE || forms.value(x.f, h) != "" { return }
-	ticket := vault.Fill_Ticket{tab = x.tab.id, page = x.page, nav = x.nav, url = x.url, forms_id = x.f.id, field = h}
-	if vault.vault_fill(v, s.totp_item, ticket, {.Totp}) { totp_clear(s) }
+	ticket := vault.Fill_Ticket {tab = x.tab.id, page = x.page, nav = x.nav, url = x.url, forms_id = x.f.id, field = h}
+	if vault.vault_fill(v, s.totp_item, ticket, { .Totp }) { totp_clear(s) }
 }

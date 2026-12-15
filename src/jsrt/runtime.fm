@@ -39,12 +39,12 @@ REGEXP_ARENA_OUT_BAND_BYTES :: 16 * 1024
 Host_Config :: struct {
 	// Heap budget in bytes (-1: unlimited). Checked at safe points and by large allocations; going
 	// over raises an uncatchable "out of memory" error.
-	malloc_limit:    i64,
+	malloc_limit: i64,
 	// The addresses reserved for the runtime's block of cells, committed as it grows (0: DEFAULT_RESERVE_BYTES; below 0:
 	// none, the chunks come from the allocator, for an allocator that must hold every cell in its own range).
 	// Natively the cells' chunks live there: the chunk table spans the lowest chunk to the highest, which a process
 	// heap makes too wide. In Wasm no block is reserved; the linear memory already is one.
-	reserve_bytes:   int,
+	reserve_bytes: int,
 	// Maximum interpreter call depth (0: 10_000). Native recursion is bounded by this, so a deep JS
 	// recursion raises a RangeError instead of overflowing the host stack.
 	max_stack_depth: int,
@@ -52,40 +52,40 @@ Host_Config :: struct {
 	// a 1 MiB thread stack). A JS recursion that would go deeper raises a RangeError.
 	max_stack_bytes: int,
 	// Polled every few thousand back-edges/calls; returning true raises an uncatchable interrupt.
-	interrupt:       proc(rt: ^Runtime, user: rawptr) -> bool,
-	interrupt_user:  rawptr,
+	interrupt:      proc(rt: ^Runtime, user: rawptr) -> bool,
+	interrupt_user: rawptr,
 	// The compiler front-end: turns source text into serialized QuickJS-ng bytecode (or a raw
 	// function value). Needed by eval, Function(), dynamic import and $262.evalScript. nil: the
 	// engine's own front-end (frontend_compile).
-	compile:         proc(ctx: ^_Pkg_Context, req: ^Compile_Request) -> Value,
-	compile_user:    rawptr,
+	compile:      proc(ctx: ^_Pkg_Context, req: ^Compile_Request) -> Value,
+	compile_user: rawptr,
 	// Stack bytes the front-end may use per compile (0: its default, 512 KiB).
 	compile_stack_budget: int,
 	// Drop function source text at compile time (Function.prototype.toString then prints
 	// `[native code]`); saves memory in the page's scripts when nothing reads it.
-	strip_source:    bool,
+	strip_source: bool,
 	// Module loading: resolve `specifier` relative to `referrer` and return the module record
 	// (a .module Value from read_object) or EXCEPTION.
 	// attr_type: the import's `type` attribute ("" when absent, else e.g. "json", "text", "bytes")
-	load_module:     proc(ctx: ^_Pkg_Context, referrer: string, specifier: string, attr_type: string, user: rawptr) -> Value,
-	load_user:       rawptr,
+	load_module: proc(ctx: ^_Pkg_Context, referrer: string, specifier: string, attr_type: string, user: rawptr) -> Value,
+	load_user:   rawptr,
 	// Unhandled-rejection tracking (HostPromiseRejectionTracker).
-	rejection:       proc(ctx: ^_Pkg_Context, promise: Value, reason: Value, handled: bool, user: rawptr),
-	rejection_user:  rawptr,
+	rejection:      proc(ctx: ^_Pkg_Context, promise: Value, reason: Value, handled: bool, user: rawptr),
+	rejection_user: rawptr,
 	// import.meta population.
-	import_meta:     proc(ctx: ^_Pkg_Context, module_name: string, meta: Value, user: rawptr),
-	meta_user:       rawptr,
+	import_meta: proc(ctx: ^_Pkg_Context, module_name: string, meta: Value, user: rawptr),
+	meta_user:   rawptr,
 	// Atomics.wait permission ([[CanBlock]] of the agent).
-	can_block:       bool,
+	can_block: bool,
 	// Agents on other threads. wait atomically compares the `size`-byte value at `addr` with `expected`
 	// (already masked) and blocks until notified or `timeout_ms` (+Inf: forever) passes; notify wakes
 	// up to `count` waiters on `addr` (FIFO) and returns how many. nil: a lone agent, so a wait on an
 	// equal value can only time out and a notify wakes nobody.
-	atomics_wait:    proc(user: rawptr, addr: rawptr, size: int, expected: u64, timeout_ms: f64) -> Wait_Result,
-	atomics_notify:  proc(user: rawptr, addr: rawptr, count: f64) -> int,
-	atomics_user:    rawptr,
+	atomics_wait:   proc(user: rawptr, addr: rawptr, size: int, expected: u64, timeout_ms: f64) -> Wait_Result,
+	atomics_notify: proc(user: rawptr, addr: rawptr, count: f64) -> int,
+	atomics_user:   rawptr,
 	// The bytes of a new SharedArrayBuffer are the embedder's (nil: this engine's memory, one agent's).
-	host_shared:     ^Host_Shared,
+	host_shared: ^Host_Shared,
 	// HTML's modules: an import attribute other than `type` is a SyntaxError.
 	only_type_attribute: bool,
 	// Called at the start of every collection, before anything is marked.
@@ -93,7 +93,7 @@ Host_Config :: struct {
 	gc_prologue_user: rawptr,
 	// Called at the end of every collection, after the finalizers ran and the dead cells were freed, and at the
 	// runtime's teardown after its finalizers (with gc_prologue_user).
-	gc_epilogue:      proc(rt: ^Runtime, user: rawptr),
+	gc_epilogue: proc(rt: ^Runtime, user: rawptr),
 	// Host hooks that run script-adjacent policy (the C API's JS_SetCompileStringsHook / dynamic import).
 	// compile_strings: called before eval() / Function() compile a string; false with an exception pending refuses.
 	compile_strings:      proc(ctx: ^_Pkg_Context, source: Value, direct: bool, user: rawptr) -> bool,
@@ -108,26 +108,26 @@ Host_Config :: struct {
 	// config, not of Runtime's state: the embedder chooses them, at engine_new or later (`rt.config.x = ...`), and the
 	// engine only reads them, one load through the rt the code already has.
 	// Milliseconds since the epoch, for Date (nil: the clock reads 0).
-	date_now_hook:         proc() -> f64,
+	date_now_hook: proc() -> f64,
 	// The offset in minutes of local time from UTC at an instant, getTimezoneOffset's (nil: local time is UTC).
-	timezone_offset_proc:  jsdate.Timezone_Offset,
+	timezone_offset_proc: jsdate.Timezone_Offset,
 	// A monotonic clock in nanoseconds, for the collector's statistics (nil: they read 0).
-	clock_hook:            proc() -> i64,
+	clock_hook: proc() -> i64,
 	// What the engine does (Span_Stage), for the embedder's measures (WREN_SPANS).
-	span_hook:             proc "c" (kind: i32, begin: bool),
+	span_hook: proc "c" (kind: i32, begin: bool),
 	// Moves the stack pointer to `sp`, returns where it was: 0 when it did not move. nil: the stack cannot move
 	// (stack.odin). native_stack_low_hook must be set with it.
-	stack_move_hook:       proc "contextless" (sp: uintptr) -> uintptr,
+	stack_move_hook: proc "contextless" (sp: uintptr) -> uintptr,
 	// Has the machine's stack little left?
 	native_stack_low_hook: proc "contextless" () -> bool,
 	// Called at a safe point when Runtime.poll_word is up: the host takes the thread (it may stop the call there).
-	poll_hook:             proc "contextless" (),
+	poll_hook: proc "contextless" (),
 	// The embedder's property made on first read (the C API's JS_DefineHostAutoInitProperty): is this the getter of
 	// one? Asking what such a property is makes it (b_object.odin).
-	auto_init_getter:      proc(fn: ^Object) -> bool,
+	auto_init_getter: proc(fn: ^Object) -> bool,
 }
 
-Wait_Result :: enum u8 {ok, not_equal, timed_out}
+Wait_Result :: enum u8 { ok, not_equal, timed_out }
 
 DEFAULT_CONFIG :: Host_Config {
 	malloc_limit    = -1,
@@ -136,25 +136,25 @@ DEFAULT_CONFIG :: Host_Config {
 }
 
 Compile_Kind :: enum u8 {
-	script,        // a global script
-	module,        // a module body
+	script, // a global script
+	module, // a module body
 	eval_indirect, // indirect eval: global scope
-	eval_direct,   // direct eval: compiled against the caller's scopes (parent/scope_idx)
+	eval_direct, // direct eval: compiled against the caller's scopes (parent/scope_idx)
 	function_ctor, // `Function(...)`: the source is the full "(function anonymous(...) {...})"
 }
 
 Compile_Request :: struct {
-	kind:      Compile_Kind,
-	source:    string, // UTF-8
-	filename:  string,
-	strict:    bool,
+	kind:     Compile_Kind,
+	source:   string, // UTF-8
+	filename: string,
+	strict:   bool,
 	// eval_direct only: the calling function and the scope the eval appears in.
 	parent:    ^Function_Bytecode,
 	scope_idx: int,
 	// eval_direct: the caller's flags (the eval code inherits them).
 	in_class_field: bool,
-	strip_source: bool, // the functions keep no source, whatever config.strip_source says
-	user:      rawptr,
+	strip_source:   bool, // the functions keep no source, whatever config.strip_source says
+	user: rawptr,
 }
 
 HOST_SNAPSHOTS :: 4
@@ -169,8 +169,8 @@ HOST_SHARED_READS :: 256
 Host_Line :: struct {
 	host:  ^Buffer_Host,
 	page:  int,
-	gen:   u32,    // valid when it is Host_Cache.gen
-	n:     int,    // how many bytes the buffer has there
+	gen:   u32, // valid when it is Host_Cache.gen
+	n:     int, // how many bytes the buffer has there
 	dirty: bool,
 	data:  [HOST_LINE_SIZE]u8,
 }
@@ -179,7 +179,7 @@ Host_Cache :: struct {
 	gen:       u32,
 	any_dirty: bool,
 	shared_reads: int,
-	lines:     [HOST_LINES]Host_Line,
+	lines:        [HOST_LINES]Host_Line,
 }
 
 // host_snapshot: a copy of bytes of a host buffer
@@ -193,12 +193,12 @@ Host_Snapshot :: struct {
 // The sweep of a collection in progress: the chunks of the pool down their list, from the newest, then the big cells from the end of
 // Runtime.big_cells as it was at the marking. A mark says what lives.
 Gc_Sweep :: struct {
-	active:   bool,        // a sweep is in progress
+	active:   bool, // a sweep is in progress
 	chunk:    ^Pool_Chunk, // the next chunk to sweep (nil: the chunks are done)
-	big:      int,         // the big cells not looked at yet are the first `big`
-	big_kept: int,         // big_cells[big_kept:] are the survivors so far, then the cells made since the marking
-	heap:     i64,         // the heap after the last step
-	made:     i64,         // what was allocated since the marking: it says nothing of what the collection left
+	big:      int, // the big cells not looked at yet are the first `big`
+	big_kept: int, // big_cells[big_kept:] are the survivors so far, then the cells made since the marking
+	heap:     i64, // the heap after the last step
+	made:     i64, // what was allocated since the marking: it says nothing of what the collection left
 }
 
 // A number and its string (Runtime.int_strings).
@@ -227,7 +227,7 @@ Runtime :: struct {
 	host_snapshots:     [HOST_SNAPSHOTS]Host_Snapshot,
 	host_snapshot_next: int,
 	host_cache:         ^Host_Cache,
-	allocator:      Allocator,
+	allocator: Allocator,
 	// The context of engine_new's caller, with the runtime's allocator: what a contextless entry point (shape_realize, a
 	// callback of the embedder's) runs under, through runtime_context. A default context there gave the
 	// process heap, which escaped the embedder's allocator and its tracker.
@@ -238,118 +238,118 @@ Runtime :: struct {
 	// package global: two runtimes on two threads each have their own timer. The interpreter reads it through the
 	// rt it already holds at a safe point, and compiled code (jit.odin) loads it from its address, which a runtime
 	// keeps for its life: the cost of the global it was.
-	poll_word:      i32,
+	poll_word: i32,
 	// The order of the async modules' evaluation ([[AsyncEvaluationOrder]], module.odin).
 	module_async_counter: i64,
 	// The loop JIT (jit.odin): its settings (jit_configure), the mark of a frame that makes one instruction for
 	// compiled code (its address is compared), its counters (jit_stat). A runtime's own, as its code is.
-	jit_cfg:        Jit_Cfg,
-	jit_stepping:   Jit_Loop,
-	jit_stats:      Jit_Stats,
+	jit_cfg:      Jit_Cfg,
+	jit_stepping: Jit_Loop,
+	jit_stats:    Jit_Stats,
 	// -define:JSRT_TRACE_LAST_OP=true: what ran last, for a crash handler (interp.odin).
-	trace:          Trace_Last_Op,
+	trace: Trace_Last_Op,
 
 	// heap
-	big_cells:      collections.Array(^Cell), // the cells over POOL_MAX_BYTES, oldest first (those of the pool are in the bits of their chunks)
-	cell_count:     int,   // the cells in the heap
-	heap_bytes:     i64,   // bytes currently allocated through the runtime
-	gc_threshold:   i64,   // run a collection at the next safe point once heap_bytes passes this
-	gc_growth_percent: i64,   // ... set after a collection to this much of what it left (javascript.gc_heap_growth_percent)
-	gc_min_growth:  i64,   // ... and this many bytes more at least (javascript.gc_min_growth_bytes)
-	gc_count:       int,
-	sweep:          Gc_Sweep,
+	big_cells:         collections.Array(^Cell), // the cells over POOL_MAX_BYTES, oldest first (those of the pool are in the bits of their chunks)
+	cell_count:        int, // the cells in the heap
+	heap_bytes:        i64, // bytes currently allocated through the runtime
+	gc_threshold:      i64, // run a collection at the next safe point once heap_bytes passes this
+	gc_growth_percent: i64, // ... set after a collection to this much of what it left (javascript.gc_heap_growth_percent)
+	gc_min_growth:     i64, // ... and this many bytes more at least (javascript.gc_min_growth_bytes)
+	gc_count: int,
+	sweep:    Gc_Sweep,
 	gc_sweep_steps: int,
 	gc_swept:       Gc_Swept,
 	gc_dead:        Heap_Profile, // -define:JSRT_GC_CENSUS=true: what the sweeps freed, by kind (memprof.odin)
 	gc_last_pause_ns: i64,
 	gc_max_pause_ns:  i64,
-	gc_ns:            i64, // the time of the markings and of the sweeps, all of them (clock_hook)
-	peak_heap_bytes:  i64,
-	gray:           collections.Array(^Cell),
-	gc_shapes:      collections.Array(^Shape),   // during a collection: the live shapes with transitions (weak: gc_sweep drops the dead ones)
-	temp_roots:     collections.Array(^Cell), // cells created or held by native code; see gc.odin
-	ext_cells:      collections.Array(^Cell), // cells with host references (Cell.ext > 0), the host roots (gc.odin)
-	host_classes:   collections.Array(Class_Hooks), // classes the host registered (host_class.odin), by id - FIRST_HOST_CLASS
-	gc_hooked:      collections.Array(^Object),     // host objects whose class exposes its references to the collector
-	host_finals:    collections.Array(^Object),     // the live host objects whose class has a finalizer
-	weak_list:      collections.Array(^Object), // WeakMap/WeakSet/WeakRef/FinalizationRegistry objects
-	map_iters:      collections.Array(^Object), // the Map and Set iterators not done (gc_release_map_iters: one that dies lets its map compact again)
-	in_gc:          bool,
-	gc_disabled:    int,
+	gc_ns: i64, // the time of the markings and of the sweeps, all of them (clock_hook)
+	peak_heap_bytes: i64,
+	gray:         collections.Array(^Cell),
+	gc_shapes:    collections.Array(^Shape), // during a collection: the live shapes with transitions (weak: gc_sweep drops the dead ones)
+	temp_roots:   collections.Array(^Cell), // cells created or held by native code; see gc.odin
+	ext_cells:    collections.Array(^Cell), // cells with host references (Cell.ext > 0), the host roots (gc.odin)
+	host_classes: collections.Array(Class_Hooks), // classes the host registered (host_class.odin), by id - FIRST_HOST_CLASS
+	gc_hooked:    collections.Array(^Object), // host objects whose class exposes its references to the collector
+	host_finals:  collections.Array(^Object), // the live host objects whose class has a finalizer
+	weak_list:    collections.Array(^Object), // WeakMap/WeakSet/WeakRef/FinalizationRegistry objects
+	map_iters:    collections.Array(^Object), // the Map and Set iterators not done (gc_release_map_iters: one that dies lets its map compact again)
+	in_gc:        bool,
+	gc_disabled:  int,
 
 	// small-block pool (gc.odin: mem_alloc / mem_free)
-	pool_free:      [POOL_CLASSES]^Pool_Block,
-	pool_bump:      [^]byte,
-	pool_left:      int,
-	pool_chunks:    ^Pool_Chunk, // the newest first
+	pool_free:        [POOL_CLASSES]^Pool_Block,
+	pool_bump:        [^]byte,
+	pool_left:        int,
+	pool_chunks:      ^Pool_Chunk, // the newest first
 	pool_chunk_count: int,
 	pool_chunk_bytes: int,
-	chunk_table:    [^]^Pool_Chunk, // the chunk of each CHUNK_UNIT of the addresses from chunk_lo (cell_bits)
-	chunk_table_len: int,
-	chunk_lo:       uintptr,
-	block:          Cell_Block,  // the reserved addresses of the cells' chunks (chunk_block.odin); empty in Wasm
+	chunk_table:      [^]^Pool_Chunk, // the chunk of each CHUNK_UNIT of the addresses from chunk_lo (cell_bits)
+	chunk_table_len:  int,
+	chunk_lo:         uintptr,
+	block: Cell_Block, // the reserved addresses of the cells' chunks (chunk_block.odin); empty in Wasm
 	// An allocation went past the block's soft end or was refused by the allocator, and was served from the block's
 	// spare: the next poll raises the uncatchable "out of memory" (poll_interrupt), instead of a panic here.
-	memory_failed:  bool,
+	memory_failed: bool,
 
 	// atoms (atom.odin)
-	atoms:          collections.Array(Atom_Entry),
-	atom_hash:      []u32,
-	atom_free:      collections.Array(Atom), // the slots of string atoms a collection freed (atoms_sweep), used again first
-	atoms_freed:    i64,           // string atoms freed since the runtime began
+	atoms:       collections.Array(Atom_Entry),
+	atom_hash:   []u32,
+	atom_free:   collections.Array(Atom), // the slots of string atoms a collection freed (atoms_sweep), used again first
+	atoms_freed: i64, // string atoms freed since the runtime began
 
 	// interned singletons
-	char_strings:   [256]^JS_String, // one-unit Latin-1 strings
-	int_strings:    [INT_STRINGS]Int_String, // the strings of numbers made lately (str_from_u64), cleared by each collection
-	concat_strings: [CONCAT_STRINGS]Concat_String, // a number's string joined to a constant lately (str_concat), cleared by each collection
-	empty_string:   ^JS_String,
-	well_known:     [Well_Known]^Symbol,
+	char_strings:    [256]^JS_String, // one-unit Latin-1 strings
+	int_strings:     [INT_STRINGS]Int_String, // the strings of numbers made lately (str_from_u64), cleared by each collection
+	concat_strings:  [CONCAT_STRINGS]Concat_String, // a number's string joined to a constant lately (str_concat), cleared by each collection
+	empty_string:    ^JS_String,
+	well_known:      [Well_Known]^Symbol,
 	symbol_registry: collections.Map(Atom, ^Symbol), // Symbol.for, keyed by the atom of the key string
 
 	// contexts
-	contexts:       collections.Array(^_Pkg_Context),
+	contexts: collections.Array(^_Pkg_Context),
 
 	// execution
-	cur_frame:      ^Frame,
-	native_self:    ^Object, // the native function currently running (for native_data)
-	native_calls:   ^Native_Call, // the native calls in progress, innermost first (each one's function, this and arguments are roots)
-	join_stack:     collections.Array(^Object), // arrays being joined (cycle detection)
-	random_state:   [2]u64,           // Math.random (xorshift128+)
-	stack_depth:    int,
-	jit_depth:      int,   // compiled code running, one inside another on the host stack (jit.odin, JIT_MAX_NEST)
-	exception:      Value, // the pending exception; UNINITIALIZED when none
-	uncatchable:    bool,  // the pending exception cannot be caught (interrupt / OOM)
+	cur_frame:    ^Frame,
+	native_self:  ^Object, // the native function currently running (for native_data)
+	native_calls: ^Native_Call, // the native calls in progress, innermost first (each one's function, this and arguments are roots)
+	join_stack:   collections.Array(^Object), // arrays being joined (cycle detection)
+	random_state: [2]u64, // Math.random (xorshift128+)
+	stack_depth:  int,
+	jit_depth:    int, // compiled code running, one inside another on the host stack (jit.odin, JIT_MAX_NEST)
+	exception:    Value, // the pending exception; UNINITIALIZED when none
+	uncatchable:  bool, // the pending exception cannot be caught (interrupt / OOM)
 	std_protos_touched: bool, // an index key or a new prototype on some realm's Array/Object.prototype
-	chain_generation: u32,   // moves when an object on a walked chain gets a setter or a read-only property, or another prototype (Transition.walked; 0 is no generation)
-	stack_limit:    uintptr, // lowest host stack address a call may start from (stack.odin; set at the outermost entry)
-	stack_bound:    uintptr, // what stack_limit is unless the machine's stack ran low
-	stack_floor:    uintptr, // lowest host stack address a native's own recursion may reach
-	stack_segments: Stack_Segments,
-	interrupt_counter: int,
-	jobs:           collections.Array(Job),
-	modules:        collections.Array(^Module),
+	chain_generation:   u32, // moves when an object on a walked chain gets a setter or a read-only property, or another prototype (Transition.walked; 0 is no generation)
+	stack_limit:        uintptr, // lowest host stack address a call may start from (stack.odin; set at the outermost entry)
+	stack_bound:        uintptr, // what stack_limit is unless the machine's stack ran low
+	stack_floor:        uintptr, // lowest host stack address a native's own recursion may reach
+	stack_segments:     Stack_Segments,
+	interrupt_counter:  int,
+	jobs:    collections.Array(Job),
+	modules: collections.Array(^Module),
 	finrec_cleanup: collections.Array(Value), // FinalizationRegistry cleanups pending (registry, held) pairs
 
 	// shapes reused for common object layouts
-	shape_root:     collections.Map(^Object, ^Shape), // the empty shape of each prototype (weak: swept)
+	shape_root: collections.Map(^Object, ^Shape), // the empty shape of each prototype (weak: swept)
 
 	// value stack segments for interpreter frames (frame.odin)
-	vstack:         collections.Array(Value_Segment),
-	vstack_cur:     int,
+	vstack:     collections.Array(Value_Segment),
+	vstack_cur: int,
 
 	// scratch memory for short-lived temporaries (message text, conversions); reset when the host
 	// regains control (embed.odin), never while native code may still use it.
-	scratch:        mem.Growing_Arena,
-	host_depth:     int,
-	compile_count:  int, // front-end compiles so far, and the most block memory one of their arenas held (memprof.odin)
-	compile_peak_bytes: int,
+	scratch:       mem.Growing_Arena,
+	host_depth:    int,
+	compile_count: int, // front-end compiles so far, and the most block memory one of their arenas held (memprof.odin)
+	compile_peak_bytes:  int,
 	compile_peak_blocks: int,
-	functions_read:     int, // functions whose head was read, and of them those whose body was read and verified, at their first run (serialize.odin)
-	functions_verified: int,
-	regexp_arena:   mem.Growing_Arena, // per-exec scratch of the regexp matcher (reset after each match)
+	functions_read:      int, // functions whose head was read, and of them those whose body was read and verified, at their first run (serialize.odin)
+	functions_verified:  int,
+	regexp_arena:        mem.Growing_Arena, // per-exec scratch of the regexp matcher (reset after each match)
 
 	// host hooks for agents ($262.agent) and misc.
-	host_data:      rawptr,
+	host_data: rawptr,
 }
 
 tmp :: #force_inline proc(rt: ^Runtime) -> Allocator {
@@ -361,7 +361,7 @@ Well_Known :: enum u8 {
 	is_concat_spreadable, has_instance, species, unscopables, async_iterator, dispose, async_dispose,
 }
 
-Job_Kind :: enum u8 {promise_reaction, promise_resolve_thenable, native, finrec_cleanup}
+Job_Kind :: enum u8 { promise_reaction, promise_resolve_thenable, native, finrec_cleanup }
 
 // A queued job (microtask). `args` live in a GC-traced array.
 Job :: struct {
@@ -427,7 +427,7 @@ Class_ID :: enum u8 {
 	disposable_stack,
 	async_disposable_stack,
 	internal, // engine-private objects (coroutine holders, module environments)
-	host,     // objects of a class registered by the host (host_class.odin): opaque data, finalizer, exotic hooks
+	host, // objects of a class registered by the host (host_class.odin): opaque data, finalizer, exotic hooks
 	// prototypes that only exist as class_proto slots
 	generator_function,
 	async_function,
@@ -444,46 +444,46 @@ is_typed_array_class :: #force_inline proc "contextless" (c: Class_ID) -> bool {
 
 // A realm.
 _Pkg_Context :: struct {
-	rt:              ^Runtime,
-	global_obj:      ^Object,
-	global_var_obj:  ^Object, // global lexical declarations (let/const/class at script top level)
-	class_proto:     [Class_ID]^Object,
-	function_proto:  ^Object,
-	object_ctor:     ^Object,
-	array_ctor:      ^Object,
-	function_ctor:   ^Object,
-	promise_ctor:    ^Object,
-	regexp_ctor:     ^Object,
-	iterator_ctor:   ^Object,
+	rt:         ^Runtime,
+	global_obj: ^Object,
+	global_var_obj:     ^Object, // global lexical declarations (let/const/class at script top level)
+	class_proto:        [Class_ID]^Object,
+	function_proto:     ^Object,
+	object_ctor:        ^Object,
+	array_ctor:         ^Object,
+	function_ctor:      ^Object,
+	promise_ctor:       ^Object,
+	regexp_ctor:        ^Object,
+	iterator_ctor:      ^Object,
 	native_error_proto: [Error_Kind]^Object,
 	native_error_ctor:  [Error_Kind]^Object,
-	eval_obj:        ^Object, // %eval%, compared by identity for direct eval
+	eval_obj:         ^Object, // %eval%, compared by identity for direct eval
 	throw_type_error: ^Object, // %ThrowTypeError%
 	array_proto_values: ^Object,
-	array_proto_push: ^Object,
-	jit_rethrow:     ^Object, // the callee a call the JIT made leaves when it threw (jit.odin, jit_call)
-	jit_thrower:     ^Object, // the object a read through a getter the JIT called leaves when it threw (jit.odin, jit_getter)
-	promise_then:    ^Object,
+	array_proto_push:   ^Object,
+	jit_rethrow:        ^Object, // the callee a call the JIT made leaves when it threw (jit.odin, jit_call)
+	jit_thrower:        ^Object, // the object a read through a getter the JIT called leaves when it threw (jit.odin, jit_getter)
+	promise_then:       ^Object,
 	promise_resolve_fn: ^Object,
-	regexp_exec:     ^Object, // the original RegExp.prototype.exec (fast paths)
-	typed_array_ctor: ^Object, // %TypedArray%
-	typed_array_ctors: [12]^Object,
-	global_cache:    [GLOBAL_CACHE_SIZE]Global_Cache_Entry, // see globals.odin
-	match_shape:     ^Shape, // a RegExp match result: length, index, input, groups (b_regexp.odin)
-	iter_result_shape: ^Shape, // {value, done} (iterator.odin: iter_result)
-	rx_snap:         [32]Prop_Slot, // RegExp.prototype as the realm built it (regexp_pristine)
-	rx_snap_shape:   ^Shape,
-	rx_snap_n:       int,
-	array_shape:     ^Shape, // shape of a fresh Array (proto + length)
-	plain_shape:     ^Shape, // shape of a fresh {}
+	regexp_exec:        ^Object, // the original RegExp.prototype.exec (fast paths)
+	typed_array_ctor:   ^Object, // %TypedArray%
+	typed_array_ctors:  [12]^Object,
+	global_cache:       [GLOBAL_CACHE_SIZE]Global_Cache_Entry, // see globals.odin
+	match_shape:        ^Shape, // a RegExp match result: length, index, input, groups (b_regexp.odin)
+	iter_result_shape:  ^Shape, // {value, done} (iterator.odin: iter_result)
+	rx_snap:       [32]Prop_Slot, // RegExp.prototype as the realm built it (regexp_pristine)
+	rx_snap_shape: ^Shape,
+	rx_snap_n:     int,
+	array_shape:   ^Shape, // shape of a fresh Array (proto + length)
+	plain_shape:   ^Shape, // shape of a fresh {}
 	mapped_args_shapes: [MAPPED_ARGUMENTS_SHAPES][MAPPED_ARGUMENTS_SHAPES]^Shape, // by arguments passed and mapped (build_mapped_arguments)
-	ctor_proto_shape: ^Shape, // the object a function's prototype starts as: constructor
-	closure_shapes:  [Func_Kind][2]^Shape, // shape of a fresh closure (closure_shape), without and with its prototype
-	arguments_shape: ^Shape,
-	regexp_shape:    ^Shape,
-	std_array_proto: bool, // Array.prototype is untouched by scripts (enables append fast paths); see array_append_ok
-	host_defined:    rawptr,
-	is_free:         bool,
+	ctor_proto_shape:   ^Shape, // the object a function's prototype starts as: constructor
+	closure_shapes:     [Func_Kind][2]^Shape, // shape of a fresh closure (closure_shape), without and with its prototype
+	arguments_shape:    ^Shape,
+	regexp_shape:       ^Shape,
+	std_array_proto:    bool, // Array.prototype is untouched by scripts (enables append fast paths); see array_append_ok
+	host_defined:       rawptr,
+	is_free: bool,
 }
 
 Error_Kind :: enum u8 {
@@ -498,31 +498,31 @@ runtime_new :: proc(allocator: Allocator = context.allocator, config := DEFAULT_
 	rt.caller_context = context
 	rt.caller_context.allocator = allocator
 	rt.config = config
-	if rt.config.max_stack_depth <= 0 {rt.config.max_stack_depth = DEFAULT_MAX_STACK_DEPTH}
-	if rt.config.max_stack_bytes <= 0 {rt.config.max_stack_bytes = DEFAULT_MAX_STACK_BYTES}
-	rt.gc_threshold = GC_STRESS_BYTES > 0 ? GC_STRESS_BYTES : GC_DEFAULT_MIN_GROWTH
+	if rt.config.max_stack_depth <= 0 { rt.config.max_stack_depth = DEFAULT_MAX_STACK_DEPTH }
+	if rt.config.max_stack_bytes <= 0 { rt.config.max_stack_bytes = DEFAULT_MAX_STACK_BYTES }
+	rt.gc_threshold = GC_STRESS_BYTES > 0 ?GC_STRESS_BYTES: GC_DEFAULT_MIN_GROWTH
 	rt.gc_growth_percent, rt.gc_min_growth = GC_DEFAULT_GROWTH_PERCENT, GC_DEFAULT_MIN_GROWTH
 	rt.chain_generation = 1
-	rt.exception = UNINITIALIZED
-	rt.big_cells = collections.array_make(^Cell, 0, allocator)
-	rt.gray = collections.array_make(^Cell, int(GC_LIST_INITIAL_CAP), allocator)
-	rt.gc_shapes = collections.array_make(^Shape, int(GC_LIST_INITIAL_CAP), allocator)
-	rt.temp_roots = collections.array_make(^Cell, int(GC_LIST_INITIAL_CAP), allocator)
-	rt.ext_cells = collections.array_make(^Cell, 0, allocator)
+	rt.exception        = UNINITIALIZED
+	rt.big_cells        = collections.array_make(^Cell, 0, allocator)
+	rt.gray         = collections.array_make(^Cell, int(GC_LIST_INITIAL_CAP), allocator)
+	rt.gc_shapes    = collections.array_make(^Shape, int(GC_LIST_INITIAL_CAP), allocator)
+	rt.temp_roots   = collections.array_make(^Cell, int(GC_LIST_INITIAL_CAP), allocator)
+	rt.ext_cells    = collections.array_make(^Cell, 0, allocator)
 	rt.host_classes = collections.array_make(Class_Hooks, 0, allocator)
-	rt.gc_hooked = collections.array_make(^Object, 0, allocator)
-	rt.host_finals = collections.array_make(^Object, 0, allocator)
-	rt.weak_list = collections.array_make(^Object, 0, allocator)
-	rt.map_iters = collections.array_make(^Object, 0, allocator)
-	rt.contexts = collections.array_make(^_Pkg_Context, 0, allocator)
-	rt.jobs = collections.array_make(Job, 0, allocator)
-	rt.modules = collections.array_make(^Module, 0, allocator)
-	rt.finrec_cleanup = collections.array_make(Value, 0, allocator)
-	rt.shape_root = collections.map_make(^Object, ^Shape, 0, allocator)
+	rt.gc_hooked    = collections.array_make(^Object, 0, allocator)
+	rt.host_finals  = collections.array_make(^Object, 0, allocator)
+	rt.weak_list    = collections.array_make(^Object, 0, allocator)
+	rt.map_iters    = collections.array_make(^Object, 0, allocator)
+	rt.contexts     = collections.array_make(^_Pkg_Context, 0, allocator)
+	rt.jobs         = collections.array_make(Job, 0, allocator)
+	rt.modules      = collections.array_make(^Module, 0, allocator)
+	rt.finrec_cleanup  = collections.array_make(Value, 0, allocator)
+	rt.shape_root      = collections.map_make(^Object, ^Shape, 0, allocator)
 	rt.symbol_registry = collections.map_make(Atom, ^Symbol, 0, allocator)
-	rt.vstack = collections.array_make(Value_Segment, 0, allocator)
-	rt.join_stack = collections.array_make(^Object, 0, allocator)
-	rt.scratch = mem.growing_arena_make(allocator, SCRATCH_BLOCK_BYTES)
+	rt.vstack       = collections.array_make(Value_Segment, 0, allocator)
+	rt.join_stack   = collections.array_make(^Object, 0, allocator)
+	rt.scratch      = mem.growing_arena_make(allocator, SCRATCH_BLOCK_BYTES)
 	rt.regexp_arena = mem.growing_arena_make(allocator, REGEXP_ARENA_BLOCK_BYTES)
 	cell_block_open(rt) // (before the first cell: atoms_init makes some)
 	rt.gc_disabled += 1
@@ -537,7 +537,7 @@ runtime_new :: proc(allocator: Allocator = context.allocator, config := DEFAULT_
 runtime_context :: proc "contextless" (rt: ^Runtime) -> Context {
 	c := rt.caller_context
 	#if !true {
-		if c.temp_allocator.procedure == transmute(rawptr)mem.growing_arena_allocator_proc {
+		if c.temp_allocator.procedure == transmute(rawptr) mem.growing_arena_allocator_proc {
 			c.temp_allocator.data = &runtime.global_default_temp_allocator_data
 		}
 	}
@@ -546,10 +546,13 @@ runtime_context :: proc "contextless" (rt: ^Runtime) -> Context {
 
 runtime_free :: proc(rt: ^Runtime) {
 	allocator := rt.allocator
+
 	for rt.contexts.count > 0 {
 		context_free(rt.contexts.data[rt.contexts.count - 1])
 	}
-	for &j in collections.to_slice(&rt.jobs) {collections.destroy(&j.args)}
+
+	for &j in collections.to_slice(&rt.jobs) { collections.destroy(&j.args) }
+
 	collections.clear(&rt.jobs)
 	collections.clear(&rt.temp_roots)
 	collections.clear(&rt.ext_cells)
@@ -560,7 +563,9 @@ runtime_free :: proc(rt: ^Runtime) {
 	gc_free_all(rt)
 	atoms_free(rt)
 	stack_segments_free(rt)
-	for &seg in collections.to_slice(&rt.vstack) {mem.free(seg.data, allocator)}
+
+	for &seg in collections.to_slice(&rt.vstack) { mem.free(seg.data, allocator) }
+
 	collections.destroy(&rt.vstack)
 	collections.destroy(&rt.big_cells)
 	collections.destroy(&rt.gray)
@@ -587,7 +592,7 @@ runtime_free :: proc(rt: ^Runtime) {
 }
 
 context_new :: proc(rt: ^Runtime) -> ^_Pkg_Context {
-	ctx := (mem.new(_Pkg_Context, rt.allocator) or_else nil)
+	ctx   := (mem.new(_Pkg_Context, rt.allocator) or_else nil)
 	ctx.rt = rt
 	collections.append(&rt.contexts, ctx)
 	rt.gc_disabled += 1
@@ -598,27 +603,29 @@ context_new :: proc(rt: ^Runtime) -> ^_Pkg_Context {
 
 context_free :: proc(ctx: ^_Pkg_Context) {
 	rt := ctx.rt
+
 	for c, i in collections.to_slice(&rt.contexts) {
-		if c == ctx {collections.ordered_remove(&rt.contexts, i); break}
+		if c == ctx { collections.ordered_remove(&rt.contexts, i); break }
 	}
+
 	mem.free(ctx, rt.allocator)
 }
 
 // --- exceptions ---
 
-has_exception :: #force_inline proc(ctx: ^_Pkg_Context) -> bool {return ctx.rt.exception.tag != .uninitialized}
+has_exception :: #force_inline proc(ctx: ^_Pkg_Context) -> bool { return ctx.rt.exception.tag != .uninitialized }
 
 // Raise `v`. Always returns EXCEPTION so callers can `return throw(ctx, v)`.
 throw :: proc(ctx: ^_Pkg_Context, v: Value) -> Value {
 	rt := ctx.rt
-	if rt.uncatchable {return EXCEPTION} // an uncatchable error stays the pending one
+	if rt.uncatchable { return EXCEPTION } // an uncatchable error stays the pending one
 	rt.exception = v
 	return EXCEPTION
 }
 
 throw_uncatchable :: proc(ctx: ^_Pkg_Context, msg: string) -> Value {
 	v := make_error(ctx, .internal, msg)
-	ctx.rt.exception = v
+	ctx.rt.exception   = v
 	ctx.rt.uncatchable = true
 	return EXCEPTION
 }
@@ -627,11 +634,11 @@ throw_uncatchable :: proc(ctx: ^_Pkg_Context, msg: string) -> Value {
 // a native (a safe point) could collect it before the caller has stored it anywhere.
 take_exception :: proc(ctx: ^_Pkg_Context) -> Value {
 	rt := ctx.rt
-	v := rt.exception
+	v  := rt.exception
 	root(rt, v)
-	rt.exception = UNINITIALIZED
+	rt.exception   = UNINITIALIZED
 	rt.uncatchable = false
-	if v.tag == .uninitialized {return UNDEFINED}
+	if v.tag == .uninitialized { return UNDEFINED }
 	return v
 }
 
@@ -641,7 +648,7 @@ take_exception :: proc(ctx: ^_Pkg_Context) -> Value {
 // hand it the thread (Host_Config.poll_hook: it may stop the call there and then). In Wasm the image's loops look at
 // it too (Wren's src/wasm/poll.odin); here are the places that run a script without passing a loop of the image.
 poll_host :: #force_inline proc "contextless" (rt: ^Runtime) {
-	if intrinsics.volatile_load(&rt.poll_word) != 0 && rt.config.poll_hook != nil {rt.config.poll_hook()}
+	if intrinsics.volatile_load(&rt.poll_word) != 0 && rt.config.poll_hook != nil { rt.config.poll_hook() }
 }
 
 // A native loop that calls no JS polls every NATIVE_LOOP_POLL_STEPS of its steps (`i & NATIVE_LOOP_POLL_MASK == 0`), each
@@ -658,7 +665,7 @@ poll_native_loop :: proc(ctx: ^_Pkg_Context) -> bool {
 poll_interrupt :: proc(ctx: ^_Pkg_Context) -> bool {
 	rt := ctx.rt
 	rt.interrupt_counter += 1
-	if rt.interrupt_counter < INTERRUPT_POLL_EVERY {return false}
+	if rt.interrupt_counter < INTERRUPT_POLL_EVERY { return false }
 	rt.interrupt_counter = 0
 	if rt.memory_failed {
 		// (cleared: each chunk taken past the soft end raises one error, so an embedder that goes on after the
@@ -668,7 +675,7 @@ poll_interrupt :: proc(ctx: ^_Pkg_Context) -> bool {
 		return true
 	}
 	poll_host(rt)
-	if rt.jit_cfg.trace {jit_note_sample(rt)}
+	if rt.jit_cfg.trace { jit_note_sample(rt) }
 	if rt.config.interrupt != nil && rt.config.interrupt(rt, rt.config.interrupt_user) {
 		throw_uncatchable(ctx, "interrupted")
 		return true

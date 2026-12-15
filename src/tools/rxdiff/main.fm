@@ -27,7 +27,7 @@ ucd :: #import "wb:jsrt/unicode"
 
 cref :: #foreign "../../../build/cref/shim.lib"
 
-@(default_calling_convention="c")
+@(default_calling_convention = "c")
 #foreign cref {
 	cshim_compile :: proc(pattern: cstring, pattern_len: i32, flags: i32, error_msg: [^]u8, error_msg_size: i32, out_len: ^i32) -> rawptr ---
 	cshim_free_bc :: proc(bc: rawptr) ---
@@ -54,13 +54,13 @@ Report :: struct {
 
 main :: proc() {
 	seed: u64 = 0x12345
-	fuzz := 20000
+	fuzz     := 20000
 	if len(os.args) > 1 { if v, ok := parse_u64(os.args[1]); ok { seed = v } }
 	if len(os.args) > 2 { if v, ok := parse_u64(os.args[2]); ok { fuzz = int(v) } }
 
 	skip_c = os.get_env("RXDIFF_NO_C", context.temp_allocator) != ""
-	r := Report{}
-	_ = os.write_standard_output("== Unicode: canonicalize / case / predicates ==\n")
+	r     := Report {}
+	_      = os.write_standard_output("== Unicode: canonicalize / case / predicates ==\n")
 	check_unicode_scalars(&r)
 	_ = os.write_standard_output("== Unicode: property / category / script ranges ==\n")
 	check_unicode_ranges(&r)
@@ -73,11 +73,14 @@ main :: proc() {
 
 	_ = os.write_standard_output("\n")
 	_ = os.write_standard_output(fmt.to_string("checks={} mismatches={} reference_crashes={}\n", r.checks, r.mismatches, ref_crashes))
+
 	for s in collections.to_slice(&r.first_fails) {
 		_ = os.write_standard_output(fmt.to_string("  FAIL: {}\n", s))
 	}
+
 	if ref_crashes > 0 {
 		_ = os.write_standard_output(fmt.to_string("  (reference crashed on {} inputs; QuickJS-ng 0.17 lre_exec bug, not the Odin engine)\n", ref_crashes))
+
 		for s in collections.to_slice(&ref_crash_samples) { _ = os.write_standard_output(fmt.to_string("    ref-crash: {}\n", s)) }
 	}
 	os.flush(os.stdout)
@@ -98,10 +101,12 @@ note_fail :: proc(r: ^Report, msg: string) {
 parse_u64 :: proc(s: string) -> (u64, bool) {
 	v: u64 = 0
 	if len(s) == 0 { return 0, false }
+
 	for ch in s {
 		if ch < '0' || ch > '9' { return 0, false }
 		v = v * 10 + u64(ch - '0')
 	}
+
 	return v, true
 }
 
@@ -110,22 +115,24 @@ parse_u64 :: proc(s: string) -> (u64, bool) {
 check_unicode_scalars :: proc(r: ^Report) {
 	for c: u32 = 0; c <= 0x2FFFF; c += 1 {
 		// canonicalize both modes
-		for um in 0 ..< 2 {
+		for um in 0..<2 {
 			r.checks += 1
-			got := u32(ucd.canonicalize(c, um == 1))
-			want := u32(cshim_canonicalize(c, i32(um)))
+			got      := u32(ucd.canonicalize(c, um == 1))
+			want     := u32(cshim_canonicalize(c, i32(um)))
 			if got != want {
 				note_fail(r, fmt.temp("canonicalize(U+{:04X}, u={}): odin={:04X} c={:04X}", c, um, got, want))
 			}
 		}
+
 		// predicates
 		check_pred(r, "is_id_start", c, ucd.is_id_start(c), cshim_is_id_start(c) != 0)
 		check_pred(r, "is_id_continue", c, ucd.is_id_continue(c), cshim_is_id_continue(c) != 0)
 		check_pred(r, "is_white_space", c, ucd.is_white_space(c), cshim_is_white_space(c) != 0)
 		check_pred(r, "is_cased", c, ucd.is_cased(c), cshim_is_cased(c) != 0)
 		check_pred(r, "is_case_ignorable", c, ucd.is_case_ignorable(c), cshim_is_case_ignorable(c) != 0)
+
 		// case conversion (upper/lower/fold)
-		for conv in 0 ..< 3 {
+		for conv in 0..<3 {
 			r.checks += 1
 			cres: [3]u32
 			cn := cshim_case_conv(raw_data(cres[:]), c, i32(conv))
@@ -146,15 +153,17 @@ check_pred :: proc(r: ^Report, name: string, c: u32, got, want: bool) {
 }
 
 eq_prefix :: proc(a, b: []u32, n: int) -> bool {
-	for i in 0 ..< n { if a[i] != b[i] { return false } }
+	for i in 0..<n { if a[i] != b[i] { return false } }
+
 	return true
 }
 
 // ---- Unicode range checks -----------------------------------------------------------------------------------
 
 check_unicode_ranges :: proc(r: ^Report) {
-	gcs := []string{"Lu", "Ll", "Lt", "Lm", "Lo", "Mn", "Mc", "Me", "Nd", "Nl", "No", "Pc", "Pd", "Ps", "Pe",
+	gcs := []string {"Lu", "Ll", "Lt", "Lm", "Lo", "Mn", "Mc", "Me", "Nd", "Nl", "No", "Pc", "Pd", "Ps", "Pe",
 		"Pi", "Pf", "Po", "Sm", "Sc", "Sk", "So", "Zs", "Zl", "Zp", "Cc", "Cf", "Cs", "Co", "L", "M", "N", "P", "S", "Z", "C"}
+
 	for name in gcs {
 		cr: ucd.Char_Range
 		ucd.cr_init(&cr, context.allocator)
@@ -162,8 +171,10 @@ check_unicode_ranges :: proc(r: ^Report) {
 		compare_range(r, fmt.temp("gc={}", name), &cr, ok, proc_gc, name)
 		ucd.cr_destroy(&cr)
 	}
-	props := []string{"White_Space", "Alphabetic", "Uppercase", "Lowercase", "Cased", "Case_Ignorable",
+
+	props := []string {"White_Space", "Alphabetic", "Uppercase", "Lowercase", "Cased", "Case_Ignorable",
 		"ID_Start", "ID_Continue", "Emoji", "Math", "Hex_Digit", "Dash", "Diacritic"}
+
 	for name in props {
 		cr: ucd.Char_Range
 		ucd.cr_init(&cr, context.allocator)
@@ -171,7 +182,9 @@ check_unicode_ranges :: proc(r: ^Report) {
 		compare_range(r, fmt.temp("prop={}", name), &cr, ok, proc_prop, name)
 		ucd.cr_destroy(&cr)
 	}
-	scripts := []string{"Latin", "Greek", "Cyrillic", "Han", "Hiragana", "Katakana", "Arabic", "Hebrew", "Common", "Inherited"}
+
+	scripts := []string {"Latin", "Greek", "Cyrillic", "Han", "Hiragana", "Katakana", "Arabic", "Hebrew", "Common", "Inherited"}
+
 	for name in scripts {
 		cr: ucd.Char_Range
 		ucd.cr_init(&cr, context.allocator)
@@ -185,19 +198,21 @@ proc_gc :: proc(name: string, out: [^]u32, cap: i32) -> i32 {
 	cn := (strings.clone_to_cstring(name, context.temp_allocator) or_else nil)
 	return cshim_general_category(cn, out, cap)
 }
+
 proc_prop :: proc(name: string, out: [^]u32, cap: i32) -> i32 {
 	cn := (strings.clone_to_cstring(name, context.temp_allocator) or_else nil)
 	return cshim_prop(cn, out, cap)
 }
+
 proc_script :: proc(name: string, out: [^]u32, cap: i32) -> i32 {
 	cn := (strings.clone_to_cstring(name, context.temp_allocator) or_else nil)
 	return cshim_script(cn, 0, out, cap)
 }
 
 compare_range :: proc(r: ^Report, label: string, cr: ^ucd.Char_Range, odin_ok: bool,
-                      cproc: proc(string, [^]u32, i32) -> i32, name: string) {
+	cproc: proc(string, [^]u32, i32) -> i32, name: string) {
 	r.checks += 1
-	buf := (memory.make_slice(u32, 1 << 20, context.allocator) or_else nil)
+	buf      := (memory.make_slice(u32, 1 << 20, context.allocator) or_else nil)
 	defer memory.free(buf, context.allocator)
 	cn := cproc(name, raw_data(buf), i32(len(buf)))
 	if cn < 0 {
@@ -218,7 +233,8 @@ compare_range :: proc(r: ^Report, label: string, cr: ^ucd.Char_Range, odin_ok: b
 		note_fail(r, fmt.temp("{}: interval count odin={} c={}", label, ucd.cr_len(cr), cints))
 		return
 	}
-	for i in 0 ..< cints * 2 {
+
+	for i in 0..<cints * 2 {
 		if cr.points.data[i] != buf[i] {
 			note_fail(r, fmt.temp("{}: boundary {} odin={:X} c={:X}", label, i, cr.points.data[i], buf[i]))
 			return
@@ -231,37 +247,43 @@ compare_range :: proc(r: ^Report, label: string, cr: ^ucd.Char_Range, odin_ok: b
 check_normalization :: proc(r: ^Report, seed: u64) {
 	rng := rand.random_from_seed(seed ~ N0RM)
 	_odin2fm_rng := (&rng)
-	forms := []ucd.Normal_Form{.NFC, .NFD, .NFKC, .NFKD}
-	for iter in 0 ..< 5000 {
-		n := 1 + int(rand.next_u32(_odin2fm_rng) % 6)
+	forms        := []ucd.Normal_Form {.NFC, .NFD, .NFKC, .NFKD}
+
+	for iter in 0..<5000 {
+		n   := 1 + int(rand.next_u32(_odin2fm_rng) % 6)
 		src := (memory.make_slice(u32, int(n), context.temp_allocator) or_else nil)
-		for i in 0 ..< n {
+
+		for i in 0..<n {
 			// Mix of Latin, combining marks, Hangul, and compatibility chars.
 			choice := rand.next_u32(_odin2fm_rng) % 4
 			switch choice {
 			case 0: src[i] = 0x41 + rand.next_u32(_odin2fm_rng) % 26
-			case 1: src[i] = 0x300 + rand.next_u32(_odin2fm_rng) % 0x70   // combining marks
+			case 1: src[i] = 0x300 + rand.next_u32(_odin2fm_rng) % 0x70 // combining marks
 			case 2: src[i] = 0xAC00 + rand.next_u32(_odin2fm_rng) % 0x2BA4 // Hangul
-			case 3: src[i] = 0x1E00 + rand.next_u32(_odin2fm_rng) % 0x100  // Latin extended additional
+			case 3: src[i] = 0x1E00 + rand.next_u32(_odin2fm_rng) % 0x100 // Latin extended additional
 			}
 		}
+
 		for form, fi in forms {
 			r.checks += 1
-			og := ucd.normalize(src, form, context.temp_allocator)
-			cout := (memory.make_slice(u32, 64, context.temp_allocator) or_else nil)
-			cn := cshim_normalize(raw_data(src), i32(n), i32(fi), raw_data(cout), 64)
+			og       := ucd.normalize(src, form, context.temp_allocator)
+			cout     := (memory.make_slice(u32, 64, context.temp_allocator) or_else nil)
+			cn       := cshim_normalize(raw_data(src), i32(n), i32(fi), raw_data(cout), 64)
 			if cn < 0 { continue }
 			if len(og) != int(cn) || !slice_eq(og, cout[:int(cn)]) {
 				note_fail(r, fmt.temp("normalize(form={}, {}): odin={} c={}", fi, fmt.temp("[len={}]", len(src)), fmt.temp("[len={}]", len(og)), fmt.temp("[len={}]", len(cout[:int(cn)]))))
 			}
 		}
+
 		memory.free_all(context.temp_allocator)
 	}
 }
 
 slice_eq :: proc(a, b: []u32) -> bool {
 	if len(a) != len(b) { return false }
-	for i in 0 ..< len(a) { if a[i] != b[i] { return false } }
+
+	for i in 0..<len(a) { if a[i] != b[i] { return false } }
+
 	return true
 }
 
@@ -272,7 +294,7 @@ N0RM :: 0x4E4F524D
 Corpus_Case :: struct { pattern: string, flags: string, subject: string }
 
 check_regexp_corpus :: proc(r: ^Report) {
-	cases := []Corpus_Case{
+	cases := []Corpus_Case {
 		{"abc", "", "zzabczz"},
 		{"a|b|c", "", "xbx"},
 		{"[a-z]+", "", "123abc456"},
@@ -302,6 +324,7 @@ check_regexp_corpus :: proc(r: ^Report) {
 		{".*", "", "anything"},
 		{"\\u0041", "", "A"},
 	}
+
 	for c in cases {
 		check_one_regexp(r, c.pattern, c.flags, c.subject)
 	}
@@ -310,10 +333,11 @@ check_regexp_corpus :: proc(r: ^Report) {
 check_regexp_fuzz :: proc(r: ^Report, seed: u64, count: int) {
 	rng := rand.random_from_seed(seed)
 	_odin2fm_rng := (&rng)
-	flag_sets := []string{"", "i", "m", "s", "g", "im", "ms"}
-	for iter in 0 ..< count {
-		pat := random_pattern(context.temp_allocator)
-		subj := random_subject(context.temp_allocator)
+	flag_sets    := []string {"", "i", "m", "s", "g", "im", "ms"}
+
+	for iter in 0..<count {
+		pat   := random_pattern(context.temp_allocator)
+		subj  := random_subject(context.temp_allocator)
 		flags := flag_sets[rand.next_u32(_odin2fm_rng) % u32(len(flag_sets))]
 		#if #config(DEBUG, false) { _ = os.write_standard_error(fmt.to_string("[fuzz {}] /{}/{} on {:q}\n", iter, pat, flags, subj)) }
 		check_one_regexp(r, pat, flags, subj)
@@ -326,11 +350,12 @@ check_regexp_fuzz :: proc(r: ^Report, seed: u64, count: int) {
 // combined with `+`/`*` (e.g. (a|b)+) is run repeatedly, so for the C-differential pass we never quantify a
 // group. The Odin engine is additionally fuzzed over the unrestricted grammar in -NoC mode, where it is robust.
 random_pattern :: proc(allocator: Allocator = context.allocator) -> string {
-	b := strings.builder_make(0, allocator)
-	n := 1 + int(rand.next_u32(&_odin2fm_default_rng) % 5)
-	atoms := []string{"a", "b", "c", ".", "[ab]", "[a-c]", "\\d", "\\w"}
-	groups := []string{"(a|b)", "(?:bc)"}
-	for i in 0 ..< n {
+	b      := strings.builder_make(0, allocator)
+	n      := 1 + int(rand.next_u32(&_odin2fm_default_rng) % 5)
+	atoms  := []string {"a", "b", "c", ".", "[ab]", "[a-c]", "\\d", "\\w"}
+	groups := []string {"(a|b)", "(?:bc)"}
+
+	for i in 0..<n {
 		if !skip_c && rand.next_u32(&_odin2fm_default_rng) % 5 == 0 {
 			// A (possibly-anchored) group with no quantifier, safe for the reference.
 			strings.builder_write_string(&b, groups[rand.next_u32(&_odin2fm_default_rng) % u32(len(groups))])
@@ -339,46 +364,50 @@ random_pattern :: proc(allocator: Allocator = context.allocator) -> string {
 		if skip_c && rand.next_u32(&_odin2fm_default_rng) % 5 == 0 {
 			// Odin-only mode: exercise the crash-triggering group+quantifier too.
 			strings.builder_write_string(&b, groups[rand.next_u32(&_odin2fm_default_rng) % u32(len(groups))])
-			q := []string{"*", "+", "?", "*?", "+?"}
+			q := []string {"*", "+", "?", "*?", "+?"}
 			strings.builder_write_string(&b, q[rand.next_u32(&_odin2fm_default_rng) % u32(len(q))])
 			continue
 		}
 		strings.builder_write_string(&b, atoms[rand.next_u32(&_odin2fm_default_rng) % u32(len(atoms))])
 		if rand.next_u32(&_odin2fm_default_rng) % 4 == 0 {
-			q := []string{"*", "+", "?", "*?", "+?"}
+			q := []string {"*", "+", "?", "*?", "+?"}
 			strings.builder_write_string(&b, q[rand.next_u32(&_odin2fm_default_rng) % u32(len(q))])
 		}
 	}
+
 	// A leading/trailing anchor sometimes.
 	if rand.next_u32(&_odin2fm_default_rng) % 6 == 0 {
-		return (strings.concatenate([]string{"^", strings.to_string(&b)}, allocator) or_else "")
+		return (strings.concatenate([]string {"^", strings.to_string(&b)}, allocator) or_else "")
 	}
 	return strings.to_string(&b)
 }
 
 random_subject :: proc(allocator: Allocator = context.allocator) -> string {
-	b := strings.builder_make(0, allocator)
-	n := int(rand.next_u32(&_odin2fm_default_rng) % 12)
+	b     := strings.builder_make(0, allocator)
+	n     := int(rand.next_u32(&_odin2fm_default_rng) % 12)
 	alpha := "abcxyz0123 \n"
-	for i in 0 ..< n {
+
+	for i in 0..<n {
 		strings.builder_write_byte(&b, alpha[rand.next_u32(&_odin2fm_default_rng) % u32(len(alpha))])
 	}
+
 	return strings.to_string(&b)
 }
 
 // Compile and exec both engines; compare the whole-match span and all captures at every valid start position.
 check_one_regexp :: proc(r: ^Report, pattern, flags_str, subject: string) {
-	r.checks += 1
+	r.checks   += 1
 	oflags, ok := rx.parse_flags(flags_str)
 	if !ok { return }
 
 	// Odin compile.
-	ore, oerr := rx.compile(pattern, oflags, context.temp_allocator)
+	ore, oerr     := rx.compile(pattern, oflags, context.temp_allocator)
 	odin_compiled := oerr.message == ""
 
 	if skip_c {
 		if odin_compiled {
 			units := utf16_of(subject, context.temp_allocator)
+
 			for start := 0; start <= len(units); start += 1 {
 				ocaps: rx.Captures
 				_ = rx.exec(&ore, rx.input_utf16(units), start, &ocaps, {}, context.temp_allocator)
@@ -390,8 +419,8 @@ check_one_regexp :: proc(r: ^Report, pattern, flags_str, subject: string) {
 	cflags := to_lre_flags(oflags)
 	errbuf: [128]u8
 	clen: i32
-	cpat := (strings.clone_to_cstring(pattern, context.temp_allocator) or_else nil)
-	cbc := cshim_compile(cpat, i32(len(pattern)), cflags, raw_data(errbuf[:]), 128, &clen)
+	cpat       := (strings.clone_to_cstring(pattern, context.temp_allocator) or_else nil)
+	cbc        := cshim_compile(cpat, i32(len(pattern)), cflags, raw_data(errbuf[:]), 128, &clen)
 	c_compiled := cbc != nil
 	defer if c_compiled { cshim_free_bc(cbc) }
 
@@ -404,8 +433,8 @@ check_one_regexp :: proc(r: ^Report, pattern, flags_str, subject: string) {
 
 	// Build a UTF-16 subject (JS semantics) for both engines.
 	units := utf16_of(subject, context.temp_allocator)
-	ccap := int(cshim_capture_count(cbc))
-	cout := (memory.make_slice(i32, int(ccap * 2), context.temp_allocator) or_else nil)
+	ccap  := int(cshim_capture_count(cbc))
+	cout  := (memory.make_slice(i32, int(ccap * 2), context.temp_allocator) or_else nil)
 
 	// Try each start position.
 	for start := 0; start <= len(units); start += 1 {
@@ -432,7 +461,8 @@ check_one_regexp :: proc(r: ^Report, pattern, flags_str, subject: string) {
 		if c_match {
 			// Compare captures.
 			ncap := min(ccap, ocaps.groups.count)
-			for g in 0 ..< ncap {
+
+			for g in 0..<ncap {
 				cs := int(cout[2 * g]); ce := int(cout[2 * g + 1])
 				os_ := ocaps.groups.data[g].start; oe := ocaps.groups.data[g].end
 				if cs != os_ || ce != oe {
@@ -440,6 +470,7 @@ check_one_regexp :: proc(r: ^Report, pattern, flags_str, subject: string) {
 					break
 				}
 			}
+
 			break // first match at the first succeeding start is enough for agreement
 		}
 	}
@@ -460,6 +491,7 @@ to_lre_flags :: proc(f: rx.Flags) -> i32 {
 
 utf16_of :: proc(s: string, allocator: Allocator = context.allocator) -> []u16 {
 	out := collections.array_make(u16, 0, allocator)
+
 	for r in s {
 		c := u32(r)
 		if c <= 0xFFFF {
@@ -470,6 +502,7 @@ utf16_of :: proc(s: string, allocator: Allocator = context.allocator) -> []u16 {
 			collections.append(&out, u16(0xDC00 + (c & 0x3FF)))
 		}
 	}
+
 	return collections.to_slice(&out)
 }
 
@@ -479,7 +512,7 @@ bench_speed :: proc() {
 	// Five typical patterns. We avoid the alternation-plus-`+` form (e.g. (foo|bar|baz)+): QuickJS-ng 0.17's
 	// lre_exec corrupts/leaks internal state when that bytecode is executed thousands of times in one process
 	// (reproduced in pure C, independent of this engine), so including it would crash the reference mid-bench.
-	patterns := []Corpus_Case{
+	patterns := []Corpus_Case {
 		{"\\d{4}-\\d{2}-\\d{2}", "", "order 2026-10-28 shipped"},
 		{"[\\w.]+@[\\w.]+\\.[a-z]+", "", "contact john.doe@example.com now"},
 		{"https?://[^/]+/\\S*", "", "see https://example.com/path/to/page here"},
@@ -487,19 +520,22 @@ bench_speed :: proc() {
 		{"\\b\\w{5,}\\b", "", "the quick brown fox jumps over lazy dogs"},
 	}
 	iters := 100000
+
 	for p in patterns {
 		_ = os.write_standard_error(fmt.to_string("[bench] /{}/\n", p.pattern))
 		oflags, _ := rx.parse_flags(p.flags)
-		ore, _ := rx.compile(p.pattern, oflags, context.allocator)
-		units := utf16_of(p.subject, context.allocator)
+		ore, _    := rx.compile(p.pattern, oflags, context.allocator)
+		units     := utf16_of(p.subject, context.allocator)
 
 		// Odin timing.
 		t0 := time.instant_now()
-		for _ in 0 ..< iters {
+
+		for _ in 0..<iters {
 			ocaps: rx.Captures
 			_ = rx.exec_search(&ore, rx.input_utf16(units), 0, &ocaps, {}, context.temp_allocator)
 			memory.free_all(context.temp_allocator)
 		}
+
 		odin_ns := f64(time.duration_nanoseconds(time.instant_difference(t0, time.instant_now()))) / f64(iters)
 
 		// C timing.
@@ -507,13 +543,15 @@ bench_speed :: proc() {
 		errbuf: [128]u8
 		clen: i32
 		cpat := (strings.clone_to_cstring(p.pattern, context.allocator) or_else nil)
-		cbc := cshim_compile(cpat, i32(len(p.pattern)), cflags, raw_data(errbuf[:]), 128, &clen)
+		cbc  := cshim_compile(cpat, i32(len(p.pattern)), cflags, raw_data(errbuf[:]), 128, &clen)
 		ccap := int(cshim_capture_count(cbc))
 		cout := (memory.make_slice(i32, int(ccap * 2), context.allocator) or_else nil)
-		t1 := time.instant_now()
-		for _ in 0 ..< iters {
+		t1   := time.instant_now()
+
+		for _ in 0..<iters {
 			_ = cshim_exec(cbc, raw_data(units), 0, i32(len(units)), 1, raw_data(cout), i32(ccap))
 		}
+
 		c_ns := f64(time.duration_nanoseconds(time.instant_difference(t1, time.instant_now()))) / f64(iters)
 		cshim_free_bc(cbc)
 

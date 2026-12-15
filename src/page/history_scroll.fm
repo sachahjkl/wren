@@ -36,11 +36,13 @@ indicated_part :: proc(p: ^Page) -> (el: base.Handle, top: bool) {
 @(private = "file")
 potential_indicated :: proc(d: ^dom.Document, name: string) -> base.Handle {
 	if h := dom.find_by_id(d, name); h != base.NIL_HANDLE { return h }
+
 	for cur := d.root; cur != base.NIL_HANDLE; cur = dom.next_in_tree(d, cur, d.root) {
 		n := dom.get(d, cur)
 		if n.kind != .Element || n.ns != .HTML || n.name != "a" { continue }
 		if v, ok := dom.get_attribute(d, cur, "name"); ok && v == name { return cur }
 	}
+
 	return base.NIL_HANDLE
 }
 
@@ -53,7 +55,7 @@ target_from_url :: proc(p: ^Page) {
 @(private = "file")
 target_set :: proc(p: ^Page, el: base.Handle) {
 	id := ""
-	if el != base.NIL_HANDLE { id, _ = dom.get_attribute(p.doc, el, "id") }   // (:target matches by id: an <a name> without one matches nothing)
+	if el != base.NIL_HANDLE { id, _ = dom.get_attribute(p.doc, el, "id") } // (:target matches by id: an <a name> without one matches nothing)
 	st := p.style_state
 	st.target_id = id
 	set_style_state(p, st)
@@ -76,7 +78,7 @@ scroll_to_fragment :: proc(p: ^Page, to_top: bool = false, animate: bool = true)
 	} else if el != base.NIL_HANDLE {
 		scroll_into_view(p, el, .Start, .Nearest, smooth)
 	} else if top || to_top {
-		js_layout_now(p)   // (the range the document scrolls in is the one it has now)
+		js_layout_now(p) // (the range the document scrolls in is the one it has now)
 		scroll_document_to(p, 0, 0, smooth)
 	}
 }
@@ -98,10 +100,11 @@ persisted_capture_scroll :: proc(p: ^Page, e: ^History_Entry) {
 	if vp.scale <= 0 { vp.scale = 1 }
 	ps := &e.persisted
 	persisted_clear(ps)
-	ps.saved = true
+	ps.saved  = true
 	ps.scroll = {f32(vp.scroll_x), f32(vp.scroll_y)}
-	l := jl.result
+	l        := jl.result
 	if l == nil || !l.valid { return }
+
 	for _me in l.scroll.entries { if _me.state != .Occupied do continue; node := _me.key; off := _me.value
 		if off == {} { continue }
 		if path := element_path(p.doc, node); path != "" { persisted_add_container(ps, path, off / f32(vp.scale)) }
@@ -114,6 +117,7 @@ persisted_restore_scroll :: proc(p: ^Page, e: ^History_Entry) {
 	ps := &e.persisted
 	js_layout_now(p)
 	scroll_document_to(p, f64(ps.scroll.x), f64(ps.scroll.y))
+
 	for c in collections.array_to_slice(&ps.containers) {
 		if h := element_from_path(p.doc, c.path); h != base.NIL_HANDLE { scroll_element_to(p, h, f64(c.pos.x), f64(c.pos.y)) }
 	}

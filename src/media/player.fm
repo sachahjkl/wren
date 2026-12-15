@@ -36,23 +36,23 @@ PLAYER_AUDIO_ROOM_WAIT :: 5 * time.Millisecond
 PLAYER_NO_DECODER_WAIT :: 5 * time.Millisecond
 
 Player_Settings :: struct {
-	video_queue:  int,    // decoded pictures kept ready
-	audio_ahead:  Time,   // audio decoded ahead of the play position
-	start_audio:  Time,   // audio queued before playback starts
-	prefer_gpu:   bool,
-	late_drop:    Time,   // pictures older than the clock by this much are dropped unseen
+	video_queue: int, // decoded pictures kept ready
+	audio_ahead: Time, // audio decoded ahead of the play position
+	start_audio: Time, // audio queued before playback starts
+	prefer_gpu:  bool,
+	late_drop:   Time, // pictures older than the clock by this much are dropped unseen
 }
 
-PLAYER_SETTINGS_DEFAULT :: Player_Settings{video_queue = 4, audio_ahead = 300_000_000, start_audio = 60_000_000, prefer_gpu = true, late_drop = 0}
+PLAYER_SETTINGS_DEFAULT :: Player_Settings {video_queue = 4, audio_ahead = 300_000_000, start_audio = 60_000_000, prefer_gpu = true, late_drop = 0}
 
 Player_Error :: enum u8 { None, No_Video_Decoder, No_Audio_Decoder, Decode_Failed, Audio_Lost }
 
 Player_Stats :: struct {
 	decoded, dropped, presented: int,
-	delay_ns: i64,    // how late the pictures shown were, added up (their due time to the frame that took them)
-	hardware: bool,
-	decoder:  string,
-	queued:   int,
+	delay_ns:      i64, // how late the pictures shown were, added up (their due time to the frame that took them)
+	hardware:      bool,
+	decoder:       string,
+	queued:        int,
 	width, height: int,
 }
 
@@ -63,62 +63,62 @@ Video_Decoder_Maker :: struct {
 }
 
 Player :: struct {
-	refs:     Atomic(i32),                 // the owner's, and one for each thread that runs
-	settings: Player_Settings,
-	video, audio: ^Track_Store,    // (one reference each, released when the player is freed)
-	maker:    Video_Decoder_Maker,
+	refs:         Atomic(i32), // the owner's, and one for each thread that runs
+	settings:     Player_Settings,
+	video, audio: ^Track_Store, // (one reference each, released when the player is freed)
+	maker:        Video_Decoder_Maker,
 	// notify and user are cut by player_destroy under notify_mu: the owner frees `user` once player_destroy returns
 	notify_mu: sync.Mutex,
-	notify:   proc(user: rawptr),
-	user:     rawptr,
-	notified: Atomic(i32),
+	notify:    proc(user: rawptr),
+	user:      rawptr,
+	notified:  Atomic(i32),
 
-	mu:       sync.Mutex,
-	cv:       sync.Cond,
-	quit:     bool,
+	mu:   sync.Mutex,
+	cv:   sync.Cond,
+	quit: bool,
 	// control (set by the owner)
-	want_play: bool,
-	rate:     f64,
-	gain:     f32,
-	muted:    bool,
-	host_muted: bool,              // the application silences it (a tab muted): the element's own volume and muted are kept
-	capture:  proc(user: rawptr, samples: []f32, rate: int),   // what plays goes here too, and the speakers get nothing (MediaElementAudioSourceNode)
+	want_play:    bool,
+	rate:         f64,
+	gain:         f32,
+	muted:        bool,
+	host_muted:   bool, // the application silences it (a tab muted): the element's own volume and muted are kept
+	capture:      proc(user: rawptr, samples: []f32, rate: int), // what plays goes here too, and the speakers get nothing (MediaElementAudioSourceNode)
 	capture_user: rawptr,
-	seek_gen: u32,                 // bumps with every seek
-	seek_to:  Time,
-	source_ended: bool,            // no more data will come into the stores
+	seek_gen:     u32, // bumps with every seek
+	seek_to:      Time,
+	source_ended: bool, // no more data will come into the stores
 	// requested track selection (HTMLMediaElement.audioTracks / videoTracks); honoured when a demuxer can switch mid-stream
-	want_audio_track, want_video_track: int,
+	want_audio_track, want_video_track:       int,
 	want_audio_track_on, want_video_track_on: bool,
 	// the clock
-	started:  bool,                // the clock runs (playing, and enough is ready)
-	clock_pos: Time,               // media time at clock_at (while not running: where it stands)
+	started:   bool, // the clock runs (playing, and enough is ready)
+	clock_pos: Time, // media time at clock_at (while not running: where it stands)
 	clock_at:  i64,
 	// video
-	queue:    collections.Array(Video_Frame),
-	cur:      Video_Frame,
-	has_cur:  bool,
-	need_cur: bool,                // the next picture replaces the one shown, whatever its time (a seek)
-	v_done_gen: u32,               // the seek the video side finished
-	v_starved: bool,
-	v_eos:    bool,
-	v_active: bool,                // there is a video track decoding
-	vsize:    [2]int,
-	stats:    Player_Stats,
+	queue:      collections.Array(Video_Frame),
+	cur:        Video_Frame,
+	has_cur:    bool,
+	need_cur:   bool, // the next picture replaces the one shown, whatever its time (a seek)
+	v_done_gen: u32, // the seek the video side finished
+	v_starved:  bool,
+	v_eos:      bool,
+	v_active:   bool, // there is a video track decoding
+	vsize:      [2]int,
+	stats:      Player_Stats,
 	// audio
-	out:      ^Audio_Output,
+	out:        ^Audio_Output,
 	a_done_gen: u32,
-	a_starved: bool,
-	a_eos:    bool,
-	a_active: bool,
-	a_base:   Time,                // media time of the first frame of the ring after the last flush
-	a_written: i64,                // frames written since the flush
-	a_rate:   int,
-	a_clock:  bool,                // the audio output is the clock
+	a_starved:  bool,
+	a_eos:      bool,
+	a_active:   bool,
+	a_base:     Time, // media time of the first frame of the ring after the last flush
+	a_written:  i64, // frames written since the flush
+	a_rate:     int,
+	a_clock:    bool, // the audio output is the clock
 	// outcomes
-	error:    Player_Error,
-	stalled:  bool,
-	ended:    bool,
+	error:     Player_Error,
+	stalled:   bool,
+	ended:     bool,
 	last_time: Time,
 }
 
@@ -136,15 +136,15 @@ player_create :: proc(video, audio: ^Track_Store, settings: Player_Settings, not
 player_create_with :: proc(video, audio: ^Track_Store, settings: Player_Settings, notify: proc(user: rawptr), user: rawptr, maker: Video_Decoder_Maker) -> ^Player {
 	p := (memory.new(Player, base.process_allocator()) or_else nil)
 	p.refs.store(1, .Release)
-	p.settings = settings
+	p.settings       = settings
 	p.video, p.audio = video, audio
 	store_retain(video)
 	store_retain(audio)
 	p.maker = maker
-	p.queue.allocator = base.process_allocator()   // (freed by whoever drops the last reference, maybe a player thread)
-	p.notify, p.user = notify, user
-	p.rate = 1
-	p.gain = 1
+	p.queue.allocator = base.process_allocator() // (freed by whoever drops the last reference, maybe a player thread)
+	p.notify, p.user  = notify, user
+	p.rate     = 1
+	p.gain     = 1
 	p.seek_gen = 1
 	p.v_active = video != nil
 	p.a_active = audio != nil
@@ -172,10 +172,10 @@ player_destroy :: proc(p: ^Player) {
 	if p == nil { return }
 	sync.mutex_lock(&p.mu)
 	p.quit = true
-	p.capture, p.capture_user = nil, nil   // (capture is called under p.mu: no call is in progress now)
+	p.capture, p.capture_user = nil, nil // (capture is called under p.mu: no call is in progress now)
 	sync.cond_broadcast(&p.cv)
 	sync.mutex_unlock(&p.mu)
-	sync.mutex_lock(&p.notify_mu)   // (waits for a notify in progress: a short call, never a decoder)
+	sync.mutex_lock(&p.notify_mu) // (waits for a notify in progress: a short call, never a decoder)
 	p.notify, p.user = nil, nil
 	sync.mutex_unlock(&p.notify_mu)
 	player_release(p)
@@ -186,7 +186,9 @@ player_destroy :: proc(p: ^Player) {
 player_release :: proc(p: ^Player) {
 	if p.refs.sub(1, .Acq_Rel) != 1 { return }
 	if p.out != nil { p.out.stop(p.out); p.out.destroy(p.out) }
+
 	for &f in collections.to_slice(&p.queue) { frame_release(&f) }
+
 	collections.destroy(&p.queue)
 	if p.has_cur { frame_release(&p.cur) }
 	video, audio := p.video, p.audio
@@ -205,11 +207,13 @@ players_settle :: proc(bound: time.Duration) -> bool {
 	deadline := i64(time.monotonic_now()) + i64(bound)
 	sync.mutex_lock(&live_mu)
 	defer sync.mutex_unlock(&live_mu)
+
 	for live_count > 0 {
 		left := deadline - i64(time.monotonic_now())
 		if left <= 0 { return false }
 		sync.cond_wait_with_timeout(&live_cv, &live_mu, time.Duration(left))
 	}
+
 	return true
 }
 
@@ -244,7 +248,7 @@ player_set_source_ended :: proc(p: ^Player, ended: bool) {
 player_play :: proc(p: ^Player) {
 	sync.mutex_lock(&p.mu)
 	p.want_play = true
-	p.ended = false
+	p.ended     = false
 	sync.cond_broadcast(&p.cv)
 	sync.mutex_unlock(&p.mu)
 }
@@ -260,17 +264,17 @@ player_set_volume :: proc(p: ^Player, volume: f32, muted: bool) {
 	sync.mutex_lock(&p.mu)
 	p.gain, p.muted = volume, muted
 	out := p.out
-	g := muted || p.host_muted || p.capture != nil ? 0 : volume
+	g   := muted || p.host_muted || p.capture != nil ?0: volume
 	sync.mutex_unlock(&p.mu)
-	if out != nil { out.set_gain(out, g * g) }   // (perceptual: the slider is a power curve)
+	if out != nil { out.set_gain(out, g * g) } // (perceptual: the slider is a power curve)
 }
 
 // Silences the player whatever its own volume and muted say (the browser's mute of a tab: the page does not see it).
 player_set_host_muted :: proc(p: ^Player, on: bool) {
 	sync.mutex_lock(&p.mu)
 	p.host_muted = on
-	out := p.out
-	g := p.muted || on || p.capture != nil ? 0 : p.gain
+	out         := p.out
+	g := p.muted || on || p.capture != nil ?0: p.gain
 	sync.mutex_unlock(&p.mu)
 	if out != nil { out.set_gain(out, g * g) }
 }
@@ -281,7 +285,7 @@ player_set_capture :: proc(p: ^Player, sink: proc(user: rawptr, samples: []f32, 
 	sync.mutex_lock(&p.mu)
 	p.capture, p.capture_user = sink, user
 	out := p.out
-	g := p.muted || p.host_muted || sink != nil ? 0 : p.gain
+	g   := p.muted || p.host_muted || sink != nil ?0: p.gain
 	sync.mutex_unlock(&p.mu)
 	if out != nil { out.set_gain(out, g * g) }
 }
@@ -305,13 +309,13 @@ player_set_rate :: proc(p: ^Player, rate: f64) {
 player_seek :: proc(p: ^Player, t: Time) {
 	sync.mutex_lock(&p.mu)
 	p.seek_gen += 1
-	p.seek_to = max(t, 0)
+	p.seek_to   = max(t, 0)
 	p.clock_pos = p.seek_to
-	p.clock_at = mono_ns()
-	p.started = false
-	p.need_cur = true
-	p.ended = false
-	p.stalled = false
+	p.clock_at  = mono_ns()
+	p.started   = false
+	p.need_cur  = true
+	p.ended     = false
+	p.stalled   = false
 	p.v_eos, p.a_eos = false, false
 	out := p.out
 	sync.cond_broadcast(&p.cv)
@@ -345,7 +349,7 @@ clock_locked :: proc(p: ^Player) -> Time {
 	t: Time
 	if p.a_clock && p.out != nil && p.a_rate > 0 {
 		frames, at := p.out.position(p.out)
-		played := Time(f64(frames) * 1e9 / f64(p.a_rate) * p.rate)
+		played     := Time(f64(frames) * 1e9 / f64(p.a_rate) * p.rate)
 		t = p.a_base + played
 		if at != 0 { t += Time(f64(max(now - at, 0)) * p.rate) }
 		// never past what was written (an underrun stops the clock)
@@ -354,7 +358,7 @@ clock_locked :: proc(p: ^Player) -> Time {
 	} else {
 		t = p.clock_pos + Time(f64(now - p.clock_at) * p.rate)
 	}
-	t = max(t, p.last_time)   // (never back)
+	t = max(t, p.last_time) // (never back)
 	p.last_time = t
 	return t
 }
@@ -364,15 +368,15 @@ clock_locked :: proc(p: ^Player) -> Time {
 player_tick :: proc(p: ^Player) {
 	sync.mutex_lock(&p.mu)
 	defer sync.mutex_unlock(&p.mu)
-	now := mono_ns()
+	now         := mono_ns()
 	video_ready := !p.v_active || p.v_eos || p.queue.count > 0 || p.has_cur && !p.need_cur
 	audio_ready := !p.a_active || p.a_eos || (p.out != nil && p.a_written * 1_000_000_000 >= i64(p.settings.start_audio) * i64(max(p.a_rate, 1)))
-	seek_ok := (!p.v_active || p.v_done_gen == p.seek_gen || p.v_eos) && (!p.a_active || p.a_done_gen == p.seek_gen || p.a_eos)
+	seek_ok     := (!p.v_active || p.v_done_gen == p.seek_gen || p.v_eos) && (!p.a_active || p.a_done_gen == p.seek_gen || p.a_eos)
 	if p.want_play && !p.started {
 		if video_ready && audio_ready && seek_ok && p.error == .None && (!p.stalled || p.queue.count > 0) {
-			p.started = true
-			p.stalled = false
-			p.clock_at = now
+			p.started   = true
+			p.stalled   = false
+			p.clock_at  = now
 			p.last_time = 0
 			if p.a_active && p.out != nil && p.a_rate > 0 {
 				p.a_clock = true
@@ -384,7 +388,7 @@ player_tick :: proc(p: ^Player) {
 			poke(p)
 		}
 	} else if !p.want_play && p.started {
-		t := clock_locked(p)
+		t        := clock_locked(p)
 		p.started = false
 		p.clock_pos, p.clock_at = t, now
 		if p.out != nil { p.out.stop(p.out) }
@@ -393,12 +397,12 @@ player_tick :: proc(p: ^Player) {
 	if !p.started { return }
 	// stalls: the audio ran dry, or the picture for the clock is not there and cannot be decoded
 	starving := (p.a_active && p.a_clock && p.a_starved && p.a_written > 0 && p.out != nil && p.out.queued(p.out) <= 0) ||
-		(!p.a_clock && p.v_active && p.v_starved && p.queue.count == 0)
+	(!p.a_clock && p.v_active && p.v_starved && p.queue.count == 0)
 	if starving && !p.stalled {
 		// a clock without audio is frozen where it stands
 		if !p.a_clock {
 			p.clock_pos = clock_locked(p)
-			p.started = false
+			p.started   = false
 		}
 		p.stalled = true
 		poke(p)
@@ -408,9 +412,9 @@ player_tick :: proc(p: ^Player) {
 	}
 	// the end: every stream drained, nothing left to show
 	if (!p.v_active || (p.v_eos && p.queue.count == 0)) && (!p.a_active || (p.a_eos && p.out != nil && p.out.queued(p.out) <= 0) || (p.a_eos && p.out == nil)) && (p.v_active || p.a_active) && !p.ended {
-		p.ended = true
+		p.ended     = true
 		p.clock_pos = clock_locked(p)
-		p.started = false
+		p.started   = false
 		p.want_play = false
 		if p.out != nil { p.out.stop(p.out) }
 		poke(p)
@@ -431,6 +435,7 @@ player_present :: proc(p: ^Player, ahead: i64 = 0) -> (frame: ^Video_Frame, chan
 	t := clock_locked(p)
 	if p.started && ahead > 0 { t += Time(f64(ahead) * p.rate) }
 	took := false
+
 	// pictures that are late by more than the next one is early: skipped
 	for p.queue.count >= 2 && p.queue.data[1].pts <= t - p.settings.late_drop {
 		if p.has_cur || took { p.stats.dropped += 1 }
@@ -439,6 +444,7 @@ player_present :: proc(p: ^Player, ahead: i64 = 0) -> (frame: ^Video_Frame, chan
 		// the one dropped was never shown
 		took = true
 	}
+
 	if p.queue.count > 0 && (p.need_cur || !p.has_cur || p.queue.data[0].pts <= t) {
 		if p.has_cur { frame_release(&p.cur) }
 		p.cur = p.queue.data[0]
@@ -446,7 +452,7 @@ player_present :: proc(p: ^Player, ahead: i64 = 0) -> (frame: ^Video_Frame, chan
 		p.has_cur, p.need_cur, changed = true, false, true
 		p.stats.presented += 1
 		if p.started && t > p.cur.pts { p.stats.delay_ns += i64(f64(t - p.cur.pts) / max(p.rate, PLAYER_DELAY_RATE_FLOOR)) }
-		sync.cond_broadcast(&p.cv)   // room in the queue
+		sync.cond_broadcast(&p.cv) // room in the queue
 		p.vsize = {p.cur.width, p.cur.height}
 	}
 	if p.has_cur { frame = &p.cur }
@@ -467,7 +473,7 @@ player_next_due :: proc(p: ^Player, ahead: i64 = 0) -> (in_ns: i64, ok: bool) {
 player_stats :: proc(p: ^Player) -> Player_Stats {
 	sync.mutex_lock(&p.mu)
 	defer sync.mutex_unlock(&p.mu)
-	s := p.stats
+	s       := p.stats
 	s.queued = p.queue.count
 	s.width, s.height = p.vsize[0], p.vsize[1]
 	return s
@@ -529,8 +535,8 @@ tracks_equal :: proc(a, b: Track) -> bool {
 
 @(private)
 video_thread :: proc(p: ^Player) {
-	context = base.process_context()   // (the thread can outlive its creator, a test or a page)
-	defer player_release(p)   // (first deferred: it runs last, after the decoder is gone)
+	context = base.process_context() // (the thread can outlive its creator, a test or a page)
+	defer player_release(p) // (first deferred: it runs last, after the decoder is gone)
 	name_current_thread("wren-video-decode")
 	com_thread_init_any()
 	dec: ^Video_Decoder
@@ -540,24 +546,27 @@ video_thread :: proc(p: ^Player) {
 		if dec != nil { dec.destroy(dec) }
 		if have_track { track_destroy(&cur_track) }
 	}
-	gen: u32 = max(u32)       // the seek generation being served
-	cursor: Time = 0           // decode time of the next sample to take
-	held: Video_Frame          // while seeking: the latest picture before the target
+	gen: u32     = max(u32) // the seek generation being served
+	cursor: Time = 0 // decode time of the next sample to take
+	held: Video_Frame // while seeking: the latest picture before the target
 	has_held := false
-	dropping := false          // decoding up to the seek target
+	dropping := false // decoding up to the seek target
 	target: Time
 	input: Coded
-	has_input := false         // a frame taken from the store the decoder refused for now
-	drained := false
+	has_input := false // a frame taken from the store the decoder refused for now
+	drained   := false
 	defer {
 		if has_held { frame_release(&held) }
 		if has_input { coded_release(&input) }
 	}
+
 	for {
 		sync.mutex_lock(&p.mu)
+
 		for !p.quit && gen == p.seek_gen && p.queue.count >= p.settings.video_queue {
 			sync.cond_wait(&p.cv, &p.mu)
 		}
+
 		if p.quit { sync.mutex_unlock(&p.mu); return }
 		new_seek := gen != p.seek_gen
 		seek_gen, seek_to := p.seek_gen, p.seek_to
@@ -570,14 +579,16 @@ video_thread :: proc(p: ^Player) {
 			if has_held { frame_release(&held); has_held = false }
 			if has_input { coded_release(&input); has_input = false }
 			sync.mutex_lock(&p.mu)
+
 			for &f in collections.to_slice(&p.queue) { frame_release(&f) }
+
 			collections.clear(&p.queue)
 			p.v_eos, p.v_starved = false, false
 			sync.mutex_unlock(&p.mu)
-			k, ok := store_keyframe_for(p.video, target)
-			cursor = ok ? k : 0
+			k, ok   := store_keyframe_for(p.video, target)
+			cursor   = ok ?k: 0
 			dropping = true
-			drained = false
+			drained  = false
 		}
 
 		// the next coded frame
@@ -611,7 +622,7 @@ video_thread :: proc(p: ^Player) {
 					if dec != nil { dec.destroy(dec); dec = nil }
 					if have_track { track_destroy(&cur_track) }
 					cur_track, have_track = t, true
-					dec = p.maker.make != nil ? p.maker.make(p.maker.user, cur_track, p.settings.prefer_gpu) : backend_video_decoder(cur_track, p.settings.prefer_gpu)
+					dec = p.maker.make != nil ?p.maker.make(p.maker.user, cur_track, p.settings.prefer_gpu): backend_video_decoder(cur_track, p.settings.prefer_gpu)
 					if dec == nil { set_error(p, .No_Video_Decoder); return }
 					sync.mutex_lock(&p.mu)
 					p.stats.hardware, p.stats.decoder = dec.hardware, dec.name
@@ -633,6 +644,7 @@ video_thread :: proc(p: ^Player) {
 		}
 		// pictures out
 		decoder_empty := false
+
 		for {
 			f: Video_Frame
 			res := dec.pull(dec, &f)
@@ -672,19 +684,22 @@ video_thread :: proc(p: ^Player) {
 			sync.mutex_unlock(&p.mu)
 			if full { break }
 		}
+
 		if drained && !has_input && decoder_empty {
 			// the decoder gave all it had (a full queue ended the pulling early: not yet): the end of the video (a held picture is the last one)
 			sync.mutex_lock(&p.mu)
 			if has_held { collections.append(&p.queue, held); has_held = false }
 			if dropping { dropping = false }
 			p.v_done_gen = gen
-			p.v_eos = true
+			p.v_eos      = true
 			sync.cond_broadcast(&p.cv)
 			sync.mutex_unlock(&p.mu)
 			poke(p)
 			// wait for a seek or the end of the player
 			sync.mutex_lock(&p.mu)
+
 			for !p.quit && gen == p.seek_gen { sync.cond_wait(&p.cv, &p.mu) }
+
 			sync.mutex_unlock(&p.mu)
 		}
 	}
@@ -695,8 +710,8 @@ video_thread :: proc(p: ^Player) {
 
 @(private)
 audio_thread :: proc(p: ^Player) {
-	context = base.process_context()   // (the thread can outlive its creator, a test or a page)
-	defer player_release(p)   // (first deferred: it runs last, after the decoder is gone)
+	context = base.process_context() // (the thread can outlive its creator, a test or a page)
+	defer player_release(p) // (first deferred: it runs last, after the decoder is gone)
 	name_current_thread("wren-audio-decode")
 	com_thread_init_any()
 	dec: ^Audio_Decoder
@@ -706,25 +721,26 @@ audio_thread :: proc(p: ^Player) {
 		if dec != nil { dec.destroy(dec) }
 		if have_track { track_destroy(&cur_track) }
 	}
-	gen: u32 = max(u32)
+	gen: u32     = max(u32)
 	cursor: Time = 0
 	target: Time
-	trimming := false         // dropping audio before the seek target
+	trimming := false // dropping audio before the seek target
 	input: Coded
 	has_input := false
-	drained := false
-	expect: Time              // media time of the next frame to write (contiguity)
+	drained   := false
+	expect: Time // media time of the next frame to write (contiguity)
 	have_expect := false
 	defer if has_input { coded_release(&input) }
 	stereo: collections.Array(f32)
 	defer collections.destroy(&stereo)
+
 	for {
 		sync.mutex_lock(&p.mu)
 		if p.quit { sync.mutex_unlock(&p.mu); return }
 		new_seek := gen != p.seek_gen
 		seek_gen, seek_to := p.seek_gen, p.seek_to
 		ended := p.source_ended
-		rate := p.rate
+		rate  := p.rate
 		sync.mutex_unlock(&p.mu)
 
 		if new_seek {
@@ -734,12 +750,12 @@ audio_thread :: proc(p: ^Player) {
 			if p.out != nil { p.out.stop(p.out); p.out.flush(p.out) }
 			sync.mutex_lock(&p.mu)
 			p.a_written, p.a_base = 0, target
-			p.a_eos, p.a_starved = false, false
+			p.a_eos, p.a_starved  = false, false
 			sync.mutex_unlock(&p.mu)
 			// audio frames are all keyframes: start at the one that covers the target
-			cursor = audio_start_dts(p.audio, target - Time(100_000_000))   // (a frame or two before: the decoders' overlap, Opus' pre-roll)
-			trimming = true
-			drained = false
+			cursor      = audio_start_dts(p.audio, target - Time(100_000_000)) // (a frame or two before: the decoders' overlap, Opus' pre-roll)
+			trimming    = true
+			drained     = false
 			have_expect = false
 		}
 
@@ -797,6 +813,7 @@ audio_thread :: proc(p: ^Player) {
 				has_input = false
 			}
 		}
+
 		for {
 			b: Audio_Block
 			res := dec.pull(dec, &b)
@@ -807,14 +824,17 @@ audio_thread :: proc(p: ^Player) {
 			audio_block_destroy(&b)
 			if !ok { break }
 		}
+
 		if drained && !has_input {
 			sync.mutex_lock(&p.mu)
-			p.a_eos = true
+			p.a_eos      = true
 			p.a_done_gen = gen
 			sync.mutex_unlock(&p.mu)
 			poke(p)
 			sync.mutex_lock(&p.mu)
+
 			for !p.quit && gen == p.seek_gen { sync.cond_wait(&p.cv, &p.mu) }
+
 			sync.mutex_unlock(&p.mu)
 		}
 	}
@@ -829,7 +849,7 @@ tracks_equal_audio :: proc(a, b: Track) -> bool {
 @(private)
 audio_start_dts :: proc(s: ^Track_Store, target: Time) -> Time {
 	dts, ok := store_keyframe_for(s, target)
-	return ok ? dts : 0
+	return ok ?dts: 0
 }
 
 // A decoded block into the output: mono / surround mixed down, resampled by the rate, the part before the seek target
@@ -843,14 +863,14 @@ audio_write_block :: proc(p: ^Player, b: ^Audio_Block, stereo: ^collections.Arra
 		if out == nil { set_error(p, .Audio_Lost); sync.mutex_lock(&p.mu); p.a_active = false; sync.mutex_unlock(&p.mu); return false }
 		sync.mutex_lock(&p.mu)
 		p.out, p.a_rate = out, b.rate
-		g := p.muted || p.host_muted || p.capture != nil ? 0 : p.gain
+		g := p.muted || p.host_muted || p.capture != nil ?0: p.gain
 		sync.mutex_unlock(&p.mu)
 		out.set_gain(out, g * g)
 		have_expect^ = false
 	}
 	if p.out.failed(p.out) { set_error(p, .Audio_Lost); return false }
 	frames := b.frames
-	_ = collections.resize(stereo, frames * 2)
+	_       = collections.resize(stereo, frames * 2)
 	downmix_to_stereo(b.samples, b.channels, frames, collections.to_slice(stereo))
 	pts := b.pts
 	// before the target: dropped (a seek into the middle of a frame)
@@ -859,10 +879,10 @@ audio_write_block :: proc(p: ^Player, b: ^Audio_Block, stereo: ^collections.Arra
 		if end <= target { return true }
 		if pts < target {
 			skip := int(i64(target - pts) * i64(b.rate) / NS_PER_S)
-			skip = min(skip, frames)
+			skip  = min(skip, frames)
 			collections.remove_range(stereo, 0, skip * 2)
 			frames -= skip
-			pts += Time(i64(skip) * NS_PER_S / i64(b.rate))
+			pts    += Time(i64(skip) * NS_PER_S / i64(b.rate))
 		}
 		trimming^ = false
 		sync.mutex_lock(&p.mu)
@@ -875,7 +895,7 @@ audio_write_block :: proc(p: ^Player, b: ^Audio_Block, stereo: ^collections.Arra
 		gap := pts - expect^
 		tol := Time(NS_PER_S / i64(b.rate) * 2)
 		if gap > tol && gap < 2 * Time(NS_PER_S) {
-			n := int(i64(gap) * i64(b.rate) / NS_PER_S)
+			n       := int(i64(gap) * i64(b.rate) / NS_PER_S)
 			silence := (memory.make_slice(f32, int(n * 2), context.temp_allocator) or_else nil)
 			audio_push(p, silence, gen)
 		} else if gap < -tol {
@@ -885,9 +905,9 @@ audio_write_block :: proc(p: ^Player, b: ^Audio_Block, stereo: ^collections.Arra
 		}
 	}
 	if frames <= 0 { return true }
-	expect^ = pts + Time(i64(frames) * NS_PER_S / i64(b.rate))
+	expect^      = pts + Time(i64(frames) * NS_PER_S / i64(b.rate))
 	have_expect^ = true
-	data := collections.to_slice(stereo)[:frames * 2]
+	data        := collections.to_slice(stereo)[:frames * 2]
 	if rate != 1 { data = resample_rate(data, rate) }
 	return audio_push(p, data, gen)
 }
@@ -901,13 +921,15 @@ audio_push :: proc(p: ^Player, samples: []f32, gen: u32) -> bool {
 		// what the element's volume and mute make of it: the speakers are silent, and the page's graph hears this
 		heard := samples
 		if p.muted || p.gain != 1 {
-			g := p.muted ? 0 : p.gain * p.gain
+			g    := p.muted ?0: p.gain * p.gain
 			heard = (memory.make_slice(f32, len(samples), context.temp_allocator) or_else nil)
+
 			for v, i in samples { heard[i] = v * g }
 		}
 		p.capture(p.capture_user, heard, p.out.rate)
 	}
 	sync.mutex_unlock(&p.mu)
+
 	for len(rest) > 0 {
 		sync.mutex_lock(&p.mu)
 		cancelled := p.quit || gen != p.seek_gen
@@ -925,6 +947,7 @@ audio_push :: proc(p: ^Player, samples: []f32, gen: u32) -> bool {
 		sync.cond_wait_with_timeout(&p.cv, &p.mu, PLAYER_AUDIO_ROOM_WAIT)
 		sync.mutex_unlock(&p.mu)
 	}
+
 	sync.mutex_lock(&p.mu)
 	p.a_done_gen = gen
 	sync.mutex_unlock(&p.mu)
@@ -936,15 +959,17 @@ audio_push :: proc(p: ^Player, samples: []f32, gen: u32) -> bool {
 @(private)
 resample_rate :: proc(in_samples: []f32, rate: f64) -> []f32 {
 	frames := len(in_samples) / 2
-	n := int(f64(frames) / rate)
-	out := (memory.make_slice(f32, int(n * 2), context.temp_allocator) or_else nil)
-	for i in 0 ..< n {
-		x := f64(i) * rate
-		i0 := min(int(x), frames - 1)
-		i1 := min(i0 + 1, frames - 1)
-		fr := f32(x - f64(i0))
+	n      := int(f64(frames) / rate)
+	out    := (memory.make_slice(f32, int(n * 2), context.temp_allocator) or_else nil)
+
+	for i in 0..<n {
+		x         := f64(i) * rate
+		i0        := min(int(x), frames - 1)
+		i1        := min(i0 + 1, frames - 1)
+		fr        := f32(x - f64(i0))
 		out[i * 2] = in_samples[i0 * 2] * (1 - fr) + in_samples[i1 * 2] * fr
 		out[i * 2 + 1] = in_samples[i0 * 2 + 1] * (1 - fr) + in_samples[i1 * 2 + 1] * fr
 	}
+
 	return out
 }

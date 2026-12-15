@@ -25,23 +25,24 @@ lay :: #import "wb:layout"
 // Mask layers of a group, drawn when it closes (`og.mask`): `b` is the group's box, its space's offset `off`.
 @(private)
 paint_mask_layers :: proc(e: ^Effects, b: ^lay.Box, off: draw.Vec2) {
-	l := e.l
-	cs := b.cs
-	dc := e.dc
-	border := draw.Rect{b.abs + off, b.abs + b.size + off}
-	radii := lay.border_radii(cs, b.size.x, b.size.y, l.scale)
-	boxes := bg_boxes(border, radii, {b.border[0], b.border[1], b.border[2], b.border[3]}, b.padding)
+	l      := e.l
+	cs     := b.cs
+	dc     := e.dc
+	border := draw.Rect {b.abs + off, b.abs + b.size + off}
+	radii  := lay.border_radii(cs, b.size.x, b.size.y, l.scale)
+	boxes  := bg_boxes(border, radii, {b.border[0], b.border[1], b.border[2], b.border[3]}, b.padding)
 	layers := style.mask_layers(cs)
 	prev_filter := draw.set_image_filter(dc, image_filter_of(cs))
 	defer draw.set_image_filter(dc, prev_filter)
+
 	for i := len(layers) - 1; i >= 0; i -= 1 {
-		ml := &layers[i]
+		ml   := &layers[i]
 		mode := draw.Mask_Mode.Alpha
 		if ml.mode == .Luminance { mode = .Luminance }
 		draw.mask_layer(dc, mode, draw.Mask_Op(ml.composite))
-		if ml.image.kind == .None { continue }   // a transparent layer
-		bg := style.Bg_Layer{image = ml.image, repeat = ml.repeat, position = ml.position, size = ml.size}
-		pos_area, _ := area_of(&boxes, mask_area(ml.origin))
+		if ml.image.kind == .None { continue } // a transparent layer
+		bg := style.Bg_Layer {image = ml.image, repeat = ml.repeat, position = ml.position, size = ml.size}
+		pos_area, _      := area_of(&boxes, mask_area(ml.origin))
 		clip, clip_radii := area_of(&boxes, mask_area(ml.clip))
 		if ml.clip == .No_Clip {
 			// the whole layer: as far as the content can reach
@@ -64,7 +65,9 @@ mask_area :: proc(m: style.Mask_Box) -> style.Box_Area {
 // Whether a box clips one of its background layers to text.
 background_clips_text :: proc(cs: ^style.Computed) -> bool {
 	if cs == nil { return false }
+
 	for c in cs.background_clips { if c == .Text { return true } }
+
 	return false
 }
 
@@ -72,13 +75,14 @@ background_clips_text :: proc(cs: ^style.Computed) -> bool {
 // bottom first; each run of consecutive text-clipped layers is one masked layer.
 @(private)
 paint_backgrounds_text :: proc(l: ^Layout, dc: ^draw.Context, v: ^lay.View, it: ^lay.Display_Item, b: ^Bg_Boxes, origin: draw.Vec2) {
-	cs := it.cs
+	cs     := it.cs
 	layers := style.background_layers(cs)
-	n := len(layers)
-	open := false
+	n      := len(layers)
+	open   := false
 	open_mask :: proc(dc: ^draw.Context, b: ^Bg_Boxes) {
-		draw.push_mask(dc, draw.rect_pad(b.border, 2), draw.Layer_Effects{alpha = 1})
+		draw.push_mask(dc, draw.rect_pad(b.border, 2), draw.Layer_Effects {alpha = 1})
 	}
+
 	close_mask :: proc(l: ^Layout, dc: ^draw.Context, v: ^lay.View, it: ^lay.Display_Item, origin: draw.Vec2) {
 		draw.mask_layer(dc, .Alpha, .Add)
 		paint_text_mask(l, dc, v, it, origin)
@@ -86,7 +90,7 @@ paint_backgrounds_text :: proc(l: ^Layout, dc: ^draw.Context, v: ^lay.View, it: 
 	}
 	if cs.background_color.a > 0 {
 		bottom := layers[n - 1].clip
-		col := to_draw(cs.background_color)
+		col    := to_draw(cs.background_color)
 		if bottom == .Text {
 			open_mask(dc, b)
 			open = true
@@ -98,32 +102,35 @@ paint_backgrounds_text :: proc(l: ^Layout, dc: ^draw.Context, v: ^lay.View, it: 
 	}
 	prev_filter := draw.set_image_filter(dc, image_filter_of(cs))
 	defer draw.set_image_filter(dc, prev_filter)
+
 	for i := n - 1; i >= 0; i -= 1 {
 		layer := &layers[i]
-		text := layer.clip == .Text
+		text  := layer.clip == .Text
 		if text && !open { open_mask(dc, b); open = true }
 		if !text && open { close_mask(l, dc, v, it, origin); open = false }
 		pos_area, _ := area_of(b, layer.origin)
-		clip, radii := area_of(b, text ? .Border_Box : layer.clip)
+		clip, radii := area_of(b, text ? .Border_Box: layer.clip)
 		paint_image_layer(dc, layer, pos_area, clip, radii, l.scale)
 	}
+
 	if open { close_mask(l, dc, v, it, origin) }
 }
 
 // The text of the box of `it` and of its descendants, in white, as the mask of background-clip: text.
 @(private)
 paint_text_mask :: proc(l: ^Layout, dc: ^draw.Context, v: ^lay.View, it: ^lay.Display_Item, origin: draw.Vec2) {
-	white := draw.Color{1, 1, 1, 1}
+	white  := draw.Color {1, 1, 1, 1}
 	own_xf := l.spaces.data[it.space].xform
+
 	for j in text_clip_items(l, it) {
 		ti := &l.items.data[j]
 		fi := lay.item_font(l, ti)
 		if ti.cs == nil || fi == nil || ti.text == "" { continue }
 		// a descendant in another transformed space would need that transform: drawn only in the box's own
 		if l.spaces.data[ti.space].xform != own_xf { continue }
-		off := v.offsets[ti.space] + origin
+		off  := v.offsets[ti.space] + origin
 		opts := text_shape_options(l, ti.cs, ti.level, ti.extra)
-		sh := font.shape(dc.fonts, font.Font_Id(fi.font), fi.size, ti.text, opts, context.temp_allocator)
+		sh   := font.shape(dc.fonts, font.Font_Id(fi.font), fi.size, ti.text, opts, context.temp_allocator)
 		draw.glyph_run(dc, fi.size, {ti.rect.min.x + off.x, ti.baseline + off.y}, white, sh.glyphs)
 	}
 }
@@ -139,25 +146,29 @@ Text_Clip_Cache :: struct {
 
 @(private)
 text_clip_items :: proc(l: ^Layout, it: ^lay.Display_Item) -> []i32 {
-	key := [3]u64{l.passes[.Full] + l.passes[.Incremental], u64(l.items.count), u64(l.inc.dl_gen)}
-	tc := (collections.get(&text_clip_caches, l) or_else {})
+	key := [3]u64 {l.passes[.Full] + l.passes[.Incremental], u64(l.items.count), u64(l.inc.dl_gen)}
+	tc  := (collections.get(&text_clip_caches, l) or_else {})
 	if tc == nil {
 		tc = (memory.new(Text_Clip_Cache, context.allocator) or_else nil)
 		collections.set(&text_clip_caches, l, tc)
 	}
 	if tc.key != key {
 		for _me0 in tc.boxes.entries { if _me0.state != .Occupied do continue; list := _me0.value; collections.destroy(&list) }
+
 		collections.clear(&tc.boxes)
 		tc.key = key
 	}
 	if list, ok := collections.get(&tc.boxes, it.box); ok { return collections.to_slice(&list) }
 	list := collections.array_make(i32, 0, context.allocator)
+
 	for &ti, j in collections.to_slice(&l.items) {
 		if ti.kind != .Text { continue }
+
 		for p := ti.box; p != lay.NONE; p = l.boxes.data[p].parent {
 			if p == it.box { collections.append(&list, i32(j)); break }
 		}
 	}
+
 	collections.set(&tc.boxes, it.box, list)
 	return collections.to_slice(&list)
 }
@@ -167,7 +178,9 @@ text_clip_items :: proc(l: ^Layout, it: ^lay.Display_Item) -> []i32 {
 text_clip_forget :: proc(l: ^Layout) {
 	tc, ok := collections.get(&text_clip_caches, l)
 	if !ok { return }
+
 	for _me0 in tc.boxes.entries { if _me0.state != .Occupied do continue; list := _me0.value; collections.destroy(&list) }
+
 	collections.destroy(&tc.boxes)
 	memory.free(tc, context.allocator)
 	collections.remove(&text_clip_caches, l)

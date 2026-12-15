@@ -18,7 +18,7 @@ config :: #import "trame:config"
 DEBUG_PANEL :: "Wren"
 
 // The switches a developer flips to isolate a bug (debug-panel.md, Preferences).
-DEBUG_SWITCHES :: [7]string{
+DEBUG_SWITCHES :: [7]string {
 	"browser.status_bar.visible",
 	"browser.shell.page_thread",
 	"browser.shell.preempt",
@@ -40,9 +40,9 @@ Debug_State :: struct {
 
 Debug_Pages :: struct {
 	windows, tabs_window, tabs: int,
-	pages:          int,   // documents alive on this thread: tabs, frames, kept pages
-	wasm_instances: int,   // one per realm
-	workers:        int,   // the process's
+	pages: int, // documents alive on this thread: tabs, frames, kept pages
+	wasm_instances: int, // one per realm
+	workers:        int, // the process's
 }
 
 Debug_Tab :: struct {
@@ -59,20 +59,20 @@ Debug_Images :: struct {
 }
 
 Debug_Frames :: struct {
-	measured:            bool,   // the status bar or the title shows statistics: the numbers below follow
-	fps:                 f32,
-	cpu_ms, cpu_p95_ms:  f32,
-	gpu_ms:              f32,
-	over_budget:         int,
-	budget_ms:           f32,
-	hz, live_hz:         f64,
-	chrome_frames:       u64,
-	chrome_skipped:      u64,
+	measured: bool, // the status bar or the title shows statistics: the numbers below follow
+	fps:      f32,
+	cpu_ms, cpu_p95_ms: f32,
+	gpu_ms:         f32,
+	over_budget:    int,
+	budget_ms:      f32,
+	hz, live_hz:    f64,
+	chrome_frames:  u64,
+	chrome_skipped: u64,
 }
 
 Debug_Memory :: struct {
-	working_set, private_bytes: int,   // the status bar's snapshot (hud_refresh), not read here
-	trims:                      int,
+	working_set, private_bytes: int, // the status bar's snapshot (hud_refresh), not read here
+	trims: int,
 }
 
 // Every browser window's State gets the panel (views_attach). The App outlives each State, so its pointer stays valid
@@ -112,16 +112,18 @@ debug_panel :: proc(app: ^App) {
 debug_state :: proc(app: ^App) -> (st: Debug_State) {
 	w := active_window(app)
 	st.pages.windows, st.pages.tabs_window = app.windows.count, w.tabs.count
-	for x in collections.to_slice(&app.windows) { st.pages.tabs += x.tabs.count }   // (a few windows)
+
+	for x in collections.to_slice(&app.windows) { st.pages.tabs += x.tabs.count } // (a few windows)
+
 	if app.windows.count == 0 { st.pages.tabs = app.bare.tabs.count }
 	st.pages.pages, st.pages.wasm_instances, st.pages.workers = page.pages_alive(), wasm.instances_alive(), page.workers_running()
 	if t := current_tab(app); t != nil {
 		st.tab = {url = t.url, title = t.title, loading = t.load != nil, zoom = t.zoom, layout_ms = t.layout_ms}
 	}
-	ic := &app.pages.image_cache
-	ds := images.decoder_stats()   // (a copy under the decoder's mutex, which its threads hold only to move a job)
+	ic       := &app.pages.image_cache
+	ds       := images.decoder_stats() // (a copy under the decoder's mutex, which its threads hold only to move a job)
 	st.images = {entries = ic.by_id.count, bytes = ic.bytes, limit = ic.limit, decoded = ds.decoded, failed = ds.failed, decode_ms = ds.busy_ms, longest_ms = ds.longest_ms}
-	n := &app.hud.nums
+	n        := &app.hud.nums
 	st.frames = {
 		measured = app.phase_clock.on, fps = n.fps, cpu_ms = n.cpu_mean, cpu_p95_ms = n.cpu_p95, gpu_ms = n.gpu_mean,
 		over_budget = n.over, budget_ms = n.budget, hz = w.pacer.hz, live_hz = w.pacer.live_hz,

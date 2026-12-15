@@ -7,7 +7,8 @@
 
 @(private = "file")
 close_to :: proc(a, b: css.Color) -> bool {
-	for i in 0 ..< 4 { if math.absolute(a[i] - b[i]) > 0.01 { return false } }
+	for i in 0..<4 { if math.absolute(a[i] - b[i]) > 0.01 { return false } }
+
 	return true
 }
 
@@ -64,7 +65,7 @@ each_highlight_has_its_rules_and_defaults :: proc(t: ^testing.T) {
 		::highlight(named) { background: rgb(255, 0, 0) }
 		</style><p id=g>one</p>`)
 	defer fixture_unload(f)
-	g := dom.find_by_id(f.doc, "g")
+	g      := dom.find_by_id(f.doc, "g")
 	target := highlight_paint(f.st, f.doc, g, .Target_Text)
 	testing.expect(t, target.has_background && !target.has_color, "::target-text")
 	spelling := highlight_paint(f.st, f.doc, g, .Spelling_Error)
@@ -83,10 +84,10 @@ focus_visible_follows_the_state :: proc(t: ^testing.T) {
 	defer fixture_unload(f)
 	a := dom.find_by_id(f.doc, "a")
 	styled_destroy(f.st)
-	f.st = compute_styles(f.eng, f.doc, State{focus = a})
-	c := style_of(f.st, a)
+	f.st = compute_styles(f.eng, f.doc, State {focus = a})
+	c   := style_of(f.st, a)
 	testing.expect(t, close_to(c.color, {1, 0, 0, 1}) && c.background_color.a == 0, "focused by the pointer: :focus only")
-	changed, ok := restyle_state(f.eng, f.doc, f.st, State{focus = a, focus_visible = true})
+	changed, ok := restyle_state(f.eng, f.doc, f.st, State {focus = a, focus_visible = true})
 	testing.expect(t, ok && changed, "a change of :focus-visible restyles")
 	c = style_of(f.st, a)
 	testing.expect(t, close_to(c.background_color, {0, 0, 1, 1}), ":focus-visible from the keyboard")

@@ -79,10 +79,10 @@ dev_set_style_attribute :: proc(p: ^Page, h: base.Handle, text: string) {
 // Listeners
 
 Dev_Listener :: struct {
-	type:    string,
+	type: string,
 	capture, once, passive: bool,
 	callback: u32,
-	on_node: base.Handle,
+	on_node:  base.Handle,
 }
 
 // The listeners of the page's scripts on `h` (memory of the temporary allocator).
@@ -91,11 +91,13 @@ dev_listeners :: proc(p: ^Page, h: base.Handle) -> []Dev_Listener {
 	n := dom.get(p.doc, h)
 	if n == nil { return nil }
 	listeners := dom.node_listeners(p.doc, h)
-	out := collections.array_make(Dev_Listener, len(listeners), context.temp_allocator)
+	out       := collections.array_make(Dev_Listener, len(listeners), context.temp_allocator)
+
 	for l in listeners {
 		if l.removed { continue }
-		collections.array_append(&out, Dev_Listener{type = l.type, capture = l.capture, once = l.once, passive = l.passive, callback = l.callback, on_node = h})
+		collections.array_append(&out, Dev_Listener {type = l.type, capture = l.capture, once = l.once, passive = l.passive, callback = l.callback, on_node = h})
 	}
+
 	return collections.array_to_slice(&out)
 }
 
@@ -117,7 +119,7 @@ dev_set_outer_html :: proc(p: ^Page, h: base.Handle, markup: string) -> string {
 	if p == nil || p.closed { return "the page is gone" }
 	n := dom.get(p.doc, h)
 	if n == nil || n.parent == base.NIL_HANDLE { return "this node has no parent" }
-	c := Call{page = p}
+	c  := Call {page = p}
 	pn := dom.get(p.doc, n.parent)
 	if pn.kind == .Document { return "the document element cannot be replaced" }
 	ctx := n.parent
@@ -126,7 +128,7 @@ dev_set_outer_html :: proc(p: ^Page, h: base.Handle, markup: string) -> string {
 	if err != .None { return "the markup could not be parsed" }
 	err = replace_child(&c, n.parent, frag, h)
 	dom.destroy_unpinned(p.doc, frag)
-	return err == .None ? "" : "the node cannot be replaced there"
+	return err == .None ?"": "the node cannot be replaced there"
 }
 
 // The text of a text node or comment set.
@@ -169,10 +171,10 @@ dev_duplicate_node :: proc(p: ^Page, h: base.Handle) -> base.Handle {
 // `h` moved under `parent`, before `before` (NIL: last): a drag and drop in the tree.
 dev_move_node :: proc(p: ^Page, h, parent, before: base.Handle) -> string {
 	if p == nil || p.closed { return "the page is gone" }
-	c := Call{page = p}
+	c := Call {page = p}
 	if before == h { return "" }
 	err := pre_insert(&c, parent, h, before)
-	return err == .None ? "" : "the node cannot go there"
+	return err == .None ?"": "the node cannot go there"
 }
 
 ////////////////////////////////
@@ -183,16 +185,20 @@ Dev_Storage_Item :: struct { key, value: string }
 // The items of localStorage or sessionStorage (memory of the temporary allocator); ok false when the page may not use it.
 dev_storage_items :: proc(p: ^Page, session: bool) -> (items: []Dev_Storage_Item, ok: bool) {
 	if p == nil || p.closed { return nil, false }
-	a, err := storage_area_of(p, session ? .Session : .Local)
+	a, err := storage_area_of(p, session ? .Session: .Local)
 	if a == nil || err != 0 { return nil, false }
 	out := (memory.make_slice(Dev_Storage_Item, a.items.count, context.temp_allocator) or_else nil)
-	for it, i in collections.array_to_slice(&a.items) { out[i] = {it.key, it.value} }
+
+	for it, i in collections.array_to_slice(&a.items) { out[i] = { it.key, it.value } }
+
 	return out, true
 }
 
-dev_storage_set :: proc(p: ^Page, session: bool, key, value: string) -> bool { return storage_set_item(p, session ? .Session : .Local, key, value) == 0 }
-dev_storage_remove :: proc(p: ^Page, session: bool, key: string) { _ = storage_remove_item(p, session ? .Session : .Local, key) }
-dev_storage_clear :: proc(p: ^Page, session: bool) { _ = storage_clear(p, session ? .Session : .Local) }
+dev_storage_set :: proc(p: ^Page, session: bool, key, value: string) -> bool { return storage_set_item(p, session ? .Session: .Local, key, value) == 0 }
+
+dev_storage_remove :: proc(p: ^Page, session: bool, key: string) { _ = storage_remove_item(p, session ? .Session: .Local, key) }
+
+dev_storage_clear :: proc(p: ^Page, session: bool) { _ = storage_clear(p, session ? .Session: .Local) }
 
 ////////////////////////////////
 // Console: the objects behind a message
@@ -204,14 +210,14 @@ dev_storage_clear :: proc(p: ^Page, session: bool) { _ = storage_clear(p, sessio
 dev_console_arm :: proc(p: ^Page, max_bytes: int) {
 	if p == nil || p.closed || p.js == nil || p.js.failed || p.worker != nil { return }
 	src := fmt.temp("{{ const s = console[Symbol.for(\"wren.devtools\")]; if (s) {{ s.on = {}; s.max = {}; if (!s.on) s.refs.clear(); }} }}", max_bytes > 0, max(max_bytes, DEV_CONSOLE_MIN_BYTES))
-	js_run(p, transmute([]byte)src, "devtools", 1)
+	js_run(p, transmute([]byte) src, "devtools", 1)
 }
 
 // Asks the realm for the names an expression offers (they come back as a console line the shell recognizes).
 dev_console_complete :: proc(p: ^Page, path: string) {
 	if p == nil || p.closed || p.js == nil || p.js.failed || p.worker != nil { return }
-	src := (strings.concatenate([]string{"{ const s = console[Symbol.for(\"wren.devtools\")]; if (s) s.complete(", base.json_quote(path), "); }"}, context.temp_allocator) or_else "")
-	js_run(p, transmute([]byte)src, "devtools", 1)
+	src := (strings.concatenate([]string {"{ const s = console[Symbol.for(\"wren.devtools\")]; if (s) s.complete(", base.json_quote(path), "); }"}, context.temp_allocator) or_else "")
+	js_run(p, transmute([]byte) src, "devtools", 1)
 }
 ////////////////////////////////
 // Forced element states
@@ -220,7 +226,7 @@ dev_console_complete :: proc(p: ^Page, path: string) {
 // :focus (and :focus-visible), :focus-within (the element and its ancestors, as the browser's own :hov checkboxes do) or
 // :visited whatever the pointer, the focus and the history say.
 Forced_State :: struct {
-	el:                                          base.Handle,
+	el: base.Handle,
 	hover, active, focus, focus_within, visited: bool,
 }
 
@@ -240,27 +246,28 @@ effective_state :: proc(p: ^Page) -> style.State {
 	return s
 }
 
-dev_forced :: proc(p: ^Page) -> Forced_State { return p == nil ? {} : p.forced }
+dev_forced :: proc(p: ^Page) -> Forced_State { return p == nil ? {}: p.forced }
 
 // Forces (or stops forcing) the states of `el`; the element that had some loses them. Restyled by the next styles pass.
 dev_force_state :: proc(p: ^Page, el: base.Handle, hover, active, focus, focus_within, visited: bool) {
 	if p == nil || p.closed { return }
 	p.forced = {}
 	if hover || active || focus || focus_within || visited {
-		p.forced = Forced_State{el = el, hover = hover, active = active, focus = focus, focus_within = focus_within, visited = visited}
+		p.forced = Forced_State {el = el, hover = hover, active = active, focus = focus, focus_within = focus_within, visited = visited}
 	}
 }
 
 // The objects of console messages (kept by the realm under the id their description carries): stored under a global name
 // (temp1, temp2...) and shown, or sent back as JSON text (a line the shell takes for the clipboard).
 dev_console_store :: proc(p: ^Page, ref: int) { dev_console_call(p, fmt.temp("s.store({})", ref)) }
+
 dev_console_copy :: proc(p: ^Page, ref: int) { dev_console_call(p, fmt.temp("s.copy({})", ref)) }
 
 @(private)
 dev_console_call :: proc(p: ^Page, call: string) {
 	if p == nil || p.closed || p.js == nil || p.js.failed || p.worker != nil { return }
-	src := (strings.concatenate([]string{"{ const s = console[Symbol.for(\"wren.devtools\")]; if (s) ", call, "; }"}, context.temp_allocator) or_else "")
-	js_run(p, transmute([]byte)src, "devtools", 1)
+	src := (strings.concatenate([]string {"{ const s = console[Symbol.for(\"wren.devtools\")]; if (s) ", call, "; }"}, context.temp_allocator) or_else "")
+	js_run(p, transmute([]byte) src, "devtools", 1)
 }
 
 // A node of the document stored under a global name (temp1...): found again by its position among the children from the
@@ -268,16 +275,22 @@ dev_console_call :: proc(p: ^Page, call: string) {
 dev_store_node :: proc(p: ^Page, h: base.Handle) -> bool {
 	if p == nil || p.closed || p.doc == nil { return false }
 	path := collections.array_make(int, 0, context.temp_allocator)
+
 	for cur := h; cur != p.doc.root; {
 		n := dom.get(p.doc, cur)
 		if n == nil || n.parent == base.NIL_HANDLE { return false }
 		i := 0
+
 		for s := n.prev; s != base.NIL_HANDLE; { sn := dom.get(p.doc, s); if sn == nil { break }; i += 1; s = sn.prev }
+
 		collections.insert(&path, 0, i)
 		cur = n.parent
 	}
+
 	b := strings.builder_make(0, context.temp_allocator)
-	for v, i in collections.array_to_slice(&path) { fmt.write(&b, "{}{}", i > 0 ? "," : "", v) }
+
+	for v, i in collections.array_to_slice(&path) { fmt.write(&b, "{}{}", i > 0 ?",": "", v) }
+
 	dev_console_call(p, fmt.temp("s.storeNode([{}])", strings.to_string(&b)))
 	return true
 }
@@ -294,9 +307,10 @@ dev_frames :: proc(p: ^Page) -> []Dev_Frame {
 @(private)
 dev_frames_walk :: proc(p: ^Page, depth: int, out: ^collections.Array(Dev_Frame)) {
 	if p == nil || p.closed || p.frames == nil || out.count >= DEV_FRAMES_MAX || depth > DEV_FRAMES_MAX_DEPTH { return }
+
 	for n in collections.array_to_slice(&p.frames.children) {
 		if n == nil || n.page == nil || n.page.closed { continue }
-		collections.array_append(out, Dev_Frame{href = n.page.env.location.href, page = n.page, depth = depth})
+		collections.array_append(out, Dev_Frame {href = n.page.env.location.href, page = n.page, depth = depth})
 		dev_frames_walk(n.page, depth + 1, out)
 	}
 }
@@ -304,5 +318,5 @@ dev_frames_walk :: proc(p: ^Page, depth: int, out: ^collections.Array(Dev_Frame)
 // A script of the developer tools run in the page's realm (a request replayed as the page would make it).
 dev_run_script :: proc(p: ^Page, source: string) -> bool {
 	if p == nil || p.closed || p.js == nil || p.js.failed || p.worker != nil { return false }
-	return js_run(p, transmute([]byte)source, "devtools", 1) == .Ok
+	return js_run(p, transmute([]byte) source, "devtools", 1) == .Ok
 }

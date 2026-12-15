@@ -15,7 +15,7 @@ query_first :: proc(p: ^Page, selector: string) -> (h: base.Handle, valid: bool)
 	list, ok := selector_list(p, selector)
 	if !ok { return base.NIL_HANDLE, false }
 	r := select_in(p, p.doc.root, list, true)
-	return r.count > 0 ? r.data[0] : base.NIL_HANDLE, true
+	return r.count > 0 ?r.data[0]: base.NIL_HANDLE, true
 }
 
 // Every match, in tree order, at most `limit` of them (temporary memory).

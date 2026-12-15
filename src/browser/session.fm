@@ -45,9 +45,9 @@ config :: #import "trame:config"
 
 SESSION_HEADER :: "wren-session 2"
 SESSION_HEADER_V1 :: "wren-session 1"
-SESSION_HEADER_V3 :: "wren-session 3"   // several windows: a `window` line before the tabs of each
+SESSION_HEADER_V3 :: "wren-session 3" // several windows: a `window` line before the tabs of each
 
-SESSION_PREFS := [5]config.Def{
+SESSION_PREFS := [5]config.Def {
 	{name = "browser.session.restore", kind = .Bool, default = {b = false},
 		description = "At start-up, reopen the tabs that were open when the browser last closed (when no address is given on the command line), each with its history (back, forward, its history tree) and where it was left. Needs browser.profile.persist."},
 	{name = "browser.session.max_tabs", kind = .Int, default = {i = 100}, bounded = true, min = 1, max = 10_000,
@@ -63,14 +63,14 @@ SESSION_PREFS := [5]config.Def{
 register_session_prefs :: proc(p: ^config.Prefs) { config.register(p, SESSION_PREFS[:]) }
 
 Session_Settings :: struct {
-	restore:             bool,
-	max_tabs:            int,
-	max_windows:         int,
-	max_url_bytes:       int,
-	max_state_bytes:     int,
-	crash_recovery:      bool,
-	crash_backups:       int,
-	crash_stable_ms:     int,
+	restore:         bool,
+	max_tabs:        int,
+	max_windows:     int,
+	max_url_bytes:   int,
+	max_state_bytes: int,
+	crash_recovery:  bool,
+	crash_backups:   int,
+	crash_stable_ms: int,
 	crash_snapshot_ms:   int,
 	restore_pinned:      bool,
 	closed_sessions_max: int,
@@ -79,27 +79,27 @@ Session_Settings :: struct {
 
 session_settings_from_prefs :: proc(p: ^config.Prefs) -> Session_Settings {
 	return {
-		restore = config.bool_of(p, "browser.session.restore"),
-		max_tabs = int(config.int_of(p, "browser.session.max_tabs")),
-		max_windows = int(config.int_of(p, "browser.session.max_windows")),
-		max_url_bytes = int(config.int_of(p, "browser.session.max_url_bytes")),
+		restore         = config.bool_of(p, "browser.session.restore"),
+		max_tabs        = int(config.int_of(p, "browser.session.max_tabs")),
+		max_windows     = int(config.int_of(p, "browser.session.max_windows")),
+		max_url_bytes   = int(config.int_of(p, "browser.session.max_url_bytes")),
 		max_state_bytes = int(config.int_of(p, "browser.session.max_state_bytes")),
-		crash_recovery = config.bool_of(p, "browser.session.crash_recovery"),
-		crash_backups = int(config.int_of(p, "browser.session.crash_backups")),
+		crash_recovery  = config.bool_of(p, "browser.session.crash_recovery"),
+		crash_backups   = int(config.int_of(p, "browser.session.crash_backups")),
 		crash_stable_ms = int(config.int_of(p, "browser.session.crash_stable_ms")),
-		crash_snapshot_ms = int(config.int_of(p, "browser.session.crash_snapshot_ms")),
-		restore_pinned = config.bool_of(p, "browser.tabs.restore_pinned"),
+		crash_snapshot_ms   = int(config.int_of(p, "browser.session.crash_snapshot_ms")),
+		restore_pinned      = config.bool_of(p, "browser.tabs.restore_pinned"),
 		closed_sessions_max = int(config.int_of(p, "browser.tabs.closed_sessions_max")),
-		max_entries = config.ref_of(p, "history.tree.max_nodes") != config.NO_REF ? int(config.int_of(p, "history.tree.max_nodes")) : 500,
+		max_entries         = config.ref_of(p, "history.tree.max_nodes") != config.NO_REF ?int(config.int_of(p, "history.tree.max_nodes")): 500,
 	}
 }
 
-session_path :: proc(app: ^App) -> string { return (strings.concatenate([]string{app.profile_dir, "/session.txt"}, context.temp_allocator) or_else "") }
+session_path :: proc(app: ^App) -> string { return (strings.concatenate([]string { app.profile_dir, "/session.txt" }, context.temp_allocator) or_else "") }
 
 // One window of a session file: where it was, and its tabs.
 Session_Window :: struct {
 	has_rect:  bool,
-	rect:      [4]int,   // left, top, width, height: the outer rectangle on the screen, in pixels
+	rect:      [4]int, // left, top, width, height: the outer rectangle on the screen, in pixels
 	maximized: bool,
 	tabs:      []Session_Tab,
 	current:   int,
@@ -109,11 +109,11 @@ Session_Window :: struct {
 // One tab of a session file.
 Session_Tab :: struct {
 	url:     string,
-	entries: []page.Saved_Entry,   // parents first
-	current: u64,                  // id of the current entry (0: the last one)
+	entries: []page.Saved_Entry, // parents first
+	current: u64, // id of the current entry (0: the last one)
 	pinned:  bool,
-	group:   u64,                  // the id of its group among its window's (0: none)
-	parent:  int,                  // tab_tree.odin: 1 + the index of its parent among the window's tabs (0: a root)
+	group:   u64, // the id of its group among its window's (0: none)
+	parent:  int, // tab_tree.odin: 1 + the index of its parent among the window's tabs (0: a root)
 	fold:    bool,
 }
 
@@ -131,41 +131,47 @@ writable :: proc(s: string, max_bytes: int) -> bool { return s != "" && len(s) <
 // The text of a session (pure: session_test.odin). Tabs and entries whose address cannot be written are left out
 // (an entry's children then hang from its parent); `current` follows the tab it pointed at.
 session_serialize_tabs :: proc(tabs: []Session_Tab, current: int, max_url_bytes, max_state_bytes: int, allocator: Allocator = context.temp_allocator) -> string {
-	return session_serialize_windows([]Session_Window{{tabs = tabs, current = current}}, max_url_bytes, max_state_bytes, allocator)
+	return session_serialize_windows([]Session_Window {{tabs = tabs, current = current}}, max_url_bytes, max_state_bytes, allocator)
 }
 
 // The same for every window (a single window is written as the version 2 file always was).
 // `rects`: a single window says where it was too.
 session_serialize_windows :: proc(windows: []Session_Window, max_url_bytes, max_state_bytes: int, allocator: Allocator = context.temp_allocator, rects: bool = false) -> string {
-	sb := strings.builder_make(0, allocator)
+	sb    := strings.builder_make(0, allocator)
 	multi := len(windows) > 1 || rects
-	strings.builder_write_string(&sb, multi ? SESSION_HEADER_V3 : SESSION_HEADER)
+	strings.builder_write_string(&sb, multi ?SESSION_HEADER_V3: SESSION_HEADER)
 	strings.builder_write_byte(&sb, '\n')
+
 	for w in windows {
 		if multi {
-			r := w.has_rect ? w.rect : {}
-			fmt.write(&sb, "window {} {} {} {} {}\n", r[0], r[1], r[2], r[3], w.maximized ? 1 : 0)
+			r := w.has_rect ?w.rect: {}
+			fmt.write(&sb, "window {} {} {} {} {}\n", r[0], r[1], r[2], r[3], w.maximized ?1: 0)
 		}
 		session_write_tabs(&sb, w.tabs, w.current, max_url_bytes, max_state_bytes, w.groups)
 	}
+
 	return strings.to_string(&sb)
 }
 
 @(private = "file")
 session_write_tabs :: proc(sb: ^strings.Builder, tabs: []Session_Tab, current: int, max_url_bytes, max_state_bytes: int, groups: []Session_Group = nil) {
 	kept := collections.array_make(int, 0, context.temp_allocator)
-	cur := 0
+	cur  := 0
+
 	for t, i in tabs {
 		if !writable(t.url, max_url_bytes) { continue }
 		if i == current { cur = kept.count }
 		collections.append(&kept, i)
 	}
+
 	fmt.write(sb, "current {}\n", cur)
+
 	for g in groups {
-		fmt.write(sb, "tgroup\t{}\t{}\t{}\t", g.id, GROUP_COLOR_NAMES[g.color], g.collapsed ? 1 : 0)
+		fmt.write(sb, "tgroup\t{}\t{}\t{}\t", g.id, GROUP_COLOR_NAMES[g.color], g.collapsed ?1: 0)
 		base.field_escape(sb, g.name)
 		strings.builder_write_byte(sb, '\n')
 	}
+
 	for i in collections.to_slice(&kept) {
 		t := tabs[i]
 		strings.builder_write_string(sb, "tab ")
@@ -178,10 +184,13 @@ session_write_tabs :: proc(sb: ^strings.Builder, tabs: []Session_Tab, current: i
 			for k, n in collections.to_slice(&kept) { if k == t.parent - 1 { fmt.write(sb, "parent {}\n", n); break } }
 		}
 		if t.fold { strings.builder_write_string(sb, "fold\n") }
-		dropped := collections.map_make(u64, u64, 8, context.temp_allocator)   // id -> its parent, for entries not written
+		dropped := collections.map_make(u64, u64, 8, context.temp_allocator) // id -> its parent, for entries not written
+
 		for e in t.entries {
 			parent := e.parent
+
 			for parent != 0 { if p, gone := collections.get(&dropped, parent); gone { parent = p } else { break } }
+
 			if len(e.url) > max_url_bytes || e.url == "" { collections.set(&dropped, e.id, parent); continue }
 			flags := 0
 			if e.scroll_manual { flags |= 1 }
@@ -207,24 +216,26 @@ session_parse_tabs :: proc(text: string, max_tabs, max_url_bytes: int, allocator
 	windows, wok := session_parse_windows(text, max_tabs, max_url_bytes, allocator, max_entries)
 	if !wok { return nil, 0, false }
 	all := collections.array_make(Session_Tab, 0, allocator)
+
 	for w, i in windows {
 		if i == 0 { current = w.current }
 		collections.append_slice(&all, w.tabs)
 	}
+
 	return collections.to_slice(&all), current, true
 }
 
 // The windows of a session file (pure): a file of version 1 or 2 is one window without a rectangle. `max_tabs` counts the tabs of all of
 // them; `max_windows` caps the windows (0: no cap).
 session_parse_windows :: proc(text: string, max_tabs, max_url_bytes: int, allocator: Allocator = context.temp_allocator, max_entries: int = 0, max_windows: int = 0) -> (windows: []Session_Window, ok: bool) {
-	wins := collections.array_make(Session_Window, 0, allocator)
-	out := collections.array_make(Session_Tab, 0, allocator)
-	entries := collections.array_make(page.Saved_Entry, 0, allocator)
-	total := 0
-	rest := text
-	first := true
-	skipping := false   // the tab being read was dropped: its entries too
-	drop_window := false   // the window being read is over the cap: all of it is dropped
+	wins        := collections.array_make(Session_Window, 0, allocator)
+	out         := collections.array_make(Session_Tab, 0, allocator)
+	entries     := collections.array_make(page.Saved_Entry, 0, allocator)
+	total       := 0
+	rest        := text
+	first       := true
+	skipping    := false // the tab being read was dropped: its entries too
+	drop_window := false // the window being read is over the cap: all of it is dropped
 	flush :: proc(out: ^collections.Array(Session_Tab), entries: ^collections.Array(page.Saved_Entry), allocator: Allocator = context.temp_allocator) {
 		if out.count == 0 { return }
 		out.data[out.count - 1].entries = collections.to_slice(entries)
@@ -235,38 +246,42 @@ session_parse_windows :: proc(text: string, max_tabs, max_url_bytes: int, alloca
 	close_window :: proc(wins: ^collections.Array(Session_Window), out: ^collections.Array(Session_Tab), entries: ^collections.Array(page.Saved_Entry), grps: ^collections.Array(Session_Group), allocator: Allocator) {
 		flush(out, entries, allocator)
 		if wins.count == 0 { return }
-		w := &wins.data[wins.count - 1]
-		w.tabs = collections.to_slice(out)
-		w.current = out.count == 0 ? 0 : clamp(w.current, 0, out.count - 1)
-		w.groups = collections.to_slice(grps)
-		out^ = collections.array_make(Session_Tab, 0, allocator)
-		grps^ = collections.array_make(Session_Group, 0, allocator)
+		w        := &wins.data[wins.count - 1]
+		w.tabs    = collections.to_slice(out)
+		w.current = out.count == 0 ?0: clamp(w.current, 0, out.count - 1)
+		w.groups  = collections.to_slice(grps)
+		out^      = collections.array_make(Session_Tab, 0, allocator)
+		grps^     = collections.array_make(Session_Group, 0, allocator)
 	}
-	need_window :: proc(wins: ^collections.Array(Session_Window)) { if wins.count == 0 { collections.append(wins, Session_Window{}) } }
+
+	need_window :: proc(wins: ^collections.Array(Session_Window)) { if wins.count == 0 { collections.append(wins, Session_Window {}) } }
+
 	for line_raw in strings.lines_iterator(&rest) {
 		line := strings.trim_right(line_raw, "\r")
 		if first {
 			first = false
-			h := strings.trim_space(line)
+			h    := strings.trim_space(line)
 			if h != SESSION_HEADER && h != SESSION_HEADER_V1 && h != SESSION_HEADER_V3 { return nil, false }
 			continue
 		}
 		switch {
 		case strings.has_prefix(line, "window "):
 			close_window(&wins, &out, &entries, &grps, allocator)
-			skipping = true   // (until a tab line of this window)
+			skipping    = true // (until a tab line of this window)
 			drop_window = max_windows > 0 && wins.count >= max_windows
 			if drop_window { continue }
-			w := Session_Window{}
+			w := Session_Window {}
 			f := (strings.fields(line[len("window "):], context.temp_allocator) or_else nil)
 			if len(f) >= 5 {
 				v: [5]int
 				good := true
-				for k in 0 ..< 5 {
-					n, nok := strconv.parse_int(f[k])
+
+				for k in 0..<5 {
+					n, nok    := strconv.parse_int(f[k])
 					v[k], good = n, good && nok
 				}
-				if good && v[2] > 0 && v[3] > 0 { w.has_rect, w.rect, w.maximized = true, {v[0], v[1], v[2], v[3]}, v[4] == 1 }
+
+				if good && v[2] > 0 && v[3] > 0 { w.has_rect, w.rect, w.maximized = true, { v[0], v[1], v[2], v[3] }, v[4] == 1 }
 			}
 			collections.append(&wins, w)
 			skipping = false
@@ -277,24 +292,24 @@ session_parse_windows :: proc(text: string, max_tabs, max_url_bytes: int, alloca
 		case strings.has_prefix(line, "tab "):
 			if drop_window { continue }
 			need_window(&wins)
-			u := strings.trim_space(line[len("tab "):])
+			u       := strings.trim_space(line[len("tab "):])
 			skipping = true
 			if u == "" || len(u) > max_url_bytes || total >= max_tabs { continue }
 			if _, pok := url.parse_absolute(u, context.temp_allocator); !pok { continue }
 			flush(&out, &entries, allocator)
-			collections.append(&out, Session_Tab{url = (strings.clone(u, allocator) or_else "")})
-			total += 1
+			collections.append(&out, Session_Tab {url = (strings.clone(u, allocator) or_else "")})
+			total   += 1
 			skipping = false
 		case strings.has_prefix(line, "tgroup\t"):
 			if drop_window { continue }
 			need_window(&wins)
 			f := (strings.split(line[len("tgroup\t"):], "\t", context.temp_allocator) or_else nil)
 			if len(f) < 4 { continue }
-			id, iok := strconv.parse_u64(f[0])
+			id, iok  := strconv.parse_u64(f[0])
 			col, cok := group_color_of(f[1])
 			if !iok || id == 0 || grps.count >= max_tabs { continue }
 			if !cok { col = .Grey }
-			collections.append(&grps, Session_Group{id = id, color = col, collapsed = f[2] == "1", name = base.field_unescape(f[3], allocator)})
+			collections.append(&grps, Session_Group {id = id, color = col, collapsed = f[2] == "1", name = base.field_unescape(f[3], allocator)})
 		case line == "pin":
 			if skipping || out.count == 0 { continue }
 			out.data[out.count - 1].pinned = true
@@ -312,15 +327,15 @@ session_parse_windows :: proc(text: string, max_tabs, max_url_bytes: int, alloca
 			f := (strings.split(line[2:], "\t", context.temp_allocator) or_else nil)
 			if len(f) < 13 { continue }
 			e: page.Saved_Entry
-			id, k1 := strconv.parse_u64(f[0])
-			parent, k2 := strconv.parse_u64(f[1])
-			seq, k3 := strconv.parse_u64(f[2])
+			id, k1      := strconv.parse_u64(f[0])
+			parent, k2  := strconv.parse_u64(f[1])
+			seq, k3     := strconv.parse_u64(f[2])
 			created, k4 := strconv.parse_i64(f[3])
 			visited, k5 := strconv.parse_i64(f[4])
-			flags, k6 := strconv.parse_int(f[5])
-			sx, k7 := strconv.parse_f32(f[6])
-			sy, k8 := strconv.parse_f32(f[7])
-			zoom, k9 := strconv.parse_f32(f[8])
+			flags, k6   := strconv.parse_int(f[5])
+			sx, k7      := strconv.parse_f32(f[6])
+			sy, k8      := strconv.parse_f32(f[7])
+			zoom, k9    := strconv.parse_f32(f[8])
 			if !(k1 && k2 && k3 && k4 && k5 && k6 && k7 && k8 && k9) || id == 0 { continue }
 			u := base.field_unescape(f[9], context.temp_allocator)
 			if len(u) > max_url_bytes { continue }
@@ -333,14 +348,18 @@ session_parse_windows :: proc(text: string, max_tabs, max_url_bytes: int, alloca
 			if flags & 2 != 0 { out.data[out.count - 1].current = id }
 		}
 	}
+
 	if first { return nil, false }
 	close_window(&wins, &out, &entries, &grps, allocator)
 	return collections.to_slice(&wins), true
 }
+
 // Addresses only (the first version's view).
 session_serialize :: proc(urls: []string, current: int, max_url_bytes: int, allocator: Allocator = context.temp_allocator) -> string {
 	tabs := (memory.make_slice(Session_Tab, len(urls), context.temp_allocator) or_else nil)
+
 	for u, i in urls { tabs[i].url = u }
+
 	return session_serialize_tabs(tabs, current, max_url_bytes, 0, allocator)
 }
 
@@ -348,22 +367,26 @@ session_parse :: proc(text: string, max_tabs, max_url_bytes: int, allocator: All
 	tabs, cur, pok := session_parse_tabs(text, max_tabs, max_url_bytes, allocator)
 	if !pok { return nil, 0, false }
 	out := (memory.make_slice(string, len(tabs), allocator) or_else nil)
+
 	for t, i in tabs { out[i] = t.url }
+
 	return out, cur, true
 }
 
 // The saved form of a tab's tree.
 session_tab_of :: proc(t: ^Tab) -> Session_Tab {
-	st := Session_Tab{url = t.url == "" && t.kind == .Web ? HOME_URL : t.url, pinned = t.pinned, group = t.group, fold = t.fold}
-	flat := page.session_flatten(&t.session)
+	st      := Session_Tab {url = t.url == "" && t.kind == .Web ?HOME_URL: t.url, pinned = t.pinned, group = t.group, fold = t.fold}
+	flat    := page.session_flatten(&t.session)
 	entries := (memory.make_slice(page.Saved_Entry, len(flat), context.temp_allocator) or_else nil)
+
 	for e, i in flat {
 		pid: u64 = 0
 		if e.parent != nil && e.parent != t.session.root { pid = e.parent.id }
 		entries[i] = {id = e.id, parent = pid, url = e.url, title = e.title, icon = e.icon, state = e.state, has_state = e.has_state,
 			created_ms = e.created_ms, visited_ms = e.visited_ms, seq = e.seq, scroll_manual = e.scroll_manual,
-			scroll = e.persisted.saved ? e.persisted.scroll : {}, zoom = e.persisted.saved ? e.persisted.zoom : 0}
+			scroll = e.persisted.saved ?e.persisted.scroll: {}, zoom = e.persisted.saved ?e.persisted.zoom: 0}
 	}
+
 	st.entries = entries
 	if cur := page.session_current(&t.session); cur != nil { st.current = cur.id }
 	return st
@@ -373,6 +396,7 @@ session_tab_of :: proc(t: ^Tab) -> Session_Tab {
 session_tree_of :: proc(list: []^Tab, tabs: []Session_Tab) {
 	for t, i in list {
 		if t.parent == 0 { continue }
+
 		for u, k in list[:i] { if u.id == t.parent { tabs[i].parent = k + 1; break } }
 	}
 }
@@ -385,17 +409,20 @@ session_tab_blank :: proc(st: Session_Tab) -> bool {
 // The title of its current entry.
 session_tab_title :: proc(st: Session_Tab) -> string {
 	for e in st.entries { if e.id == st.current { return e.title } }
-	return len(st.entries) > 0 ? st.entries[len(st.entries) - 1].title : ""
+
+	return len(st.entries) > 0 ?st.entries[len(st.entries) - 1].title: ""
 }
 
 // A window as it is now, in its saved form (temporary allocator): where each tab was left is captured first.
 session_window_of :: proc(app: ^App, w: ^Browser_Window) -> Session_Window {
 	list := window_tabs(app, w)^
 	tabs := (memory.make_slice(Session_Tab, list.count, context.temp_allocator) or_else nil)
+
 	for t, i in collections.to_slice(&list) {
 		entry_capture_current(app, t)
 		tabs[i] = session_tab_of(t)
 	}
+
 	session_tree_of(collections.to_slice(&list), tabs)
 	rect, maximized := window_placement(w)
 	return {has_rect = true, rect = rect, maximized = maximized, tabs = tabs, current = window_current(app, w)^, groups = session_groups_of(collections.to_slice(&w.groups))}
@@ -414,17 +441,21 @@ session_windows_of :: proc(app: ^App, text: string) -> (windows: []Session_Windo
 // The windows that have tabs (pure, temporary allocator), without the pinned tabs if `drop_pinned`; each one's current tab stays its current tab, or the nearest.
 session_kept :: proc(windows: []Session_Window, drop_pinned: bool = false) -> []Session_Window {
 	out := collections.array_make(Session_Window, len(windows), context.temp_allocator)
+
 	for w in windows {
 		kept := w
 		tabs := collections.array_make(Session_Tab, len(w.tabs), context.temp_allocator)
+
 		for st, i in w.tabs {
 			if i == w.current { kept.current = tabs.count }
 			if !(drop_pinned && st.pinned) { collections.append(&tabs, st) }
 		}
-		kept.tabs = collections.to_slice(&tabs)
+
+		kept.tabs    = collections.to_slice(&tabs)
 		kept.current = clamp(kept.current, 0, max(tabs.count - 1, 0))
 		if tabs.count > 0 { collections.append(&out, kept) }
 	}
+
 	return collections.to_slice(&out)
 }
 
@@ -433,14 +464,18 @@ session_text :: proc(app: ^App) -> string {
 	wnd := active_window(app)
 	if app.windows.count > 0 {
 		windows := (memory.make_slice(Session_Window, app.windows.count, context.temp_allocator) or_else nil)
+
 		for w, wi in collections.to_slice(&app.windows) { windows[wi] = session_window_of(app, w) }
+
 		return session_text_of(app, windows)
 	}
 	tabs := (memory.make_slice(Session_Tab, wnd.tabs.count, context.temp_allocator) or_else nil)
+
 	for t, i in collections.to_slice(&wnd.tabs) {
 		entry_capture_current(app, t)
 		tabs[i] = session_tab_of(t)
 	}
+
 	session_tree_of(collections.to_slice(&wnd.tabs), tabs)
 	return session_text_of(app, {{tabs = tabs, current = wnd.current, groups = session_groups_of(collections.to_slice(&wnd.groups))}})
 }
@@ -448,7 +483,9 @@ session_text :: proc(app: ^App) -> string {
 // A window's groups as a session file keeps them (temporary allocator, the names borrowed).
 session_groups_of :: proc(groups: []Tab_Group) -> []Session_Group {
 	out := (memory.make_slice(Session_Group, len(groups), context.temp_allocator) or_else nil)
-	for g, i in groups { out[i] = {id = g.id, name = g.name, color = g.color, collapsed = g.collapsed} }
+
+	for g, i in groups { out[i] = { id = g.id, name = g.name, color = g.color, collapsed = g.collapsed } }
+
 	return out
 }
 
@@ -457,7 +494,7 @@ session_groups_of :: proc(groups: []Tab_Group) -> []Session_Group {
 // blocking pool writes it (profile_writes.odin).
 session_save :: proc(app: ^App, force: bool = false) {
 	if !app.cfg.persist_profile { return }
-	closed_load(app)   // (what session.txt holds of the run before goes on the closed list first)
+	closed_load(app) // (what session.txt holds of the run before goes on the closed list first)
 	closed_save(app)
 	w := &app.recovery.writes
 	if !force && w.session_made == w.session_serial { return }
@@ -466,7 +503,7 @@ session_save :: proc(app: ^App, force: bool = false) {
 	text := session_text(app)
 	if text == app.session_last { return }
 	host.profile_file_init(&w.session, &app.writer, session_path(app))
-	host.profile_file_write(&w.session, text)   // (a failed write is made again by the file itself)
+	host.profile_file_write(&w.session, text) // (a failed write is made again by the file itself)
 	memory.free(app.session_last, context.allocator)
 	app.session_last = (strings.clone(text, context.allocator) or_else "")
 }
@@ -487,7 +524,7 @@ session_restore :: proc(app: ^App) -> bool {
 	if !app.cfg.persist_profile || !app.session_cfg.restore { return false }
 	data, err := os.read_entire_file(session_path(app), context.temp_allocator)
 	if err != .None { return false }
-	text := string(data)
+	text        := string(data)
 	windows, ok := session_windows_of(app, text)
 	if !ok { return false }
 	return session_open_windows(app, windows, text)
@@ -524,9 +561,10 @@ session_open_other_windows :: proc(app: ^App) {
 	windows = session_kept(windows)
 	if len(windows) <= app.rest_from { return }
 	last: ^Browser_Window
+
 	for w in windows[app.rest_from:] {
-		size := w.has_rect ? [2]int{w.rect[2], w.rect[3]} : [2]int{1280, 800}
-		nw := window_open(app, size, show = false)
+		size := w.has_rect ? [2]int {w.rect[2], w.rect[3]}: [2]int {1280, 800}
+		nw   := window_open(app, size, show = false)
 		if nw == nil { continue }
 		if w.has_rect { window_placement_set(nw, w.rect, w.maximized) }
 		prev := app.active
@@ -536,6 +574,7 @@ session_open_other_windows :: proc(app: ^App) {
 		if windows_shown(app) { window_show(nw) }
 		last = nw
 	}
+
 	if app.rest_focus && last != nil { window_focus(app, last, true) }
 }
 
@@ -543,13 +582,15 @@ session_open_other_windows :: proc(app: ^App) {
 // the index, among `tabs`, of the one to show. Returns the index of the first tab added. `join_groups`: a group of the window
 // with the same name and colour takes them; `at`: a single tab goes to that place of the strip.
 session_open_tabs :: proc(app: ^App, tabs: []Session_Tab, current: int, groups: []Session_Group = nil, join_groups: bool = false, at := -1) -> (first: int) {
-	wnd := active_window(app)
+	wnd  := active_window(app)
 	first = wnd.tabs.count
-	w := &app.page_settings.web
+	w    := &app.page_settings.web
 	// the groups take ids of their own in the window (it may have groups already: a crashed session added to it)
-	ids := collections.map_make(u64, u64, len(groups), context.temp_allocator)
+	ids      := collections.map_make(u64, u64, len(groups), context.temp_allocator)
 	next: u64 = 1
+
 	for g in collections.to_slice(&wnd.groups) { next = max(next, g.id + 1) }
+
 	outer: for g in groups {
 		if collections.has(&ids, g.id) { continue }
 		if join_groups {
@@ -558,17 +599,19 @@ session_open_tabs :: proc(app: ^App, tabs: []Session_Tab, current: int, groups: 
 			}
 		}
 		collections.set(&ids, g.id, next)
-		collections.append(&wnd.groups, Tab_Group{id = next, name = group_name_clone(app, g.name), color = g.color, collapsed = g.collapsed})
+		collections.append(&wnd.groups, Tab_Group {id = next, name = group_name_clone(app, g.name), color = g.color, collapsed = g.collapsed})
 		next += 1
 	}
-	made := collections.array_make(^Tab, len(tabs), context.temp_allocator)   // (the window's tabs read, in order: the parents)
+
+	made := collections.array_make(^Tab, len(tabs), context.temp_allocator) // (the window's tabs read, in order: the parents)
+
 	for st in tabs {
 		t := tab_new(app)
 		collections.append(&made, t)
-		if st.parent > 0 && st.parent < made.count { t.parent = made.data[st.parent - 1].id }   // (tab_tree.odin; repaired by tabs_fix)
-		t.fold = st.fold
+		if st.parent > 0 && st.parent < made.count { t.parent = made.data[st.parent - 1].id } // (tab_tree.odin; repaired by tabs_fix)
+		t.fold   = st.fold
 		t.pinned = st.pinned
-		t.group = collections.get(&ids, st.group) or_else 0
+		t.group  = collections.get(&ids, st.group) or_else 0
 		memory.free(t.url, context.allocator); t.url = (strings.clone(st.url, context.allocator) or_else "")
 		memory.free(t.title, context.allocator); t.title = default_tab_title(st.url, context.allocator)
 		t.lazy = true
@@ -582,6 +625,7 @@ session_open_tabs :: proc(app: ^App, tabs: []Session_Tab, current: int, groups: 
 		}
 		if page.session_current(&t.session) == nil { history_push(app, t, st.url) }
 	}
+
 	wnd.current = first + clamp(current, 0, max(len(tabs) - 1, 0))
 	if at >= 0 && at < first && len(tabs) == 1 {
 		collections.insert(&wnd.tabs, at, (collections.pop(&wnd.tabs) or_else {}))
@@ -606,12 +650,12 @@ session_lazy_load :: proc(app: ^App) {
 ////////////////////////////////
 // The pinned tabs without the session (browser.tabs.restore_pinned)
 
-pinned_path :: proc(app: ^App) -> string { return (strings.concatenate([]string{app.profile_dir, "/pinned.txt"}, context.temp_allocator) or_else "") }
+pinned_path :: proc(app: ^App) -> string { return (strings.concatenate([]string { app.profile_dir, "/pinned.txt" }, context.temp_allocator) or_else "") }
 
 // Writes the pinned tabs of every window to pinned.txt (a session file of one window) when they changed; none: the file goes.
 // What the file holds is kept in memory: it is not read again to compare.
 pinned_save :: proc(app: ^App) {
-	w := &app.recovery.writes
+	w    := &app.recovery.writes
 	pins := collections.array_make(Session_Tab, 0, context.temp_allocator)
 	if app.session_cfg.restore_pinned {
 		for w in collections.to_slice(&app.windows) {
@@ -640,7 +684,9 @@ pinned_restore :: proc(app: ^App) {
 	if err != .None { return }
 	tabs, _, ok := session_parse_tabs(string(data), app.session_cfg.max_tabs, app.session_cfg.max_url_bytes)
 	if !ok || len(tabs) == 0 { return }
+
 	for &t in tabs { t.pinned, t.group = true, 0 }
+
 	session_open_tabs(app, tabs, 0)
 }
 

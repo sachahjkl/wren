@@ -11,12 +11,12 @@ fmt :: #import "std:format"
 #import "wb:page"
 #import "std:os"
 
-@(private = "file") NAV_SIZE :: [2]int{1000, 700}
+@(private = "file") NAV_SIZE :: [2]int {1000, 700}
 @(private = "file") OLD_PAGE :: "/site/history/other.html"
 @(private = "file") NEXT_PAGE :: "/site/history/next.html"
-@(private = "file") NO_ANSWER :: "/firstpaint/f/next.html?delay=60000"   // (the server's longest wait: this test goes first, and the request with it)
+@(private = "file") NO_ANSWER :: "/firstpaint/f/next.html?delay=60000" // (the server's longest wait: this test goes first, and the request with it)
 @(private = "file") NO_ANSWER_SHEET :: "/firstpaint/f/slow.css?delay=60000"
-@(private = "file") SLOW_SHEET_PAGE :: "/site/firstpaint-slow.html"     // arrives at once, its stylesheet does not
+@(private = "file") SLOW_SHEET_PAGE :: "/site/firstpaint-slow.html" // arrives at once, its stylesheet does not
 @(private = "file") HOLD_LIMIT_SHORT :: "browser.paint_holding.timeout_ms=1"
 // (the content blocker's pass after a load moves the document's mutation count: the frame would not be exact, and no frame means no hold)
 @(private = "file") NO_BLOCKER :: "blocker.enabled=false"
@@ -51,9 +51,9 @@ marked_page :: proc(s: ^e2e.Session, url: string) -> (entries: string) {
 
 @(test)
 stop_before_the_answer_gives_the_old_page_back :: proc(t: ^testing.T) {
-	server := e2e.test_server(t)
-	s := e2e.start(t, {size = NAV_SIZE, prefs = {NO_BLOCKER}})
-	url := e2e.url(server, OLD_PAGE)
+	server  := e2e.test_server(t)
+	s       := e2e.start(t, {size = NAV_SIZE, prefs = {NO_BLOCKER}})
+	url     := e2e.url(server, OLD_PAGE)
 	entries := marked_page(s, url)
 	e2e.navigate_begin(s, e2e.url(server, NO_ANSWER))
 	e2e.wait_frames(s, 2)
@@ -68,25 +68,25 @@ stop_before_the_answer_gives_the_old_page_back :: proc(t: ^testing.T) {
 @(test)
 stop_of_a_traversal_stays_on_the_entry :: proc(t: ^testing.T) {
 	server := e2e.test_server(t)
-	s := e2e.start(t, {size = NAV_SIZE, prefs = {NO_BLOCKER, "history.bfcache.enabled=false"}})
+	s      := e2e.start(t, {size = NAV_SIZE, prefs = {NO_BLOCKER, "history.bfcache.enabled=false"}})
 	e2e.navigate(s, e2e.url(server, fmt.temp("/firstpaint/second-hangs?key={}", e2e.unique())))
-	url := e2e.url(server, OLD_PAGE)
+	url     := e2e.url(server, OLD_PAGE)
 	entries := marked_page(s, url)
 	e2e.eval(s, "history.back(); 1")
 	e2e.wait_until(s, proc(s: ^e2e.Session) -> bool { return tab(s).page == nil }, "the traversal to leave")
 	e2e.run_command(s, "nav.stop")
 	e2e.wait_frames(s, 2)
 	expect_page_back(t, s, url, entries)
-	testing.expect_value(t, tab(s).session.index, 2)   // (about:blank, the page that hangs, this one)
+	testing.expect_value(t, tab(s).session.index, 2) // (about:blank, the page that hangs, this one)
 }
 
 // `unload` once per document, however many navigations leave it: a download leaves it (when a navigation starts, tab_navigation.odin) and gives it back.
 @(test)
 a_document_unloads_once :: proc(t: ^testing.T) {
-	server := e2e.test_server(t)
-	dir := e2e.temp_folder(t, "downloads")
-	s := e2e.start(t, {size = NAV_SIZE, prefs = {NO_BLOCKER, "browser.download.button=never", "browser.download.ask=false", fmt.temp("browser.download.directory={}", dir)}})
-	url := e2e.url(server, OLD_PAGE)
+	server  := e2e.test_server(t)
+	dir     := e2e.temp_folder(t, "downloads")
+	s       := e2e.start(t, {size = NAV_SIZE, prefs = {NO_BLOCKER, "browser.download.button=never", "browser.download.ask=false", fmt.temp("browser.download.directory={}", dir)}})
+	url     := e2e.url(server, OLD_PAGE)
 	entries := marked_page(s, url)
 	e2e.eval(s, `localStorage.unloads = 0; addEventListener("unload", () => localStorage.unloads = Number(localStorage.unloads) + 1); 1`)
 	e2e.navigate_begin(s, e2e.url(server, "/download/attachment?bytes=16&name=a.txt"))
@@ -102,16 +102,17 @@ a_document_unloads_once :: proc(t: ^testing.T) {
 @(test)
 a_page_left_writes_in_no_entry_of_the_next :: proc(t: ^testing.T) {
 	server := e2e.test_server(t)
-	s := e2e.start(t, {size = NAV_SIZE, prefs = {NO_BLOCKER}})
+	s      := e2e.start(t, {size = NAV_SIZE, prefs = {NO_BLOCKER}})
 	unkept_page(s, e2e.url(server, OLD_PAGE))
 	e2e.eval(s, `setInterval(() => { try { history.replaceState(null, "", "?moved") } catch (e) {} console.log("tried") }, 1); 1`)
 	e2e.eval(s, `history.replaceState(null, "", "?before"); 1`)
 	next := e2e.url(server, NO_ANSWER)
 	e2e.navigate_begin(s, next)
 	e2e.wait_until(s, proc(s: ^e2e.Session) -> bool {
-		for l in e2e.console(s) { if l.text == "tried" { return true } }
-		return false
-	}, "the held page's timer")
+			for l in e2e.console(s) { if l.text == "tried" { return true } }
+
+			return false
+		}, "the held page's timer")
 	testing.expect_value(t, page.session_current(&tab(s).session).url, next)
 }
 
@@ -119,7 +120,7 @@ a_page_left_writes_in_no_entry_of_the_next :: proc(t: ^testing.T) {
 @(test)
 a_page_back_from_the_cache_has_its_history :: proc(t: ^testing.T) {
 	server := e2e.test_server(t)
-	s := e2e.start(t, {size = NAV_SIZE, prefs = {NO_BLOCKER}})
+	s      := e2e.start(t, {size = NAV_SIZE, prefs = {NO_BLOCKER}})
 	e2e.navigate(s, e2e.url(server, OLD_PAGE))
 	e2e.wait_frames(s, 2)
 	e2e.navigate(s, e2e.url(server, NEXT_PAGE))
@@ -133,7 +134,7 @@ a_page_back_from_the_cache_has_its_history :: proc(t: ^testing.T) {
 @(test)
 a_built_in_page_starts_its_own_clock :: proc(t: ^testing.T) {
 	server := e2e.test_server(t)
-	s := e2e.start(t, {size = NAV_SIZE, prefs = {NO_BLOCKER}})
+	s      := e2e.start(t, {size = NAV_SIZE, prefs = {NO_BLOCKER}})
 	e2e.navigate(s, e2e.url(server, OLD_PAGE))
 	web := tab(s).nav_state.started
 	e2e.wait_frames(s, 2)
@@ -153,9 +154,9 @@ Close_Seen :: struct {
 watch_held_page :: proc(s: ^e2e.Session, seen: ^Close_Seen) {
 	seen.app = s.app
 	base.on_close(tab(s).hold.nav, proc(data: rawptr) {
-		c := (^Close_Seen)(data)
-		c.closed, c.phase = true, c.app.chrome_frames.phase
-	}, seen)
+			c := (^Close_Seen)(data)
+			c.closed, c.phase = true, c.app.chrome_frames.phase
+		}, seen)
 }
 
 // (the unload listener: a page that may not be kept closes when its hold ends, in the scope watched)
@@ -175,7 +176,7 @@ expect_closed_in_the_page_phase :: proc(t: ^testing.T, s: ^e2e.Session, seen: ^C
 @(test)
 a_tab_in_the_back_lets_go_of_its_held_page_in_the_page_phase :: proc(t: ^testing.T) {
 	server := e2e.test_server(t)
-	s := e2e.start(t, {size = NAV_SIZE, prefs = {NO_BLOCKER}})
+	s      := e2e.start(t, {size = NAV_SIZE, prefs = {NO_BLOCKER}})
 	unkept_page(s, e2e.url(server, OLD_PAGE))
 	e2e.navigate_begin(s, e2e.url(server, NO_ANSWER))
 	e2e.wait_until(s, held, "the hold")
@@ -188,7 +189,7 @@ a_tab_in_the_back_lets_go_of_its_held_page_in_the_page_phase :: proc(t: ^testing
 @(test)
 a_hold_times_out_in_the_page_phase :: proc(t: ^testing.T) {
 	server := e2e.test_server(t)
-	s := e2e.start(t, {size = NAV_SIZE, prefs = {NO_BLOCKER, HOLD_LIMIT_SHORT}})
+	s      := e2e.start(t, {size = NAV_SIZE, prefs = {NO_BLOCKER, HOLD_LIMIT_SHORT}})
 	unkept_page(s, e2e.url(server, OLD_PAGE))
 	e2e.navigate_begin(s, e2e.url(server, SLOW_SHEET_PAGE))
 	e2e.wait_until(s, held, "the hold")
@@ -201,21 +202,21 @@ a_hold_times_out_in_the_page_phase :: proc(t: ^testing.T) {
 @(test)
 a_window_s_first_paint_wake_stands_beside_the_other_s :: proc(t: ^testing.T) {
 	server := e2e.test_server(t)
-	s := e2e.start(t, {size = NAV_SIZE, prefs = {NO_BLOCKER, "style.render_blocking.timeout_ms=120000"}})
-	page := e2e.file_page(e2e.temp_folder(t), "blocked.html", fmt.temp(`<!doctype html><link rel="stylesheet" href="{}"><p>Blocked.`, e2e.url(server, NO_ANSWER_SHEET)))
+	s      := e2e.start(t, {size = NAV_SIZE, prefs = {NO_BLOCKER, "style.render_blocking.timeout_ms=120000"}})
+	page   := e2e.file_page(e2e.temp_folder(t), "blocked.html", fmt.temp(`<!doctype html><link rel="stylesheet" href="{}"><p>Blocked.`, e2e.url(server, NO_ANSWER_SHEET)))
 	e2e.navigate_begin(s, page)
 	a := e2e.windows(s)[0].id
 	e2e.run_command(s, "window.new")
 	wins := e2e.windows(s)
-	b := wins[0].id != a ? wins[0].id : wins[1].id
+	b    := wins[0].id != a ?wins[0].id: wins[1].id
 	; {
 		e2e.in_window(s, b)
 		e2e.navigate_begin(s, page)
 	}
-	ids := [2]int{a, b}
+	ids := [2]int {a, b}
 	e2e.wait_until(s, ids, proc(s: ^e2e.Session, ids: [2]int) -> bool {
-		for id in ids { if browser.window_by_id(s.app, id).own.first_paint_timer == base.NIL_HANDLE { return false } }
-		return true
-	}, "a wake in both windows")
-}
+			for id in ids { if browser.window_by_id(s.app, id).own.first_paint_timer == base.NIL_HANDLE { return false } }
 
+			return true
+		}, "a wake in both windows")
+}

@@ -15,15 +15,15 @@ Ax :: struct {
 
 @(private = "file")
 ax_make :: proc(src: string) -> ^Ax {
-	x := (memory.new(Ax, context.allocator) or_else nil)
+	x    := (memory.new(Ax, context.allocator) or_else nil)
 	x.doc = dom.document_create()
-	html.parse_into(x.doc, x.doc.root, transmute([]byte)src, 100_000)
+	html.parse_into(x.doc, x.doc.root, transmute([]byte) src, 100_000)
 	x.settings = settings_default()
-	x.f = forms_create(x.doc, &x.settings, Host{
-		user = x,
-		dispatch = proc(user: rawptr, target: base.Handle, ev: dom.Event) -> bool { return true },
-		document_url = proc(user: rawptr) -> string { return "https://shop.example/pay" },
-	})
+	x.f = forms_create(x.doc, &x.settings, Host {
+			user         = x,
+			dispatch     = proc(user: rawptr, target: base.Handle, ev: dom.Event) -> bool { return true },
+			document_url = proc(user: rawptr) -> string { return "https://shop.example/pay" },
+		})
 	return x
 }
 
@@ -51,9 +51,9 @@ card_fields_by_their_autocomplete :: proc(t: ^testing.T) {
 	testing.expect_value(t, autofill_role(x.f, by_id(x, "exp")), Autofill_Role.Card_Exp)
 	testing.expect_value(t, autofill_role(x.f, by_id(x, "mm")), Autofill_Role.Card_Exp_Month)
 	testing.expect_value(t, autofill_role(x.f, by_id(x, "yy")), Autofill_Role.Card_Exp_Year)
-	testing.expect_value(t, autofill_role(x.f, by_id(x, "csc")), Autofill_Role.Card_Code)   // (a code may hide its characters)
+	testing.expect_value(t, autofill_role(x.f, by_id(x, "csc")), Autofill_Role.Card_Code) // (a code may hide its characters)
 	testing.expect_value(t, autofill_role(x.f, by_id(x, "brand")), Autofill_Role.Card_Type)
-	testing.expect_value(t, autofill_role(x.f, by_id(x, "user")), Autofill_Role.None)   // (a login's field)
+	testing.expect_value(t, autofill_role(x.f, by_id(x, "user")), Autofill_Role.None) // (a login's field)
 	testing.expect_value(t, autofill_role(x.f, by_id(x, "pw")), Autofill_Role.None)
 }
 
@@ -81,7 +81,7 @@ address_fields_by_their_autocomplete :: proc(t: ^testing.T) {
 	expect(t, x, "zip", .Postal_Code)
 	expect(t, x, "c", .Country)
 	expect(t, x, "cn", .Country)
-	expect(t, x, "sa", .None)   // (a textarea is not written)
+	expect(t, x, "sa", .None) // (a textarea is not written)
 	testing.expect_value(t, autofill_kind(.Postal_Code), Autofill_Kind.Identity)
 	testing.expect_value(t, autofill_kind(.Card_Code), Autofill_Kind.Card)
 }
@@ -162,7 +162,7 @@ a_sent_login_gives_its_values :: proc(t: ^testing.T) {
 		<form id=search><input id=q></form>`)
 	defer ax_destroy(x)
 	_, _, empty := sent_login(x.f, by_id(x, "login"))
-	testing.expect(t, !empty)   // (no password typed)
+	testing.expect(t, !empty) // (no password typed)
 	testing.expect(t, set_value(x.f, by_id(x, "p"), "s3cret", by_user = true) == .None)
 	u, p, ok := sent_login(x.f, by_id(x, "login"))
 	testing.expect(t, ok)

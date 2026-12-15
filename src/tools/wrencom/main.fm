@@ -13,8 +13,8 @@ shell32 :: #foreign "system:Shell32.lib"
 
 @(default_calling_convention = "system")
 #foreign kernel32 {
-	CreateJobObjectW         :: proc(attributes: ^win.SECURITY_ATTRIBUTES, name: win.LPCWSTR) -> win.HANDLE ---
-	SetInformationJobObject  :: proc(job: win.HANDLE, class: i32, info: rawptr, length: win.DWORD) -> win.BOOL ---
+	CreateJobObjectW :: proc(attributes: ^win.SECURITY_ATTRIBUTES, name: win.LPCWSTR) -> win.HANDLE ---
+	SetInformationJobObject :: proc(job: win.HANDLE, class: i32, info: rawptr, length: win.DWORD) -> win.BOOL ---
 	AssignProcessToJobObject :: proc(job: win.HANDLE, process: win.HANDLE) -> win.BOOL ---
 }
 
@@ -29,28 +29,28 @@ JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE :: 0x2000
 Job_Basic_Limits :: struct {
 	per_process_user_time: i64,
 	per_job_user_time:     i64,
-	limit_flags:           win.DWORD,
-	minimum_working_set:   uint,
-	maximum_working_set:   uint,
-	active_process_limit:  win.DWORD,
-	affinity:              uintptr,
-	priority_class:        win.DWORD,
-	scheduling_class:      win.DWORD,
+	limit_flags:         win.DWORD,
+	minimum_working_set: uint,
+	maximum_working_set: uint,
+	active_process_limit: win.DWORD,
+	affinity:         uintptr,
+	priority_class:   win.DWORD,
+	scheduling_class: win.DWORD,
 }
 
 Job_Extended_Limits :: struct {
-	basic:                 Job_Basic_Limits,
-	io_counters:           [6]u64,
-	process_memory_limit:  uint,
-	job_memory_limit:      uint,
-	peak_process_memory:   uint,
-	peak_job_memory:       uint,
+	basic:       Job_Basic_Limits,
+	io_counters: [6]u64,
+	process_memory_limit: uint,
+	job_memory_limit:     uint,
+	peak_process_memory:  uint,
+	peak_job_memory:      uint,
 }
 #assert(size_of(Job_Extended_Limits) == 144)
 
 // Exit codes of the launcher's own failures (wren.exe's are its own: `wren ctl` uses 0 to 4). The shells' convention.
-EXIT_NOT_RUNNABLE :: 126   // wren.exe is there and would not start
-EXIT_NOT_FOUND    :: 127   // there is no wren.exe beside the launcher
+EXIT_NOT_RUNNABLE :: 126 // wren.exe is there and would not start
+EXIT_NOT_FOUND :: 127 // there is no wren.exe beside the launcher
 
 main :: proc() {
 	win.ExitProcess(win.DWORD(run()))
@@ -58,7 +58,7 @@ main :: proc() {
 
 @(private = "file")
 fail :: proc(text: string) {
-	write_stderr((strings.concatenate([]string{"wren.com ", MARK, ": ", text, "\n"}, context.temp_allocator) or_else ""))
+	write_stderr((strings.concatenate([]string {"wren.com ", MARK, ": ", text, "\n"}, context.temp_allocator) or_else ""))
 }
 
 // To the standard error output the launcher was given (a file, a pipe, the console); nowhere if it has none.
@@ -66,7 +66,8 @@ fail :: proc(text: string) {
 write_stderr :: proc(text: string) {
 	h := win.GetStdHandle(win.STD_ERROR_HANDLE)
 	if h == nil || h == win.INVALID_HANDLE_VALUE { return }
-	data := transmute([]byte)text
+	data := transmute([]byte) text
+
 	for len(data) > 0 {
 		written: win.DWORD
 		if !win.WriteFile(h, raw_data(data), win.DWORD(len(data)), &written, nil) || written == 0 { return }
@@ -79,20 +80,20 @@ run :: proc() -> int {
 	buf: [win.MAX_PATH_WIDE]u16
 	n := win.GetModuleFileNameW(nil, win.wstring(raw_data(buf[:])), win.DWORD(len(buf)))
 	if n == 0 || int(n) >= len(buf) { fail("cannot tell where it is"); return EXIT_NOT_FOUND }
-	self, _ := tkbase.utf16_to_utf8(buf[:n], context.temp_allocator)
+	self, _    := tkbase.utf16_to_utf8(buf[:n], context.temp_allocator)
 	target, ok := target_of(self)
 	if !ok {
-		fail((strings.concatenate([]string{self, " would start itself: this program must be named wren.com, beside wren.exe, and cmd.exe then prefers it to wren.exe when `wren` is typed."}, context.temp_allocator) or_else ""))
+		fail((strings.concatenate([]string {self, " would start itself: this program must be named wren.com, beside wren.exe, and cmd.exe then prefers it to wren.exe when `wren` is typed."}, context.temp_allocator) or_else ""))
 		return EXIT_NOT_RUNNABLE
 	}
 	if win.GetFileAttributesW(tkbase.utf8_to_wstring(target, context.temp_allocator)) == win.INVALID_FILE_ATTRIBUTES {
-		fail((strings.concatenate([]string{"there is no ", target, " beside it."}, context.temp_allocator) or_else ""))
+		fail((strings.concatenate([]string {"there is no ", target, " beside it."}, context.temp_allocator) or_else ""))
 		return EXIT_NOT_FOUND
 	}
 
 	plan := decide(command_line_args())
 	line := tkbase.utf8_to_wstring(command_line(target, plan.args), context.temp_allocator)
-	si := win.STARTUPINFOW{cb = size_of(win.STARTUPINFOW)}
+	si   := win.STARTUPINFOW {cb = size_of(win.STARTUPINFOW)}
 	pi: win.PROCESS_INFORMATION
 	inherit := win.BOOL(false)
 
@@ -100,26 +101,26 @@ run :: proc() -> int {
 		// Die with the child, and it with us: a launcher that is killed (a terminal closed, a build step cancelled) takes the Wren
 		// it started along. The child inherits the job.
 		if job := CreateJobObjectW(nil, nil); job != nil {
-			limits := Job_Extended_Limits{basic = {limit_flags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE}}
+			limits := Job_Extended_Limits {basic = {limit_flags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE}}
 			if SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, size_of(limits)) {
-				AssignProcessToJobObject(job, win.GetCurrentProcess())   // (refused where a job without nesting holds us: then we only wait)
-			}   // (the handle stays open for the life of the process: closing it is what kills the group)
+				AssignProcessToJobObject(job, win.GetCurrentProcess()) // (refused where a job without nesting holds us: then we only wait)
+			} // (the handle stays open for the life of the process: closing it is what kills the group)
 		}
 		// Ctrl+C reaches the child as well; the launcher stays, so as to give the code the child ends with. (A handler, not the
 		// "ignore" attribute: that one is inherited and would make the child deaf to Ctrl+C.)
 		win.SetConsoleCtrlHandler(proc "system" (_: win.DWORD) -> win.BOOL { return true }, true)
 
 		// Our own standard handles are the child's: `> file`, `| more`, `2>&1` are then what the user wrote.
-		si.dwFlags = win.STARTF_USESTDHANDLES
-		si.hStdInput = inheritable(win.GetStdHandle(win.STD_INPUT_HANDLE))
+		si.dwFlags    = win.STARTF_USESTDHANDLES
+		si.hStdInput  = inheritable(win.GetStdHandle(win.STD_INPUT_HANDLE))
 		si.hStdOutput = inheritable(win.GetStdHandle(win.STD_OUTPUT_HANDLE))
-		si.hStdError = inheritable(win.GetStdHandle(win.STD_ERROR_HANDLE))
-		inherit = true
+		si.hStdError  = inheritable(win.GetStdHandle(win.STD_ERROR_HANDLE))
+		inherit       = true
 	}
 
 	if !win.CreateProcessW(tkbase.utf8_to_wstring(target, context.temp_allocator), line, nil, nil, inherit, 0, nil, nil, &si, &pi) {
 		buf: [len("4294967295")]u8
-		fail((strings.concatenate([]string{"cannot start ", target, " (error ", (strconv.format_u64(buf[:], u64(win.GetLastError()), 10) or_else ""), ")."}, context.temp_allocator) or_else ""))
+		fail((strings.concatenate([]string {"cannot start ", target, " (error ", (strconv.format_u64(buf[:], u64(win.GetLastError()), 10) or_else ""), ")."}, context.temp_allocator) or_else ""))
 		return EXIT_NOT_RUNNABLE
 	}
 	win.CloseHandle(pi.hThread)
@@ -149,9 +150,11 @@ command_line_args :: proc() -> []string {
 	if argv == nil || argc < 1 { return nil }
 	defer win.LocalFree(rawptr(argv))
 	out := (memory.make_slice(string, int(argc) - 1, context.temp_allocator) or_else nil)
-	for i in 1 ..< int(argc) {
-		s, err := tkbase.wstring_to_utf8(win.wstring(argv[i]), -1, context.temp_allocator)
-		out[i - 1] = err == nil ? s : ""
+
+	for i in 1..<int(argc) {
+		s, err    := tkbase.wstring_to_utf8(win.wstring(argv[i]), -1, context.temp_allocator)
+		out[i - 1] = err == nil ?s: ""
 	}
+
 	return out
 }

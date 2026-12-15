@@ -39,5 +39,5 @@ cmd_diff :: proc(ctx: ^Context, args: []string) -> int {
 	outln(fmt.temp("{:.4f} % of {} pixels differ ({} pixels, largest channel difference {})", percent, aw * ah, count, worst))
 	limit := 0.0
 	if s := opt(&ctx.o, "max-percent"); s != "" { limit, _ = parse_float(s) }
-	return percent <= limit ? EXIT_OK : EXIT_FAILED
+	return percent <= limit ?EXIT_OK: EXIT_FAILED
 }

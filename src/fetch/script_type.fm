@@ -9,7 +9,7 @@
 Script_Type :: enum u8 { Wasm, Classic, Module, Json_Module, Css_Module }
 
 @(private)
-JS_MIME_ESSENCES := [16]string{
+JS_MIME_ESSENCES := [16]string {
 	"application/ecmascript", "application/javascript", "application/x-ecmascript", "application/x-javascript",
 	"text/ecmascript", "text/javascript", "text/javascript1.0", "text/javascript1.1", "text/javascript1.2",
 	"text/javascript1.3", "text/javascript1.4", "text/javascript1.5", "text/jscript", "text/livescript",
@@ -20,16 +20,19 @@ JS_MIME_ESSENCES := [16]string{
 is_javascript_mime :: proc(type, subtype: string) -> bool {
 	for e in JS_MIME_ESSENCES {
 		slash := 0
+
 		for c, i in e { if c == '/' { slash = i; break } }
+
 		if e[:slash] == type && e[slash + 1:] == subtype { return true }
 	}
+
 	return false
 }
 
 // The MIME check of a JavaScript script response (`has` false: no Content-Type).
 @(private)
 check_script_mime :: proc(st: Script_Type, type, subtype: string, has, nosniff: bool) -> (why: string, ok: bool) {
-	js := has && is_javascript_mime(type, subtype)
+	js   := has && is_javascript_mime(type, subtype)
 	json := has && (subtype == "json" || (len(subtype) > 5 && subtype[len(subtype) - 5:] == "+json")) && (type == "application" || type == "text")
 	switch st {
 	case .Wasm:

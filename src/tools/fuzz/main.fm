@@ -42,13 +42,14 @@ main :: proc() {
 	if os.change_directory(root) != .None { _ = os.write_standard_error(fmt.to_string("fuzz: cannot work in {}\n", root)); os.exit(EXIT_SETUP) }
 	if tooling.flag_has(f, "-List") {
 		for t in TARGETS { _ = os.write_standard_output(fmt.to_string("{}\t{}\n", t.name, t.about)) }
+
 		os.exit(EXIT_PASS)
 	}
-	name := tooling.flag(f, "-Target")
+	name   := tooling.flag(f, "-Target")
 	target := find_target(name)
 	if target == nil { _ = os.write_standard_error(fmt.to_string("fuzz: no target {:q} (-List names them)\n", name)); os.exit(EXIT_SETUP) }
 	current_target = target.name
-	hang_limit = time.Duration(max(tooling.flag_int(f, "-HangSeconds", DEFAULT_HANG_SECONDS), 1)) * time.Second
+	hang_limit     = time.Duration(max(tooling.flag_int(f, "-HangSeconds", DEFAULT_HANG_SECONDS), 1)) * time.Second
 
 	corpus := load_corpus(target)
 	if len(corpus) == 0 { _ = os.write_standard_error(fmt.to_string("fuzz {}: an empty corpus\n", target.name)); os.exit(EXIT_SETUP) }
@@ -60,10 +61,10 @@ main :: proc() {
 	_ctx_1 := context; _ctx_1.temp_allocator = base.arena_allocator(&arena); context = _ctx_1
 
 	dir := fmt.to_string("{}/{}", FUZZ_DIR, target.name)
-	_ = os.make_directory_all(dir)
-	current_path := fmt.to_string("{}/current", dir)
+	_    = os.make_directory_all(dir)
+	current_path      := fmt.to_string("{}/current", dir)
 	current_path_saved = current_path
-	current, err := os.open(current_path, {.Write, .Create, .Trunc})
+	current, err      := os.open(current_path, {.Write, .Create, .Trunc})
 	if err != .None { _ = os.write_standard_error(fmt.to_string("fuzz: cannot write {}\n", current_path)); os.exit(EXIT_SETUP) }
 
 	_ = thread.create_and_start(watchdog, base.process_context())
@@ -71,7 +72,9 @@ main :: proc() {
 	// Each seed once, as it is: a seed that fails is a finding like any other. What the target builds on its first call
 	// (tables, interned names) is then forgotten, so that only what an input leaves counts.
 	for seed in corpus { run_one(target, seed, &arena, current) }
+
 	base.mem_forget_live()
+
 	for seed in corpus { run_one(target, seed, &arena, current) }
 
 	if repro := tooling.flag(f, "-Repro"); repro != "" {
@@ -82,13 +85,14 @@ main :: proc() {
 		os.exit(EXIT_PASS)
 	}
 
-	seed := u64(tooling.flag_int(f, "-Seed", DEFAULT_SEED))
-	iterations := tooling.flag_int(f, "-Iterations", 0)   // 0: as many as the seconds allow
-	seconds := tooling.flag_int(f, "-Seconds", DEFAULT_SECONDS)
-	budget := time.Duration(seconds) * time.Second
-	began := time.monotonic_now()
-	last_said := began
-	done := 0
+	seed       := u64(tooling.flag_int(f, "-Seed", DEFAULT_SEED))
+	iterations := tooling.flag_int(f, "-Iterations", 0) // 0: as many as the seconds allow
+	seconds    := tooling.flag_int(f, "-Seconds", DEFAULT_SECONDS)
+	budget     := time.Duration(seconds) * time.Second
+	began      := time.monotonic_now()
+	last_said  := began
+	done       := 0
+
 	for iterations == 0 || done < iterations {
 		if time.monotonic_since(began) > budget { break }
 		input := mutated(target, corpus, seed, done)
@@ -96,22 +100,24 @@ main :: proc() {
 		done += 1
 		if time.monotonic_since(last_said) > PROGRESS_EVERY {
 			last_said = time.monotonic_now()
-			_ = os.write_standard_output(fmt.to_string("fuzz {}: {} inputs, {:.0f}/s\n", target.name, done, f64(done) / time.duration_seconds(time.monotonic_since(began))))
+			_         = os.write_standard_output(fmt.to_string("fuzz {}: {} inputs, {:.0f}/s\n", target.name, done, f64(done) / time.duration_seconds(time.monotonic_since(began))))
 		}
 	}
+
 	elapsed := time.duration_seconds(time.monotonic_since(began))
-	short := iterations > 0 && done < iterations
-	_ = os.write_standard_output(fmt.to_string("fuzz {}: {} inputs (seed {}, {} seeds), {:.1f} s, no failure{}\n", target.name, done, seed, len(corpus), elapsed, short ? fmt.temp("; stopped at {} s before {} inputs", seconds, iterations) : ""))
+	short   := iterations > 0 && done < iterations
+	_        = os.write_standard_output(fmt.to_string("fuzz {}: {} inputs (seed {}, {} seeds), {:.1f} s, no failure{}\n", target.name, done, seed, len(corpus), elapsed, short ?fmt.temp("; stopped at {} s before {} inputs", seconds, iterations): ""))
 	os.exit(EXIT_PASS)
 }
 
-usage :: proc() -> ! {
+usage :: proc() -> !{
 	_ = os.write_standard_error("usage: fuzz_worker -Target <name> [-Seed n] [-Iterations n] [-Seconds n] [-HangSeconds n] | -Target <name> -Repro <file> | -List\n")
 	os.exit(EXIT_SETUP)
 }
 
 find_target :: proc(name: string) -> ^Target {
 	for &t in TARGETS { if t.name == name { return &t } }
+
 	return nil
 }
 
@@ -119,8 +125,8 @@ find_target :: proc(name: string) -> ^Target {
 
 // One input through the target. The input is on disk before the target sees it: a crash leaves it behind.
 run_one :: proc(t: ^Target, data: []u8, arena: ^base.Arena, current: os.File) {
-	_ = current
-	_ = os.write_entire_file(current_path_saved, data)
+	_       = current
+	_       = os.write_entire_file(current_path_saved, data)
 	before := base.mem_stats()
 	iteration_began.store(i64(time.monotonic_now()), .Release)
 	t.run(data)

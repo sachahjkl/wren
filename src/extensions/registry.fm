@@ -25,26 +25,26 @@ SCHEME_CHROME :: "chrome-extension"
 SCHEME_FIREFOX :: "moz-extension"
 
 Source_Kind :: enum u8 { Directory, Zip, Crx }
-SOURCE_NAMES := [Source_Kind]string{.Directory = "dir", .Zip = "zip", .Crx = "crx"}
+SOURCE_NAMES := [Source_Kind]string {.Directory = "dir", .Zip = "zip", .Crx = "crx"}
 
 Image :: struct {
-	refs:      Atomic(i32),                       // atomic
+	refs:      Atomic(i32), // atomic
 	arena:     base.Arena,
-	ok:        bool,                      // the manifest loaded without an error: the extension may run
+	ok:        bool, // the manifest loaded without an error: the extension may run
 	id:        string,
-	root:      string,                    // the package's folder (absolute)
-	base_url:  string,                    // "chrome-extension://<id>/"
+	root:      string, // the package's folder (absolute)
+	base_url:  string, // "chrome-extension://<id>/"
 	manifest:  Manifest,
 	catalogue: Catalogue,
 	files:     collections.Map(string, File_Entry),
 	problems:  collections.Array(Problem),
-	page_csp:  string,                    // the policy of its pages and of its background
-	background_source: []byte,            // the background service worker's script, read with the package (never on the loop thread)
-	language:  string,                    // the UI language it was loaded for ("en-US"): i18n.getUILanguage
+	page_csp:  string, // the policy of its pages and of its background
+	background_source: []byte, // the background service worker's script, read with the package (never on the loop thread)
+	language: string, // the UI language it was loaded for ("en-US"): i18n.getUILanguage
 	// the files of manifest.content_scripts (js and css), read with the package: a document_start script runs before
 	// the page's first script, with no time to read a file
 	script_sources: collections.Map(string, []byte),
-	script_index:   Script_Index,         // manifest.content_scripts by host (content_scripts.odin)
+	script_index:   Script_Index, // manifest.content_scripts by host (content_scripts.odin)
 }
 
 // The text of a file of the manifest's content scripts (nil: not one of them).
@@ -70,18 +70,18 @@ image_has_file :: proc(im: ^Image, rel: string) -> bool { return collections.has
 
 // The absolute URL of `rel` in the extension (temp allocator).
 image_url :: proc(im: ^Image, rel: string) -> string {
-	return (strings.concatenate([]string{im.base_url, strings.trim_prefix(rel, "/")}, context.temp_allocator) or_else "")
+	return (strings.concatenate([]string {im.base_url, strings.trim_prefix(rel, "/")}, context.temp_allocator) or_else "")
 }
 
 // What image_load gives the loop thread. Strings are allocated with the process allocator (freed by load_result_destroy).
 Load_Result :: struct {
-	image:      ^Image,    // nil when the folder could not be read at all
-	path:       string,    // the absolute folder
-	source:     Source_Kind,   // a packed install (archive_install) says which kind it came from
-	error:      string,    // why it does not run ("" : it runs)
-	local_text: string,    // the stored areas, as area_serialize wrote them
+	image:      ^Image, // nil when the folder could not be read at all
+	path:       string, // the absolute folder
+	source:     Source_Kind, // a packed install (archive_install) says which kind it came from
+	error:      string, // why it does not run ("" : it runs)
+	local_text: string, // the stored areas, as area_serialize wrote them
 	sync_text:  string,
-	state_text: string,    // state.txt (state_serialize): the events its background listens to
+	state_text: string, // state.txt (state_serialize): the events its background listens to
 }
 
 load_result_destroy :: proc(r: ^Load_Result) {
@@ -104,22 +104,22 @@ area_file :: proc(profile_dir, id: string, kind: Area_Kind) -> string {
 // catalogue ("en-US"); `profile_dir` is where its storage is kept ("" : none). `forced_id`: the id a packed extension
 // got at install (archive_id); "" : the manifest's key, else the folder's path.
 image_load :: proc(path: string, s: Settings, ui_language: string, profile_dir: string, forced_id: string = "") -> (r: Load_Result) {
-	pa := base.process_allocator()
+	pa        := base.process_allocator()
 	abs, aerr := os.absolute_path(path, context.temp_allocator)
 	if aerr != .None { abs = path }
-	abs, _ = strings.replace_all(abs, "\\", "/", context.temp_allocator)
-	abs = strings.trim_right(abs, "/")
-	r.path = (strings.clone(abs, pa) or_else "")
+	abs, _    = strings.replace_all(abs, "\\", "/", context.temp_allocator)
+	abs       = strings.trim_right(abs, "/")
+	r.path    = (strings.clone(abs, pa) or_else "")
 	settings := s
 
 	im := (memory.new(Image, pa) or_else nil)
 	im.refs.store(1, .Release)
 	if !base.arena_init_growing(&im.arena) { memory.free(im, pa); r.error = (strings.clone("out of memory", pa) or_else ""); return }
 	r.image = im
-	a := base.arena_allocator(&im.arena)
+	a      := base.arena_allocator(&im.arena)
 	im.root = (strings.clone(abs, a) or_else "")
-	im.language = (strings.clone(ui_language != "" ? ui_language : "en-US", a) or_else "")
-	im.files = collections.map_make(string, File_Entry, 64, a)
+	im.language = (strings.clone(ui_language != "" ?ui_language: "en-US", a) or_else "")
+	im.files    = collections.map_make(string, File_Entry, 64, a)
 	im.problems = collections.array_make(Problem, 8, a)
 
 	if e := package_index_dir(abs, &settings, &im.files, a); e != .None {
@@ -133,24 +133,26 @@ image_load :: proc(path: string, s: Settings, ui_language: string, profile_dir: 
 	// the id first: the catalogue's @@extension_id and the storage need it. A first look at the manifest finds its key
 	// and default_locale (a second, typed, parse follows with the messages put in).
 	probe_problems := collections.array_make(Problem, 4, context.temp_allocator)
-	probe, _ := manifest_parse(text, nil, &settings, &probe_problems, context.temp_allocator)
+	probe, _       := manifest_parse(text, nil, &settings, &probe_problems, context.temp_allocator)
 	id := ""
 	if forced_id != "" && id_valid(forced_id) {
 		id = (strings.clone(forced_id, a) or_else "")
 	} else if probe.key != "" {
-		if kid, kok := id_from_key(probe.key, a); kok { id = kid } else { collections.append(&im.problems, Problem{false, (strings.clone("key is not base64: the id comes from the folder", a) or_else "")}) }
+		if kid, kok := id_from_key(probe.key, a); kok { id = kid } else { collections.append(&im.problems, Problem { false, (strings.clone("key is not base64: the id comes from the folder", a) or_else "") }) }
 	}
 	if id == "" { id = id_from_path(abs, a) }
-	im.id = id
-	im.base_url = (strings.concatenate([]string{SCHEME_CHROME, "://", id, "/"}, a) or_else "")
+	im.id       = id
+	im.base_url = (strings.concatenate([]string {SCHEME_CHROME, "://", id, "/"}, a) or_else "")
 
 	catalogue_load(im, probe.default_locale, ui_language, &settings, a)
-	localized := manifest_localize(text, &im.catalogue, id)
-	m, mok := manifest_parse(localized, &im.files, &settings, &im.problems, a)
+	localized  := manifest_localize(text, &im.catalogue, id)
+	m, mok     := manifest_parse(localized, &im.files, &settings, &im.problems, a)
 	im.manifest = m
-	im.ok = mok
-	for p in collections.to_slice(&im.problems) { if p.error { im.ok = false } }   // (a missing default catalogue too)
-	im.page_csp = m.csp_pages != "" ? m.csp_pages : DEFAULT_PAGE_CSP
+	im.ok       = mok
+
+	for p in collections.to_slice(&im.problems) { if p.error { im.ok = false } } // (a missing default catalogue too)
+
+	im.page_csp = m.csp_pages != "" ?m.csp_pages: DEFAULT_PAGE_CSP
 	if !im.ok {
 		for p in collections.to_slice(&im.problems) { if p.error { r.error = (strings.clone(p.text, pa) or_else ""); break } }
 	}
@@ -161,13 +163,14 @@ image_load :: proc(path: string, s: Settings, ui_language: string, profile_dir: 
 	im.script_sources = collections.map_make(string, []byte, 8, a)
 	if im.ok {
 		read_all: for cs in m.content_scripts {
-			lists := [2][]string{cs.js, cs.css}
+			lists := [2][]string {cs.js, cs.css}
+
 			for list in lists {
 				for rel in list {
 					if rel == "" || collections.has(&im.script_sources, rel) { continue }
 					src, sok := package_read(abs, &im.files, rel, int(settings.package_max_bytes), a)
 					if !sok {
-						im.ok = false
+						im.ok   = false
 						r.error = fmt.to_string("the content script {:q} cannot be read", rel, allocator = pa)
 						break read_all
 					}
@@ -175,6 +178,7 @@ image_load :: proc(path: string, s: Settings, ui_language: string, profile_dir: 
 				}
 			}
 		}
+
 		script_index_build(&im.script_index, m.content_scripts, a)
 	}
 	if profile_dir != "" {
@@ -192,19 +196,22 @@ catalogue_load :: proc(im: ^Image, default_locale, ui_language: string, s: ^Sett
 	im.catalogue.fallback = collections.map_make(string, Message, 16, a)
 	if default_locale == "" { return }
 	read :: proc(im: ^Image, locale: string, into: ^collections.Map(string, Message), s: ^Settings, a: Allocator) -> bool {
-		rel := fmt.temp("_locales/{}/messages.json", locale)
+		rel      := fmt.temp("_locales/{}/messages.json", locale)
 		data, ok := package_read(im.root, &im.files, rel, s.manifest_max_bytes, context.temp_allocator)
 		if !ok { return false }
-		if !catalogue_parse(string(data), into, a) { collections.append(&im.problems, Problem{false, fmt.to_string("{} is not valid JSON", rel, allocator = a)}); return false }
+		if !catalogue_parse(string(data), into, a) { collections.append(&im.problems, Problem { false, fmt.to_string("{} is not valid JSON", rel, allocator = a) }); return false }
 		return true
 	}
 	if !read(im, default_locale, &im.catalogue.fallback, s, a) {
-		collections.append(&im.problems, Problem{true, fmt.to_string("default_locale is {:q} but _locales/{}/messages.json is missing", default_locale, default_locale, allocator = a)})
+		collections.append(&im.problems, Problem {true, fmt.to_string("default_locale is {:q} but _locales/{}/messages.json is missing", default_locale, default_locale, allocator = a)})
 	}
+
 	for loc in locale_candidates(ui_language, default_locale) {
 		if loc == default_locale {
 			im.catalogue.locale = (strings.clone(loc, a) or_else "")
+
 			for _me0 in im.catalogue.fallback.entries { if _me0.state != .Occupied do continue; k := _me0.key; v := _me0.value; collections.set(&im.catalogue.messages, k, v) }
+
 			break
 		}
 		if read(im, loc, &im.catalogue.messages, s, a) { im.catalogue.locale = (strings.clone(loc, a) or_else ""); break }
@@ -215,51 +222,51 @@ catalogue_load :: proc(im: ^Image, default_locale, ui_language: string, s: ^Sett
 // The registry
 
 Action_Tab :: struct {
-	title, popup, badge: Maybe(string),   // owned; nil: the extension's default
+	title, popup, badge: Maybe(string), // owned; nil: the extension's default
 	badge_color:         Maybe([4]u8),
-	icon:                Maybe(string),   // a package path (owned)
+	icon: Maybe(string), // a package path (owned)
 }
 
 Action_State :: struct {
-	title, popup, badge: string,          // owned (title and popup start as the manifest's)
+	title, popup, badge: string, // owned (title and popup start as the manifest's)
 	badge_color:         [4]u8,
-	icon:                string,          // a package path set by action.setIcon ("" : the manifest's)
-	enabled:             bool,
-	tabs:                collections.Map(u64, Action_Tab),
+	icon:    string, // a package path set by action.setIcon ("" : the manifest's)
+	enabled: bool,
+	tabs:    collections.Map(u64, Action_Tab),
 }
 
 Alarm :: struct {
-	name:      string,   // owned
-	when_ms:   f64,      // unix ms of its next firing
-	period_ms: f64,      // 0: once
+	name:      string, // owned
+	when_ms:   f64, // unix ms of its next firing
+	period_ms: f64, // 0: once
 }
 
 Extension :: struct {
-	id:        string,
-	path:      string,
-	source:    Source_Kind,
-	enabled:   bool,
-	loading:   bool,                // a load (or a reload) runs
-	image:     ^Image,              // nil until loaded, or when the package cannot be read
-	error:     string,              // why it does not run (owned)
-	granted:   collections.Array(string),     // the host patterns granted, as written (owned)
-	grants:    collections.Array(Pattern),    // the same, compiled when they change (slices of `granted`): matching never parses
-	granted_known: bool,            // the grants were decided (install accepted them, or the list had them)
+	id:      string,
+	path:    string,
+	source:  Source_Kind,
+	enabled: bool,
+	loading: bool, // a load (or a reload) runs
+	image:   ^Image, // nil until loaded, or when the package cannot be read
+	error:   string, // why it does not run (owned)
+	granted: collections.Array(string), // the host patterns granted, as written (owned)
+	grants:  collections.Array(Pattern), // the same, compiled when they change (slices of `granted`): matching never parses
+	granted_known:        bool, // the grants were decided (install accepted them, or the list had them)
 	local, sync, session: Area,
-	action:    Action_State,
-	alarms:    collections.Array(Alarm),
-	installed: string,              // "install", "update" or "" : runtime.onInstalled waits for its background
+	action:        Action_State,
+	alarms:        collections.Array(Alarm),
+	installed:     string, // "install", "update" or "" : runtime.onInstalled waits for its background
 	unknown_calls: collections.Map(string, bool), // API methods it called that Wren does not have (owned names): about:extensions lists them
 	// the events its background listened to when its script last ran (state.txt): at the browser's start the background
 	// is known without running it, and an event it does not listen to does not start it
-	listeners:       collections.Array(string),   // owned
+	listeners:       collections.Array(string), // owned
 	listeners_known: bool,
-	idle_interval:   int,               // idle.setDetectionInterval, in seconds (0: IDLE_DEFAULT_INTERVAL)
-	idle_state:      Idle_State,        // what idle.onStateChanged said last
-	registered:      Registered_Scripts,   // scripting.registerContentScripts (content_scripts.odin)
+	idle_interval:   int, // idle.setDetectionInterval, in seconds (0: IDLE_DEFAULT_INTERVAL)
+	idle_state:      Idle_State, // what idle.onStateChanged said last
+	registered:      Registered_Scripts, // scripting.registerContentScripts (content_scripts.odin)
 	// the files of registered scripts and of scripting.executeScript, read off the loop thread when they were named
 	// (owned: path and text). The manifest's content scripts are in the image (Image.script_sources).
-	sources:         collections.Map(string, []byte),
+	sources: collections.Map(string, []byte),
 }
 
 // The text of a package file a content script needs: the image's, else the cache of the record (nil: not read yet).
@@ -284,29 +291,32 @@ extension_source_put :: proc(e: ^Extension, rel: string, text: []byte) {
 @(private)
 extension_sources_clear :: proc(e: ^Extension) {
 	pa := base.process_allocator()
+
 	for _me0 in e.sources.entries { if _me0.state != .Occupied do continue; k := _me0.key; v := _me0.value; memory.free(k, pa); memory.free(v, pa) }
+
 	collections.clear(&e.sources)
 }
 
 Registry :: struct {
 	settings:    Settings,
 	list:        collections.Array(^Extension),
-	dir:         string,      // the profile folder (owned; "" : nothing is kept)
-	ui_language: string,      // owned
-	generation:  u64,         // changes with anything the shell shows of the extensions
+	dir:         string, // the profile folder (owned; "" : nothing is kept)
+	ui_language: string, // owned
+	generation:  u64, // changes with anything the shell shows of the extensions
 	// the shell's writer: writes (or removes, text "" and remove) a file of the profile off the interface thread
-	write:       proc(user: rawptr, path, text: string, remove: bool),
-	write_user:  rawptr,
+	write:      proc(user: rawptr, path, text: string, remove: bool),
+	write_user: rawptr,
 }
 
 registry_init :: proc(reg: ^Registry, s: Settings, profile_dir, ui_language: string) {
-	reg.settings = s
-	reg.dir = (strings.clone(profile_dir, context.allocator) or_else "")
+	reg.settings    = s
+	reg.dir         = (strings.clone(profile_dir, context.allocator) or_else "")
 	reg.ui_language = (strings.clone(ui_language, context.allocator) or_else "")
 }
 
 registry_destroy :: proc(reg: ^Registry) {
 	for e in collections.to_slice(&reg.list) { extension_free(e) }
+
 	collections.destroy(&reg.list)
 	memory.free(reg.dir, context.allocator)
 	memory.free(reg.ui_language, context.allocator)
@@ -316,14 +326,20 @@ registry_destroy :: proc(reg: ^Registry) {
 extension_free :: proc(e: ^Extension) {
 	image_release(e.image)
 	memory.free(e.id, context.allocator); memory.free(e.path, context.allocator); memory.free(e.error, context.allocator)
+
 	for g in collections.to_slice(&e.granted) { memory.free(g, context.allocator) }
+
 	collections.destroy(&e.granted)
 	collections.destroy(&e.grants)
 	area_destroy(&e.local); area_destroy(&e.sync); area_destroy(&e.session)
 	action_state_destroy(&e.action)
+
 	for al in collections.to_slice(&e.alarms) { memory.free(al.name, context.allocator) }
+
 	collections.destroy(&e.alarms)
+
 	for _me0 in e.unknown_calls.entries { if _me0.state != .Occupied do continue; k := _me0.key; memory.free(k, context.allocator) }
+
 	collections.destroy(&e.unknown_calls)
 	listeners_clear(e)
 	collections.destroy(&e.listeners)
@@ -335,6 +351,7 @@ extension_free :: proc(e: ^Extension) {
 
 listeners_clear :: proc(e: ^Extension) {
 	for l in collections.to_slice(&e.listeners) { memory.free(l, context.allocator) }
+
 	collections.clear(&e.listeners)
 	e.listeners_known = false
 }
@@ -343,7 +360,9 @@ listeners_clear :: proc(e: ^Extension) {
 // state.txt when the text changed (registry_save_state).
 listeners_set :: proc(e: ^Extension, names: []string) {
 	listeners_clear(e)
+
 	for n in names { collections.append(&e.listeners, (strings.clone(n, context.allocator) or_else "")) }
+
 	e.listeners_known = true
 }
 
@@ -357,14 +376,18 @@ action_tab_destroy :: proc(t: ^Action_Tab) {
 
 action_state_destroy :: proc(a: ^Action_State) {
 	memory.free(a.title, context.allocator); memory.free(a.popup, context.allocator); memory.free(a.badge, context.allocator); memory.free(a.icon, context.allocator)
+
 	for _me0 in a.tabs.entries { if _me0.state != .Occupied do continue; t := _me0.value; action_tab_destroy(&t) }
+
 	collections.destroy(&a.tabs)
 	a^ = {}
 }
 
 registry_find :: proc(reg: ^Registry, id: string) -> ^Extension {
 	if reg == nil { return nil }
+
 	for e in collections.to_slice(&reg.list) { if e.id == id { return e } }
+
 	return nil
 }
 
@@ -384,20 +407,20 @@ registry_changed :: proc(reg: ^Registry) { reg.generation += 1 }
 registry_adopt :: proc(reg: ^Registry, r: ^Load_Result, grant_hosts: bool) -> ^Extension {
 	im := r.image
 	if im == nil { return nil }
-	e := registry_find(reg, im.id)
+	e     := registry_find(reg, im.id)
 	fresh := e == nil
 	if fresh {
-		e = (memory.new(Extension, context.allocator) or_else nil)
-		e.id = (strings.clone(im.id, context.allocator) or_else "")
-		e.path = (strings.clone(r.path, context.allocator) or_else "")
-		e.source = r.source
+		e         = (memory.new(Extension, context.allocator) or_else nil)
+		e.id      = (strings.clone(im.id, context.allocator) or_else "")
+		e.path    = (strings.clone(r.path, context.allocator) or_else "")
+		e.source  = r.source
 		e.enabled = true
 		collections.append(&reg.list, e)
 	}
-	first := e.image == nil   // its first image since the browser started (a listed one, or a fresh install)
+	first := e.image == nil // its first image since the browser started (a listed one, or a fresh install)
 	image_release(e.image)
 	e.image, r.image = im, nil
-	e.loading = false
+	e.loading        = false
 	memory.free(e.error, context.allocator)
 	e.error = (strings.clone(r.error, context.allocator) or_else "")
 	if im.ok {
@@ -405,6 +428,7 @@ registry_adopt :: proc(reg: ^Registry, r: ^Load_Result, grant_hosts: bool) -> ^E
 		if fresh || !e.granted_known {
 			if grant_hosts {
 				for p in m.host_permissions { collections.append(&e.granted, (strings.clone(p.source, context.allocator) or_else "")) }
+
 				for cs in m.content_scripts { for p in cs.matches { grant_add(e, p.source) } }
 			}
 			e.granted_known = true
@@ -421,22 +445,22 @@ registry_adopt :: proc(reg: ^Registry, r: ^Load_Result, grant_hosts: bool) -> ^E
 		} else {
 			listeners_clear(e)
 		}
-		e.local.max_bytes = unlimited ? 0 : reg.settings.storage_local_max
+		e.local.max_bytes = unlimited ?0: reg.settings.storage_local_max
 		e.sync.max_bytes, e.sync.max_item, e.sync.max_items = reg.settings.storage_sync_max, reg.settings.storage_sync_item_max, reg.settings.storage_sync_max_items
 		e.session.max_bytes = reg.settings.storage_session_max
 		// a reload starts the action and the alarms over (Chrome's reload is a new install of the same id)
 		action_state_destroy(&e.action)
-		e.action.title = (strings.clone(m.action.title, context.allocator) or_else "")
-		e.action.popup = (strings.clone(m.action.popup, context.allocator) or_else "")
-		e.action.badge = (strings.clone("", context.allocator) or_else "")
+		e.action.title       = (strings.clone(m.action.title, context.allocator) or_else "")
+		e.action.popup       = (strings.clone(m.action.popup, context.allocator) or_else "")
+		e.action.badge       = (strings.clone("", context.allocator) or_else "")
 		e.action.badge_color = {0xD9, 0x30, 0x25, 0xFF}
-		e.action.enabled = true
+		e.action.enabled     = true
 		area_destroy(&e.session)
 		// a new package: the texts read from the old one, and the scripts registered against it, go
 		extension_sources_clear(e)
 		registered_destroy(&e.registered)
 		// runtime.onInstalled: an install, or a reload (Chrome: an update of the same id); none at the browser's start
-		e.installed = fresh ? "install" : (first ? "" : "update")
+		e.installed = fresh ?"install": (first ?"": "update")
 	}
 	grants_compile(e)
 	registry_changed(reg)
@@ -446,6 +470,7 @@ registry_adopt :: proc(reg: ^Registry, r: ^Load_Result, grant_hosts: bool) -> ^E
 @(private)
 grant_add :: proc(e: ^Extension, source: string) {
 	for g in collections.to_slice(&e.granted) { if g == source { return } }
+
 	collections.append(&e.granted, (strings.clone(source, context.allocator) or_else ""))
 }
 
@@ -458,6 +483,7 @@ registry_remove :: proc(reg: ^Registry, id: string) -> bool {
 		registry_changed(reg)
 		return true
 	}
+
 	return false
 }
 
@@ -472,16 +498,20 @@ extension_host_allowed :: proc(reg: ^Registry, e: ^Extension, href: string) -> b
 	}
 	if reg.settings.restricted_hosts != "" {
 		rest := reg.settings.restricted_hosts
+
 		for h in strings.fields_iterator(&rest) { if ascii_fold_equal(h, u.host) { return false } }
 	}
-	if u.scheme == "file" { return false }   // file URLs need the switch "allow access to file URLs" (off; not offered yet)
+	if u.scheme == "file" { return false } // file URLs need the switch "allow access to file URLs" (off; not offered yet)
+
 	for p in collections.to_slice(&e.grants) { if pattern_matches(p, u) { return true } }
+
 	return false
 }
 
 // Compiles the grants again (after a change of `granted`).
 grants_compile :: proc(e: ^Extension) {
 	collections.clear(&e.grants)
+
 	for g in collections.to_slice(&e.granted) { if p, ok := pattern_parse(g); ok { collections.append(&e.grants, p) } }
 }
 
@@ -513,40 +543,48 @@ List_Entry :: struct {
 
 registry_list_text :: proc(reg: ^Registry, allocator: Allocator = context.temp_allocator) -> string {
 	b := strings.builder_make(0, allocator)
+
 	for e in collections.to_slice(&reg.list) {
-		flavour := e.image != nil ? FLAVOUR_NAMES[e.image.manifest.flavour] : FLAVOUR_NAMES[.Chrome]
-		grants := (strings.join(collections.to_slice(&e.granted), " ", context.temp_allocator) or_else "")
-		fmt.write(&b, "1\t{}\t{}\t{}\t{}\t{}\t{}\n", e.id, flavour, SOURCE_NAMES[e.source], base.field_escaped(e.path), e.enabled ? 1 : 0, base.field_escaped(grants))
+		flavour := e.image != nil ?FLAVOUR_NAMES[e.image.manifest.flavour]: FLAVOUR_NAMES[.Chrome]
+		grants  := (strings.join(collections.to_slice(&e.granted), " ", context.temp_allocator) or_else "")
+		fmt.write(&b, "1\t{}\t{}\t{}\t{}\t{}\t{}\n", e.id, flavour, SOURCE_NAMES[e.source], base.field_escaped(e.path), e.enabled ?1: 0, base.field_escaped(grants))
 	}
+
 	return strings.to_string(&b)
 }
 
 // The entries of a list text (temp allocator).
 registry_list_parse :: proc(text: string) -> []List_Entry {
-	out := collections.array_make(List_Entry, 8, context.temp_allocator)
+	out  := collections.array_make(List_Entry, 8, context.temp_allocator)
 	rest := text
+
 	for line in strings.lines_iterator(&rest) {
 		f := (strings.split(line, "\t", context.temp_allocator) or_else nil)
 		if len(f) < 7 || f[0] != "1" || !id_valid(f[1]) { continue }
-		le := List_Entry{id = f[1], path = base.field_unescape(f[4], context.temp_allocator), enabled = f[5] == "1"}
+		le := List_Entry {id = f[1], path = base.field_unescape(f[4], context.temp_allocator), enabled = f[5] == "1"}
+
 		for name, k in SOURCE_NAMES { if name == f[3] { le.source = k } }
-		grants := base.field_unescape(f[6], context.temp_allocator)
+
+		grants    := base.field_unescape(f[6], context.temp_allocator)
 		le.granted = (strings.fields(grants, context.temp_allocator) or_else nil)
 		collections.append(&out, le)
 	}
+
 	return collections.to_slice(&out)
 }
 
 // A placeholder record for a listed extension, before its package is loaded (registry_adopt fills it).
 registry_add_listed :: proc(reg: ^Registry, le: List_Entry) -> ^Extension {
 	if e := registry_find(reg, le.id); e != nil { return e }
-	e := (memory.new(Extension, context.allocator) or_else nil)
-	e.id = (strings.clone(le.id, context.allocator) or_else "")
-	e.path = (strings.clone(le.path, context.allocator) or_else "")
-	e.source = le.source
+	e        := (memory.new(Extension, context.allocator) or_else nil)
+	e.id      = (strings.clone(le.id, context.allocator) or_else "")
+	e.path    = (strings.clone(le.path, context.allocator) or_else "")
+	e.source  = le.source
 	e.enabled = le.enabled
 	e.loading = true
+
 	for g in le.granted { collections.append(&e.granted, (strings.clone(g, context.allocator) or_else "")) }
+
 	grants_compile(e)
 	e.granted_known = true
 	collections.append(&reg.list, e)
@@ -579,16 +617,20 @@ state_serialize :: proc(listeners: []string) -> string {
 
 state_parse :: proc(text: string) -> []string {
 	rest := text
+
 	for line in strings.lines_iterator(&rest) {
 		f := (strings.split(line, "\t", context.temp_allocator) or_else nil)
 		if len(f) < 3 || f[0] != "1" || f[1] != "listeners" { continue }
 		out := collections.array_make(string, 8, context.temp_allocator)
+
 		for name in (strings.fields(f[2], context.temp_allocator) or_else nil) {
 			// (an event name is a dotted identifier: anything else in the file is not ours)
 			if len(name) <= 128 && strings.contains_rune(name, '.') { collections.append(&out, name) }
 		}
+
 		return collections.to_slice(&out)
 	}
+
 	return nil
 }
 
@@ -602,17 +644,17 @@ registry_save_state :: proc(reg: ^Registry, e: ^Extension) {
 // idle (the data model of idle.queryState and idle.onStateChanged; the shell gives the time since the last input)
 
 Idle_State :: enum u8 { Active, Idle, Locked }
-IDLE_STATE_NAMES := [Idle_State]string{.Active = "active", .Idle = "idle", .Locked = "locked"}
+IDLE_STATE_NAMES := [Idle_State]string {.Active = "active", .Idle = "idle", .Locked = "locked"}
 
-IDLE_DEFAULT_INTERVAL :: 60   // seconds (Chrome's)
-IDLE_MIN_INTERVAL :: 15       // seconds: a shorter interval is raised to this (Chrome's)
+IDLE_DEFAULT_INTERVAL :: 60 // seconds (Chrome's)
+IDLE_MIN_INTERVAL :: 15 // seconds: a shorter interval is raised to this (Chrome's)
 
 // The state for `idle_seconds` since the last input and a detection interval (seconds). `locked`: the system says the
 // screen is locked (Wren does not know it on every system: false there).
 idle_state_of :: proc(idle_seconds: f64, interval: int, locked: bool) -> Idle_State {
 	if locked { return .Locked }
-	n := interval > 0 ? max(interval, IDLE_MIN_INTERVAL) : IDLE_DEFAULT_INTERVAL
-	return idle_seconds >= f64(n) ? .Idle : .Active
+	n := interval > 0 ?max(interval, IDLE_MIN_INTERVAL): IDLE_DEFAULT_INTERVAL
+	return idle_seconds >= f64(n) ? .Idle: .Active
 }
 
 // Asks the shell's writer to save the areas that changed (local, sync).

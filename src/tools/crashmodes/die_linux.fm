@@ -11,8 +11,8 @@ libc :: #foreign "system:c"
 @(default_calling_convention = "c")
 #foreign libc {
 	malloc :: proc(size: uint) -> rawptr ---
-	free   :: proc(p: rawptr) ---
-	abort  :: proc() -> ! ---
+	free :: proc(p: rawptr) ---
+	abort :: proc() -> !---
 }
 
 @(private = "file")

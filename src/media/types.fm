@@ -23,12 +23,12 @@
 Time :: distinct i64
 
 NS_PER_S :: i64(1_000_000_000)
-TIME_NONE :: Time(min(i64))   // no time (unset)
+TIME_NONE :: Time(min(i64)) // no time (unset)
 
 // ticks / timescale seconds as a Time, without overflowing for large tick counts.
 time_from_ticks :: proc "contextless" (ticks: i64, timescale: u32) -> Time {
 	if timescale == 0 { return 0 }
-	ts := i64(timescale)
+	ts         := i64(timescale)
 	whole, rem := ticks / ts, ticks % ts
 	return Time(whole * NS_PER_S + rem * NS_PER_S / ts)
 }
@@ -45,46 +45,46 @@ Track_Kind :: enum u8 { Other, Video, Audio }
 Matrix_Coeffs :: enum u8 { Unspecified, BT709, BT601, BT2020, SMPTE240, Identity }
 Transfer :: enum u8 { Unspecified, SDR, PQ, HLG }
 Color_Info :: struct {
-	coeffs:    Matrix_Coeffs,
-	transfer:  Transfer,
+	coeffs:     Matrix_Coeffs,
+	transfer:   Transfer,
 	full_range: bool,
-	known:     bool,    // the stream said (else: the decoder and the frame size decide)
-	primaries: u8,      // ITU-T H.273 colour primaries code (1 = BT.709, 9 = BT.2020, 12 = P3), 0 unspecified
+	known:      bool, // the stream said (else: the decoder and the frame size decide)
+	primaries:  u8, // ITU-T H.273 colour primaries code (1 = BT.709, 9 = BT.2020, 12 = P3), 0 unspecified
 }
 
 // One track of a stream, as an initialization segment / header describes it.
 Track :: struct {
-	id:          u32,         // the container's track number
-	kind:        Track_Kind,
-	codec:       Codec,
-	codec_string: string,     // RFC 6381 as far as the container tells ("avc1.4d401e", "mp4a.40.2", "opus", "vp09...")
-	timescale:   u32,         // ticks per second of the container's times for this track
-	duration:    Time,        // 0 = unknown (fragmented / live)
+	id:    u32, // the container's track number
+	kind:  Track_Kind,
+	codec: Codec,
+	codec_string: string, // RFC 6381 as far as the container tells ("avc1.4d401e", "mp4a.40.2", "opus", "vp09...")
+	timescale:    u32, // ticks per second of the container's times for this track
+	duration:     Time, // 0 = unknown (fragmented / live)
 	// video
-	width, height: int,       // coded size
-	display_width, display_height: int,   // size the container asks for (0: the coded one)
-	rotation:    int,         // degrees clockwise, 0 / 90 / 180 / 270
-	color:       Color_Info,
-	bit_depth:   int,         // 0: 8
+	width, height: int, // coded size
+	display_width, display_height: int, // size the container asks for (0: the coded one)
+	rotation:  int, // degrees clockwise, 0 / 90 / 180 / 270
+	color:     Color_Info,
+	bit_depth: int, // 0: 8
 	// audio
 	channels:    int,
 	sample_rate: int,
 	// codec private data (owned by the track): avcC / hvcC / av1C / vpcC records, the AudioSpecificConfig of AAC, the
 	// OpusHead of Opus, Vorbis' headers, the FLAC STREAMINFO
-	config:      []u8,
-	nal_length_size: int,     // H.264 / HEVC: bytes of the length prefix of a NAL unit in a sample
-	codec_delay: Time,        // Opus: pre-skip; audio samples to drop at the start
-	seek_preroll: Time,       // Opus: decode this long before a seek target
-	language:    string,
-	default_duration: Time,   // WebM: a frame's duration when the blocks do not say
+	config: []u8,
+	nal_length_size:  int, // H.264 / HEVC: bytes of the length prefix of a NAL unit in a sample
+	codec_delay:      Time, // Opus: pre-skip; audio samples to drop at the start
+	seek_preroll:     Time, // Opus: decode this long before a seek target
+	language:         string,
+	default_duration: Time, // WebM: a frame's duration when the blocks do not say
 }
 
 track_clone :: proc(t: Track) -> Track {
 	allocator := base.process_allocator()
-	c := t
-	c.config = (slice.clone(t.config, allocator) or_else nil)
+	c         := t
+	c.config   = (slice.clone(t.config, allocator) or_else nil)
 	c.codec_string = (strings.clone(t.codec_string, allocator) or_else "")
-	c.language = (strings.clone(t.language, allocator) or_else "")
+	c.language     = (strings.clone(t.language, allocator) or_else "")
 	return c
 }
 
@@ -98,19 +98,19 @@ track_destroy :: proc(t: ^Track) {
 
 Sample_Flag :: enum u8 {
 	Keyframe,
-	Pre_Roll,   // presented before the start of the timeline (negative time): decoded, never shown or heard
+	Pre_Roll, // presented before the start of the timeline (negative time): decoded, never shown or heard
 }
 Sample_Flags :: bit_set[Sample_Flag; u8]
 
 // A coded frame. `data` is the codec's payload as the container stores it (H.264: length-prefixed NAL units; AAC: raw
 // access unit; Opus: one packet); the sink that receives a Sample owns it (heap allocator).
 Sample :: struct {
-	dts, pts:  Time,
-	duration:  Time,
-	flags:     Sample_Flags,
-	config:    u32,      // which set of track descriptions it belongs to (a new initialization segment: a new one)
-	data:      []u8,
-	discard_end: Time,   // audio: drop this much at the end of the frame (WebM DiscardPadding, MP4 edit lists)
+	dts, pts:    Time,
+	duration:    Time,
+	flags:       Sample_Flags,
+	config:      u32, // which set of track descriptions it belongs to (a new initialization segment: a new one)
+	data:        []u8,
+	discard_end: Time, // audio: drop this much at the end of the frame (WebM DiscardPadding, MP4 edit lists)
 }
 
 sample_destroy :: proc(s: ^Sample) {
@@ -120,12 +120,12 @@ sample_destroy :: proc(s: ^Sample) {
 
 // What a container parser reports. Callbacks run on the thread that feeds the parser.
 Demux_Sink :: struct {
-	user:    rawptr,
+	user: rawptr,
 	// An initialization segment (a file's header) was parsed: the tracks it describes. The slice and everything in it are
 	// valid during the call only (clone what you keep: track_clone).
-	tracks:  proc(user: rawptr, tracks: []Track, duration: Time),
+	tracks: proc(user: rawptr, tracks: []Track, duration: Time),
 	// A coded frame of `track` (an index into the last tracks call). Ownership of s.data passes to the callee.
-	sample:  proc(user: rawptr, track: int, s: Sample),
+	sample: proc(user: rawptr, track: int, s: Sample),
 }
 
 Parse_Error :: enum u8 { None, Malformed, Unsupported, Too_Large }

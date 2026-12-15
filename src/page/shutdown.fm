@@ -22,10 +22,10 @@ pages_shutdown :: proc() {
 	timeline_shutdown()
 	shutdown_threads()
 	images_shutdown()
-	compile_shutdown()   // (before js_shutdown: the compile threads store into the bytecode cache)
+	compile_shutdown() // (before js_shutdown: the compile threads store into the bytecode cache)
 	frames_shutdown()
-	cache_store_shutdown()   // cache_store.odin
-	fs_store_shutdown()   // fs_store.odin
+	cache_store_shutdown() // cache_store.odin
+	fs_store_shutdown() // fs_store.odin
 }
 
 // Frees what the page stack keeps for the whole process, once no embedder has a page left (pages_shutdown, each): the layout threads, the

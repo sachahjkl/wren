@@ -13,11 +13,11 @@
 Placed_Glyph :: struct {
 	face: u64,
 	gid:  u16,
-	x, y: f32,   // pen position from the text origin, CSS pixels, y down
+	x, y: f32, // pen position from the text origin, CSS pixels, y down
 }
 
 Font_Metrics :: struct {
-	ascent, descent: f32,   // positive, CSS pixels
+	ascent, descent: f32, // positive, CSS pixels
 	x_height:        f32,
 	em_ascent, em_descent: f32,
 }
@@ -34,15 +34,15 @@ Color_Glyph :: struct {
 	// the GPU source cache keys on it, so an emoji drawn every frame is uploaded once instead of each frame; `px` then
 	// stays valid for the life of the engine's cache. Zero: the old behaviour (pixels valid only until the next call,
 	// a fresh upload each time).
-	uid:    u64,
+	uid: u64,
 }
 
 Text_Engine :: struct {
-	user:    rawptr,
+	user: rawptr,
 	// the font for a spec (0: none can be made)
-	font:    proc(user: rawptr, spec: ^Font_Spec) -> u64,
+	font: proc(user: rawptr, spec: ^Font_Spec) -> u64,
 	// shapes `text` at `size`; appends the glyphs and returns the advance width
-	shape:   proc(user: rawptr, font: u64, size: f32, text: string, rtl: bool, letter_spacing, word_spacing: f32, glyphs: ^collections.Array(Placed_Glyph)) -> f32,
+	shape: proc(user: rawptr, font: u64, size: f32, text: string, rtl: bool, letter_spacing, word_spacing: f32, glyphs: ^collections.Array(Placed_Glyph)) -> f32,
 	// the outline of a glyph in em units, y up, origin at the pen on the baseline; owned by the engine (nil: none)
 	outline: proc(user: rawptr, face: u64, gid: u16) -> ^Path,
 	metrics: proc(user: rawptr, font: u64, size: f32) -> Font_Metrics,
@@ -52,11 +52,11 @@ Text_Engine :: struct {
 }
 
 Text_Metrics :: struct {
-	width:                f64,
-	bbox_left, bbox_right: f64,
+	width: f64,
+	bbox_left, bbox_right:     f64,
 	bbox_ascent, bbox_descent: f64,
 	font_ascent, font_descent: f64,
-	em_ascent, em_descent: f64,
+	em_ascent, em_descent:     f64,
 	hanging, alphabetic, ideographic: f64,
 }
 
@@ -64,10 +64,14 @@ Text_Metrics :: struct {
 @(private)
 normalize_text :: proc(s: string, allocator: Allocator = context.temp_allocator) -> string {
 	need := false
-	for i in 0 ..< len(s) { if s[i] == '\t' || s[i] == '\n' || s[i] == '\r' || s[i] == '\f' { need = true; break } }
+
+	for i in 0..<len(s) { if s[i] == '\t' || s[i] == '\n' || s[i] == '\r' || s[i] == '\f' { need = true; break } }
+
 	if !need { return s }
 	b := transmute([]u8)(strings.clone(s, allocator) or_else "")
+
 	for &ch in b { if ch == '\t' || ch == '\n' || ch == '\r' || ch == '\f' { ch = ' ' } }
+
 	return string(b)
 }
 
@@ -88,10 +92,10 @@ lay_out_text :: proc(c: ^Context, text: string) -> (lo: Laid_Out, ok: bool) {
 	size := f32(min(c.state.font.size, 100_000))
 	text := text
 	if c.opts.text_bytes > 0 && len(text) > c.opts.text_bytes { text = text[:c.opts.text_bytes] }
-	rtl := c.state.direction == .Rtl || (c.state.direction == .Inherit && c.inherit.rtl)
-	lo.size = size
+	rtl      := c.state.direction == .Rtl || (c.state.direction == .Inherit && c.inherit.rtl)
+	lo.size   = size
 	lo.glyphs = collections.array_make(Placed_Glyph, 0, context.temp_allocator)
-	lo.width = e.shape(e.user, f, size, normalize_text(text), rtl, f32(c.state.letter_spacing), f32(c.state.word_spacing), &lo.glyphs)
+	lo.width  = e.shape(e.user, f, size, normalize_text(text), rtl, f32(c.state.letter_spacing), f32(c.state.word_spacing), &lo.glyphs)
 	if e.metrics != nil { lo.metrics = e.metrics(e.user, f, size) }
 	return lo, true
 }
@@ -100,15 +104,15 @@ lay_out_text :: proc(c: ^Context, text: string) -> (lo: Laid_Out, ok: bool) {
 // textAlign / textBaseline / direction.
 @(private)
 text_origin :: proc(c: ^Context, x, y: f64, width: f64, m: Font_Metrics) -> (ox, oy: f64) {
-	st := &c.state
+	st  := &c.state
 	rtl := st.direction == .Rtl || (st.direction == .Inherit && c.inherit.rtl)
-	ox = x
+	ox   = x
 	switch st.text_align {
 	case .Left: ox = x
 	case .Right: ox = x - width
 	case .Center: ox = x - width * 0.5
-	case .Start: ox = rtl ? x - width : x
-	case .End: ox = rtl ? x : x - width
+	case .Start: ox = rtl ?x - width: x
+	case .End: ox = rtl ?x: x - width
 	}
 	em_a, em_d := f64(m.em_ascent), f64(m.em_descent)
 	if em_a == 0 && em_d == 0 { em_a, em_d = f64(m.ascent), f64(m.descent) }
@@ -129,6 +133,7 @@ text_origin :: proc(c: ^Context, x, y: f64, width: f64, m: Font_Metrics) -> (ox,
 @(private)
 text_path :: proc(c: ^Context, lo: ^Laid_Out, ox, oy, k: f64, out: ^Path) {
 	e := &c.text
+
 	for g in collections.to_slice(&lo.glyphs) {
 		o := e.outline(e.user, g.face, g.gid)
 		if o == nil || path_is_empty(o) { continue }
@@ -155,7 +160,7 @@ ctx_draw_text :: proc(c: ^Context, text: string, x, y: f64, max_width: f64, has_
 		if pok { gpu_fill_text(c, &lo, ox, oy, k, &paint) }
 		return
 	}
-	p := Path{}
+	p := Path {}
 	defer path_destroy(&p)
 	text_path(c, &lo, ox, oy, k, &p)
 	if path_is_empty(&p) { return }
@@ -185,8 +190,9 @@ ctx_draw_text :: proc(c: ^Context, text: string, x, y: f64, max_width: f64, has_
 draw_color_glyphs :: proc(c: ^Context, lo: ^Laid_Out, ox, oy, k: f64) {
 	e := &c.text
 	if e.color_glyph == nil { return }
-	fg := c.state.fill.kind == .Solid ? c.state.fill.color : [4]f32{0, 0, 0, 1}
+	fg   := c.state.fill.kind == .Solid ?c.state.fill.color: [4]f32 {0, 0, 0, 1}
 	kept := 0
+
 	for g in collections.to_slice(&lo.glyphs) {
 		cg, is_color := e.color_glyph(e.user, g.face, g.gid, lo.size, fg)
 		if !is_color || cg.w <= 0 || cg.h <= 0 || len(cg.px) < cg.w * cg.h * 4 {
@@ -196,6 +202,7 @@ draw_color_glyphs :: proc(c: ^Context, lo: ^Laid_Out, ox, oy, k: f64) {
 		}
 		draw_color_glyph(c, &cg, ox + f64(g.x) * k, oy + f64(g.y))
 	}
+
 	for lo.glyphs.count > kept { (collections.pop(&lo.glyphs) or_else {}) }
 }
 
@@ -213,7 +220,7 @@ draw_color_glyph :: proc(c: ^Context, cg: ^Color_Glyph, pen_x, pen_y: f64) {
 	// A cached glyph has a stable identity: give the bitmap that uid and a fixed version so the GPU source cache keeps
 	// one texture for the glyph across frames instead of uploading it anew each time (the shell owns the pixels).
 	if cg.uid != 0 {
-		tmp.uid = cg.uid
+		tmp.uid     = cg.uid
 		tmp.version = 1
 		tmp.dirty_min, tmp.dirty_max = {0, 0}, {cg.w, cg.h}
 	}
@@ -226,19 +233,20 @@ draw_color_glyph :: proc(c: ^Context, cg: ^Color_Glyph, pen_x, pen_y: f64) {
 ctx_measure_text :: proc(c: ^Context, text: string) -> (tm: Text_Metrics, ok: bool) {
 	lo, lok := lay_out_text(c, text)
 	if !lok { return }
-	w := f64(lo.width)
+	w      := f64(lo.width)
 	ox, oy := text_origin(c, 0, 0, w, lo.metrics)
 	// the glyph boxes, from their outlines
 	x0, y0, x1, y1 := math.INF_F64, math.INF_F64, -math.INF_F64, -math.INF_F64
 	e := &c.text
+
 	for g in collections.to_slice(&lo.glyphs) {
 		// a color glyph (emoji) has no outline: its ink box is its bitmap's rectangle around the pen
 		if e.color_glyph != nil {
-			if cg, is_color := e.color_glyph(e.user, g.face, g.gid, lo.size, {0, 0, 0, 1}); is_color && cg.w > 0 && cg.h > 0 {
-				gx, gy := ox + f64(g.x), oy + f64(g.y)
+			if cg, is_color := e.color_glyph(e.user, g.face, g.gid, lo.size, { 0, 0, 0, 1 }); is_color && cg.w > 0 && cg.h > 0 {
+				gx, gy   := ox + f64(g.x), oy + f64(g.y)
 				bx0, by0 := gx + f64(cg.ox), gy + f64(cg.oy)
-				x0, x1 = min(x0, bx0), max(x1, bx0 + f64(cg.w))
-				y0, y1 = min(y0, by0), max(y1, by0 + f64(cg.h))
+				x0, x1    = min(x0, bx0), max(x1, bx0 + f64(cg.w))
+				y0, y1    = min(y0, by0), max(y1, by0 + f64(cg.h))
 				continue
 			}
 		}
@@ -247,28 +255,30 @@ ctx_measure_text :: proc(c: ^Context, text: string) -> (tm: Text_Metrics, ok: bo
 		// the curves themselves (a quadratic's control point lies outside it): flattened to 1/500 em
 		flat_clear(&c.flat)
 		path_flatten(o, IDENTITY, 0.002, &c.flat)
+
 		for p in collections.to_slice(&c.flat.pts) {
-			px := ox + f64(g.x) + p.x * f64(lo.size)
-			py := oy + f64(g.y) - p.y * f64(lo.size)
+			px    := ox + f64(g.x) + p.x * f64(lo.size)
+			py    := oy + f64(g.y) - p.y * f64(lo.size)
 			x0, x1 = min(x0, px), max(x1, px)
 			y0, y1 = min(y0, py), max(y1, py)
 		}
 	}
+
 	m := lo.metrics
 	em_a, em_d := f64(m.em_ascent), f64(m.em_descent)
 	if em_a == 0 && em_d == 0 { em_a, em_d = f64(m.ascent), f64(m.descent) }
 	tm.width = w
 	if x0 <= x1 {
-		tm.bbox_left, tm.bbox_right = -x0, x1
+		tm.bbox_left, tm.bbox_right     = -x0, x1
 		tm.bbox_ascent, tm.bbox_descent = -y0, y1
 	} else {
 		tm.bbox_left, tm.bbox_right = -ox, w + ox
 	}
 	// the font's boxes relative to the chosen baseline (oy is where the alphabetic baseline lies)
 	tm.font_ascent, tm.font_descent = f64(m.ascent) - oy, f64(m.descent) + oy
-	tm.em_ascent, tm.em_descent = em_a - oy, em_d + oy
-	tm.hanging = em_a * 0.8 - oy
-	tm.alphabetic = -oy
+	tm.em_ascent, tm.em_descent     = em_a - oy, em_d + oy
+	tm.hanging     = em_a * 0.8 - oy
+	tm.alphabetic  = -oy
 	tm.ideographic = -em_d - oy
 	if x0 <= x1 {
 		tm.bbox_ascent, tm.bbox_descent = -y0 + 0, y1 - 0

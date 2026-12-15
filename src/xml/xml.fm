@@ -17,7 +17,7 @@
 #import "std:memory"
 #import "std:os"
 
-NS_XML   :: "http://www.w3.org/XML/1998/namespace"
+NS_XML :: "http://www.w3.org/XML/1998/namespace"
 NS_XMLNS :: "http://www.w3.org/2000/xmlns/"
 
 Attribute :: struct {
@@ -26,35 +26,35 @@ Attribute :: struct {
 
 // What the document holds, in order. Strings are valid during the call only.
 Sink :: struct {
-	user:          rawptr,
+	user: rawptr,
 	start_element: proc(user: rawptr, uri, prefix, local: string, attrs: []Attribute),
 	end_element:   proc(user: rawptr),
-	text:          proc(user: rawptr, s: string),
-	cdata:         proc(user: rawptr, s: string),
-	comment:       proc(user: rawptr, s: string),
-	pi:            proc(user: rawptr, target, data: string),
-	doctype:       proc(user: rawptr, name, public_id, system_id: string),
+	text:    proc(user: rawptr, s: string),
+	cdata:   proc(user: rawptr, s: string),
+	comment: proc(user: rawptr, s: string),
+	pi:      proc(user: rawptr, target, data: string),
+	doctype: proc(user: rawptr, name, public_id, system_id: string),
 }
 
 Result :: struct {
 	ok:      bool,
-	message: string,   // (temp allocator) the first well-formedness error
-	line:    int,      // 1-based, where it was found
+	message: string, // (temp allocator) the first well-formedness error
+	line:    int, // 1-based, where it was found
 	column:  int,
 }
 
 @(private)
 Parser :: struct {
-	src:      string,
-	pos:      int,
-	sink:     ^Sink,
-	err:      string,
-	err_at:   int,
-	entities: collections.Map(string, string),
-	xhtml_dtd: bool,                // the doctype names an XHTML DTD: its entities are known
-	scopes:   collections.Array([2]string),   // prefix ("" default), uri in scope
-	marks:    collections.Array(int),
-	open:     collections.Array(string),      // qualified names of the open elements
+	src:       string,
+	pos:       int,
+	sink:      ^Sink,
+	err:       string,
+	err_at:    int,
+	entities:  collections.Map(string, string),
+	xhtml_dtd: bool, // the doctype names an XHTML DTD: its entities are known
+	scopes:    collections.Array([2]string), // prefix ("" default), uri in scope
+	marks:     collections.Array(int),
+	open:      collections.Array(string), // qualified names of the open elements
 	max_depth: int,
 }
 
@@ -73,12 +73,15 @@ is_space :: proc(c: u8) -> bool { return c == ' ' || c == '\t' || c == '\n' || c
 @(private)
 skip_space :: proc(p: ^Parser) -> bool {
 	start := p.pos
+
 	for p.pos < len(p.src) && is_space(p.src[p.pos]) { p.pos += 1 }
+
 	return p.pos > start
 }
 
 @(private)
 name_start :: proc(c: u8) -> bool { return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '_' || c == ':' || c >= 0x80 }
+
 @(private)
 name_char :: proc(c: u8) -> bool { return name_start(c) || c >= '0' && c <= '9' || c == '-' || c == '.' }
 
@@ -86,7 +89,9 @@ name_char :: proc(c: u8) -> bool { return name_start(c) || c >= '0' && c <= '9' 
 read_name :: proc(p: ^Parser) -> (string, bool) {
 	start := p.pos
 	if p.pos >= len(p.src) || !name_start(p.src[p.pos]) { return "", fail(p, "a name was expected") }
+
 	for p.pos < len(p.src) && name_char(p.src[p.pos]) { p.pos += 1 }
+
 	return p.src[start:p.pos], true
 }
 
@@ -101,6 +106,7 @@ check_chars :: proc(p: ^Parser, s: string, base: int) -> bool {
 		if r == utf8.RUNE_ERROR && n <= 1 || r == 0xFFFE || r == 0xFFFF { p.pos = base + i; return fail(p, "a character that XML does not allow") }
 		i += n
 	}
+
 	return true
 }
 
@@ -110,11 +116,12 @@ decode :: proc(p: ^Parser, s: string, base: int, attribute: bool) -> (string, bo
 	if !check_chars(p, s, base) { return "", false }
 	if strings.index_any(s, "&\r") < 0 && (!attribute || strings.index_any(s, "\t\n") < 0) { return s, true }
 	b := strings.builder_make(allocator = context.temp_allocator)
+
 	for i := 0; i < len(s); {
 		c := s[i]
 		switch {
 		case c == '\r':
-			strings.builder_write_byte(&b, attribute ? ' ' : '\n')
+			strings.builder_write_byte(&b, attribute ?' ': '\n')
 			i += 1
 			if i < len(s) && s[i] == '\n' { i += 1 }
 		case attribute && (c == '\t' || c == '\n'):
@@ -123,7 +130,7 @@ decode :: proc(p: ^Parser, s: string, base: int, attribute: bool) -> (string, bo
 		case c == '&':
 			end := strings.index_byte(s[i:], ';')
 			if end < 0 { p.pos = base + i; return "", fail(p, "an entity reference without its ';'") }
-			ref := s[i + 1:i + end]
+			ref  := s[i + 1:i + end]
 			p.pos = base + i
 			if len(ref) > 1 && ref[0] == '#' {
 				v: u64
@@ -150,7 +157,7 @@ decode :: proc(p: ^Parser, s: string, base: int, attribute: bool) -> (string, bo
 							continue
 						}
 					}
-					if !ok { return "", fail(p, (strings.concatenate([]string{"the entity '", ref, "' is not defined"}, context.temp_allocator) or_else "")) }
+					if !ok { return "", fail(p, (strings.concatenate([]string { "the entity '", ref, "' is not defined" }, context.temp_allocator) or_else "")) }
 					if attribute && strings.index_byte(v, '<') >= 0 { return "", fail(p, "an entity holding '<' in an attribute value") }
 					strings.builder_write_string(&b, v)
 				}
@@ -161,6 +168,7 @@ decode :: proc(p: ^Parser, s: string, base: int, attribute: bool) -> (string, bo
 			i += 1
 		}
 	}
+
 	return strings.to_string(&b), true
 }
 
@@ -168,7 +176,9 @@ decode :: proc(p: ^Parser, s: string, base: int, attribute: bool) -> (string, bo
 lookup :: proc(p: ^Parser, prefix: string) -> (string, bool) {
 	if prefix == "xml" { return NS_XML, true }
 	if prefix == "xmlns" { return NS_XMLNS, true }
+
 	for i := p.scopes.count - 1; i >= 0; i -= 1 { if p.scopes.data[i][0] == prefix { return p.scopes.data[i][1], true } }
+
 	return "", prefix == ""
 }
 
@@ -186,10 +196,11 @@ Raw_Attr :: struct { name, value: string }
 @(private)
 start_tag :: proc(p: ^Parser) -> bool {
 	tag_at := p.pos
-	p.pos += 1
-	qname := read_name(p) or_return
-	raw := collections.array_make(Raw_Attr, 8, context.temp_allocator)
-	empty := false
+	p.pos  += 1
+	qname  := read_name(p) or_return
+	raw    := collections.array_make(Raw_Attr, 8, context.temp_allocator)
+	empty  := false
+
 	for {
 		had_space := skip_space(p)
 		if p.pos >= len(p.src) { return fail(p, "the document ends inside a tag") }
@@ -202,36 +213,42 @@ start_tag :: proc(p: ^Parser) -> bool {
 		p.pos += 1
 		skip_space(p)
 		if p.pos >= len(p.src) || (p.src[p.pos] != '"' && p.src[p.pos] != '\'') { return fail(p, "an attribute value must be quoted") }
-		q := p.src[p.pos]
-		p.pos += 1
+		q      := p.src[p.pos]
+		p.pos  += 1
 		vstart := p.pos
-		end := strings.index_byte(p.src[p.pos:], q)
+		end    := strings.index_byte(p.src[p.pos:], q)
 		if end < 0 { return fail(p, "an attribute value is not closed") }
 		rawv := p.src[vstart:vstart + end]
 		if strings.index_byte(rawv, '<') >= 0 { p.pos = vstart + strings.index_byte(rawv, '<'); return fail(p, "'<' in an attribute value") }
-		v := decode(p, rawv, vstart, true) or_return
+		v    := decode(p, rawv, vstart, true) or_return
 		p.pos = vstart + end + 1
-		for a in collections.to_slice(&raw) { if a.name == an { return fail(p, (strings.concatenate([]string{"the attribute '", an, "' appears twice"}, context.temp_allocator) or_else "")) } }
-		collections.append(&raw, Raw_Attr{an, v})
+
+		for a in collections.to_slice(&raw) { if a.name == an { return fail(p, (strings.concatenate([]string { "the attribute '", an, "' appears twice" }, context.temp_allocator) or_else "")) } }
+
+		collections.append(&raw, Raw_Attr {an, v})
 	}
+
 	// the namespace declarations of this element come into scope first
 	collections.append(&p.marks, p.scopes.count)
+
 	for a in collections.to_slice(&raw) {
 		if a.name == "xmlns" {
 			if a.value == NS_XML || a.value == NS_XMLNS { return fail(p, "a reserved namespace cannot be the default one") }
-			collections.append(&p.scopes, [2]string{"", a.value})
+			collections.append(&p.scopes, [2]string {"", a.value})
 		} else if strings.has_prefix(a.name, "xmlns:") {
 			pre := a.name[6:]
 			if a.value == "" { return fail(p, "a prefix cannot be bound to no namespace") }
 			if pre == "xmlns" || (pre == "xml") != (a.value == NS_XML) || a.value == NS_XMLNS { return fail(p, "a reserved prefix or namespace was redeclared") }
-			collections.append(&p.scopes, [2]string{pre, a.value})
+			collections.append(&p.scopes, [2]string {pre, a.value})
 		}
 	}
+
 	prefix, local, nok := split(qname)
 	if !nok { p.pos = tag_at; return fail(p, "an element name that is not a qualified name") }
 	uri, bound := lookup(p, prefix)
-	if !bound { p.pos = tag_at; return fail(p, (strings.concatenate([]string{"the prefix '", prefix, "' is not bound"}, context.temp_allocator) or_else "")) }
+	if !bound { p.pos = tag_at; return fail(p, (strings.concatenate([]string { "the prefix '", prefix, "' is not bound" }, context.temp_allocator) or_else "")) }
 	attrs, _ := memory.make_slice(Attribute, raw.count, context.temp_allocator)
+
 	for a, i in collections.to_slice(&raw) {
 		ap, al, aok := split(a.name)
 		if !aok { return fail(p, "an attribute name that is not a qualified name") }
@@ -240,17 +257,20 @@ start_tag :: proc(p: ^Parser) -> bool {
 		else if ap != "" {
 			ok: bool
 			au, ok = lookup(p, ap)
-			if !ok { return fail(p, (strings.concatenate([]string{"the prefix '", ap, "' is not bound"}, context.temp_allocator) or_else "")) }
+			if !ok { return fail(p, (strings.concatenate([]string { "the prefix '", ap, "' is not bound" }, context.temp_allocator) or_else "")) }
 		}
+
 		for b in attrs[:i] { if b.local == al && b.uri == au && au != "" { return fail(p, "an attribute appears twice in the same namespace") } }
-		attrs[i] = Attribute{uri = au, prefix = ap, local = al, value = a.value}
+
+		attrs[i] = Attribute {uri = au, prefix = ap, local = al, value = a.value}
 	}
+
 	if p.open.count >= p.max_depth { return fail(p, "the document is nested too deeply") }
 	if p.sink.start_element != nil { p.sink.start_element(p.sink.user, uri, prefix, local, attrs) }
 	if empty {
 		if p.sink.end_element != nil { p.sink.end_element(p.sink.user) }
 		mark, _ := collections.pop(&p.marks)
-		_ = collections.resize(&p.scopes, mark)
+		_        = collections.resize(&p.scopes, mark)
 	} else {
 		collections.append(&p.open, qname)
 	}
@@ -264,12 +284,12 @@ end_tag :: proc(p: ^Parser) -> bool {
 	skip_space(p)
 	if p.pos >= len(p.src) || p.src[p.pos] != '>' { return fail(p, "'>' was expected to end a closing tag") }
 	if p.open.count == 0 || p.open.data[p.open.count - 1] != qname {
-		return fail(p, (strings.concatenate([]string{"the closing tag '", qname, "' does not match the open element"}, context.temp_allocator) or_else ""))
+		return fail(p, (strings.concatenate([]string {"the closing tag '", qname, "' does not match the open element"}, context.temp_allocator) or_else ""))
 	}
-	p.pos += 1
-	_, _ = collections.pop(&p.open)
+	p.pos   += 1
+	_, _     = collections.pop(&p.open)
 	mark, _ := collections.pop(&p.marks)
-	_ = collections.resize(&p.scopes, mark)
+	_        = collections.resize(&p.scopes, mark)
 	if p.sink.end_element != nil { p.sink.end_element(p.sink.user) }
 	return true
 }
@@ -284,10 +304,10 @@ doctype :: proc(p: ^Parser) -> bool {
 	literal :: proc(p: ^Parser) -> (string, bool) {
 		skip_space(p)
 		if p.pos >= len(p.src) || (p.src[p.pos] != '"' && p.src[p.pos] != '\'') { return "", fail(p, "a quoted identifier was expected") }
-		q := p.src[p.pos]
+		q   := p.src[p.pos]
 		end := strings.index_byte(p.src[p.pos + 1:], q)
 		if end < 0 { return "", fail(p, "an identifier is not closed") }
-		s := p.src[p.pos + 1:p.pos + 1 + end]
+		s     := p.src[p.pos + 1:p.pos + 1 + end]
 		p.pos += end + 2
 		return s, true
 	}
@@ -297,6 +317,7 @@ doctype :: proc(p: ^Parser) -> bool {
 	skip_space(p)
 	if p.pos < len(p.src) && p.src[p.pos] == '[' {
 		p.pos += 1
+
 		// the internal subset: entity declarations with a literal value; the rest is skipped
 		for {
 			skip_space(p)
@@ -320,6 +341,7 @@ doctype :: proc(p: ^Parser) -> bool {
 					if !param && !(collections.has(&p.entities, en)) { collections.set(&p.entities, en, v) }
 				}
 			}
+
 			// to the end of the declaration (quoted parts may hold '>')
 			for p.pos < len(p.src) && p.src[p.pos] != '>' {
 				c := p.src[p.pos]
@@ -331,9 +353,11 @@ doctype :: proc(p: ^Parser) -> bool {
 					p.pos += 1
 				}
 			}
+
 			if p.pos >= len(p.src) { return fail(p, "a declaration of the doctype is not closed") }
 			p.pos += 1
 		}
+
 		skip_space(p)
 	}
 	if p.pos >= len(p.src) || p.src[p.pos] != '>' { return fail(p, "'>' was expected to end the doctype") }
@@ -344,11 +368,11 @@ doctype :: proc(p: ^Parser) -> bool {
 
 // Parses `src`. `max_depth` bounds the nesting of elements.
 parse :: proc(src: string, sink: ^Sink, max_depth: int = 4096) -> Result {
-	p := Parser{src = src, sink = sink, max_depth = max_depth}
+	p         := Parser {src = src, sink = sink, max_depth = max_depth}
 	p.entities = collections.map_make(string, string, 8, context.temp_allocator)
-	p.scopes = collections.array_make([2]string, 16, context.temp_allocator)
-	p.marks = collections.array_make(int, 64, context.temp_allocator)
-	p.open = collections.array_make(string, 64, context.temp_allocator)
+	p.scopes   = collections.array_make([2]string, 16, context.temp_allocator)
+	p.marks    = collections.array_make(int, 64, context.temp_allocator)
+	p.open     = collections.array_make(string, 64, context.temp_allocator)
 	if strings.has_prefix(p.src, "\uFEFF") { p.pos = 3 }
 	if at(&p, "<?xml") && len(p.src) > p.pos + 5 && is_space(p.src[p.pos + 5]) {
 		end := strings.index_string(p.src[p.pos:], "?>")
@@ -356,9 +380,10 @@ parse :: proc(src: string, sink: ^Sink, max_depth: int = 4096) -> Result {
 	}
 	seen_root, seen_doctype := false, false
 	ok := p.err == ""
+
 	for ok && p.pos < len(p.src) {
 		in_root := p.open.count > 0
-		c := p.src[p.pos]
+		c       := p.src[p.pos]
 		switch {
 		case c == '<' && at(&p, "</"):
 			ok = end_tag(&p)
@@ -374,7 +399,7 @@ parse :: proc(src: string, sink: ^Sink, max_depth: int = 4096) -> Result {
 			if !in_root { ok = fail(&p, "a CDATA section outside the root element"); break }
 			end := strings.index_string(p.src[p.pos + 9:], "]]>")
 			if end < 0 { ok = fail(&p, "a CDATA section is not closed"); break }
-			body := p.src[p.pos + 9:p.pos + 9 + end]
+			body   := p.src[p.pos + 9:p.pos + 9 + end]
 			t, tok := decode_cdata(&p, body, p.pos + 9)
 			if !tok { ok = false; break }
 			p.pos += end + 12
@@ -384,7 +409,7 @@ parse :: proc(src: string, sink: ^Sink, max_depth: int = 4096) -> Result {
 			seen_doctype = true
 			ok = doctype(&p)
 		case c == '<' && at(&p, "<?"):
-			p.pos += 2
+			p.pos       += 2
 			target, nok := read_name(&p)
 			if !nok { ok = false; break }
 			if base.ascii_equal_fold(target, "xml") { ok = fail(&p, "an XML declaration that is not at the start"); break }
@@ -399,14 +424,15 @@ parse :: proc(src: string, sink: ^Sink, max_depth: int = 4096) -> Result {
 		case c == '<':
 			if !in_root && seen_root { ok = fail(&p, "more than one root element"); break }
 			seen_root = true
-			ok = start_tag(&p)
+			ok        = start_tag(&p)
 		case:
 			start := p.pos
-			end := strings.index_byte(p.src[p.pos:], '<')
+			end   := strings.index_byte(p.src[p.pos:], '<')
 			if end < 0 { end = len(p.src) - p.pos }
 			raw := p.src[start:start + end]
 			if !in_root {
-				for i in 0 ..< len(raw) { if !is_space(raw[i]) { p.pos = start + i; ok = fail(&p, "text outside the root element"); break } }
+				for i in 0..<len(raw) { if !is_space(raw[i]) { p.pos = start + i; ok = fail(&p, "text outside the root element"); break } }
+
 				if ok { p.pos = start + end }
 				break
 			}
@@ -417,14 +443,17 @@ parse :: proc(src: string, sink: ^Sink, max_depth: int = 4096) -> Result {
 			if sink.text != nil && t != "" { sink.text(sink.user, t) }
 		}
 	}
-	if ok && p.open.count > 0 { ok = fail(&p, (strings.concatenate([]string{"the element '", p.open.data[p.open.count - 1], "' is not closed"}, context.temp_allocator) or_else "")) }
+
+	if ok && p.open.count > 0 { ok = fail(&p, (strings.concatenate([]string { "the element '", p.open.data[p.open.count - 1], "' is not closed" }, context.temp_allocator) or_else "")) }
 	if ok && !seen_root { ok = fail(&p, "the document has no root element") }
-	if ok { return Result{ok = true} }
+	if ok { return Result { ok = true } }
 	line, col := 1, 1
-	for i in 0 ..< min(p.err_at, len(src)) {
+
+	for i in 0..<min(p.err_at, len(src)) {
 		if src[i] == '\n' { line += 1; col = 1 } else if src[i] & 0xC0 != 0x80 { col += 1 }
 	}
-	return Result{ok = false, message = p.err, line = line, column = col}
+
+	return Result {ok = false, message = p.err, line = line, column = col}
 }
 
 @(private)
@@ -432,6 +461,7 @@ decode_cdata :: proc(p: ^Parser, s: string, base: int) -> (string, bool) {
 	if !check_chars(p, s, base) { return "", false }
 	if strings.index_byte(s, '\r') < 0 { return s, true }
 	b := strings.builder_make(allocator = context.temp_allocator)
+
 	for i := 0; i < len(s); i += 1 {
 		if s[i] == '\r' {
 			strings.builder_write_byte(&b, '\n')
@@ -440,5 +470,6 @@ decode_cdata :: proc(p: ^Parser, s: string, base: int) -> (string, bool) {
 			strings.builder_write_byte(&b, s[i])
 		}
 	}
+
 	return strings.to_string(&b), true
 }

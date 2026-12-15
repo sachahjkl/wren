@@ -20,7 +20,7 @@ prefs_page :: #import "trame:prefs_page"
 config :: #import "trame:config"
 #import "std:os"
 
-WINDOW_PREFS := [7]config.Def{
+WINDOW_PREFS := [7]config.Def {
 	{name = "browser.window.min_drag_em", kind = .Float, default = {f = 3}, bounded = true, min = 0, max = 40, value_kind = .Length, unit = .Em,
 		description = "Free space kept in the title bar between the tabs and the window buttons, to drag the window when there are many tabs (the tabs are cut off before it). With the tabs in a sidebar, the strip between the menu and the window buttons (in a narrow window, the buttons of the toolbar are hidden before it narrows). A right click on the free space of the title bar opens the toolbar's menu."},
 	{name = "browser.window.fullscreen_reveal", kind = .Bool, default = {b = true},
@@ -42,7 +42,7 @@ Address_Bar_Sizing :: enum u8 { Centered, Full_Width }
 
 address_bar_sizing_name :: proc(m: Address_Bar_Sizing) -> string {
 	switch m {
-	case .Centered:   return "centered"
+	case .Centered: return "centered"
 	case .Full_Width: return "full_width"
 	}
 	return "centered"
@@ -50,6 +50,7 @@ address_bar_sizing_name :: proc(m: Address_Bar_Sizing) -> string {
 
 address_bar_sizing_of :: proc(name: string) -> Address_Bar_Sizing {
 	for m in Address_Bar_Sizing { if address_bar_sizing_name(m) == name { return m } }
+
 	return .Centered
 }
 
@@ -64,44 +65,43 @@ fixed_surface_size :: proc(app: ^App, w: ^platform.Window) -> [2]int {
 }
 
 Window_Settings :: struct {
-	integrated:      bool,
-	min_drag_em:     f32,
-	reveal:          bool,
-	reveal_px:       f32,
+	integrated:  bool,
+	min_drag_em: f32,
+	reveal:      bool,
+	reveal_px:   f32,
 	fullscreen_hint: bool,
 	square_corners:  bool,
 	fixed_surface:   bool,
-	address_sizing:  Address_Bar_Sizing,   // browser.address_bar.sizing_mode
+	address_sizing:  Address_Bar_Sizing, // browser.address_bar.sizing_mode
 }
 
 window_settings_from_prefs :: proc(p: ^config.Prefs) -> Window_Settings {
 	return {
 		address_sizing = address_bar_sizing_of(config.string_of(p, "browser.address_bar.sizing_mode")),
-		integrated = !config.bool_of(p, prefs_page.SYSTEM_TITLE_PREF),
-		min_drag_em = f32(config.float_of(p, "browser.window.min_drag_em")),
-		reveal = config.bool_of(p, "browser.window.fullscreen_reveal"),
-		reveal_px = f32(config.int_of(p, "browser.window.fullscreen_reveal_px")),
+		integrated     = !config.bool_of(p, prefs_page.SYSTEM_TITLE_PREF),
+		min_drag_em    = f32(config.float_of(p, "browser.window.min_drag_em")),
+		reveal         = config.bool_of(p, "browser.window.fullscreen_reveal"),
+		reveal_px      = f32(config.int_of(p, "browser.window.fullscreen_reveal_px")),
 		fullscreen_hint = config.bool_of(p, "browser.window.fullscreen_hint"),
-		square_corners = config.bool_of(p, "browser.window.square_corners"),
-		fixed_surface = config.bool_of(p, "browser.window.fixed_surface"),
+		square_corners  = config.bool_of(p, "browser.window.square_corners"),
+		fixed_surface   = config.bool_of(p, "browser.window.fixed_surface"),
 	}
 }
 
 // What of the frame a window has of its own (Window_Own.full).
 Window_Full :: struct {
-	revealed:     bool,          // full screen: the bars are shown over the page
-	overlay:      draw.Rect,     // where they were last frame
+	revealed: bool, // full screen: the bars are shown over the page
+	overlay:  draw.Rect, // where they were last frame
 }
 
 Window_Chrome :: struct {
-	cfg:          Window_Settings,
-	icon:         render.Texture,
-	icon_px:      int,           // size of `icon` (0: none made yet)
-	icon_failed:  int,           // a size the exe's icon could not be loaded at
-	menu_win:     ^platform.Window,   // the system menu the icon asked for, opened once that window's frame is over (window_chrome_after_frame)
-	menu_at:      [2]f32,
+	cfg:         Window_Settings,
+	icon:        render.Texture,
+	icon_px:     int, // size of `icon` (0: none made yet)
+	icon_failed: int, // a size the exe's icon could not be loaded at
+	menu_win:    ^platform.Window, // the system menu the icon asked for, opened once that window's frame is over (window_chrome_after_frame)
+	menu_at:     [2]f32,
 }
-
 
 window_chrome_init :: proc(app: ^App) {
 	platform.set_square_corners(active_window(app).win, app.wchrome.cfg.square_corners)
@@ -136,7 +136,7 @@ window_chrome_frame :: proc(app: ^App) {
 
 toggle_fullscreen :: proc(app: ^App) {
 	wnd := active_window(app)
-	if fullscreen_shell_leave(app) { return }   // F11 in a page's full screen (a video): back to the page, window as it was
+	if fullscreen_shell_leave(app) { return } // F11 in a page's full screen (a video): back to the page, window as it was
 	on := !platform.is_fullscreen(wnd.win)
 	platform.set_fullscreen(wnd.win, on)
 	window_own(app).full.revealed = false
@@ -165,13 +165,13 @@ app_icon :: proc(app: ^App, size: f32) {
 	d^ = {app.wchrome.icon, app.wchrome.icon_px == px}
 	ui.next({width = ui.px(size), height = ui.px(size)})
 	b := ui.custom("###app_icon", proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
-		d := (^Icon_Draw)(user)
-		if d.ok { draw.image(dc, d.tex, b.rect) }
-	}, d, {.Clickable})
+			d := (^Icon_Draw)(user)
+			if d.ok { draw.image(dc, d.tex, b.rect) }
+		}, d, {.Clickable})
 	b.cursor = .Arrow
-	sig := ui.signal(b)
+	sig     := ui.signal(b)
 	if active_window(app).title != "" { tip(sig, active_window(app).title) }
-	if sig.clicked || sig.right_clicked { window_menu_ask(app, {b.rect.min.x, b.rect.max.y}) }
+	if sig.clicked || sig.right_clicked { window_menu_ask(app, { b.rect.min.x, b.rect.max.y }) }
 }
 
 // The system menu of the active window at `pos`, opened after this frame (window_chrome_after_frame).
@@ -196,16 +196,16 @@ window_chrome_forget :: proc(app: ^App, w: ^platform.Window) {
 // Full screen: the bars over the top of the page while revealed. Built after the page so they draw over it.
 fullscreen_bars :: proc(app: ^App, t: ^Tab) {
 	wnd := active_window(app)
-	fw := &window_own(app).full
+	fw  := &window_own(app).full
 	if !platform.is_fullscreen(wnd.win) { fw.revealed = false; return }
-	if !app.wchrome.cfg.reveal || fullscreen_shell_active(app.active) { fw.revealed = false; return }   // (a page's own full screen keeps the whole window)
-	m := ui.mouse_pos()
-	asked := window_own(app).asked & BAR_REQUESTS != {}   // what a command asks of them comes now, not at the pointer's next visit
+	if !app.wchrome.cfg.reveal || fullscreen_shell_active(app.active) { fw.revealed = false; return } // (a page's own full screen keeps the whole window)
+	m     := ui.mouse_pos()
+	asked := window_own(app).asked & BAR_REQUESTS != {} // what a command asks of them comes now, not at the pointer's next visit
 	if !fw.revealed {
 		fw.revealed = asked || (m.y >= 0 && m.y < app.wchrome.cfg.reveal_px && m.x >= 0 && m.x < f32(wnd.win.size.x))
 	} else {
 		// they stay while the pointer is over them, a menu of theirs is open or the address bar has the keyboard
-		over := m.y < fw.overlay.max.y + ui.font_size()
+		over       := m.y < fw.overlay.max.y + ui.font_size()
 		fw.revealed = asked || over || ui.menu_any_open() || (ui.focus_key() != 0 && ui.focus_key() == address_key(app))
 	}
 	if !fw.revealed { fw.overlay = {}; return }
@@ -215,9 +215,9 @@ fullscreen_bars :: proc(app: ^App, t: ^Tab) {
 	col := ui.build_box({.Draw_Background}, "###fullscreen_bars")
 	if ui.parent(col) {
 		tab_strip(app, false)
-		toolbar_row(app, t)   // chrome_style.odin
+		toolbar_row(app, t) // chrome_style.odin
 	}
-	if placed { window_own(app).asked -= BAR_REQUESTS }   // (built with a place, and nothing there took it: it would hold the bars for ever)
+	if placed { window_own(app).asked -= BAR_REQUESTS } // (built with a place, and nothing there took it: it would hold the bars for ever)
 	// (the rect is last layout's: one more frame when it moved, so that the capture follows)
 	if asked || col.rect != fw.overlay { request_frames(app, 2) }
 	fw.overlay = col.rect

@@ -27,14 +27,14 @@ used_preserve_3d :: proc(cs: ^style.Computed) -> bool {
 	if cs == nil || cs.transform_style != .Preserve_3d { return false }
 	// grouping properties flatten (CSS Transforms 2 §transform-style)
 	return cs.opacity >= 1 && cs.compositing & {.Opacity, .Filter, .Clip_Path} == {} && len(cs.filter) == 0 && len(cs.backdrop_filter) == 0 && cs.clip_path == nil && !style.has_clip_rect(cs) && !style.has_mask(cs) &&
-		cs.mix_blend_mode == .Normal && cs.isolation != .Isolate && cs.overflow_x == .Visible && cs.overflow_y == .Visible
+	cs.mix_blend_mode == .Normal && cs.isolation != .Isolate && cs.overflow_x == .Visible && cs.overflow_y == .Visible
 }
 
 // The 4x4 of a transformed box in layout coordinates (device px): box_matrix with the third dimension.
 box_matrix4 :: proc(l: ^Layout, b: ^Box) -> Matrix4 {
 	if .Transformed not_in b.flags || b.cs == nil { return style.IDENTITY_MATRIX4 }
-	s := l.scale > 0 ? l.scale : 1
-	r := Rect{b.abs, b.abs + b.size}
+	s := l.scale > 0 ?l.scale: 1
+	r := Rect {b.abs, b.abs + b.size}
 	if b.cs.transform_box == .Content_Box || b.cs.transform_box == .Fill_Box { r = content_rect(b) }
 	m := style.transform_matrix4(b.cs, r.min.x / s, r.min.y / s, (r.max.x - r.min.x) / s, (r.max.y - r.min.y) / s)
 	return finite4(units4(m, s))
@@ -43,8 +43,8 @@ box_matrix4 :: proc(l: ^Layout, b: ^Box) -> Matrix4 {
 // The perspective property of a box as a matrix in layout coordinates (identity without one).
 perspective_of :: proc(l: ^Layout, b: ^Box) -> Matrix4 {
 	if b.cs == nil || !(b.cs.perspective > 0) { return style.IDENTITY_MATRIX4 }
-	s := l.scale > 0 ? l.scale : 1
-	r := Rect{b.abs, b.abs + b.size}
+	s := l.scale > 0 ?l.scale: 1
+	r := Rect {b.abs, b.abs + b.size}
 	m := style.perspective_matrix(b.cs, r.min.x / s, r.min.y / s, (r.max.x - r.min.x) / s, (r.max.y - r.min.y) / s)
 	return finite4(units4(m, s))
 }
@@ -53,21 +53,24 @@ perspective_of :: proc(l: ^Layout, b: ^Box) -> Matrix4 {
 @(private)
 units4 :: proc(m: Matrix4, s: f32) -> Matrix4 {
 	r := m
-	for col in 0 ..< 4 {
-		for row in 0 ..< 4 {
+
+	for col in 0..<4 {
+		for row in 0..<4 {
 			e: f32 = 1
 			if row < 3 { e *= s }
 			if col < 3 { e /= s }
 			r[col * 4 + row] = m[col * 4 + row] * e
 		}
 	}
+
 	return r
 }
 
 // A matrix with infinite or NaN entries is no transformation at all (it draws nothing).
 @(private)
 finite4 :: proc(m: Matrix4) -> Matrix4 {
-	for v in m { if math.is_nan(v) || math.is_inf(v) { return Matrix4{} } }
+	for v in m { if math.is_nan(v) || math.is_inf(v) { return Matrix4 {} } }
+
 	return m
 }
 
@@ -87,16 +90,17 @@ h3_det :: proc(h: [9]f32) -> f32 {
 }
 
 h3_mul :: proc(a, b: [9]f32) -> (r: [9]f32) {
-	for i in 0 ..< 3 {
-		for j in 0 ..< 3 {
-			for k in 0 ..< 3 { r[i * 3 + j] += a[i * 3 + k] * b[k * 3 + j] }
+	for i in 0..<3 {
+		for j in 0..<3 {
+			for k in 0..<3 { r[i * 3 + j] += a[i * 3 + k] * b[k * 3 + j] }
 		}
 	}
+
 	return
 }
 
 // A 2D affine matrix (a b c d e f) as a 3x3 acting on (x, y, 1).
-h3_from_matrix :: proc(m: Matrix) -> [9]f32 { return {m[0], m[2], m[4], m[1], m[3], m[5], 0, 0, 1} }
+h3_from_matrix :: proc(m: Matrix) -> [9]f32 { return { m[0], m[2], m[4], m[1], m[3], m[5], 0, 0, 1 } }
 
 // A point through a 3x3 (perspective divide). ok = false: behind the viewer or at infinity.
 h3_apply :: proc(h: [9]f32, p: Vec2) -> (Vec2, bool) {
@@ -113,9 +117,12 @@ plane_acc_of :: #force_inline proc(l: ^Layout, v: ^View, si: i32) -> Matrix4 {
 // Plane `pl`'s frame -> the viewport, through the planes that receive it.
 plane_chain_h3 :: proc(l: ^Layout, v: ^View, pl: i32) -> [9]f32 {
 	h := plane_h3(plane_acc_of(l, v, pl))
+
 	for d := space_plane(l, pl).dest; d != NONE; d = space_plane(l, d).dest { h = h3_mul(plane_h3(plane_acc_of(l, v, d)), h) }
+
 	return h
 }
+
 h3_inverse :: proc(h: [9]f32) -> (r: [9]f32, ok: bool) {
 	det := h3_det(h)
 	if !(abs(det) > 1e-18) || math.is_inf(det) { return {}, false }
@@ -125,7 +132,9 @@ h3_inverse :: proc(h: [9]f32) -> (r: [9]f32, ok: bool) {
 		(h[5] * h[6] - h[3] * h[8]) * k, (h[0] * h[8] - h[2] * h[6]) * k, (h[2] * h[3] - h[0] * h[5]) * k,
 		(h[3] * h[7] - h[4] * h[6]) * k, (h[1] * h[6] - h[0] * h[7]) * k, (h[0] * h[4] - h[1] * h[3]) * k,
 	}
+
 	for v in r { if math.is_nan(v) || math.is_inf(v) { return {}, false } }
+
 	return r, true
 }
 
@@ -143,10 +152,10 @@ project4 :: proc(m: Matrix4, p: Vec2) -> (q: Vec2, z: f32, ok: bool) {
 // Sets up the plane fields of the Transform space `sp` (index `si`) of plane box `b`, which is in the space b.space.
 @(private)
 plane_space :: proc(l: ^Layout, sp: ^Space, si: i32, b: ^Box) {
-	pl := Space_Plane{
-		mat4 = box_matrix4(l, b),
-		persp = style.IDENTITY_MATRIX4,
-		preserve = used_preserve_3d(b.cs),
+	pl := Space_Plane {
+		mat4        = box_matrix4(l, b),
+		persp       = style.IDENTITY_MATRIX4,
+		preserve    = used_preserve_3d(b.cs),
 		back_hidden = b.cs.backface_visibility == .Hidden,
 	}
 	a := l.spaces.data[b.space].xform
@@ -154,11 +163,11 @@ plane_space :: proc(l: ^Layout, sp: ^Space, si: i32, b: ^Box) {
 	if a != NONE { pl.persp = perspective_of(l, &l.boxes.data[l.spaces.data[a].box]) }
 	// a member of the context of the transformed ancestor when that one keeps its children in 3D
 	if a != NONE && space_is_plane(&l.spaces.data[a]) && space_plane(l, a).preserve {
-		pl.ctx = space_plane(l, a).ctx
+		pl.ctx  = space_plane(l, a).ctx
 		pl.dest = space_plane(l, pl.ctx).dest
 	} else {
-		pl.ctx = si
-		pl.dest = a == NONE ? NONE : l.spaces.data[a].plane
+		pl.ctx  = si
+		pl.dest = a == NONE ?NONE: l.spaces.data[a].plane
 	}
 	sp.plane = si
 	sp.data.transform.plane_data = i32(l.planes.count)
@@ -168,9 +177,9 @@ plane_space :: proc(l: ^Layout, sp: ^Space, si: i32, b: ^Box) {
 // The group of plane box `g`'s box now knows its space: where its projection lands.
 @(private)
 plane_group :: proc(l: ^Layout, g: i32, si: i32) {
-	grp := &l.groups.data[g]
+	grp      := &l.groups.data[g]
 	grp.space = si
-	pl := space_plane(l, si)
+	pl       := space_plane(l, si)
 	if pl.ctx != si {
 		// a member of a context: it lands where the context's root does
 		root := l.boxes.data[l.spaces.data[pl.ctx].box].group
@@ -196,13 +205,16 @@ detachable_shape :: proc(l: ^Layout, g: i32) -> bool {
 	p := gr.parent
 	if p == NONE || gr.dest != p { return false }
 	pg := &l.groups.data[p]
-	if pg.effects != {.Plane} || pg.space == NONE || pg.alpha < 1 { return false }
+	if pg.effects != { .Plane } || pg.space == NONE || pg.alpha < 1 { return false }
 	if space_plane(l, gr.space).ctx != gr.space { return false }
+
 	for ci := l.boxes.data[gr.box].clip; ci != NONE; ci = l.clips.data[ci].parent {
 		if l.spaces.data[l.clips.data[ci].space].plane == pg.space { return false }
 	}
+
 	return true
 }
+
 // Is a plane (a 3D transform, preserve-3d, or a hidden backface in a 3D context)? Used while the boxes are made.
 @(private)
 plane_wanted :: proc(l: ^Layout, b: ^Box, parent: i32) -> bool {
@@ -227,9 +239,9 @@ plane_wanted :: proc(l: ^Layout, b: ^Box, parent: i32) -> bool {
 // spaces between. ok = false: it flattens to nothing (edge-on, singular).
 @(private)
 plane_acc :: proc(l: ^Layout, v: ^View, i: i32) -> (Matrix4, bool) {
-	pl := space_plane(l, i)
+	pl   := space_plane(l, i)
 	base := style.IDENTITY_MATRIX4
-	a := pl.persp_from
+	a    := pl.persp_from
 	if a != NONE {
 		as := &l.spaces.data[a]
 		if space_is_plane(as) {
@@ -254,14 +266,14 @@ plane_point :: proc(l: ^Layout, v: ^View, pl: i32, p: Vec2) -> (q: Vec2, z: f32,
 		if !dok { return {}, 0, false }
 	}
 	if v.singular[pl] { return {}, 0, false }
-	acc := plane_acc_of(l, v, pl)
+	acc      := plane_acc_of(l, v, pl)
 	inv, iok := h3_inverse(plane_h3(acc))
 	if !iok { return {}, 0, false }
 	a := inv[0] * pd.x + inv[1] * pd.y + inv[2]
 	b := inv[3] * pd.x + inv[4] * pd.y + inv[5]
 	c := inv[6] * pd.x + inv[7] * pd.y + inv[8]
 	if c == 0 || math.is_nan(c) { return {}, 0, false }
-	q = {a / c, b / c}
+	q  = {a / c, b / c}
 	h := style.m4_apply(acc, q.x, q.y, 0)
 	// the matrix may carry the point behind the viewer: no hit there
 	if !(h[3] > 0) { return q, h[2], false }

@@ -27,11 +27,11 @@ filepath :: #import "std:path"
 Media_Mode :: enum u8 { None, Player, System }
 
 Net_Media :: struct {
-	mode:     Media_Mode,
-	id:       u64,
-	err:      string,           // owned
-	seen:     bool,             // the preview was built this frame
-	owner:    ^Devtools,        // the developer tools (of a window: Window_Own.devtools) whose preview it is
+	mode:  Media_Mode,
+	id:    u64,
+	err:   string, // owned
+	seen:  bool, // the preview was built this frame
+	owner: ^Devtools, // the developer tools (of a window: Window_Own.devtools) whose preview it is
 	// the player
 	vs, as:   ^media.Track_Store,
 	player:   ^media.Player,
@@ -39,18 +39,18 @@ Net_Media :: struct {
 	tex_size: [2]int,
 	has_pic:  bool,
 	video, audio: bool,
-	w, h:     int,
-	duration: f64,              // s
-	volume:   f32,
-	muted:    bool,
-	playing:  bool,
-	ended:    bool,
+	w, h:         int,
+	duration:     f64, // s
+	volume:       f32,
+	muted:        bool,
+	playing:      bool,
+	ended:        bool,
 	// the system's
-	path:     string,           // owned: the temporary file
+	path:     string, // owned: the temporary file
 	pos_s:    f64,
 	started:  bool,
-	loading:  bool,             // temporary file write in progress on the blocking pool
-	open_gen: u64,              // bumped on release to discard stale async opens
+	loading:  bool, // temporary file write in progress on the blocking pool
+	open_gen: u64, // bumped on release to discard stale async opens
 }
 
 @(private = "file")
@@ -80,11 +80,11 @@ net_media_remove_file :: proc(app: ^App, path: string) {
 			memory.free(s, base.process_allocator())
 		}
 		host.run_blocking(&app.blocking, proc(data: rawptr) {
-			s := (^string)(data)
-			_ = os.remove(s^)
-			memory.free(s^, base.process_allocator())
-			memory.free(s, base.process_allocator())
-		}, nil, p, drop)
+				s := (^string)(data)
+				_  = os.remove(s^)
+				memory.free(s^, base.process_allocator())
+				memory.free(s, base.process_allocator())
+			}, nil, p, drop)
 		return
 	}
 	_ = os.remove(path)
@@ -129,10 +129,12 @@ net_media_safe_ext :: proc(mime, url: string) -> string {
 	if dot < 0 { return ".bin" }
 	raw := name[dot + 1:]
 	if len(raw) == 0 || len(raw) > 8 { return ".bin" }
-	for c in transmute([]u8)raw {
+
+	for c in transmute([]u8) raw {
 		ok := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
 		if !ok { return ".bin" }
 	}
+
 	return name[dot:]
 }
 
@@ -146,7 +148,7 @@ net_media_write_free :: proc(data: rawptr) {
 
 @(private = "file")
 net_media_write_work :: proc(data: rawptr) {
-	j := (^Net_Media_Write_Job)(data)
+	j   := (^Net_Media_Write_Job)(data)
 	j.ok = os.write_entire_file(j.path, j.body) == .None
 }
 
@@ -177,8 +179,8 @@ net_media_write_done :: proc(data: rawptr) {
 	mci("set dtmedia time format milliseconds")
 	if s, ok := mci("status dtmedia length"); ok { m.duration = f64(parse_int(s)) / MCI_UNITS_PER_SECOND }
 	m.audio = true
-	m.mode = .System
-	mci(fmt.temp("setaudio dtmedia volume to {}", int(m.muted ? 0 : m.volume * MCI_VOLUME_FULL)))
+	m.mode  = .System
+	mci(fmt.temp("setaudio dtmedia volume to {}", int(m.muted ?0: m.volume * MCI_VOLUME_FULL)))
 	app_invalidate(app, .Media)
 }
 
@@ -196,22 +198,23 @@ sniff_container :: proc(b: []byte) -> Net_Media_Container {
 net_media_open :: proc(app: ^App, e: ^Net_Entry) {
 	m := &app.net_media
 	if m.volume == 0 && !m.muted { m.volume = 0.7 }
-	m.id = e.id
+	m.id  = e.id
 	body := collections.to_slice(&e.body)
 	kind := sniff_container(body)
 	if kind != .Unknown {
 		video_shell_init(app)
-		ctx := Demux_Ctx{m = m}
+		ctx := Demux_Ctx {m = m}
 		defer collections.destroy(&ctx.kinds)
-		sink := media.Demux_Sink{
+		sink := media.Demux_Sink {
 			user = &ctx,
 			tracks = proc(user: rawptr, tracks: []media.Track, duration: media.Time) {
-				c := (^Demux_Ctx)(user)
+				c         := (^Demux_Ctx)(user)
 				c.duration = duration
+
 				for t in tracks {
 					collections.append(&c.kinds, t.kind)
 					switch t.kind {
-					case .Video: if c.m.vs == nil { c.m.vs = media.store_create(); media.store_set_config(c.m.vs, 1, media.track_clone(t)); c.m.video = true; c.m.w, c.m.h = t.display_width > 0 ? t.display_width : t.width, t.display_height > 0 ? t.display_height : t.height }
+					case .Video: if c.m.vs == nil { c.m.vs = media.store_create(); media.store_set_config(c.m.vs, 1, media.track_clone(t)); c.m.video = true; c.m.w, c.m.h = t.display_width > 0 ?t.display_width: t.width, t.display_height > 0 ?t.display_height: t.height }
 					case .Audio: if c.m.as == nil { c.m.as = media.store_create(); media.store_set_config(c.m.as, 1, media.track_clone(t)); c.m.audio = true }
 					case .Other:
 					}
@@ -241,7 +244,7 @@ net_media_open :: proc(app: ^App, e: ^Net_Entry) {
 		}
 		if (m.vs != nil || m.as != nil) && perr != .Malformed {
 			m.duration = media.time_seconds(ctx.duration)
-			m.player = media.player_create(m.vs, m.as, app.page_settings.media.player, nil, nil)
+			m.player   = media.player_create(m.vs, m.as, app.page_settings.media.player, nil, nil)
 			media.player_set_source_ended(m.player, true)
 			media.player_set_volume(m.player, m.volume, m.muted)
 			m.mode = .Player
@@ -257,9 +260,9 @@ net_media_open :: proc(app: ^App, e: ^Net_Entry) {
 		m.err = (strings.clone("The system cannot play this format (the browser's own player reads MP4 and WebM).", context.allocator) or_else "")
 		return
 	}
-	ext := net_media_safe_ext(e.mime, e.url)
-	dir := base.temp_dir(context.temp_allocator)
-	path, _ := strings.join([]string{dir, fmt.temp("wren_devtools_media_{}_{}{}", e.id, m.open_gen, ext)}, "/", base.process_allocator())
+	ext     := net_media_safe_ext(e.mime, e.url)
+	dir     := base.temp_dir(context.temp_allocator)
+	path, _ := strings.join([]string {dir, fmt.temp("wren_devtools_media_{}_{}{}", e.id, m.open_gen, ext)}, "/", base.process_allocator())
 	// Reject quotes in the temp directory path so MCI command parsing cannot break out of the quoted filename.
 	if strings.index_byte(path, '"') >= 0 {
 		m.err = (strings.clone("The media could not be written to a temporary file for the system's player.", context.allocator) or_else "")
@@ -282,7 +285,9 @@ net_media_open :: proc(app: ^App, e: ^Net_Entry) {
 @(private = "file")
 parse_int :: proc(s: string) -> int {
 	n := 0
-	for c in transmute([]u8)s { if c >= '0' && c <= '9' { n = n * 10 + int(c - '0') } else { break } }
+
+	for c in transmute([]u8) s { if c >= '0' && c <= '9' { n = n * 10 + int(c - '0') } else { break } }
+
 	return n
 }
 
@@ -327,7 +332,7 @@ seek_to :: proc(m: ^Net_Media, s: f64) {
 apply_volume :: proc(m: ^Net_Media) {
 	switch m.mode {
 	case .Player: media.player_set_volume(m.player, m.volume, m.muted)
-	case .System: mci(fmt.temp("setaudio dtmedia volume to {}", int(m.muted ? 0 : m.volume * MCI_VOLUME_FULL)))
+	case .System: mci(fmt.temp("setaudio dtmedia volume to {}", int(m.muted ?0: m.volume * MCI_VOLUME_FULL)))
 	case .None:
 	}
 }
@@ -344,26 +349,26 @@ Slider_Draw :: struct { frac: f32, hot: bool, buffered: f32 }
 
 @(private = "file")
 slider_paint :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
-	d := (^Slider_Draw)(user)
-	r := b.rect
-	cy := (r.min.y + r.max.y) * 0.5
-	th := dt_px(4)
-	track := draw.Rect{{r.min.x + dt_px(4), cy - th * 0.5}, {r.max.x - dt_px(4), cy + th * 0.5}}
+	d     := (^Slider_Draw)(user)
+	r     := b.rect
+	cy    := (r.min.y + r.max.y) * 0.5
+	th    := dt_px(4)
+	track := draw.Rect {{r.min.x + dt_px(4), cy - th * 0.5}, {r.max.x - dt_px(4), cy + th * 0.5}}
 	draw.rect(dc, track, with_alpha(the_app.dtc.weak, 0.3), th * 0.5)
 	fx := track.min.x + (track.max.x - track.min.x) * clamp(d.frac, 0, 1)
 	draw.rect(dc, {track.min, {fx, track.max.y}}, the_app.dtc.accent, th * 0.5)
-	kr := dt_px(d.hot ? 6 : 5)
+	kr := dt_px(d.hot ?6: 5)
 	draw.rect(dc, {{fx - kr, cy - kr}, {fx + kr, cy + kr}}, the_app.dtc.accent, kr)
 }
 
 // A horizontal slider of `w` px (0: fills); returns the position (0..1) the user dragged it to, and whether they did.
 @(private = "file")
 slider :: proc(id: string, frac: f32, w: f32) -> (f32, bool) {
-	ui.next({width = w > 0 ? ui.px(w) : ui.fill(), height = ui.pct(1), cursor = .Hand})
-	b := ui.build_box({.Clickable}, id)
+	ui.next({width = w > 0 ?ui.px(w): ui.fill(), height = ui.pct(1), cursor = .Hand})
+	b   := ui.build_box({.Clickable}, id)
 	sig := ui.signal(b)
-	sd := ui.frame_new(Slider_Draw)
-	sd.frac, sd.hot = frac, sig.hovering || sig.dragging
+	sd  := ui.frame_new(Slider_Draw)
+	sd.frac, sd.hot         = frac, sig.hovering || sig.dragging
 	b.custom, b.custom_user = slider_paint, sd
 	if sig.pressed || sig.dragging {
 		width := b.rect.max.x - b.rect.min.x - dt_px(8)
@@ -378,32 +383,32 @@ Video_Paint :: struct { has: bool, tex: render.Texture, size: [2]int, audio_only
 @(private = "file")
 video_stage_paint :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 	app := the_app
-	m := &app.net_media
-	r := b.rect
-	draw.rect(dc, r, draw.Color{0.03, 0.03, 0.04, 1})
+	m   := &app.net_media
+	r   := b.rect
+	draw.rect(dc, r, draw.Color {0.03, 0.03, 0.04, 1})
 	if m.mode == .Player && m.video {
 		// the picture the player shows now: converted into the target when it is new
 		media.player_tick(m.player)
 		f, changed := media.player_present(m.player)
 		if f != nil {
-			pic := picture_of(f)
+			pic  := picture_of(f)
 			want := render.video_target_size(pic)
 			if m.tex != 0 && m.tex_size != want { render.destroy_texture(&app.r, m.tex); m.tex, m.has_pic = 0, false }
 			if m.tex == 0 && want.x > 0 && want.y > 0 { m.tex = render.create_video_target(&app.r, want.x, want.y); m.tex_size = want }
 			if m.tex != 0 && (changed || !m.has_pic) { if render.video_convert(&app.r, m.tex, pic) { m.has_pic = true } }
 		}
 		if m.has_pic && m.tex != 0 {
-			avail := draw.Vec2{r.max.x - r.min.x, r.max.y - r.min.y}
-			ar := f32(m.tex_size.x) / max(f32(m.tex_size.y), 1)
-			w, h := avail.x, avail.x / ar
+			avail := draw.Vec2 {r.max.x - r.min.x, r.max.y - r.min.y}
+			ar    := f32(m.tex_size.x) / max(f32(m.tex_size.y), 1)
+			w, h  := avail.x, avail.x / ar
 			if h > avail.y { h = avail.y; w = h * ar }
 			c := draw.rect_center(r)
-			draw.image(dc, m.tex, {{c.x - w * 0.5, c.y - h * 0.5}, {c.x + w * 0.5, c.y + h * 0.5}}, {}, draw.Color{1, 1, 1, 1})
+			draw.image(dc, m.tex, {{c.x - w * 0.5, c.y - h * 0.5}, {c.x + w * 0.5, c.y + h * 0.5}}, {}, draw.Color {1, 1, 1, 1})
 		}
 		return
 	}
 	// sound only: an icon in a ring and the name
-	c := draw.rect_center(r)
+	c  := draw.rect_center(r)
 	rr := dt_px(30)
 	draw.rect(dc, {{c.x - rr, c.y - rr - dt_px(8)}, {c.x + rr, c.y + rr - dt_px(8)}}, with_alpha(app.dtc.accent, 0.15), rr)
 	dt_icon(dc, .File_Media, {c.x, c.y - dt_px(8)}, dt_px(30), app.dtc.accent, app.dtm.sc)
@@ -421,13 +426,13 @@ net_media_preview :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
 		net_media_open(app, e)
 	}
 	m.owner = dev()
-	m.seen = true
+	m.seen  = true
 	if m.mode == .None {
 		if m.loading {
 			dt_empty("###dt_pm_load", .File_Media, "Opening media", "Writing the media for the system's player.")
 			return
 		}
-		dt_empty("###dt_pm_err", .File_Media, "No player for this media", m.err != "" ? m.err : "Press the request's address in a tab to play it.")
+		dt_empty("###dt_pm_err", .File_Media, "No player for this media", m.err != "" ?m.err: "Press the request's address in a tab to play it.")
 		return
 	}
 	pos := position_s(m)
@@ -444,14 +449,14 @@ net_media_preview :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
 	if m.playing { app_invalidate(app, .Media) }
 	if dt_bar("###dt_pm_bar", app.dtm.bar) {
 		dt_gap(4)
-		if dt_btn("###dt_pm_play", m.playing ? .Pause : .Play, tooltip = m.playing ? "Pause" : "Play", shortcut = "Space").clicked { set_playing(m, !m.playing) }
+		if dt_btn("###dt_pm_play", m.playing ? .Pause: .Play, tooltip = m.playing ?"Pause": "Play", shortcut = "Space").clicked { set_playing(m, !m.playing) }
 		ui.next({width = ui.px(dt_px(88)), height = ui.pct(1)})
 		ui.custom("###dt_pm_time", proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
-			dt_text(dc, the_app.dtm.mono, the_app.dtm.mono_fs, b.rect.min.x + dt_px(6), (b.rect.min.y + b.rect.max.y) * 0.5, the_app.dtc.text, (^string)(user)^)
-		}, (memory.new_clone(dt_frame_str(fmt.temp("{} / {}", time_text(pos), time_text(m.duration))), ui.frame_allocator()) or_else nil))
-		if f, changed := slider("###dt_pm_seek", m.duration > 0 ? f32(pos / m.duration) : 0, 0); changed && m.duration > 0 { seek_to(m, f64(f) * m.duration) }
-		if dt_btn("###dt_pm_mute", m.muted || m.volume == 0 ? .Block : .Eye, tooltip = m.muted ? "Unmute" : "Mute", on = m.muted).clicked { m.muted = !m.muted; apply_volume(m) }
-		if f, changed := slider("###dt_pm_vol", m.muted ? 0 : m.volume, dt_px(70)); changed { m.volume, m.muted = f, false; apply_volume(m) }
+				dt_text(dc, the_app.dtm.mono, the_app.dtm.mono_fs, b.rect.min.x + dt_px(6), (b.rect.min.y + b.rect.max.y) * 0.5, the_app.dtc.text, (^string)(user)^)
+			}, (memory.new_clone(dt_frame_str(fmt.temp("{} / {}", time_text(pos), time_text(m.duration))), ui.frame_allocator()) or_else nil))
+		if f, changed := slider("###dt_pm_seek", m.duration > 0 ?f32(pos / m.duration): 0, 0); changed && m.duration > 0 { seek_to(m, f64(f) * m.duration) }
+		if dt_btn("###dt_pm_mute", m.muted || m.volume == 0 ? .Block: .Eye, tooltip = m.muted ?"Unmute": "Mute", on = m.muted).clicked { m.muted = !m.muted; apply_volume(m) }
+		if f, changed := slider("###dt_pm_vol", m.muted ?0: m.volume, dt_px(70)); changed { m.volume, m.muted = f, false; apply_volume(m) }
 		dt_gap(6)
 	}
 	if m.err != "" {
@@ -462,19 +467,19 @@ net_media_preview :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
 		}, (memory.new_clone(dt_frame_str(m.err), ui.frame_allocator()) or_else nil)
 	}
 	ui.next({width = ui.fill(), height = ui.fill()})
-	stage := ui.build_box({.Clip, .Clickable}, "###dt_pm_stage")
-	sig := ui.signal(stage)
+	stage       := ui.build_box({.Clip, .Clickable}, "###dt_pm_stage")
+	sig         := ui.signal(stage)
 	stage.custom = video_stage_paint
 	if sig.clicked { set_playing(m, !m.playing) }
 	if ui.key_press(.Space) && ui.focus_key() == stage.key { set_playing(m, !m.playing) }
-	info := fmt.temp("{}{}{}, {}", m.video ? fmt.temp("{} \u00d7 {} video", m.w, m.h) : "", m.video && m.audio ? " + " : "", m.audio ? "audio" : "", dt_size_text(i64(e.body.count)))
-	_ = info
+	info := fmt.temp("{}{}{}, {}", m.video ?fmt.temp("{} \u00d7 {} video", m.w, m.h): "", m.video && m.audio ?" + ": "", m.audio ?"audio": "", dt_size_text(i64(e.body.count)))
+	_     = info
 }
 
 // Called every frame by devtools_panel after its tabs: a media whose preview was not built is closed (the tab was changed,
 // the request is no longer chosen).
 net_media_frame_end :: proc(app: ^App) {
-	if (app.net_media.mode == .None && !app.net_media.loading) || app.net_media.owner != dev() { return }   // (another window's panel builds its own frames)
+	if (app.net_media.mode == .None && !app.net_media.loading) || app.net_media.owner != dev() { return } // (another window's panel builds its own frames)
 	if !app.net_media.seen { net_media_release(app) }
 	app.net_media.seen = false
 }

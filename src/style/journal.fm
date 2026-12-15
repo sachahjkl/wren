@@ -23,17 +23,17 @@ JOURNAL_DIFF_PAIR_MIX :: 0x9e3779b97f4a7c15
 // was asked to (`engine_set_journal`): nobody pays for it otherwise.
 
 Journal_Entry :: struct {
-	node:   base.Handle,
+	node: base.Handle,
 	// Layout or Box; Paint: only paint-only values changed, but the element's record was replaced (readers that keep
 	// pointers to records re-point them). Full passes record no Paint entries: every record of theirs is new.
 	level:  Change_Level,
-	serial: u64,            // the Styled.serial this change belongs to (0 while the change is being made)
+	serial: u64, // the Styled.serial this change belongs to (0 while the change is being made)
 }
 
 Layout_Journal :: struct {
 	on:      bool,
-	max:     int,               // entries kept at most; past it the oldest are forgotten
-	from:    u64,               // complete for every change after the styles of this serial (max(u64): after the next one)
+	max:     int, // entries kept at most; past it the oldest are forgotten
+	from:    u64, // complete for every change after the styles of this serial (max(u64): after the next one)
 	entries: collections.Array(Journal_Entry),
 }
 
@@ -41,14 +41,14 @@ Layout_Journal :: struct {
 
 // Records layout journals in the passes of `e` from now on (max_entries <= 0: off).
 engine_set_journal :: proc(e: ^Engine, max_entries: int) {
-	e.journal_max = max_entries > 0 ? max(max_entries, 4) : 0   // (journal_stamp drops half of what is past 3/4)
+	e.journal_max = max_entries > 0 ?max(max_entries, 4): 0 // (journal_stamp drops half of what is past 3/4)
 }
 
 @(private)
 journal_init :: proc(e: ^Engine, s: ^Styled) {
-	s.journal.on = e.journal_max > 0
-	s.journal.max = e.journal_max
-	s.journal.from = s.serial   // complete from this pass on; what came before only if journal_diff says
+	s.journal.on   = e.journal_max > 0
+	s.journal.max  = e.journal_max
+	s.journal.from = s.serial // complete from this pass on; what came before only if journal_diff says
 }
 
 @(private)
@@ -66,7 +66,7 @@ journal_add :: proc(s: ^Styled, h: base.Handle, level: Change_Level) {
 		j.from = JOURNAL_PENDING
 		return
 	}
-	collections.array_append(&j.entries, Journal_Entry{node = h, level = level})
+	collections.array_append(&j.entries, Journal_Entry {node = h, level = level})
 }
 
 // The styles got serial `s.serial`: the changes recorded meanwhile belong to it.
@@ -75,12 +75,16 @@ journal_stamp :: proc(s: ^Styled) {
 	j := &s.journal
 	if !j.on { return }
 	if j.from == JOURNAL_PENDING { j.from = s.serial }
+
 	for i := j.entries.count - 1; i >= 0 && j.entries.data[i].serial == 0; i -= 1 { j.entries.data[i].serial = s.serial }
+
 	// keep memory bounded: when full, drop the older half (readers that lag behind start over)
 	if j.entries.count > j.max / 2 + j.max / 4 {
-		drop := j.entries.count / 2
+		drop  := j.entries.count / 2
 		j.from = j.entries.data[drop - 1].serial
+
 		for drop < j.entries.count && j.entries.data[drop].serial == j.from { drop += 1 }
+
 		collections.remove_range(&j.entries, 0, drop)
 	}
 }
@@ -91,10 +95,12 @@ journal_since :: proc(s: ^Styled, since: u64) -> ([]Journal_Entry, bool) {
 	j := &s.journal
 	if !j.on || j.from == JOURNAL_PENDING || since < j.from || since > s.serial { return nil, false }
 	lo, hi := 0, j.entries.count
-	for lo < hi {   // entries are in serial order: the first one above `since`
+
+	for lo < hi { // entries are in serial order: the first one above `since`
 		mid := (lo + hi) / 2
 		if j.entries.data[mid].serial != 0 && j.entries.data[mid].serial <= since { lo = mid + 1 } else { hi = mid }
 	}
+
 	return collections.array_to_slice(&j.entries)[lo:], true
 }
 
@@ -117,22 +123,23 @@ Diff_Pair :: struct { old, new: ^Computed, level: Change_Level }
 @(private = "file")
 diff_chunk :: proc(data: rawptr, index: int) {
 	job := (^Diff_Job)(data)
-	lo := index * job.chunk
-	hi := min(lo + job.chunk, job.n)
+	lo  := index * job.chunk
+	hi  := min(lo + job.chunk, job.n)
 	out := &job.out[index]
 	pairs: [JOURNAL_DIFF_PAIRS]Diff_Pair
-	for i in lo ..< hi {
+
+	for i in lo..<hi {
 		c := job.new.by_node.data[i]
 		if c == nil { continue }
-		h := job.new.nodes.data[i]
+		h   := job.new.nodes.data[i]
 		old := style_of(job.old, h)
 		if old != nil && job.old.overlaid.count > 0 { if b, ok := collections.map_get(&job.old.overlaid, h); ok { old = b } }
 		p := &pairs[(u64(uintptr(old) ~ (uintptr(c) << 1)) * JOURNAL_DIFF_PAIR_MIX) >> (64 - JOURNAL_DIFF_PAIR_BITS)]
-		if p.new != c || p.old != old { p^ = {old, c, layout_level(old, c)} }
+		if p.new != c || p.old != old { p^ = { old, c, layout_level(old, c) } }
 		level := p.level
 		if level >= .Layout {
-			if (out.data == nil) { out^ = collections.array_make(Journal_Entry, 16, context.allocator) }   // heap: the workers' temp memory is freed per round
-			collections.array_append(out, Journal_Entry{node = h, level = level})
+			if (out.data == nil) { out^ = collections.array_make(Journal_Entry, 16, context.allocator) } // heap: the workers' temp memory is freed per round
+			collections.array_append(out, Journal_Entry {node = h, level = level})
 		}
 	}
 }
@@ -143,21 +150,26 @@ diff_chunk :: proc(data: rawptr, index: int) {
 journal_diff :: proc(old, new: ^Styled, pool: ^host.Thread_Pool = nil) {
 	j := &new.journal
 	if !j.on || old == nil { return }
-	n := new.by_node.count
+	n     := new.by_node.count
 	chunk := JOURNAL_DIFF_CHUNK_NODES
 	count := (n + chunk - 1) / chunk
-	job := Diff_Job{old = old, new = new, n = n, chunk = chunk, out = (memory.make_slice(collections.Array(Journal_Entry), int(count), context.temp_allocator) or_else nil)}
+	job   := Diff_Job {old = old, new = new, n = n, chunk = chunk, out = (memory.make_slice(collections.Array(Journal_Entry), int(count), context.temp_allocator) or_else nil)}
 	host.parallel_for(pool, count, diff_chunk, &job)
 	total := 0
+
 	for &o in job.out { total += o.count }
+
 	if total > j.max {
 		collections.array_clear(&j.entries)
 		j.from = JOURNAL_PENDING
 	} else {
 		for &o in job.out { collections.append_slice(&j.entries, collections.array_to_slice(&o)) }
+
 		// changes of the old pass a reader may not have seen are not carried: such a reader is older than `from`
 		j.from = old.serial
+
 		for &e in collections.array_to_slice(&j.entries) { e.serial = new.serial }
 	}
+
 	for &o in job.out { collections.array_destroy(&o) }
 }

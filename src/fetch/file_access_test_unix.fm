@@ -22,17 +22,20 @@ file_urls_on_posix :: proc(t: ^testing.T) {
 		if !ok { return "", false }
 		return file_path_from_url(u, context.temp_allocator)
 	}
-	for s in ([]string{"file:///site/a%2F..%2F..%2Fsecret.txt", "file:///site/a%01b", "file://server/share/f.txt"}) {
+
+	for s in ([]string { "file:///site/a%2F..%2F..%2Fsecret.txt", "file:///site/a%01b", "file://server/share/f.txt" }) {
 		p, ok := path_of(s)
 		testing.expectf(t, !ok, "{} refused (got {:q})", s, p)
 	}
-	allowed := []struct { url, path: string }{
-		{"file:///site/a%5C..%5Csecret.txt", `/site/a\..\secret.txt`},   // one name: '\' separates nothing here
+
+	allowed := []struct { url, path: string } {
+		{"file:///site/a%5C..%5Csecret.txt", `/site/a\..\secret.txt`}, // one name: '\' separates nothing here
 		{"file:///site/CON", "/site/CON"},
 		{"file:///site/page.html:x", "/site/page.html:x"},
 		{"file:///site/.hidden", "/site/.hidden"},
 		{"file://localhost/etc/hosts", "/etc/hosts"},
 	}
+
 	for a in allowed {
 		p, ok := path_of(a.url)
 		testing.expectf(t, ok && p == a.path, "{} -> {:q} ({}), want {:q}", a.url, p, ok, a.path)

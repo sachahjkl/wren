@@ -23,16 +23,16 @@ Performance_timingOf :: proc(c: ^Call, which: i32) -> f64 {
 	}
 	switch Timing_Attribute(which) {
 	case .Navigation_Start, .Fetch_Start, .Domain_Lookup_Start, .Domain_Lookup_End, .Connect_Start, .Connect_End,
-	     .Request_Start, .Response_Start, .Response_End, .Dom_Loading:
+		.Request_Start, .Response_Start, .Response_End, .Dom_Loading:
 		// the document's fetch is not timed: its phases are the time origin (as for a document from the cache)
 		return 0
 	case .Secure_Connection_Start:
-		return p.env.location.scheme == "https" ? 0 : math.nan_f64()
+		return p.env.location.scheme == "https" ?0: math.nan_f64()
 	case .Unload_Event_Start, .Unload_Event_End, .Redirect_Start, .Redirect_End:
 		// a previous document's unload and redirects are not recorded
 		return math.nan_f64()
 	case .Dom_Interactive, .Dom_Content_Loaded_Event_Start, .Dom_Content_Loaded_Event_End, .Dom_Complete,
-	     .Load_Event_Start, .Load_Event_End:
+		.Load_Event_Start, .Load_Event_End:
 		s := p.scripts
 		if s == nil { return math.nan_f64() }
 		#partial switch Timing_Attribute(which) {

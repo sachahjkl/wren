@@ -25,30 +25,30 @@ fm_target :: #import "base:target"
 @(private)
 Helper_Find :: struct {
 	development: bool,
-	dir:         string,   // ("": the executable's)
-	path:        string,   // tests: the helper, as it is
+	dir:         string, // ("": the executable's)
+	path:        string, // tests: the helper, as it is
 	asset:       vault_pin.Asset,
-	pinned:      bool,     // the pin has a program for this system
+	pinned:      bool, // the pin has a program for this system
 }
 
 // Why no helper was found.
 @(private)
 Missing :: enum u8 {
 	None,
-	Development,   // a development build without its own: wrentool build vault
-	Package,       // the Nix package has none beside the browser
-	Not_Pinned,    // a release whose pin names no program for this system
-	Test_Path,     // the tests' path is no file
+	Development, // a development build without its own: wrentool build vault
+	Package, // the Nix package has none beside the browser
+	Not_Pinned, // a release whose pin names no program for this system
+	Test_Path, // the tests' path is no file
 }
 
 @(private)
 missing_words :: proc(m: Missing) -> string {
 	switch m {
-	case .None:        return ""
+	case .None: return ""
 	case .Development: return i18n.tr("This development build has no helper: build it with wrentool build vault.")
-	case .Package:     return i18n.tr("This package has no wren-vault beside Wren.")
-	case .Not_Pinned:  return i18n.tr("This build of Wren names no helper for this system.")
-	case .Test_Path:   return i18n.tr("The helper is not there.")
+	case .Package: return i18n.tr("This package has no wren-vault beside Wren.")
+	case .Not_Pinned: return i18n.tr("This build of Wren names no helper for this system.")
+	case .Test_Path: return i18n.tr("The helper is not there.")
 	}
 	return ""
 }
@@ -63,18 +63,19 @@ locate_helper :: proc(f: Helper_Find, allocator: Allocator = context.allocator) 
 	dir := f.dir
 	if dir == "" {
 		exe_path, err := os.executable_path(context.temp_allocator)
-		if err != .None { return "", "", f.development ? .Development : .Not_Pinned }
+		if err != .None { return "", "", f.development ? .Development: .Not_Pinned }
 		dir = path.parent(exe_path)
 	}
 	beside := join_path({dir, HELPER_NAME})
 	if f.development {
-		for c in ([]string{join_path({dir, "vault", HELPER_NAME}), beside}) {
+		for c in ([]string { join_path({ dir, "vault", HELPER_NAME }), beside }) {
 			if os.is_file(c) { return (strings.clone(c, allocator) or_else ""), "", .None }
 		}
+
 		return "", "", .Development
 	}
 	if strings.has_prefix(dir, "/nix/store/") {
-		return os.is_file(beside) ? (strings.clone(beside, allocator) or_else "") : "", "", .Package
+		return os.is_file(beside) ? (strings.clone(beside, allocator) or_else ""): "", "", .Package
 	}
 	if !f.pinned { return "", "", .Not_Pinned }
 	// (what an earlier placement left: the helper moved aside, a download never put in place)
@@ -102,7 +103,7 @@ place_helper :: proc(path: string, m: update.Manifest, data: []byte) -> update.E
 	if os.write_entire_file(next, data) != .None { _ = os.remove(next); return .Not_Written }
 	back, err := os.read_entire_file(next, context.temp_allocator)
 	if err != .None || update.check_binary(m, back) != .None { _ = os.remove(next); return .Not_Written_Whole }
-	#if fm_target.OS != .Windows { _ = os.chmod(next, os.Permissions_Default_File | {.Execute_User, .Execute_Group, .Execute_Other}) }
+	#if fm_target.OS != .Windows { _ = os.chmod(next, os.Permissions_Default_File | { .Execute_User, .Execute_Group, .Execute_Other }) }
 	if os.rename(next, path) != .None { _ = os.remove(next); return .Not_Placed }
 	return .None
 }
@@ -111,9 +112,9 @@ place_helper :: proc(path: string, m: update.Manifest, data: []byte) -> update.E
 Install_Job :: struct {
 	v:      ^Vault,
 	gen:    u64,
-	target: string,            // owned
-	m:      update.Manifest,   // owned
-	data:   []byte,            // owned
+	target: string, // owned
+	m:      update.Manifest, // owned
+	data:   []byte, // owned
 	err:    update.Error,
 }
 
@@ -126,8 +127,8 @@ vault_helper_downloaded :: proc(v: ^Vault, data: []byte, problem: string) {
 		set_state(v, .Helper_Missing)
 		return
 	}
-	a, _ := vault_pin.asset_of(v.helper_options.pin, update.PLATFORM)
-	j, _ := memory.new(Install_Job, base.process_allocator())
+	a, _   := vault_pin.asset_of(v.helper_options.pin, update.PLATFORM)
+	j, _   := memory.new(Install_Job, base.process_allocator())
 	buf, _ := memory.make_slice(byte, len(data), base.process_allocator())
 	j^ = {v = v, gen = v.setup_gen, target = (strings.clone(v.install_target, base.process_allocator()) or_else ""),
 		m = vault_pin.manifest_of(v.helper_options.pin.version, a, base.process_allocator()), data = buf}
@@ -138,14 +139,14 @@ vault_helper_downloaded :: proc(v: ^Vault, data: []byte, problem: string) {
 
 @(private)
 install_work :: proc(data: rawptr) {
-	j := (^Install_Job)(data)
+	j    := (^Install_Job)(data)
 	j.err = place_helper(j.target, j.m, j.data)
 }
 
 @(private)
 install_done :: proc(data: rawptr) {
-	j := (^Install_Job)(data)
-	v := j.v
+	j      := (^Install_Job)(data)
+	v      := j.v
 	v.jobs -= 1
 	defer install_free(j)
 	if j.gen != v.setup_gen || v.state != .Installing { return }
@@ -160,7 +161,7 @@ install_done :: proc(data: rawptr) {
 
 @(private)
 install_discard :: proc(data: rawptr) {
-	j := (^Install_Job)(data)
+	j        := (^Install_Job)(data)
 	j.v.jobs -= 1
 	install_free(j)
 }

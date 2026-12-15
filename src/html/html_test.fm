@@ -14,29 +14,33 @@ dump :: proc(d: ^dom.Document, h: base.Handle, sb: ^strings.Builder) {
 	Item :: struct { h: base.Handle, close: bool }
 	stack: collections.Array(Item)
 	defer collections.destroy(&stack)
-	collections.append(&stack, Item{h, false})
+	collections.append(&stack, Item {h, false})
+
 	for stack.count > 0 {
 		it := (collections.pop(&stack) or_else {})
-		n := dom.get(d, it.h)
+		n  := dom.get(d, it.h)
 		if n == nil { continue }
 		if it.close { fmt.write(sb, "</{}>", n.name); continue }
 		switch n.kind {
 		case .Element:
 			fmt.write(sb, "<{}", n.name)
+
 			for a in n.attrs { fmt.write(sb, " {}={:q}", a.name, a.value) }
+
 			strings.builder_write_string(sb, ">")
-			collections.append(&stack, Item{it.h, true})
+			collections.append(&stack, Item {it.h, true})
 		case .Text: strings.builder_write_string(sb, n.text)
 		case .Comment: fmt.write(sb, "<!--{}-->", n.text)
 		case .Document, .Doctype, .Fragment:
 		}
-		for ch := n.last_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).prev { collections.append(&stack, Item{ch, false}) }
+
+		for ch := n.last_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).prev { collections.append(&stack, Item { ch, false }) }
 	}
 }
 
 @(private = "file")
 parse :: proc(d: ^dom.Document, s: string) -> (string, Parse_Result) {
-	r := parse_into(d, d.root, transmute([]byte)s, 2_000_000)
+	r  := parse_into(d, d.root, transmute([]byte) s, 2_000_000)
 	sb := strings.builder_make(0, context.temp_allocator)
 	dump(d, d.root, &sb)
 	return strings.to_string(&sb), r
@@ -46,7 +50,7 @@ parse :: proc(d: ^dom.Document, s: string) -> (string, Parse_Result) {
 html5_error_recovery_builds_html_head_body :: proc(t: ^testing.T) {
 	d := dom.document_create()
 	defer dom.document_destroy(d)
-	out, r := parse(d, "<title>T</title><p>one<p>two")   // unclosed paragraphs, no html/head/body
+	out, r := parse(d, "<title>T</title><p>one<p>two") // unclosed paragraphs, no html/head/body
 	testing.expect(t, r.ok)
 	testing.expect_value(t, out, "<html><head><title>T</title></head><body><p>one</p><p>two</p></body></html>")
 	testing.expect_value(t, title(d), "T")
@@ -58,7 +62,7 @@ attributes_entities_and_comments :: proc(t: ^testing.T) {
 	defer dom.document_destroy(d)
 	out, r := parse(d, `<!doctype html><div ID=a class="x y" data-k='v&amp;w'>&lt;hi&gt; &copy;<!-- c --></div>`)
 	testing.expect(t, r.ok)
-	testing.expect_value(t, out, `<html><head></head><body><div id="a" class="x y" data-k="v&w"><hi> ©<!-- c --></div></body></html>`)   // entities are decoded; the dump does not re-escape
+	testing.expect_value(t, out, `<html><head></head><body><div id="a" class="x y" data-k="v&w"><hi> ©<!-- c --></div></body></html>`) // entities are decoded; the dump does not re-escape
 	testing.expect_value(t, dom.find_by_id(d, "a") != base.NIL_HANDLE, true)
 }
 
@@ -85,18 +89,18 @@ charset_sniffing_and_decoding :: proc(t: ^testing.T) {
 		testing.expect_value(t, d.encoding, want_enc, loc = loc)
 		testing.expect_value(t, d.source, want_src, loc = loc)
 	}
-	check(t, {0xEF, 0xBB, 0xBF, 'h', 0xC3, 0xA9}, "iso-8859-1", "hé", "UTF-8", .Bom)              // the BOM beats the header
+	check(t, {0xEF, 0xBB, 0xBF, 'h', 0xC3, 0xA9}, "iso-8859-1", "hé", "UTF-8", .Bom) // the BOM beats the header
 	check(t, {0xFF, 0xFE, 'h', 0, 0xE9, 0}, "", "hé", "UTF-16LE", .Bom)
 	check(t, {0xFE, 0xFF, 0, 'h', 0, 0xE9}, "", "hé", "UTF-16BE", .Bom)
-	check(t, {'c', 'a', 'f', 0xE9}, "latin1", "café", "windows-1252", .Header)                      // label alias, Latin-1 decoded
+	check(t, {'c', 'a', 'f', 0xE9}, "latin1", "café", "windows-1252", .Header) // label alias, Latin-1 decoded
 	check(t, {'c', 'a', 'f', 0xE9}, "ISO-8859-2", "café", "ISO-8859-2", .Header)
 	check(t, {0x82, 0xA0}, "shift_jis", "あ", "Shift_JIS", .Header)
 	// every lead byte of 0xE0..0xFC (Lexbor's own decoder took only 0xE0 and 0xFC): level 2 kanji, IBM extensions,
 	// the private use area; an ASCII byte after a lead is decoded on its own
 	check(t, {0xE1, 0x51, 0xE6, 0xF5, 0xFA, 0x40, 0xF0, 0x40, 0xE1, ' '}, "shift_jis", "甓踞ⅰ\uE000\uFFFD ", "Shift_JIS", .Header)
-	check(t, transmute([]byte)string(`<meta charset="windows-1251"><p>`), "", "<meta charset=\"windows-1251\"><p>", "windows-1251", .Meta)
-	check(t, {'a', 0xE9}, "not-an-encoding", "aé", "windows-1252", .Default)                          // unknown label: sniff, then default
-	check(t, {'a', 0xFF, 'b'}, "utf-8", "a\uFFFDb", "UTF-8", .Header)                                 // invalid UTF-8 becomes U+FFFD
+	check(t, transmute([]byte) string(`<meta charset="windows-1251"><p>`), "", "<meta charset=\"windows-1251\"><p>", "windows-1251", .Meta)
+	check(t, {'a', 0xE9}, "not-an-encoding", "aé", "windows-1252", .Default) // unknown label: sniff, then default
+	check(t, {'a', 0xFF, 'b'}, "utf-8", "a\uFFFDb", "UTF-8", .Header) // invalid UTF-8 becomes U+FFFD
 	check(t, {}, "", "", "windows-1252", .Default)
 	// labels the standard added since Lexbor 3.0.1; a label is padded with ASCII whitespace only
 	testing.expect_value(t, canonical_encoding("unicodefffe"), "UTF-16BE")
@@ -109,12 +113,12 @@ charset_sniffing_and_decoding :: proc(t: ^testing.T) {
 	testing.expect_value(t, canonical_encoding("ſhift_jis"), "")
 	testing.expect_value(t, canonical_encoding("utf-8 "), "")
 	// a <meta> that says UTF-16 was read as ASCII bytes: UTF-8; x-user-defined: windows-1252 (HTML "get an encoding")
-	check(t, transmute([]byte)string("<meta charset=utf-16><p>h\xC3\xA9"), "", "<meta charset=utf-16><p>hé", "UTF-8", .Meta)
+	check(t, transmute([]byte) string("<meta charset=utf-16><p>h\xC3\xA9"), "", "<meta charset=utf-16><p>hé", "UTF-8", .Meta)
 	check(t, {'<', 'm', 'e', 't', 'a', ' ', 'c', 'h', 'a', 'r', 's', 'e', 't', '=', 'x', '-', 'u', 's', 'e', 'r', '-', 'd', 'e', 'f', 'i', 'n', 'e', 'd', '>', 0xE9}, "", "<meta charset=x-user-defined>é", "windows-1252", .Meta)
 
 	// a transcoded document parses like any other
 	d, _ := decode_document({'<', 'p', '>', 'c', 'a', 'f', 0xE9}, "windows-1252", "windows-1252", context.temp_allocator)
-	doc := dom.document_create()
+	doc  := dom.document_create()
 	defer dom.document_destroy(doc)
 	parse_into(doc, doc.root, d.text, 2_000_000)
 	testing.expect_value(t, dom.text_content(doc, dom.find_first_by_tag(doc, "p")), "café")
@@ -126,7 +130,9 @@ very_deep_nesting_is_safe :: proc(t: ^testing.T) {
 	defer dom.document_destroy(d)
 	sb := strings.builder_make(0, context.allocator)
 	defer strings.destroy(&sb)
-	for _ in 0 ..< 50_000 { strings.builder_write_string(&sb, "<b>") }
+
+	for _ in 0..<50_000 { strings.builder_write_string(&sb, "<b>") }
+
 	strings.builder_write_string(&sb, "deep")
 	_, r := parse(d, strings.to_string(&sb))
 	testing.expect(t, r.ok)
@@ -149,19 +155,23 @@ Scan_Found :: struct { list: collections.Array(string) }
 scan_all :: proc(markup: string, step: int, scripting: bool = true) -> string {
 	found: Scan_Found
 	found.list = collections.array_make(string, 0, context.temp_allocator)
-	s := Preload_Scanner{scripting = scripting, user = &found}
+	s         := Preload_Scanner {scripting = scripting, user = &found}
 	defer scan_destroy(&s)
 	s.on_tag = proc(user: rawptr, t: ^Scan_Tag) {
-		f := (^Scan_Found)(user)
-		out := (strings.concatenate([]string{t.closing ? "/" : "", t.name}, context.temp_allocator) or_else "")
-		for a in t.attrs { out = (strings.concatenate([]string{out, " ", a.name, "=", a.bad ? "?" : a.value}, context.temp_allocator) or_else "") }
+		f   := (^Scan_Found)(user)
+		out := (strings.concatenate([]string {t.closing ?"/": "", t.name}, context.temp_allocator) or_else "")
+
+		for a in t.attrs { out = (strings.concatenate([]string { out, " ", a.name, "=", a.bad ?"?": a.value }, context.temp_allocator) or_else "") }
+
 		collections.append(&f.list, out)
 	}
-	data := transmute([]byte)markup
-	for n := step; ; n += step {
+	data := transmute([]byte) markup
+
+	for n := step;; n += step {
 		scan_feed(&s, data[:min(n, len(data))])
 		if n >= len(data) { break }
 	}
+
 	return (strings.join(collections.to_slice(&found.list), "|", context.temp_allocator) or_else "")
 }
 
@@ -169,9 +179,10 @@ scan_all :: proc(markup: string, step: int, scripting: bool = true) -> string {
 @(test)
 preload_scan_reads_tags_across_any_cut :: proc(t: ^testing.T) {
 	markup := `<!DOCTYPE html><HTML><HEAD><Script SRC="a.js" async></script><link rel=stylesheet href='b.css'><img src=c.png alt="x > y">` +
-		`<picture><source srcset="d.webp 2x"></picture><meta charset=utf-8></head><img src="e&amp;f&#38;g&#x26;h">`
+	`<picture><source srcset="d.webp 2x"></picture><meta charset=utf-8></head><img src="e&amp;f&#38;g&#x26;h">`
 	want := `script src=a.js async=|link rel=stylesheet href=b.css|img src=c.png alt=x > y|picture|source srcset=d.webp 2x|/picture|meta charset=utf-8|img src=e&f&g&h`
-	for step in 1 ..= len(markup) {
+
+	for step in 1..=len(markup) {
 		got := scan_all(markup, step)
 		testing.expectf(t, got == want, "cut every {} bytes: {}", step, got)
 	}
@@ -180,7 +191,7 @@ preload_scan_reads_tags_across_any_cut :: proc(t: ^testing.T) {
 // The tokenizer's states: nothing is reported from where a tag is no tag.
 @(test)
 preload_scan_keeps_out_of_what_is_not_markup :: proc(t: ^testing.T) {
-	cases := [][2]string{
+	cases := [][2]string {
 		{`<!-- <img src=a> --><img src=b>`, `img src=b`},
 		{`<!--> <img src=b>`, `img src=b`},
 		{`<!---> <img src=b>`, `img src=b`},
@@ -206,12 +217,14 @@ preload_scan_keeps_out_of_what_is_not_markup :: proc(t: ^testing.T) {
 		{`<a title="<img src=a>" href='<img src=a>'><img src=b>`, `img src=b`},
 		{`a < b <1 <img src=b>`, `img src=b`},
 	}
+
 	for c, i in cases {
-		for step in ([]int{1, 2, 3, 5, 7, len(c[0])}) {
+		for step in ([]int { 1, 2, 3, 5, 7, len(c[0]) }) {
 			got := scan_all(c[0], step)
 			testing.expectf(t, got == c[1], "case {}, cut every {} bytes: {:q} gives {:q}", i, step, c[0], got)
 		}
 	}
+
 	testing.expect_value(t, scan_all(`<noscript><img src=a></noscript>`, 4, scripting = false), `img src=a`)
 }
 
@@ -219,10 +232,10 @@ preload_scan_keeps_out_of_what_is_not_markup :: proc(t: ^testing.T) {
 @(test)
 preload_scan_decodes_values_or_says_it_cannot :: proc(t: ^testing.T) {
 	testing.expect_value(t, scan_all(`<img src="a?x=1&y=2&copy=3&amp;z&#65;">`, 64), `img src=a?x=1&y=2&copy=3&zA`)
-	testing.expect_value(t, scan_all(`<img src="a&eacute;b">`, 64), `img src=?`)        // a reference this scanner does not know
-	testing.expect_value(t, scan_all(`<img src="a&copy">`, 64), `img src=?`)            // one without its `;`
-	testing.expect_value(t, scan_all(`<img src="a&parameter/b">`, 64), `img src=a&parameter/b`)   // longer than any of those: text
-	testing.expect_value(t, scan_all(`<img src=a src=b SRC=c>`, 64), `img src=a`)       // (the first of a name counts)
+	testing.expect_value(t, scan_all(`<img src="a&eacute;b">`, 64), `img src=?`) // a reference this scanner does not know
+	testing.expect_value(t, scan_all(`<img src="a&copy">`, 64), `img src=?`) // one without its `;`
+	testing.expect_value(t, scan_all(`<img src="a&parameter/b">`, 64), `img src=a&parameter/b`) // longer than any of those: text
+	testing.expect_value(t, scan_all(`<img src=a src=b SRC=c>`, 64), `img src=a`) // (the first of a name counts)
 }
 
 @(test)
@@ -230,9 +243,9 @@ declarative_shadow_roots :: proc(t: ^testing.T) {
 	d := dom.document_create()
 	defer dom.document_destroy(d)
 	src := `<!doctype html><body><div id=h><template shadowrootmode=open shadowrootdelegatesfocus><style>p{}</style><slot></slot><span><template shadowrootmode=closed><b>deep</b></template></span></template><p>light</p></div>` +
-		`<div id=e><template shadowrootmode=open></template></div><p id=np><template shadowrootmode=bogus><i></i></template></p>`
-	parse_into(d, d.root, transmute([]byte)src, 10_000)
-	h := dom.find_by_id(d, "h")
+	`<div id=e><template shadowrootmode=open></template></div><p id=np><template shadowrootmode=bogus><i></i></template></p>`
+	parse_into(d, d.root, transmute([]byte) src, 10_000)
+	h    := dom.find_by_id(d, "h")
 	root := dom.shadow_root_of(d, h)
 	testing.expect(t, root != base.NIL_HANDLE)
 	info := dom.shadow_info(d, root)
@@ -253,9 +266,9 @@ declarative_shadow_roots :: proc(t: ^testing.T) {
 	testing.expect_value(t, dom.shadow_root_of(d, np), base.NIL_HANDLE)
 	testing.expect(t, dom.get(d, dom.get(d, np).first_child).name == "template")
 	// fragments (innerHTML) do not attach shadow roots unless asked
-	f, _ := parse_fragment(d, "div", .HTML, .No_Quirks, transmute([]byte)string(`<div><template shadowrootmode=open><i></i></template></div>`), 100)
-	fd := dom.get(d, f).first_child
+	f, _ := parse_fragment(d, "div", .HTML, .No_Quirks, transmute([]byte) string(`<div><template shadowrootmode=open><i></i></template></div>`), 100)
+	fd   := dom.get(d, f).first_child
 	testing.expect_value(t, dom.shadow_root_of(d, fd), base.NIL_HANDLE)
-	f2, _ := parse_fragment(d, "div", .HTML, .No_Quirks, transmute([]byte)string(`<div><template shadowrootmode=open><i></i></template></div>`), 100, declarative_shadow = true)
+	f2, _ := parse_fragment(d, "div", .HTML, .No_Quirks, transmute([]byte) string(`<div><template shadowrootmode=open><i></i></template></div>`), 100, declarative_shadow = true)
 	testing.expect(t, dom.shadow_root_of(d, dom.get(d, f2).first_child) != base.NIL_HANDLE)
 }

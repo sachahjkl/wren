@@ -28,12 +28,14 @@
 @(private = "file")
 timer_work :: proc(delay_ms: i64) -> (w: base.Work, found: bool) {
 	now := host.now_ns(&world.loop)
+
 	for e in collections.to_slice(&world.loop.queue) {
 		t := base.pool_get(&world.loop.timers, e.handle)
 		if t == nil { continue }
 		left := (t.deadline - now) / MS_TO_NS
 		if left <= delay_ms && left > delay_ms - DELAY_SLACK_MS { return t.work, true }
 	}
+
 	return
 }
 
@@ -49,8 +51,8 @@ work_of_a_timer_is_the_script_that_set_it_and_what_it_scheduled :: proc(t: ^test
 		fetch("/jsload/gen?code=1").finally(function(){ setTimeout(function(){}, 100000); wrenTest.note("answered"); });
 		addEventListener("heard", function(){ setTimeout(function(){}, 50000); });
 	`, url.UNRESERVED)
-	src := testenv.url((strings.concatenate([]string{ANOTHER_SITE, "/jsload/gen?code=", third}, context.temp_allocator) or_else ""))
-	pr := open_page(t, "work", (strings.concatenate([]string{`<!doctype html><script src="`, src, `"></script>
+	src := testenv.url((strings.concatenate([]string {ANOTHER_SITE, "/jsload/gen?code=", third}, context.temp_allocator) or_else ""))
+	pr := open_page(t, "work", (strings.concatenate([]string {`<!doctype html><script src="`, src, `"></script>
 		<script>setTimeout(function(){}, 400000); dispatchEvent(new Event("heard")); wrenTest.note("own");</script>`}, context.temp_allocator) or_else ""), testenv.url(ADDRESS))
 	wait_note(pr, "own")
 	wait_note(pr, "chained")
@@ -60,12 +62,14 @@ work_of_a_timer_is_the_script_that_set_it_and_what_it_scheduled :: proc(t: ^test
 	testing.expect(t, !own.third_party, "the page's own script is no third party")
 	testing.expect_value(t, own.page, u32(page.page_id(pr.p)))
 	testing.expect_value(t, own.class, base.Work_Class.Background)
-	for delay in ([]i64{THIRD_MS, CHAINED_MS, ANSWERED_MS, LISTENED_MS}) {
+
+	for delay in ([]i64 { THIRD_MS, CHAINED_MS, ANSWERED_MS, LISTENED_MS }) {
 		w, found := timer_work(delay)
 		testing.expect(t, found, "a timer of the other site's script")
 		testing.expect(t, w.third_party, "a timer of the other site's script is a third party's, through a timer, a response and a listener")
 		testing.expect_value(t, w.page, own.page)
 		testing.expect(t, w.origin != 0 && w.origin != own.origin, "it has the origin of that script")
 	}
+
 	close_page(pr)
 }

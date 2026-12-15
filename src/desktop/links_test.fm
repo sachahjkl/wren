@@ -6,7 +6,7 @@
 #import "std:os"
 fmt :: #import "std:format"
 
-@(private = "file") PREFIXES := []string{"wren-dev-", LINK_PREFIX}
+@(private = "file") PREFIXES := []string {"wren-dev-", LINK_PREFIX}
 
 @(private = "file")
 expect_link :: proc(t: ^testing.T, link, want: string, want_err: Link_Error = Link_Error.None, loc := #caller_location) {
@@ -18,7 +18,7 @@ expect_link :: proc(t: ^testing.T, link, want: string, want_err: Link_Error = Li
 links_give_http_https_and_about_wren_only :: proc(t: ^testing.T) {
 	expect_link(t, "wren-https://a.b/c?d#e", "https://a.b/c?d#e")
 	expect_link(t, "wren-http://127.0.0.1:8080/x", "http://127.0.0.1:8080/x")
-	expect_link(t, "WREN-HTTPS://A.B/C", "https://a.b/C")   // (the parser's canonical form)
+	expect_link(t, "WREN-HTTPS://A.B/C", "https://a.b/C") // (the parser's canonical form)
 	expect_link(t, "wren-https://a.b/two words", "https://a.b/two%20words")
 	expect_link(t, "wren-about:wren", "about:wren")
 	expect_link(t, "wren-ABOUT:wren", "about:wren")
@@ -35,9 +35,9 @@ links_give_http_https_and_about_wren_only :: proc(t: ^testing.T) {
 	expect_link(t, "wren-https://a.b/\tx", "", .Control_Character)
 	expect_link(t, "wren-https://a.b/\nx", "", .Control_Character)
 	expect_link(t, "wren-https://a.b/\x7f", "", .Control_Character)
-	long := (strings.concatenate([]string{"wren-https://a.b/", (strings.repeat("x", 100 * 1024, context.temp_allocator) or_else "")}, context.temp_allocator) or_else "")
+	long := (strings.concatenate([]string {"wren-https://a.b/", (strings.repeat("x", 100 * 1024, context.temp_allocator) or_else "")}, context.temp_allocator) or_else "")
 	expect_link(t, long, "", .Too_Long)
-	expect_link(t, long[:LINK_MAX_BYTES], (strings.concatenate([]string{"https://a.b/", long[len("wren-https://a.b/"):LINK_MAX_BYTES]}, context.temp_allocator) or_else ""))
+	expect_link(t, long[:LINK_MAX_BYTES], (strings.concatenate([]string {"https://a.b/", long[len("wren-https://a.b/"):LINK_MAX_BYTES]}, context.temp_allocator) or_else ""))
 
 	expect_link(t, "https://a.b/", "", .Not_A_Link)
 	expect_link(t, "wren-notes.html", "", .Not_A_Link)
@@ -50,7 +50,7 @@ links_give_http_https_and_about_wren_only :: proc(t: ^testing.T) {
 links_on_the_command_line :: proc(t: ^testing.T) {
 	expect_args :: proc(t: ^testing.T, args: []string, want: string, want_err: Link_Error = Link_Error.None, loc := #caller_location) {
 		out, err := links_in_args(args, PREFIXES)
-		got := (strings.join(collections.to_slice(&out), " ", context.temp_allocator) or_else "")
+		got      := (strings.join(collections.to_slice(&out), " ", context.temp_allocator) or_else "")
 		testing.expectf(t, err == want_err && (err != .None || got == want), "{}: {:q} {}, want {:q} {}", fmt.temp("[len={}]", len(args)), got, (proc "contextless" (_v: Link_Error) -> string { #partial switch _v { case .None: return "None"; case .Not_A_Link: return "Not_A_Link"; case .Too_Long: return "Too_Long"; case .Control_Character: return "Control_Character"; case .Scheme: return "Scheme"; case .Invalid: return "Invalid"; case .Misplaced: return "Misplaced"; }; return "" })(err), want, (proc "contextless" (_v: Link_Error) -> string { #partial switch _v { case .None: return "None"; case .Not_A_Link: return "Not_A_Link"; case .Too_Long: return "Too_Long"; case .Control_Character: return "Control_Character"; case .Scheme: return "Scheme"; case .Invalid: return "Invalid"; case .Misplaced: return "Misplaced"; }; return "" })(want_err), loc = loc)
 	}
 	// what the registered schemes run, the flags of the caller before it

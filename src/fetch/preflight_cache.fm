@@ -10,11 +10,11 @@
 // not pay an OPTIONS round trip each time.
 
 Preflight_Entry :: struct {
-	origin:      string,   // serialized request origin
-	url:         string,   // request URL without fragment
+	origin:      string, // serialized request origin
+	url:         string, // request URL without fragment
 	credentials: bool,
-	methods:     collections.Array(string),   // allowed methods (case-sensitive); "*" allowed only without credentials
-	headers:     collections.Array(string),   // allowed header names, lower case; "*" only without credentials
+	methods:     collections.Array(string), // allowed methods (case-sensitive); "*" allowed only without credentials
+	headers:     collections.Array(string), // allowed header names, lower case; "*" only without credentials
 	expires_ms:  i64,
 	used_ms:     i64,
 }
@@ -23,19 +23,23 @@ Preflight_Cache :: struct {
 	entries: collections.Array(Preflight_Entry),
 }
 
-preflight_cache_make :: proc() -> Preflight_Cache { return {entries = collections.array_make(Preflight_Entry, 0, context.allocator)} }
+preflight_cache_make :: proc() -> Preflight_Cache { return { entries = collections.array_make(Preflight_Entry, 0, context.allocator) } }
 
 @(private)
 free_entry :: proc(e: ^Preflight_Entry) {
 	memory.free(e.origin, context.allocator); memory.free(e.url, context.allocator)
+
 	for m in collections.to_slice(&e.methods) { memory.free(m, context.allocator) }
+
 	for h in collections.to_slice(&e.headers) { memory.free(h, context.allocator) }
+
 	collections.destroy(&e.methods); collections.destroy(&e.headers)
 	e^ = {}
 }
 
 preflight_cache_destroy :: proc(c: ^Preflight_Cache) {
 	for &e in collections.to_slice(&c.entries) { free_entry(&e) }
+
 	collections.destroy(&c.entries)
 	c^ = {}
 }
@@ -43,7 +47,9 @@ preflight_cache_destroy :: proc(c: ^Preflight_Cache) {
 // Forgets every authorisation (`wren ctl reset`); returns how many there were.
 preflight_cache_clear :: proc(c: ^Preflight_Cache) -> int {
 	n := c.entries.count
+
 	for &e in collections.to_slice(&c.entries) { free_entry(&e) }
+
 	collections.clear(&c.entries)
 	return n
 }
@@ -55,41 +61,55 @@ preflight_cache_allows :: proc(c: ^Preflight_Cache, origin, request_url: string,
 		if e.expires_ms <= now { free_entry(e); collections.ordered_remove(&c.entries, i); continue }
 		if e.origin != origin || e.url != request_url || e.credentials != credentials { continue }
 		method_ok := http.is_safelisted_method(method)
+
 		for m in collections.to_slice(&e.methods) { if m == method || (m == "*" && !credentials) { method_ok = true } }
+
 		if !method_ok { continue }
 		all_headers := true
+
 		for h in unsafe_headers {
 			found := false
+
 			for a in collections.to_slice(&e.headers) { if a == h || (a == "*" && !credentials && h != "authorization") { found = true; break } }
+
 			if !found { all_headers = false; break }
 		}
+
 		if !all_headers { continue }
 		e.used_ms = now
 		return true
 	}
+
 	return false
 }
 
 // `age_cap_s` and `max_entries` come from the settings (network.preflight.*).
 preflight_cache_store :: proc(c: ^Preflight_Cache, origin, request_url: string, credentials: bool, methods, headers: []string, max_age_s: int, now: i64, age_cap_s, max_entries: int) {
 	if max_age_s <= 0 || max_entries <= 0 { return }
+
 	// replace an entry for the same key
 	for i := c.entries.count - 1; i >= 0; i -= 1 {
 		e := &c.entries.data[i]
 		if e.origin == origin && e.url == request_url && e.credentials == credentials { free_entry(e); collections.ordered_remove(&c.entries, i) }
 	}
+
 	for c.entries.count >= max_entries {
 		oldest := 0
+
 		for e, i in collections.to_slice(&c.entries) { if e.used_ms < c.entries.data[oldest].used_ms { oldest = i } }
+
 		free_entry(&c.entries.data[oldest])
 		collections.ordered_remove(&c.entries, oldest)
 	}
-	e := Preflight_Entry{
+
+	e := Preflight_Entry {
 		origin = (strings.clone(origin, context.allocator) or_else ""), url = (strings.clone(request_url, context.allocator) or_else ""), credentials = credentials,
 		expires_ms = now + i64(min(max_age_s, age_cap_s)) * 1000, used_ms = now,
 	}
+
 	for m in methods { collections.append(&e.methods, (strings.clone(m, context.allocator) or_else "")) }
+
 	for h in headers { collections.append(&e.headers, base.ascii_lower_clone(h)) }
+
 	collections.append(&c.entries, e)
 }
-

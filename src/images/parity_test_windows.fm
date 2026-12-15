@@ -19,9 +19,11 @@ PARITY_TOLERANCE :: 24
 @(test)
 builtin_decoders_match_wic :: proc(t: ^testing.T) {
 	files := 0
-	for dir in ([]string{"examples/site/images", "examples/site/media"}) {
+
+	for dir in ([]string { "examples/site/images", "examples/site/media" }) {
 		infos, err := os.read_directory(dir, context.temp_allocator)
 		if err != .None { continue }
+
 		for fi in infos {
 			if fi.type != .Regular { continue }
 			data, rerr := os.read_entire_file(fi.fullpath, context.allocator)
@@ -33,14 +35,15 @@ builtin_decoders_match_wic :: proc(t: ^testing.T) {
 			parity_one(t, fi.name, data)
 		}
 	}
+
 	testing.expectf(t, files >= 10, "fixtures found ({})", files)
 }
 
 @(private = "file")
 parity_one :: proc(t: ^testing.T, name: string, data: []byte) {
-	sys := Decode_Options{limits = LIMITS_DEFAULT}
+	sys := Decode_Options {limits = LIMITS_DEFAULT}
 	sys.limits.system_decoders = true
-	own := Decode_Options{limits = LIMITS_DEFAULT}
+	own       := Decode_Options {limits = LIMITS_DEFAULT}
 	a, ai, ae := decode_now(data, sys)
 	defer image_destroy(a)
 	b, bi, be := decode_now(data, own)
@@ -54,21 +57,25 @@ parity_one :: proc(t: ^testing.T, name: string, data: []byte) {
 		if ai.animated && ai.plays != bi.plays { fmt.write(&diffs, " plays {} / {}", ai.plays, bi.plays) }
 		if a.width == b.width && a.height == b.height && len(a.frames) == len(b.frames) {
 			worst := 0
+
 			for fr, i in a.frames {
 				pa, pb := fr.pixels, b.frames[i].pixels
-				for k in 0 ..< min(len(pa), len(pb)) {
+
+				for k in 0..<min(len(pa), len(pb)) {
 					// fully transparent pixels may keep any colour
 					if pa[k - k % 4 + 3] == 0 && pb[k - k % 4 + 3] == 0 { continue }
 					worst = max(worst, abs(int(pa[k]) - int(pb[k])))
 				}
+
 				if fr.delay_ms != b.frames[i].delay_ms { fmt.write(&diffs, " delay[{}] {} / {}", i, fr.delay_ms, b.frames[i].delay_ms) }
 			}
+
 			if worst > PARITY_TOLERANCE { fmt.write(&diffs, " pixels differ by up to {}", worst) }
 		}
 	}
 	d := strings.to_string(&diffs)
 	if d == "" {
-		_ = os.write_standard_output(fmt.temp("parity {:<28} {} {}x{}, {} frame(s): same\n", name, format_name(bi.format), bi.width, bi.height, b != nil ? len(b.frames) : 0))
+		_ = os.write_standard_output(fmt.temp("parity {:<28} {} {}x{}, {} frame(s): same\n", name, format_name(bi.format), bi.width, bi.height, b != nil ?len(b.frames): 0))
 	} else {
 		_ = os.write_standard_output(fmt.temp("parity {:<28} {}: WIC / built-in:{}\n", name, format_name(bi.format), d))
 	}

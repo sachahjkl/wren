@@ -22,11 +22,11 @@ pt_load :: proc(src: string, three_d: bool = true) -> ^Fixture {
 @(private = "file")
 pbx :: proc(f: ^Fixture, id: string) -> ^Box {
 	bi := box_index(&f.l, dom.find_by_id(f.doc, id))
-	return bi == NONE ? nil : &f.l.boxes.data[bi]
+	return bi == NONE ? nil: &f.l.boxes.data[bi]
 }
 
 @(private = "file")
-phit :: proc(f: ^Fixture, x, y: f32) -> base.Handle { return hit_test(&f.l, {x, y}, f.vp, 0).node }
+phit :: proc(f: ^Fixture, x, y: f32) -> base.Handle { return hit_test(&f.l, { x, y }, f.vp, 0).node }
 
 @(private = "file")
 pnear :: proc(a, b: f32, eps: f32 = 0.5) -> bool { return math.absolute(a - b) <= eps }
@@ -63,17 +63,17 @@ plane_projection_and_hit_test :: proc(t: ^testing.T) {
 	f := pt_load(CARD)
 	defer fixture_unload(f)
 	card := pbx(f, "card")
-	sp := &f.l.spaces.data[card.space]
+	sp   := &f.l.spaces.data[card.space]
 	testing.expect(t, space_is_plane(sp) && space_plane(&f.l, card.space).persp_from == pbx(f, "wrap").space, "the card sits in the perspective of wrap")
 	v := view_make(&f.l, f.vp, 0, cull = false)
 	testing.expect(t, !v.singular[card.space])
 	// the middle stays; the right edge is farther (smaller) than the left
 	mid, mok := plane_project(&f.l, &v, card.space, {100, 100})
 	testing.expect(t, mok && pnear(mid.x, 100) && pnear(mid.y, 100), "rotation is about the middle")
-	tl, _ := plane_project(&f.l, &v, card.space, {0, 0})
-	tr, _ := plane_project(&f.l, &v, card.space, {200, 0})
-	bl, _ := plane_project(&f.l, &v, card.space, {0, 200})
-	br, _ := plane_project(&f.l, &v, card.space, {200, 200})
+	tl, _  := plane_project(&f.l, &v, card.space, {0, 0})
+	tr, _  := plane_project(&f.l, &v, card.space, {200, 0})
+	bl, _  := plane_project(&f.l, &v, card.space, {0, 200})
+	br, _  := plane_project(&f.l, &v, card.space, {200, 200})
 	hl, hr := bl.y - tl.y, br.y - tr.y
 	testing.expectf(t, hr < hl - 20, "the edge turned away is shorter ({:.1f} vs {:.1f})", hr, hl)
 	// by hand: rotateY(45deg) of (100, 0) about the middle: z = -70.7, w = 1 + 70.7 / 400
@@ -101,22 +101,25 @@ plane_projection_and_hit_test :: proc(t: ^testing.T) {
 box_point_to_local_is_exact_in_a_plane :: proc(t: ^testing.T) {
 	f := pt_load(CARD)
 	defer fixture_unload(f)
-	card := pbx(f, "card")
-	v := view_make(&f.l, f.vp, 0, cull = false)
+	card  := pbx(f, "card")
+	v     := view_make(&f.l, f.vp, 0, cull = false)
 	r, ok := box_of(&f.l, dom.find_by_id(f.doc, "card"), f.vp, 0)
 	testing.expect(t, ok && r.projective)
 	worst, affine_worst: f32
-	for p in ([]Vec2{{0, 0}, {200, 0}, {200, 200}, {0, 200}, {100, 100}, {30, 170}, {180, 20}, {150, 100}}) {
+
+	for p in ([]Vec2 { { 0, 0 }, { 200, 0 }, { 200, 200 }, { 0, 200 }, { 100, 100 }, { 30, 170 }, { 180, 20 }, { 150, 100 } }) {
 		screen, sok := plane_project(&f.l, &v, card.space, p)
 		testing.expect(t, sok)
-		back := box_point_to_local(r, screen)
-		worst = max(worst, math.absolute(back.x - p.x), math.absolute(back.y - p.y))
-		approx := mat_apply(r.inverse, screen)
+		back        := box_point_to_local(r, screen)
+		worst        = max(worst, math.absolute(back.x - p.x), math.absolute(back.y - p.y))
+		approx      := mat_apply(r.inverse, screen)
 		affine_worst = max(affine_worst, math.absolute(approx.x - p.x), math.absolute(approx.y - p.y))
 	}
+
 	testing.expectf(t, worst < 0.05, "the round trip is exact (off by {:.3f})", worst)
 	testing.expectf(t, affine_worst > 2, "(the affine fit alone is off by {:.2f}: the exact map is needed)", affine_worst)
 }
+
 @(test)
 preserve_3d_contexts :: proc(t: ^testing.T) {
 	f := pt_load(`<body style="margin:0"><div id=root style="perspective:600px;width:300px;height:300px">
@@ -128,6 +131,7 @@ preserve_3d_contexts :: proc(t: ^testing.T) {
 		</div></div></body>`)
 	defer fixture_unload(f)
 	sp :: proc(f: ^Fixture, id: string) -> ^Space { return &f.l.spaces.data[pbx(f, id).space] }
+
 	pl :: proc(f: ^Fixture, id: string) -> ^Space_Plane { return space_plane(&f.l, pbx(f, id).space) }
 	scene, back, front, flat, inner := pl(f, "scene"), pl(f, "back"), pl(f, "front"), pl(f, "flat"), pl(f, "inner")
 	root_space := pbx(f, "scene").space
@@ -159,35 +163,38 @@ backface_hidden_boxes_in_a_3d_context_are_planes :: proc(t: ^testing.T) {
 	face := pbx(f, "face")
 	testing.expect(t, .Plane in face.flags && space_plane(&f.l, face.space).back_hidden, "a hidden backface under preserve-3d is a plane of its own")
 	testing.expect(t, .Transformed not_in pbx(f, "plain").flags && .Plane not_in pbx(f, "lone").flags, "elsewhere backface-visibility changes nothing")
-	v := view_make(&f.l, f.vp, 0, cull = false)
+	v    := view_make(&f.l, f.vp, 0, cull = false)
 	flip := pbx(f, "flip").space
 	testing.expect(t, style.m4_back_facing(plane_acc_of(&f.l, &v, flip)) && style.m4_back_facing(plane_acc_of(&f.l, &v, face.space)), "rotateY(180deg): seen from behind, and so is its child")
 }
-
 
 // Every point of a box that holds a tilted preserve-3d card hits something of the box (the card, or the box itself): the pointer
 // never "leaves" it while it is over it (the licence card of about:wren).
 @(test)
 hit_inside_a_box_with_a_tilted_card :: proc(t: ^testing.T) {
-	for tilt in ([]string{"rotateX(11.20deg) rotateY(16.74deg)", "rotateX(-11deg) rotateY(16deg)", "rotateX(11deg) rotateY(-16deg)", "rotateX(0deg) rotateY(0deg)"}) {
+	for tilt in ([]string { "rotateX(11.20deg) rotateY(16.74deg)", "rotateX(-11deg) rotateY(16deg)", "rotateX(11deg) rotateY(-16deg)", "rotateX(0deg) rotateY(0deg)" }) {
 		src := fmt.temp(`<body style="margin:0"><div id=box style="perspective:900px;width:440px;padding:12px 0;margin:40px"><div id=lic style="position:relative;width:100%;aspect-ratio:1.586;transform-style:preserve-3d;transform:{}">
 			<div id=base style="position:absolute;inset:0;border-radius:14px;overflow:hidden;background:#446"></div>
 			<div id=face style="position:absolute;inset:0;transform:translate3d(0,0,18px) scale(0.98)">Face text</div>
 			<div id=seal style="position:absolute;right:16px;bottom:14px;width:88px;height:88px;border-radius:50%;background:#2a2;transform:translate3d(0,0,30px) scale(0.9667)"></div></div></div></body>`, tilt)
 		f := pt_load(src)
 		defer fixture_unload(f)
-		box := dom.find_by_id(f.doc, "box")
-		bb := pbx(f, "box")
-		bad := 0
-		first := Vec2{}
+		box   := dom.find_by_id(f.doc, "box")
+		bb    := pbx(f, "box")
+		bad   := 0
+		first := Vec2 {}
+
 		for y := bb.abs.y + 1; y < bb.abs.y + bb.size.y - 1; y += 7 {
 			for x := bb.abs.x + 1; x < bb.abs.x + bb.size.x - 1; x += 9 {
-				h := hit_test(&f.l, {x, y}, f.vp, 0)
+				h      := hit_test(&f.l, {x, y}, f.vp, 0)
 				inside := false
+
 				for n := h.node; n != base.NIL_HANDLE; n = dom.get(f.doc, n).parent { if n == box { inside = true; break } }
-				if !inside { if bad == 0 { first = {x, y} }; bad += 1 }
+
+				if !inside { if bad == 0 { first = { x, y } }; bad += 1 }
 			}
 		}
+
 		testing.expectf(t, bad == 0, "{}: {} points of the box hit something outside it (first at {})", tilt, bad, fmt.temp("[{}, {}]", first[0], first[1]))
 	}
 }
@@ -210,7 +217,9 @@ space_box_compact_and_sparse_planes :: proc(t: ^testing.T) {
 	testing.expect_value(t, f2d.l.planes.count, 0)
 	v2d := view_make(&f2d.l, f2d.vp, 0, cull = false)
 	testing.expect(t, v2d.accs == nil, "2D view allocates no 4x4 plane accumulators")
+
 	for &sp in collections.to_slice(&f2d.l.spaces) { testing.expect(t, !space_is_plane(&sp)) }
+
 	testing.expect(t, pnear(pbx(f2d, "f1").size.x, 100) && pnear(pbx(f2d, "f2").size.x, 200))
 
 	// 3D page: planes are stored sparsely and View.accs matches len(planes), not len(spaces).
@@ -225,8 +234,8 @@ space_box_compact_and_sparse_planes :: proc(t: ^testing.T) {
 	v3d := view_make(&f3d.l, f3d.vp, 0, cull = false)
 	testing.expect_value(t, len(v3d.accs), f3d.l.planes.count)
 
-	p1 := pbx(f3d, "p1")
-	p2 := pbx(f3d, "p2")
+	p1   := pbx(f3d, "p1")
+	p2   := pbx(f3d, "p2")
 	flat := pbx(f3d, "flat")
 	testing.expect(t, space_is_plane(&f3d.l.spaces.data[p1.space]) && space_plane(&f3d.l, p1.space) != nil)
 	testing.expect(t, space_is_plane(&f3d.l.spaces.data[p2.space]) && space_plane(&f3d.l, p2.space) != nil)

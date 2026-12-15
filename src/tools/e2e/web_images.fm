@@ -34,30 +34,30 @@ time :: #import "std:temporal"
 
 @(private = "file") VIEW_W :: 1024
 @(private = "file") VIEW_H :: 768
-@(private = "file") DPPX :: 2                     // what the srcset tests choose for
-@(private = "file") FAR_PX :: 5000                // a lazy image this far stays where it is,
-@(private = "file") NEAR_PX :: 300                // and this near loads
-@(private = "file") SIMPLE :: i32(0)              // #simple in the guest's IDS
-@(private = "file") WANT_NONE :: min(i32)         // a guest's call that failed
-@(private = "file") EVENTS_OF_IDS :: 21           // those of IDS that fire an event by themselves: all but "lazy" and "late"
+@(private = "file") DPPX :: 2 // what the srcset tests choose for
+@(private = "file") FAR_PX :: 5000 // a lazy image this far stays where it is,
+@(private = "file") NEAR_PX :: 300 // and this near loads
+@(private = "file") SIMPLE :: i32(0) // #simple in the guest's IDS
+@(private = "file") WANT_NONE :: min(i32) // a guest's call that failed
+@(private = "file") EVENTS_OF_IDS :: 21 // those of IDS that fire an event by themselves: all but "lazy" and "late"
 
-@(private = "file") ANIM_SHOWN_PX :: 40           // #anim's width and height attributes
-@(private = "file") ANIM_FRAME_1_MS :: 150.0      // in frame 1 (the frames last 100, 200 and 300 ms)
-@(private = "file") ANIM_FRAME_2_MS :: 350.0      // in frame 2
+@(private = "file") ANIM_SHOWN_PX :: 40 // #anim's width and height attributes
+@(private = "file") ANIM_FRAME_1_MS :: 150.0 // in frame 1 (the frames last 100, 200 and 300 ms)
+@(private = "file") ANIM_FRAME_2_MS :: 350.0 // in frame 2
 @(private = "file") ANIM_FRAME_0_NEXT_MS :: 100.0
 @(private = "file") ANIM_FRAME_2_NEXT_MS :: 600.0
-@(private = "file") ANIM_OVER_MS :: 5000.0        // after its three plays
+@(private = "file") ANIM_OVER_MS :: 5000.0 // after its three plays
 @(private = "file") NOISE_NATURAL :: 64
 @(private = "file") NOISE_SHOWN :: 16
 
-@(private = "file") MANY :: 200                   // 200 images of 1 megapixel
+@(private = "file") MANY :: 200 // 200 images of 1 megapixel
 @(private = "file") MANY_PX :: 1000
 @(private = "file") MANY_PER_FRAME :: 20
-@(private = "file") MANY_JOBS :: 2 * MANY         // a probe and a decode each
+@(private = "file") MANY_JOBS :: 2 * MANY // a probe and a decode each
 @(private = "file") CACHE_SLACK_BYTES :: 100 << 20
 
 @(private = "file")
-IDS := [23]string{
+IDS := [23]string {
 	"simple", "sized", "dup1", "dup2", "jpeg", "ico", "tiff", "anim", "fit", "srcset", "wdesc", "pic",
 	"broken", "missing", "empty", "bomb", "svg", "trunc", "nocors", "cors", "corsfail", "lazy", "late",
 }
@@ -65,14 +65,15 @@ IDS := [23]string{
 @(private = "file")
 id_index :: proc(id: string) -> i32 {
 	for x, i in IDS { if x == id { return i32(i) } }
+
 	return -1
 }
 
 // examples/site/images.html with its guest, every image in it having fired its event.
 @(private = "file")
 Site :: struct {
-	pr:           ^Probe,
-	inst:         ^wasm.Instance,
+	pr:   ^Probe,
+	inst: ^wasm.Instance,
 	module, html: []byte,
 }
 
@@ -92,10 +93,10 @@ Wait :: struct {
 // Runs the loop and the page's frames until `cond`.
 @(private = "file")
 wait :: proc(pr: ^Probe, what: string, cond: proc(pr: ^Probe) -> bool, seconds := DEFAULT_WAIT, loc := #caller_location) -> bool {
-	return wait_until(pr.t, what, Wait{pr, cond}, proc(w: Wait) -> bool {
-		turn(w.pr)
-		return w.cond(w.pr)
-	}, seconds, loc)
+	return wait_until(pr.t, what, Wait { pr, cond }, proc(w: Wait) -> bool {
+			turn(w.pr)
+			return w.cond(w.pr)
+		}, seconds, loc)
 }
 
 @(private = "file")
@@ -136,10 +137,12 @@ open :: proc(t: ^testing.T, s: ^Site) {
 	check(s.pr, ok, fmt.temp("guest runs {}", why))
 	s.inst = inst
 	wait(s.pr, "load and error events", proc(pr: ^Probe) -> bool {
-		ev := attr(pr, "data-events")
-		for id in IDS[:EVENTS_OF_IDS] { if !strings.contains(ev, fmt.temp("{}:", id)) { return false } }
-		return true
-	})
+			ev := attr(pr, "data-events")
+
+			for id in IDS[:EVENTS_OF_IDS] { if !strings.contains(ev, fmt.temp("{}:", id)) { return false } }
+
+			return true
+		})
 	wait(s.pr, "the end of the page's requests", proc(pr: ^Probe) -> bool { return fetch.in_flight(&world.loader) == 0 })
 	drain()
 }
@@ -156,7 +159,9 @@ shut :: proc(s: ^Site, min_checks: int, loc := #caller_location) {
 @(private = "file")
 call :: proc(s: ^Site, name: cstring, args: ..i32) -> i32 {
 	argv: [4]u32
+
 	for a, i in args { argv[i] = u32(a) }
+
 	if page.call_export(s.pr.p, s.inst, name, argv[:max(len(args), 1)]) != .Ok { return WANT_NONE }
 	return i32(argv[0])
 }
@@ -175,8 +180,8 @@ count :: proc(t: ^testing.T, path: string) -> int {
 
 @(private = "file")
 event_count :: proc(events, id: string) -> (loads, errors: int) {
-	all := fmt.temp(" {}", events)   // " nocors:load" must not count for "cors"
-	loads = strings.count(all, fmt.temp(" {}:load ", id))
+	all   := fmt.temp(" {}", events) // " nocors:load" must not count for "cors"
+	loads  = strings.count(all, fmt.temp(" {}:load ", id))
 	errors = strings.count(all, fmt.temp(" {}:error ", id))
 	return
 }
@@ -193,14 +198,17 @@ images_load_and_error_events :: proc(t: ^testing.T) {
 	s: Site
 	open(t, &s)
 	events := attr(s.pr, "data-events")
-	for id in ([]string{"simple", "sized", "dup1", "dup2", "jpeg", "ico", "tiff", "anim", "fit", "srcset", "wdesc", "pic", "nocors", "cors", "svg"}) {
+
+	for id in ([]string { "simple", "sized", "dup1", "dup2", "jpeg", "ico", "tiff", "anim", "fit", "srcset", "wdesc", "pic", "nocors", "cors", "svg" }) {
 		l, e := event_count(events, id)
 		check(s.pr, l == 1 && e == 0, fmt.temp("#{}: one load event ({} load, {} error)", id, l, e))
 	}
-	for id in ([]string{"broken", "missing", "empty", "bomb", "trunc", "corsfail"}) {
+
+	for id in ([]string { "broken", "missing", "empty", "bomb", "trunc", "corsfail" }) {
 		l, e := event_count(events, id)
 		check(s.pr, l == 0 && e == 1, fmt.temp("#{}: one error event ({} load, {} error)", id, l, e))
 	}
+
 	check(s.pr, !strings.contains(events, "lazy:"), "the lazy image far below did not load")
 	shut(&s, min_checks = 23)
 }
@@ -213,15 +221,17 @@ images_sizes_and_sources :: proc(t: ^testing.T) {
 	serve(t)
 	s: Site
 	open(t, &s)
-	sizes := []Size{
+	sizes := []Size {
 		{"simple", 8, 6}, {"sized", 8, 6}, {"dup1", 5, 3}, {"jpeg", 10, 20}, {"ico", 32, 32}, {"tiff", 3, 2}, {"anim", 10, 10},
 		{"srcset", 20, 10}, {"wdesc", 20, 10}, {"pic", 32, 32}, {"nocors", 16, 8}, {"cors", 4, 4}, {"broken", 0, 0}, {"empty", 0, 0}, {"svg", 10, 10},
 	}
+
 	for x in sizes {
-		i := id_index(x.id)
+		i    := id_index(x.id)
 		w, h := call(&s, "natural_width", i), call(&s, "natural_height", i)
 		check(s.pr, w == x.w && h == x.h, fmt.temp("#{} natural size {}x{} (want {}x{})", x.id, w, h, x.w, x.h))
 	}
+
 	check(s.pr, current_src(&s, "simple") == testenv.url(ORIGIN + "/images/f/red.png"), "currentSrc is the absolute URL")
 	check(s.pr, current_src(&s, "srcset") == testenv.url(ORIGIN + "/images/f/blue-2x.png"), fmt.temp("srcset: the 2x candidate at 2 dppx ({})", current_src(&s, "srcset")))
 	check(s.pr, current_src(&s, "wdesc") == testenv.url(ORIGIN + "/images/f/blue-2x.png"), fmt.temp("srcset with w descriptors and sizes ({})", current_src(&s, "wdesc")))
@@ -245,8 +255,8 @@ images_deduplication_and_css_images :: proc(t: ^testing.T) {
 	s: Site
 	open(t, &s)
 	wait(s.pr, "the CSS images", proc(pr: ^Probe) -> bool {
-		return page.css_image_view(pr.p, "/images/f/still.gif").state == .Ready && page.css_image_view(pr.p, "anim.gif").state == .Ready
-	})
+			return page.css_image_view(pr.p, "/images/f/still.gif").state == .Ready && page.css_image_view(pr.p, "anim.gif").state == .Ready
+		})
 	red := count(t, "/images/f/red.png")
 	check(s.pr, red == 1, fmt.temp("two <img> with one URL: one request ({})", red))
 	check(s.pr, count(t, "/images/f/blue.bmp") == 1, "#dup1 and #dup2: one request")
@@ -313,19 +323,19 @@ Painted :: struct {
 	id:   u64,
 	now:  f64,
 	w, h: int,
-	full: bool,               // not a reduced decode
+	full: bool, // not a reduced decode
 	fp:   page.Frame_Pixels,
 }
 
 // The pixels of an entry at this size, the decoding threads having done their part.
 @(private = "file")
 frame_at :: proc(pr: ^Probe, id: u64, now: f64, w, h: int, full: bool = false, loc := #caller_location) -> page.Frame_Pixels {
-	w := Painted{pr = pr, id = id, now = now, w = w, h = h, full = full}
+	w := Painted {pr = pr, id = id, now = now, w = w, h = h, full = full}
 	wait_until(pr.t, "the decoded pixels", &w, proc(w: ^Painted) -> bool {
-		w.fp = page.frame_pixels(w.id, w.now, w.w, w.h)
-		turn(w.pr)
-		return w.fp.ok && (!w.full || !w.fp.reduced)
-	}, loc = loc)
+			w.fp = page.frame_pixels(w.id, w.now, w.w, w.h)
+			turn(w.pr)
+			return w.fp.ok && (!w.full || !w.fp.reduced)
+		}, loc = loc)
 	return w.fp
 }
 
@@ -340,21 +350,21 @@ images_pixels_for_the_painter :: proc(t: ^testing.T) {
 	near_the_viewport(&s)
 	page.images_paint_begin()
 	now := f64(host.now_ns(&world.loop)) / 1e6
-	fp := frame_at(s.pr, state(s.pr, "simple").id, now, 8, 6)
+	fp  := frame_at(s.pr, state(s.pr, "simple").id, now, 8, 6)
 	check(s.pr, fp.ok && fp.width == 8 && fp.height == 6 && fp.stride == 32, "decoded on request")
 	check(s.pr, fp.ok && fp.pixels[0] == 255 && fp.pixels[1] == 0 && fp.pixels[2] == 0 && fp.pixels[3] == 255, "RGBA order, straight alpha")
 	av := state(s.pr, "anim")
 	check(s.pr, av.animated, "the GIF is animated")
 	fa := frame_at(s.pr, av.id, now, ANIM_SHOWN_PX, ANIM_SHOWN_PX)
 	// the animation's clock starts when it is first shown (the first call that had pixels, at `now`)
-	f1 := page.frame_pixels(av.id, now + ANIM_FRAME_1_MS, ANIM_SHOWN_PX, ANIM_SHOWN_PX)
-	f2 := page.frame_pixels(av.id, now + ANIM_FRAME_2_MS, ANIM_SHOWN_PX, ANIM_SHOWN_PX)
+	f1   := page.frame_pixels(av.id, now + ANIM_FRAME_1_MS, ANIM_SHOWN_PX, ANIM_SHOWN_PX)
+	f2   := page.frame_pixels(av.id, now + ANIM_FRAME_2_MS, ANIM_SHOWN_PX, ANIM_SHOWN_PX)
 	fend := page.frame_pixels(av.id, now + ANIM_OVER_MS, ANIM_SHOWN_PX, ANIM_SHOWN_PX)
 	check(s.pr, fa.ok && fa.frame == 0 && fa.next_ms == now + ANIM_FRAME_0_NEXT_MS, fmt.temp("frame 0, next change 100 ms later ({})", fa.next_ms - now))
 	check(s.pr, f1.frame == 1 && f2.frame == 2 && f2.next_ms == now + ANIM_FRAME_2_NEXT_MS, "frames 1 and 2 at their times")
 	check(s.pr, fend.frame == 2 && fend.next_ms < 0, "after its three plays the animation rests on its last frame: nothing more to wake for")
 	noise := state(s.pr, "lazy").id
-	fr := frame_at(s.pr, noise, now, NOISE_SHOWN, NOISE_SHOWN)
+	fr    := frame_at(s.pr, noise, now, NOISE_SHOWN, NOISE_SHOWN)
 	check(s.pr, fr.ok && fr.reduced && fr.width == NOISE_SHOWN, fmt.temp("a 64 px image shown at 16 px is decoded at 16 px ({})", fr.width))
 	ff := frame_at(s.pr, noise, now, NOISE_NATURAL, NOISE_NATURAL, full = true)
 	check(s.pr, ff.ok && !ff.reduced && ff.width == NOISE_NATURAL && ff.generation != fr.generation, "shown larger: decoded again at the natural size")
@@ -460,7 +470,7 @@ Scrolling :: struct {
 	ids:     []u64,
 	now:     f64,
 	shown:   int,
-	longest: time.Duration,    // the longest turn of the loop on this (UI) thread
+	longest: time.Duration, // the longest turn of the loop on this (UI) thread
 }
 
 // (a measure of decoding time: 313 ms a job on a busy CI runner with two steps at once. The longest UI turn is a measure, not a check:
@@ -475,36 +485,42 @@ images_200_of_a_megapixel :: proc(t: ^testing.T) {
 	no_cache_yet()
 	b := strings.builder_make(0, context.temp_allocator)
 	strings.builder_write_string(&b, "<!doctype html><body>")
-	for i in 0 ..< MANY { fmt.write(&b, `<img id=g{} src="/images/gen?w={}&h={}&seed={}">`, i, MANY_PX, MANY_PX, i) }
-	pr := open_page(t, "images: many", strings.to_string(&b), testenv.url(ORIGIN + "/site/many.html"))
-	before := images.decoder_stats()
+
+	for i in 0..<MANY { fmt.write(&b, `<img id=g{} src="/images/gen?w={}&h={}&seed={}">`, i, MANY_PX, MANY_PX, i) }
+
+	pr      := open_page(t, "images: many", strings.to_string(&b), testenv.url(ORIGIN + "/site/many.html"))
+	before  := images.decoder_stats()
 	started := time.monotonic_now()
 	wait(pr, "200 sizes", proc(pr: ^Probe) -> bool {
-		for i in 0 ..< MANY { if state(pr, fmt.temp("g{}", i)).state != .Ready { return false } }
-		return true
-	})
+			for i in 0..<MANY { if state(pr, fmt.temp("g{}", i)).state != .Ready { return false } }
+
+			return true
+		})
 	sizes_known := time.monotonic_since(started)
 	ids: [MANY]u64
-	for i in 0 ..< MANY { ids[i] = state(pr, fmt.temp("g{}", i)).id }
+
+	for i in 0..<MANY { ids[i] = state(pr, fmt.temp("g{}", i)).id }
 
 	// the painter scrolling down the page: each frame shows a few images at their natural size
-	scroll := Scrolling{pr = pr, ids = ids[:], now = f64(host.now_ns(&world.loop)) / 1e6}
+	scroll := Scrolling {pr = pr, ids = ids[:], now = f64(host.now_ns(&world.loop)) / 1e6}
 	shown := wait_until(t, "every image", &scroll, proc(s: ^Scrolling) -> bool {
-		page.images_paint_begin()
-		next := s.ids[s.shown:min(s.shown + MANY_PER_FRAME, MANY)]
-		all := true
-		for id in next { if !page.frame_pixels(id, s.now, MANY_PX, MANY_PX).ok { all = false } }
-		if all { s.shown += len(next) }
-		turn_started := time.monotonic_now()
-		host.run_ready(&world.loop)
-		turn(s.pr)
-		s.longest = max(s.longest, time.monotonic_since(turn_started))
-		return s.shown >= MANY
-	})
+			page.images_paint_begin()
+			next := s.ids[s.shown:min(s.shown + MANY_PER_FRAME, MANY)]
+			all  := true
+
+			for id in next { if !page.frame_pixels(id, s.now, MANY_PX, MANY_PX).ok { all = false } }
+
+			if all { s.shown += len(next) }
+			turn_started := time.monotonic_now()
+			host.run_ready(&world.loop)
+			turn(s.pr)
+			s.longest = max(s.longest, time.monotonic_since(turn_started))
+			return s.shown >= MANY
+		})
 	check(pr, shown, "every image was shown")
 	decoded := time.monotonic_since(started)
-	after := images.decoder_stats()
-	st := page.images_stats(pr.p)
+	after   := images.decoder_stats()
+	st      := page.images_stats(pr.p)
 	log.info(fmt.temp("sizes known after {}, every image decoded once after {} ({} jobs, {:.0f} ms of decoding on {} threads, longest {:.1f} ms)", i64(sizes_known), i64(decoded), after.jobs - before.jobs, after.busy_ms - before.busy_ms, images.decoder_threads(), after.longest_ms))
 	log.info(fmt.temp("cache: {} entries, {} MiB of {} MiB; longest UI turn {}", st.entries, st.bytes >> 20, st.limit >> 20, i64(scroll.longest)))
 	check(pr, after.decoded - before.decoded >= MANY_JOBS, "200 probes and 200 decodes, on the decoding threads")

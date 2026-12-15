@@ -10,12 +10,14 @@
 network_alive :: proc() -> bool {
 	infos, err := os.read_directory("/sys/class/net", context.temp_allocator)
 	if err != .None || len(infos) == 0 { return true }
+
 	for fi in infos {
 		if fi.name == "lo" { continue }
-		state, rerr := os.read_entire_file((strings.concatenate([]string{fi.fullpath, "/operstate"}, context.temp_allocator) or_else ""), context.temp_allocator)
+		state, rerr := os.read_entire_file((strings.concatenate([]string {fi.fullpath, "/operstate"}, context.temp_allocator) or_else ""), context.temp_allocator)
 		if rerr != .None { continue }
 		s := strings.trim_space(string(state))
 		if s == "up" || s == "unknown" { return true }
 	}
+
 	return false
 }

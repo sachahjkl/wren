@@ -19,22 +19,22 @@
 
 Rvfc_Callback :: struct {
 	id:       u64,
-	instance: u32,   // the realm that registered it (its index in the page)
-	callback: u32,   // the guest function table index
+	instance: u32, // the realm that registered it (its index in the page)
+	callback: u32, // the guest function table index
 	user:     i32,
 }
 
 // The seven numbers of VideoFrameCallbackMetadata, plus a mask of which optional fields are present (always 0 for now:
 // captureTime / receiveTime / rtpTimestamp are never defined — Wren is not a WebRTC endpoint).
 Rvfc_Metadata :: struct {
-	presentation_time:    f64,   // DOMHighResTimeStamp when the frame was sent for composition
-	expected_display_time: f64,  // when it is expected to be visible (now + the screen-ahead)
-	width:    f64,
-	height:   f64,
-	media_time: f64,             // the frame's media timestamp, seconds
-	presented_frames: f64,       // getVideoPlaybackQuality totalVideoFrames-style count of presented pictures
-	processing_duration: f64,    // not measured: 0
-	present_mask: f64,           // bit 0 captureTime, 1 receiveTime, 2 rtpTimestamp (all absent)
+	presentation_time:     f64, // DOMHighResTimeStamp when the frame was sent for composition
+	expected_display_time: f64, // when it is expected to be visible (now + the screen-ahead)
+	width:      f64,
+	height:     f64,
+	media_time: f64, // the frame's media timestamp, seconds
+	presented_frames:    f64, // getVideoPlaybackQuality totalVideoFrames-style count of presented pictures
+	processing_duration: f64, // not measured: 0
+	present_mask:        f64, // bit 0 captureTime, 1 receiveTime, 2 rtpTimestamp (all absent)
 }
 
 HTMLVideoElement_requestVideoFrameCallback :: proc(c: ^Call, e: Api_HTMLMediaElement, callback: u32, user: i32) -> u64 {
@@ -42,7 +42,7 @@ HTMLVideoElement_requestVideoFrameCallback :: proc(c: ^Call, e: Api_HTMLMediaEle
 	if el == nil || !el.is_video { return 0 }
 	if el.rvfc.count >= el.page.settings.media.max_video_frame_callbacks { return 0 }
 	el.rvfc_next_id += 1
-	collections.array_append(&el.rvfc, Rvfc_Callback{id = el.rvfc_next_id, instance = c.owner, callback = callback, user = user})
+	collections.array_append(&el.rvfc, Rvfc_Callback {id = el.rvfc_next_id, instance = c.owner, callback = callback, user = user})
 	// a registered callback wants the shell to keep drawing this video even if nothing else changed: the player's own
 	// present path drives it, but the element is kept busy so a headless embedder does not settle too early
 	el.viewed_ms = page_now_ms(el.page)
@@ -52,6 +52,7 @@ HTMLVideoElement_requestVideoFrameCallback :: proc(c: ^Call, e: Api_HTMLMediaEle
 HTMLVideoElement_cancelVideoFrameCallback :: proc(c: ^Call, e: Api_HTMLMediaElement, id: u64) {
 	el := e.data
 	if el == nil { return }
+
 	for cb, i in collections.array_to_slice(&el.rvfc) {
 		if cb.id == id { collections.ordered_remove(&el.rvfc, i); return }
 	}
@@ -62,7 +63,7 @@ HTMLVideoElement_cancelVideoFrameCallback :: proc(c: ^Call, e: Api_HTMLMediaElem
 HTMLVideoElement_videoFrameMetadata :: proc(c: ^Call, e: Api_HTMLMediaElement, id: u64) -> []u8 {
 	el := e.data
 	if el == nil || el.rvfc_meta_id == 0 || el.rvfc_meta_id != id { return nil }
-	q := el.rvfc_meta
+	q   := el.rvfc_meta
 	out := (memory.make_slice(u8, size_of(q), context.temp_allocator) or_else nil)
 	(^Rvfc_Metadata)(raw_data(out))^ = q
 	return out
@@ -76,30 +77,32 @@ media_rvfc_present :: proc(el: ^Media_Element, frame: ^media.Video_Frame, stats:
 	p := el.page
 	if p.closed || el.rvfc.count == 0 { return }
 	now := page_now_ms(p)
-	meta := Rvfc_Metadata{
+	meta := Rvfc_Metadata {
 		presentation_time     = now,
 		expected_display_time = now + f64(ahead_ns) / 1e6,
-		width                 = f64(frame.width),
-		height                = f64(frame.height),
-		media_time            = media.time_seconds(frame.pts),
-		presented_frames      = f64(stats.presented),
-		processing_duration   = 0,
-		present_mask          = 0,
+		width      = f64(frame.width),
+		height     = f64(frame.height),
+		media_time = media.time_seconds(frame.pts),
+		presented_frames    = f64(stats.presented),
+		processing_duration = 0,
+		present_mask        = 0,
 	}
 	// the frame's visible size follows the element's rotation, as videoWidth/videoHeight do
 	if frame.rotation == 90 || frame.rotation == 270 { meta.width, meta.height = meta.height, meta.width }
-	batch := el.rvfc
-	el.rvfc = collections.array_make(Rvfc_Callback, 0, context.allocator)
+	batch       := el.rvfc
+	el.rvfc      = collections.array_make(Rvfc_Callback, 0, context.allocator)
 	el.rvfc_meta = meta
 	defer el.rvfc_meta_id = 0
+
 	for cb in collections.array_to_slice(&batch) {
 		if p.closed { break }
 		inst := instance_by_index(p, cb.instance)
 		if inst == nil { continue }
 		el.rvfc_meta_id = cb.id
-		bits := transmute(u64)now
-		argv := [3]u32{u32(cb.user), u32(bits), u32(bits >> 32)}   // (user: i32, now: f64)
+		bits := transmute(u64) now
+		argv := [3]u32 {u32(cb.user), u32(bits), u32(bits >> 32)} // (user: i32, now: f64)
 		call_guest(p, inst, cb.callback, argv[:])
 	}
+
 	collections.array_destroy(&batch)
 }

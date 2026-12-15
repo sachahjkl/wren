@@ -15,13 +15,13 @@ uni :: #import "../unicode"
 // which fails an iteration that consumed nothing.
 @(private)
 compile_quant :: proc(c: ^Compiler, n: ^Node) {
-	body := n.children.data[0]
-	min := n.min
-	max := n.max
+	body   := n.children.data[0]
+	min    := n.min
+	max    := n.max
 	greedy := n.greedy
 
 	// Mandatory prefix: `min` copies.
-	for _ in 0 ..< min {
+	for _ in 0..<min {
 		compile_node(c, body)
 	}
 
@@ -68,7 +68,8 @@ compile_optional_chain :: proc(c: ^Compiler, body: ^Node, count: int, greedy: bo
 	if count <= 0 { return }
 	ends := collections.array_make(int, 0, c.allocator)
 	defer collections.destroy(&ends)
-	for _ in 0 ..< count {
+
+	for _ in 0..<count {
 		if greedy {
 			emit_op(c, .Split_Next)
 		} else {
@@ -80,6 +81,7 @@ compile_optional_chain :: proc(c: ^Compiler, body: ^Node, count: int, greedy: bo
 		emit_op(c, .Check_Advance)
 		collections.append(&ends, split_at)
 	}
+
 	for at in collections.to_slice(&ends) {
 		patch_jump_to_here(c, at)
 	}
@@ -121,13 +123,15 @@ build_class_range :: proc(c: ^Compiler, spec: ^Class_Spec, cr: ^uni.Char_Range, 
 		build_class_range(c, sub, &rhs, sub.negated)
 		if c.err == "" { uni.cr_op_inplace(cr, &rhs, op) }
 	}
+
 	for sub in collections.to_slice(&spec.nested) {
 		operand(c, cr, sub, .Union)
 		if c.err != "" { return }
 	}
+
 	if spec.op != .None {
 		for sub in collections.to_slice(&spec.operands) {
-			operand(c, cr, sub, spec.op == .Intersection ? .Inter : .Sub)
+			operand(c, cr, sub, spec.op == .Intersection ? .Inter: .Sub)
 			if c.err != "" { return }
 		}
 	}
@@ -212,7 +216,7 @@ add_negated_builtin :: proc(cr: ^uni.Char_Range, which: Builtin) {
 	defer uni.cr_destroy(&tmp)
 	switch which {
 	case .Digit: uni.cr_add_interval(&tmp, '0', '9' + 1)
-	case .Word:  add_word(&tmp)
+	case .Word: add_word(&tmp)
 	case .Space: add_space(&tmp)
 	}
 	uni.cr_normalize(&tmp)

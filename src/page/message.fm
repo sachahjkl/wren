@@ -22,7 +22,7 @@ Message :: struct {
 Message_Payload :: struct {
 	text:    string,
 	buffers: [][]byte,
-	bytes:   int,      // total size of the buffers
+	bytes:   int, // total size of the buffers
 }
 
 // Detaches `buffers` from `p` and copies `text`. Fails without detaching anything when a handle is not a buffer of this
@@ -30,8 +30,10 @@ Message_Payload :: struct {
 message_capture :: proc(p: ^Page, text: string, buffers: []u64) -> (Message_Payload, dom.Error) {
 	for h, i in buffers {
 		if buffer_get(p, h) == nil { return {}, .Invalid_Handle }
-		for j in 0 ..< i { if buffers[j] == h { return {}, .Invalid_Argument } }
+
+		for j in 0..<i { if buffers[j] == h { return {}, .Invalid_Argument } }
 	}
+
 	a := base.process_allocator()
 	m: Message_Payload
 	if len(text) > 0 {
@@ -40,17 +42,19 @@ message_capture :: proc(p: ^Page, text: string, buffers: []u64) -> (Message_Payl
 		m.text = string(t)
 	}
 	if len(buffers) > 0 { m.buffers = (memory.make_slice([]byte, len(buffers), a) or_else nil) }
+
 	for h, i in buffers {
-		b := buffer_get(p, h)
-		n := b.bytes.count
+		b   := buffer_get(p, h)
+		n   := b.bytes.count
 		out := (memory.make_slice(byte, int(n), a) or_else nil)
 		copy(out, collections.array_to_slice(&b.bytes))
 		collections.array_destroy(&b.bytes)
-		b.bytes = {}
-		p.held -= n
+		b.bytes      = {}
+		p.held      -= n
 		m.buffers[i] = out
-		m.bytes += n
+		m.bytes     += n
 	}
+
 	return m, .None
 }
 
@@ -59,15 +63,17 @@ message_capture :: proc(p: ^Page, text: string, buffers: []u64) -> (Message_Payl
 // then left intact.
 message_deliver :: proc(p: ^Page, m: ^Message_Payload, owner: u32, allocator: Allocator = context.allocator) -> (msg: Message, ok: bool) {
 	if p.held + m.bytes > p.settings.max_fetch_bytes { return {}, false }
-	msg.text = (strings.clone(m.text, allocator) or_else "")
+	msg.text    = (strings.clone(m.text, allocator) or_else "")
 	msg.buffers = (memory.make_slice(u64, len(m.buffers), allocator) or_else nil)
+
 	for b, i in m.buffers {
-		buf := (memory.new(Buffer, context.allocator) or_else nil)
+		buf      := (memory.new(Buffer, context.allocator) or_else nil)
 		buf.bytes = (proc(_a: Allocator, _n: int) -> collections.Array(byte) { _arr := collections.array_make(byte, _n, _a); _ = collections.array_resize(&_arr, _n); return _arr })(context.allocator, len(b))
 		copy(collections.array_to_slice(&buf.bytes), b)
-		p.held += len(b)
+		p.held        += len(b)
 		msg.buffers[i] = object_create(p, &buffer_vt, buf, owner)
 	}
+
 	message_destroy(m)
 	return msg, true
 }
@@ -75,7 +81,9 @@ message_deliver :: proc(p: ^Page, m: ^Message_Payload, owner: u32, allocator: Al
 message_destroy :: proc(m: ^Message_Payload) {
 	a := base.process_allocator()
 	memory.free_string(m.text, a)
+
 	for b in m.buffers { memory.free_slice(b, a) }
+
 	memory.free_slice(m.buffers, a)
 	m^ = {}
 }

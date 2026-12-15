@@ -18,13 +18,17 @@ sha256 :: proc(parts: ..[]byte, key: []byte = nil) -> (out: Digest, ok: bool) {
 	if key == nil {
 		ctx: sha2.State
 		ctx = sha2.init()
+
 		for p in parts { sha2.update(&ctx, p) }
+
 		_digest_0 := sha2.final(&ctx); _ = memory.bytes_copy(out[:], _digest_0[:])
 	} else {
 		ctx := hmac.init(key)
+
 		for p in parts { hmac.update(&ctx, p) }
+
 		_mac := hmac.final(&ctx)
-		_ = memory.bytes_copy(out[:], _mac[:])
+		_     = memory.bytes_copy(out[:], _mac[:])
 	}
 	return out, true
 }
@@ -41,6 +45,8 @@ random_fill :: proc(out: []byte) -> bool {
 digest_equal :: proc(a, b: []byte) -> bool {
 	if len(a) != len(b) { return false }
 	d: u8
-	for i in 0 ..< len(a) { d |= a[i] ~ b[i] }
+
+	for i in 0..<len(a) { d |= a[i] ~ b[i] }
+
 	return d == 0
 }

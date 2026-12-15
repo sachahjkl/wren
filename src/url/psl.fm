@@ -21,9 +21,10 @@ psl_once: sync.Once
 // Rules are keyed by their ASCII (punycode) form without the leading "*." or "!".
 @(private)
 psl_init :: proc() {
-	_ctx_0 := context; _ctx_0.allocator = base.permanent_allocator(); context = _ctx_0   // built once, kept until the process ends
+	_ctx_0 := context; _ctx_0.allocator = base.permanent_allocator(); context = _ctx_0 // built once, kept until the process ends
 	psl_rules = collections.map_make(string, Rule, 16384, context.allocator)
-	data := PSL_DATA
+	data     := PSL_DATA
+
 	for line in strings.lines_iterator(&data) {
 		l := strings.trim_space(line)
 		if l == "" || strings.has_prefix(l, "//") { continue }
@@ -45,12 +46,14 @@ psl_init :: proc() {
 @(private)
 to_ascii_host :: proc(s: string) -> string {
 	ascii, lower := true, true
+
 	for c in s {
 		if c >= 0x80 { ascii = false; break }
 		if c >= 'A' && c <= 'Z' { lower = false }
 	}
-	if ascii { return lower ? s : base.ascii_lower_clone(s) }
-	u, ok := parse((strings.concatenate([]string{"https://", s, "/"}, context.temp_allocator) or_else ""), nil, context.temp_allocator)
+
+	if ascii { return lower ?s: base.ascii_lower_clone(s) }
+	u, ok := parse((strings.concatenate([]string {"https://", s, "/"}, context.temp_allocator) or_else ""), nil, context.temp_allocator)
 	if !ok { return "" }
 	return (strings.clone(u.host, context.allocator) or_else "")
 }
@@ -59,11 +62,12 @@ to_ascii_host :: proc(s: string) -> string {
 public_suffix_labels :: proc(host: string) -> int {
 	sync.once_do(&psl_once, psl_init)
 	labels := (strings.split(host, ".", context.temp_allocator) or_else nil)
-	n := len(labels)
-	best := 1   // the implicit "*" rule
-	for i in 0 ..< n {
+	n      := len(labels)
+	best   := 1 // the implicit "*" rule
+
+	for i in 0..<n {
 		suffix := host_from(host, labels, i)
-		count := n - i
+		count  := n - i
 		if r, ok := collections.get(&psl_rules, suffix); ok {
 			if r == .Exception { return count - 1 }
 			if r == .Normal && count > best { best = count }
@@ -74,13 +78,16 @@ public_suffix_labels :: proc(host: string) -> int {
 			if r, ok := collections.get(&psl_rules, parent); ok && r == .Wildcard && count > best { best = count }
 		}
 	}
+
 	return min(best, n)
 }
 
 @(private)
 host_from :: proc(host: string, labels: []string, i: int) -> string {
 	off := 0
-	for j in 0 ..< i { off += len(labels[j]) + 1 }
+
+	for j in 0..<i { off += len(labels[j]) + 1 }
+
 	return host[off:]
 }
 
@@ -96,8 +103,8 @@ registrable_domain :: proc(host: string) -> (domain: string, ok: bool) {
 	if host == "" || strings.has_prefix(host, "[") { return "", false }
 	if looks_ipv4(host) { return "", false }
 	labels := (strings.split(host, ".", context.temp_allocator) or_else nil)
-	n := len(labels)
-	k := public_suffix_labels(host)
+	n      := len(labels)
+	k      := public_suffix_labels(host)
 	if n <= k { return "", false }
 	return host_from(host, labels, n - k - 1), true
 }
@@ -111,15 +118,18 @@ is_public_suffix :: proc(host: string) -> bool {
 // `public_suffix_labels` without allocating: the request path of the content blocker calls it for every request.
 public_suffix_labels_fast :: proc(host: string) -> int {
 	sync.once_do(&psl_once, psl_init)
-	best := 1
+	best  := 1
 	count := 0
-	prev := ""
-	i := len(host)
+	prev  := ""
+	i     := len(host)
+
 	for i > 0 {
 		j := i - 1
+
 		for j >= 0 && host[j] != '.' { j -= 1 }
+
 		suffix := host[j + 1:]
-		count += 1
+		count  += 1
 		if r, ok := collections.get(&psl_rules, suffix); ok {
 			if r == .Exception { return count - 1 }
 			if r == .Normal && count > best { best = count }
@@ -128,7 +138,8 @@ public_suffix_labels_fast :: proc(host: string) -> int {
 			if r, ok := collections.get(&psl_rules, prev); ok && r == .Wildcard && count > best { best = count }
 		}
 		prev = suffix
-		i = j
+		i    = j
 	}
+
 	return min(best, count)
 }

@@ -22,38 +22,38 @@
 #import "std:memory"
 #import "std:os"
 
-CE_UPGRADE      :: u8(1)
-CE_CONNECTED    :: u8(2)
+CE_UPGRADE :: u8(1)
+CE_CONNECTED :: u8(2)
 CE_DISCONNECTED :: u8(3)
-CE_ATTRIBUTE    :: u8(4)
-CE_ADOPTED      :: u8(5)
+CE_ATTRIBUTE :: u8(4)
+CE_ADOPTED :: u8(5)
 CE_FORM_ASSOCIATED :: u8(6)
-CE_FORM_DISABLED   :: u8(7)
-CE_FORM_RESET      :: u8(8)
+CE_FORM_DISABLED :: u8(7)
+CE_FORM_RESET :: u8(8)
 
 // Element states (HTML "custom element state"): no entry = "undefined" (or not a custom element at all).
 CE_STATE_CUSTOM :: u8(1)
 CE_STATE_FAILED :: u8(2)
 
-@(private) CE_MAX_DEPTH :: 64   // nested drains (reactions making reactions); deeper ones wait for the outer drain
+@(private) CE_MAX_DEPTH :: 64 // nested drains (reactions making reactions); deeper ones wait for the outer drain
 
 Custom_Elements :: struct {
-	defined: collections.Map(string, bool),           // owned keys; true: the definition is form-associated
-	state:   collections.Map(base.Handle, u8),
-	queue:   collections.Array(Ce_Reaction),
-	depth:   int,                       // nested drains: a reaction's own DOM calls run what they queue before they return
-	moved_in: collections.Map(base.Handle, u64),      // custom elements moved here from another document: the page whose realm defined them
+	defined:  collections.Map(string, bool), // owned keys; true: the definition is form-associated
+	state:    collections.Map(base.Handle, u8),
+	queue:    collections.Array(Ce_Reaction),
+	depth:    int, // nested drains: a reaction's own DOM calls run what they queue before they return
+	moved_in: collections.Map(base.Handle, u64), // custom elements moved here from another document: the page whose realm defined them
 }
 
 @(private)
 Ce_Reaction :: struct {
-	kind:             u8,
-	element:          base.Handle,   // pinned while queued
-	name, old, value: string,        // attribute changes: owned
+	kind:    u8,
+	element: base.Handle, // pinned while queued
+	name, old, value: string, // attribute changes: owned
 	has_old, has_new: bool,
-	old_doc, new_doc: base.Handle,   // adoption (frames_access.odin)
-	form:             base.Handle,   // form associated: the new form owner (pinned while queued), NIL for none
-	disabled:         bool,          // form disabled: the new disabledness
+	old_doc, new_doc: base.Handle, // adoption (frames_access.odin)
+	form:     base.Handle, // form associated: the new form owner (pinned while queued), NIL for none
+	disabled: bool, // form disabled: the new disabledness
 }
 
 // The document of a reaction's element: a queue may hold an element moved to another document (its definition stays in this realm).
@@ -62,7 +62,7 @@ ce_doc_of :: proc(p: ^Page, h: base.Handle) -> ^dom.Document {
 	if p.closed { return nil }
 	if base.handle_tag(u64(h)) == p.tag { return p.doc }
 	t := frames_reach_tag(p, base.handle_tag(u64(h)))
-	return t != nil ? t.doc : nil
+	return t != nil ?t.doc: nil
 }
 
 // The page whose realm reacts for an element of `p`: `p`, or the one that defined it, when it was moved here.
@@ -73,15 +73,18 @@ ce_reacting_page :: proc(p: ^Page, ce: ^Custom_Elements, h: base.Handle) -> ^Pag
 }
 
 @(private)
-ce_of :: proc(p: ^Page) -> ^Custom_Elements { return p.jsdom != nil ? &p.jsdom.ce : nil }
+ce_of :: proc(p: ^Page) -> ^Custom_Elements { return p.jsdom != nil ? & p.jsdom.ce: nil }
 
 @(private)
 ce_destroy :: proc(p: ^Page, ce: ^Custom_Elements) {
 	for _me0 in ce.defined.entries { if _me0.state != .Occupied do continue; k := _me0.key; memory.free_string(k, context.allocator) }
+
 	collections.map_destroy(&ce.defined)
 	collections.map_destroy(&ce.state)
 	collections.map_destroy(&ce.moved_in)
+
 	for &r in collections.array_to_slice(&ce.queue) { ce_reaction_free(p, &r) }
+
 	collections.array_destroy(&ce.queue)
 	ce^ = {}
 }
@@ -122,9 +125,9 @@ ce_walk :: proc(p: ^Page, ce: ^Custom_Elements, d: ^dom.Document, root: base.Han
 		if _, moved := collections.map_get(&ce.moved_in, h); !moved && !(collections.map_has(&ce.defined, n.name)) { continue }
 		st := (collections.map_get(&ce.state, h) or_else {})
 		switch {
-		case inserted && st == 0: if upgrade { ce_queue(p, ce, Ce_Reaction{kind = CE_UPGRADE, element = h}) }
-		case inserted && st == CE_STATE_CUSTOM && connected: ce_queue(p, ce, Ce_Reaction{kind = CE_CONNECTED, element = h})
-		case !inserted && st == CE_STATE_CUSTOM && connected: ce_queue(p, ce, Ce_Reaction{kind = CE_DISCONNECTED, element = h})
+		case inserted && st == 0: if upgrade { ce_queue(p, ce, Ce_Reaction { kind = CE_UPGRADE, element = h }) }
+		case inserted && st == CE_STATE_CUSTOM && connected: ce_queue(p, ce, Ce_Reaction {kind = CE_CONNECTED, element = h})
+		case !inserted && st == CE_STATE_CUSTOM && connected: ce_queue(p, ce, Ce_Reaction {kind = CE_DISCONNECTED, element = h})
 		}
 	}
 }
@@ -137,7 +140,7 @@ ce_mutation :: proc(p: ^Page, d: ^dom.Document, e: ^dom.Journal_Entry) {
 	#partial switch e.kind {
 	case .Insert:
 		root := dom.shadow_including_root(d, e.node)
-		rn := dom.get(d, root)
+		rn   := dom.get(d, root)
 		if rn == nil { return }
 		// another document (the templates' inert one, createHTMLDocument's, new Document()): a node in it is connected, so
 		// an element that is already custom gets its connectedCallback (its definition goes with it), but nothing is
@@ -159,10 +162,10 @@ ce_mutation :: proc(p: ^Page, d: ^dom.Document, e: ^dom.Journal_Entry) {
 	case .Attribute:
 		if (collections.map_get(&ce.state, e.node) or_else {}) == CE_STATE_CUSTOM {
 			cur, has := dom.get_attribute(d, e.node, e.name)
-			ce_queue(p, ce, Ce_Reaction{
-				kind = CE_ATTRIBUTE, element = e.node, name = (strings.clone(e.name, context.allocator) or_else ""),
-				old = (strings.clone(e.old, context.allocator) or_else ""), has_old = e.had_old, value = (strings.clone(cur, context.allocator) or_else ""), has_new = has,
-			})
+			ce_queue(p, ce, Ce_Reaction {
+					kind = CE_ATTRIBUTE, element = e.node, name = (strings.clone(e.name, context.allocator) or_else ""),
+					old = (strings.clone(e.old, context.allocator) or_else ""), has_old = e.had_old, value = (strings.clone(cur, context.allocator) or_else ""), has_new = has,
+				})
 		}
 	}
 }
@@ -183,14 +186,14 @@ face_mutation :: proc(p: ^Page, d: ^dom.Document, e: ^dom.Journal_Entry) {
 // A form-associated custom element's callback is due (package forms): its reaction.
 @(private)
 forms_face_callback :: proc(user: rawptr, h: base.Handle, cb: forms.Face_Callback, form: base.Handle) {
-	p := (^Page)(user)
+	p  := (^Page)(user)
 	ce := ce_of(p)
 	if ce == nil { return }
 	switch cb {
-	case .Associated: ce_queue(p, ce, Ce_Reaction{kind = CE_FORM_ASSOCIATED, element = h, form = form})
-	case .Disabled:   ce_queue(p, ce, Ce_Reaction{kind = CE_FORM_DISABLED, element = h, disabled = true})
-	case .Enabled:    ce_queue(p, ce, Ce_Reaction{kind = CE_FORM_DISABLED, element = h})
-	case .Reset:      ce_queue(p, ce, Ce_Reaction{kind = CE_FORM_RESET, element = h})
+	case .Associated: ce_queue(p, ce, Ce_Reaction {kind = CE_FORM_ASSOCIATED, element = h, form = form})
+	case .Disabled: ce_queue(p, ce, Ce_Reaction {kind = CE_FORM_DISABLED, element = h, disabled = true})
+	case .Enabled: ce_queue(p, ce, Ce_Reaction {kind = CE_FORM_DISABLED, element = h})
+	case .Reset: ce_queue(p, ce, Ce_Reaction {kind = CE_FORM_RESET, element = h})
 	}
 }
 
@@ -209,6 +212,7 @@ custom_elements_flush :: proc(p: ^Page) {
 	r := p.js
 	if r == nil || r.failed || r.inst == nil || r.inst.dead || p.closed {
 		for &x in collections.array_to_slice(&ce.queue) { ce_reaction_free(p, &x) }
+
 		collections.array_clear(&ce.queue)
 		return
 	}
@@ -238,6 +242,7 @@ CustomElements_pending :: proc(c: ^Call) -> u32 {
 	ce := ce_of(c.page)
 	if ce == nil { return 0 }
 	n := 0
+
 	for r in collections.array_to_slice(&ce.queue) {
 		n += 9
 		switch r.kind {
@@ -247,6 +252,7 @@ CustomElements_pending :: proc(c: ^Call) -> u32 {
 		case CE_FORM_DISABLED: n += 1
 		}
 	}
+
 	return u32(n)
 }
 
@@ -259,6 +265,7 @@ CustomElements_take :: proc(c: ^Call) -> []u8 {
 	if ce == nil || ce.queue.count == 0 { return nil }
 	b := collections.array_make(u8, 16 * ce.queue.count, context.temp_allocator)
 	d := c.page.doc
+
 	for &r in collections.array_to_slice(&ce.queue) {
 		// an element that ended in a template's contents (innerHTML parses into a fragment first) is in an inert
 		// document: no definition applies there
@@ -272,14 +279,14 @@ CustomElements_take :: proc(c: ^Call) -> []u8 {
 		put_u64(&b, u64(r.element))
 		if r.kind == CE_ATTRIBUTE {
 			put_str(&b, r.name); put_str(&b, r.old); put_str(&b, r.value)
-			put_u8(&b, (r.has_old ? 1 : 0) | (r.has_new ? 2 : 0))
+			put_u8(&b, (r.has_old ?1: 0) | (r.has_new ?2: 0))
 		}
 		if r.kind == CE_ADOPTED {
 			put_u64(&b, u64(r.old_doc))
 			put_u64(&b, u64(r.new_doc))
 		}
 		if r.kind == CE_FORM_ASSOCIATED { put_u64(&b, u64(r.form)) }
-		if r.kind == CE_FORM_DISABLED { put_u8(&b, r.disabled ? 1 : 0) }
+		if r.kind == CE_FORM_DISABLED { put_u8(&b, r.disabled ?1: 0) }
 		// the engine wraps the element (and the form) before anything can free it: its wrapper pins it from then on
 		if ed := ce_doc_of(c.page, r.element); ed != nil {
 			dom.pin(ed, r.element)
@@ -287,6 +294,7 @@ CustomElements_take :: proc(c: ^Call) -> []u8 {
 		}
 		ce_reaction_free(c.page, &r)
 	}
+
 	collections.array_clear(&ce.queue)
 	return collections.array_to_slice(&b)
 }
@@ -294,6 +302,7 @@ CustomElements_take :: proc(c: ^Call) -> []u8 {
 // The engine wrapped the elements of the last take: the pins the take added for that time go.
 CustomElements_release :: proc(c: ^Call, elements: []u64) {
 	if call_doc(c) == nil { return }
+
 	for h in elements { if d := ce_doc_of(c.page, H(h)); d != nil { dom.unpin(d, H(h)) } }
 }
 
@@ -301,7 +310,7 @@ CustomElements_release :: proc(c: ^Call, elements: []u64) {
 CustomElements_create :: proc(c: ^Call, name: string) -> (u64, Api_Error) {
 	d := call_doc(c)
 	if d == nil { return 0, fail(c, .Invalid_State, "no document") }
-	h := dom.create_element_ns(d, name, .HTML)
+	h  := dom.create_element_ns(d, name, .HTML)
 	ce := &js_dom_state(c.page).ce
 	collections.map_set(&ce.state, h, CE_STATE_CUSTOM)
 	dom.custom_element_set_defined(d, h, true)
@@ -311,7 +320,7 @@ CustomElements_create :: proc(c: ^Call, name: string) -> (u64, Api_Error) {
 
 Element_setCustomState :: proc(c: ^Call, element: Api_Element, state: u32) {
 	ce := &js_dom_state(c.page).ce
-	h := H(element.handle)
+	h  := H(element.handle)
 	if state == 0 { collections.map_remove(&ce.state, h) } else { collections.map_set(&ce.state, h, u8(state)) }
 	dom.custom_element_set_defined(c.page.doc, h, state == u32(CE_STATE_CUSTOM))
 	if state == u32(CE_STATE_CUSTOM) { ce_became_custom(c.page, ce, h) }
@@ -331,5 +340,5 @@ custom_elements_created :: proc(p: ^Page, h: base.Handle) {
 	if ce == nil || ce.defined.count == 0 { return }
 	n := dom.get(p.doc, h)
 	if n == nil || !(collections.map_has(&ce.defined, n.name)) || (collections.map_get(&ce.state, h) or_else {}) != 0 { return }
-	ce_queue(p, ce, Ce_Reaction{kind = CE_UPGRADE, element = h})
+	ce_queue(p, ce, Ce_Reaction {kind = CE_UPGRADE, element = h})
 }

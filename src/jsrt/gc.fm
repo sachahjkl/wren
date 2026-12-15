@@ -72,15 +72,15 @@ Cell_Kind :: enum u8 {
 
 // Eight bytes on every target: every cell pays for this, and what the sweep and the allocator touch of a block is what they wait for.
 Cell :: struct {
-	size:       u32, // bytes charged for the cell itself
+	size: u32, // bytes charged for the cell itself
 	gc:   u8 /* bit_field {
 		kind:   Cell_Kind | 4, // (first: the JIT's code writes it as the byte of a block that is zero)
 		pinned: bool | 1, // never collected (atoms, interned singletons)
 		in_ext: bool | 1, // listed in Runtime.ext_cells
 		flags:  u8 | 2,   // per-kind bits
 	} */,
-	mark:       bool, // a cell over POOL_MAX_BYTES (a cell of the pool is marked in the bits of its chunk)
-	ext:        u16, // references held by the host (persist / the C API's owned references): each one is a root
+	mark: bool, // a cell over POOL_MAX_BYTES (a cell of the pool is marked in the bits of its chunk)
+	ext:  u16, // references held by the host (persist / the C API's owned references): each one is a root
 }
 
 // (Bytes and a field of a byte: as a bit_field of 32 bits the engine's code was 430 KiB larger, the fields read through shifts and masks.)
@@ -147,22 +147,22 @@ pool_refill :: proc(rt: ^Runtime) {
 	} else {
 		err: mem.Allocator_Error
 		p, err = (proc(_a: Allocator, _sz: int, _al: int) -> (rawptr, mem.Allocator_Error) { _b, _e := mem.allocate_bytes(_sz, _al, _a); return raw_data(_b), _e })(rt.allocator, size, CHUNK_UNIT)
-		if err != .None {p = nil}
+		if err != .None { p = nil }
 	}
 	if p == nil {
 		// (no way back from here: the caller writes the cell at once. Natively it means the block's spare is spent
 		// too, so a script allocated the whole reserve between two polls; in Wasm, the linear memory is full)
 		panic("jsrt: out of memory: the runtime's block and its spare are spent")
 	}
-	ch := cast(^Pool_Chunk)p
+	ch     := cast(^Pool_Chunk) p
 	ch.next = rt.pool_chunks
 	ch.size = size
-	rt.pool_chunks = ch
+	rt.pool_chunks       = ch
 	rt.pool_chunk_count += 1
 	rt.pool_chunk_bytes += size
 	chunk_table_add(rt, ch)
-	head := chunk_blocks_at(size)
-	rt.pool_bump = cast([^]byte)p
+	head        := chunk_blocks_at(size)
+	rt.pool_bump = cast([^]byte) p
 	rt.pool_bump = rt.pool_bump[head:]
 	rt.pool_left = size - head
 }
@@ -171,16 +171,16 @@ pool_refill :: proc(rt: ^Runtime) {
 // chunk comes below it.
 @(private = "file")
 chunk_table_add :: proc(rt: ^Runtime, ch: ^Pool_Chunk) {
-	lo := uintptr(ch)
-	hi := lo + uintptr(ch.size)
+	lo     := uintptr(ch)
+	hi     := lo + uintptr(ch.size)
 	old_lo := rt.chunk_lo
 	old_hi := old_lo + uintptr(rt.chunk_table_len) << CHUNK_UNIT_SHIFT
 	if rt.chunk_table == nil || lo < old_lo || hi > old_hi {
-		new_lo := rt.chunk_table == nil ? lo : min(lo, old_lo)
-		new_hi := rt.chunk_table == nil ? hi : max(hi, old_hi + (old_hi - old_lo) / 2) // (room to grow upward, where a heap grows)
-		n := int((new_hi - new_lo) >> CHUNK_UNIT_SHIFT)
-		block := big_alloc(rt, n * size_of(^Pool_Chunk), align_of(rawptr)) // (not from the pool: a chunk is what it is making)
-		table := cast([^]^Pool_Chunk)block
+		new_lo := rt.chunk_table == nil ?lo: min(lo, old_lo)
+		new_hi := rt.chunk_table == nil ?hi: max(hi, old_hi + (old_hi - old_lo) / 2) // (room to grow upward, where a heap grows)
+		n      := int((new_hi - new_lo) >> CHUNK_UNIT_SHIFT)
+		block  := big_alloc(rt, n * size_of(^Pool_Chunk), align_of(rawptr)) // (not from the pool: a chunk is what it is making)
+		table  := cast([^]^Pool_Chunk) block
 		if rt.chunk_table != nil {
 			copy(table[(old_lo - new_lo) >> CHUNK_UNIT_SHIFT:][:rt.chunk_table_len], rt.chunk_table[:rt.chunk_table_len])
 			big_free(rt, rt.chunk_table)
@@ -188,7 +188,8 @@ chunk_table_add :: proc(rt: ^Runtime, ch: ^Pool_Chunk) {
 		rt.chunk_table, rt.chunk_table_len, rt.chunk_lo = table, n, new_lo
 	}
 	first := int((lo - rt.chunk_lo) >> CHUNK_UNIT_SHIFT)
-	for i in first ..< first + ch.size >> CHUNK_UNIT_SHIFT {rt.chunk_table[i] = ch}
+
+	for i in first..<first + ch.size >> CHUNK_UNIT_SHIFT { rt.chunk_table[i] = ch }
 }
 
 // Where the blocks of a chunk of `size` bytes start: after its header and its bits.
@@ -202,10 +203,10 @@ chunk_groups :: #force_inline proc "contextless" (ch: ^Pool_Chunk) -> []Chunk_Bi
 
 // The group of the bits of a cell of the pool, and its bit in them.
 cell_bits :: #force_inline proc "contextless" (rt: ^Runtime, c: ^Cell) -> (^Chunk_Bits, u32) {
-	a := uintptr(c)
-	ch := uintptr(rt.chunk_table[(a - rt.chunk_lo) >> CHUNK_UNIT_SHIFT])
+	a   := uintptr(c)
+	ch  := uintptr(rt.chunk_table[(a - rt.chunk_lo) >> CHUNK_UNIT_SHIFT])
 	off := a - ch
-	g := cast(^Chunk_Bits)(ch + CHUNK_HEAD + (off >> CHUNK_GROUP_SHIFT) * size_of(Chunk_Bits))
+	g   := cast(^Chunk_Bits)(ch + CHUNK_HEAD + (off >> CHUNK_GROUP_SHIFT) * size_of(Chunk_Bits))
 	return g, u32(1) << ((off >> POOL_GRAIN_SHIFT) & (CHUNK_GROUP_GRAINS - 1))
 }
 
@@ -233,20 +234,22 @@ pool_free_chunks :: proc(rt: ^Runtime) {
 		big_free(rt, c) // (a chunk of the block goes with the block, cell_block_close)
 		c = next
 	}
-	if rt.chunk_table != nil {big_free(rt, rt.chunk_table)}
+
+	if rt.chunk_table != nil { big_free(rt, rt.chunk_table) }
 	rt.chunk_table, rt.chunk_table_len, rt.chunk_lo = nil, 0, 0
-	rt.pool_chunks = nil
+	rt.pool_chunks      = nil
 	rt.pool_chunk_count = 0
 	rt.pool_chunk_bytes = 0
-	rt.pool_free = {}
-	rt.pool_left = 0
+	rt.pool_free        = {}
+	rt.pool_left        = 0
 }
 
 // Zeroes `n` bytes, a multiple of the word, word by word: memory.fill is a call out of the compiled code in Wasmtime, for the
 // few words a frame or a cell clears. (Volatile: LLVM makes a memset of a plain loop.)
 words_clear :: #force_inline proc "contextless" (p: rawptr, n: int) {
-	w := cast([^]u64)p
-	for i in 0 ..< n / size_of(u64) {intrinsics.volatile_store(&w[i], 0)}
+	w := cast([^]u64) p
+
+	for i in 0..<n / size_of(u64) { intrinsics.volatile_store(&w[i], 0) }
 }
 
 @(private = "file")
@@ -264,7 +267,7 @@ raw_alloc :: #force_inline proc(rt: ^Runtime, size: int) -> rawptr {
 			pool_refill(rt)
 		}
 		p := rt.pool_bump // chunks come zeroed from the allocator and bump memory is used once
-		rt.pool_bump = rt.pool_bump[n:]
+		rt.pool_bump  = rt.pool_bump[n:]
 		rt.pool_left -= n
 		return p
 	}
@@ -276,23 +279,23 @@ raw_alloc :: #force_inline proc(rt: ^Runtime, size: int) -> rawptr {
 // would be a crash, and the error unwinds the script instead. Only with no block left is it a panic.
 big_alloc :: proc(rt: ^Runtime, size, alignment: int) -> rawptr {
 	p, err := (proc(_a: Allocator, _sz: int, _al: int) -> (rawptr, mem.Allocator_Error) { _b, _e := mem.allocate_bytes(_sz, _al, _a); return raw_data(_b), _e })(rt.allocator, size, alignment)
-	if err == .None && p != nil {return p}
+	if err == .None && p != nil { return p }
 	p = cell_block_spare(rt, size)
-	if p == nil {panic("jsrt: out of memory: the allocator refused a block and the runtime's block is spent")}
+	if p == nil { panic("jsrt: out of memory: the allocator refused a block and the runtime's block is spent") }
 	return p
 }
 
 // A block of big_alloc's given back. One of the runtime's block stays there until cell_block_close.
 big_free :: proc(rt: ^Runtime, p: rawptr) {
-	if cell_block_has(rt, p) {return}
+	if cell_block_has(rt, p) { return }
 	mem.free((^u8)(p), rt.allocator)
 }
 
 @(private = "file")
 raw_free :: #force_inline proc(rt: ^Runtime, p: rawptr, size: int) {
 	if size <= POOL_MAX_BYTES {
-		c := (size + (POOL_GRAIN - 1)) / POOL_GRAIN
-		b := cast(^Pool_Block)p
+		c     := (size + (POOL_GRAIN - 1)) / POOL_GRAIN
+		b     := cast(^Pool_Block) p
 		b.next = rt.pool_free[c]
 		rt.pool_free[c] = b
 		return
@@ -301,27 +304,27 @@ raw_free :: #force_inline proc(rt: ^Runtime, p: rawptr, size: int) {
 }
 
 mem_alloc :: proc(rt: ^Runtime, size: int) -> rawptr {
-	if size <= 0 {return nil}
+	if size <= 0 { return nil }
 	p := raw_alloc(rt, size)
 	rt.heap_bytes += i64(size)
-	if rt.heap_bytes > rt.peak_heap_bytes {rt.peak_heap_bytes = rt.heap_bytes}
+	if rt.heap_bytes > rt.peak_heap_bytes { rt.peak_heap_bytes = rt.heap_bytes }
 	return p
 }
 
 mem_free :: proc(rt: ^Runtime, p: rawptr, size: int) {
-	if p == nil {return}
+	if p == nil { return }
 	raw_free(rt, p, size)
 	rt.heap_bytes -= i64(size)
 }
 
 mem_resize :: proc(rt: ^Runtime, p: rawptr, old_size, new_size: int) -> rawptr {
-	if p == nil {return mem_alloc(rt, new_size)}
-	if new_size <= 0 {mem_free(rt, p, old_size); return nil}
+	if p == nil { return mem_alloc(rt, new_size) }
+	if new_size <= 0 { mem_free(rt, p, old_size); return nil }
 	np: rawptr
 	if old_size <= POOL_MAX_BYTES || new_size <= POOL_MAX_BYTES {
 		if old_size <= POOL_MAX_BYTES && new_size <= POOL_MAX_BYTES && (old_size + (POOL_GRAIN - 1)) / POOL_GRAIN == (new_size + (POOL_GRAIN - 1)) / POOL_GRAIN {
 			// same class: the block already has the room; clear what a shrink leaves behind
-			if new_size < old_size {mem.bytes_fill(([^]u8)(rawptr(uintptr(p) + uintptr(new_size)))[:old_size - new_size], u8(0))}
+			if new_size < old_size { mem.bytes_fill(([^]u8)(rawptr(uintptr(p) + uintptr(new_size)))[:old_size - new_size], u8(0)) }
 			np = p
 		} else {
 			np = raw_alloc(rt, new_size)
@@ -344,13 +347,13 @@ mem_resize :: proc(rt: ^Runtime, p: rawptr, old_size, new_size: int) -> rawptr {
 		}
 	}
 	rt.heap_bytes += i64(new_size - old_size)
-	if rt.heap_bytes > rt.peak_heap_bytes {rt.peak_heap_bytes = rt.heap_bytes}
+	if rt.heap_bytes > rt.peak_heap_bytes { rt.peak_heap_bytes = rt.heap_bytes }
 	return np
 }
 
 // What belongs to one cell, from the pool: the general allocator costs several times more. mem_delete gives it back.
 mem_new :: #force_inline proc(rt: ^Runtime, $T: typeid) -> ^T {
-	return cast(^T)mem_alloc(rt, size_of(T))
+	return cast(^T) mem_alloc(rt, size_of(T))
 }
 
 mem_delete :: #force_inline proc(rt: ^Runtime, p: ^$T) {
@@ -359,14 +362,14 @@ mem_delete :: #force_inline proc(rt: ^Runtime, p: ^$T) {
 
 // A typed array of `n` T from the heap (zeroed).
 mem_array :: proc(rt: ^Runtime, $T: typeid, n: int) -> [^]T {
-	return cast([^]T)mem_alloc(rt, n * size_of(T))
+	return cast([^]T) mem_alloc(rt, n * size_of(T))
 }
 
 // Would allocating `extra` more bytes exceed the host's budget? Large allocations check this first and
 // throw instead of growing past the limit.
 mem_over_limit :: proc(rt: ^Runtime, extra: i64) -> bool {
-	if rt.config.malloc_limit < 0 {return false}
-	if rt.heap_bytes + extra > rt.config.malloc_limit {gc_sweep_finish(rt)}
+	if rt.config.malloc_limit < 0 { return false }
+	if rt.heap_bytes + extra > rt.config.malloc_limit { gc_sweep_finish(rt) }
 	return rt.heap_bytes + extra > rt.config.malloc_limit
 }
 
@@ -382,8 +385,8 @@ MEM_BLOCK_MAX :: 1 << 31
 // May a block of `bytes` more be allocated (false: over the heap limit, or larger than any block can be)?
 // (i64: a size a script chose overflows the int of wasm32)
 mem_may_grow :: #force_inline proc(rt: ^Runtime, bytes: i64) -> bool {
-	if bytes < MEM_CHECK_BYTES {return true}
-	return bytes < MEM_BLOCK_MAX && !mem_over_limit(rt, bytes)   // (below 2^31: an int of wasm32 holds the size)
+	if bytes < MEM_CHECK_BYTES { return true }
+	return bytes < MEM_BLOCK_MAX && !mem_over_limit(rt, bytes) // (below 2^31: an int of wasm32 holds the size)
 }
 
 // The error of an allocation refused because of the heap limit: catchable, the heap is still under it.
@@ -394,12 +397,12 @@ throw_out_of_memory :: proc(ctx: ^_Pkg_Context) -> Value {
 // --- cells ---
 
 cell_new :: proc(rt: ^Runtime, $T: typeid, kind: Cell_Kind, extra: int = 0) -> ^T {
-	size := size_of(T) + extra
-	c := cast(^Cell)mem_alloc(rt, size)
+	size  := size_of(T) + extra
+	c     := cast(^Cell) mem_alloc(rt, size)
 	c.size = u32(size)
-	c.gc = (c.gc & ~u8(15)) | (u8(kind) & 15)
+	c.gc   = (c.gc & ~u8(15)) | (u8(kind) & 15)
 	if size <= POOL_MAX_BYTES {
-		g, bit := cell_bits(rt, c)
+		g, bit  := cell_bits(rt, c)
 		g.cells |= bit
 		g.marks |= bit
 	} else {
@@ -408,7 +411,7 @@ cell_new :: proc(rt: ^Runtime, $T: typeid, kind: Cell_Kind, extra: int = 0) -> ^
 	}
 	rt.cell_count += 1
 	list_push(&rt.temp_roots, c)
-	return cast(^T)c
+	return cast(^T) c
 }
 
 // An append that stays in the caller while the list has room: the root lists take a cell for every cell made, and
@@ -425,14 +428,14 @@ list_push :: #force_inline proc(list: ^collections.Array($T), v: T) {
 
 // Keep a value alive until the current native call (or interpreter safe point) completes.
 root :: #force_inline proc(rt: ^Runtime, v: Value) {
-	if is_heap(v) {list_push(&rt.temp_roots, as_cell(v))}
+	if is_heap(v) { list_push(&rt.temp_roots, as_cell(v)) }
 }
 
 root_cell :: #force_inline proc(rt: ^Runtime, c: ^Cell) {
-	if c != nil {list_push(&rt.temp_roots, c)}
+	if c != nil { list_push(&rt.temp_roots, c) }
 }
 
-temp_mark :: #force_inline proc "contextless" (rt: ^Runtime) -> int {return rt.temp_roots.count}
+temp_mark :: #force_inline proc "contextless" (rt: ^Runtime) -> int { return rt.temp_roots.count }
 
 // A list of the collector's (temp_roots, gray) emptied, whose room passed GC_LIST_KEEP_CAP: the room goes back to
 // GC_LIST_INITIAL_CAP. They grow with the largest native call or the deepest marking and never shrank: a page that once
@@ -440,7 +443,7 @@ temp_mark :: #force_inline proc "contextless" (rt: ^Runtime) -> int {return rt.t
 GC_LIST_KEEP_CAP :: 64 * 1024
 
 gc_list_trim :: proc(rt: ^Runtime, list: ^collections.Array(^Cell)) {
-	if list.count != 0 || list.capacity <= GC_LIST_KEEP_CAP {return}
+	if list.count != 0 || list.capacity <= GC_LIST_KEEP_CAP { return }
 	collections.destroy(list)
 	list^ = collections.array_make(^Cell, int(GC_LIST_INITIAL_CAP), rt.allocator)
 }
@@ -448,13 +451,13 @@ gc_list_trim :: proc(rt: ^Runtime, list: ^collections.Array(^Cell)) {
 // Odin's resize is a call, and this runs at each call, return and back edge.
 temp_reset :: #force_inline proc "contextless" (rt: ^Runtime, m: int) {
 	temp := &rt.temp_roots
-	if temp.count > m {temp.count = m}
+	if temp.count > m { temp.count = m }
 }
 
 // Host handles: keep a value alive across host turns. A count in the cell header (O(1), no table); the
 // cells with a non-zero count are listed so the collector finds its host roots without scanning the heap.
 ext_ref :: #force_inline proc(rt: ^Runtime, c: ^Cell) {
-	if c.ext < CELL_EXT_STUCK {c.ext += 1}
+	if c.ext < CELL_EXT_STUCK { c.ext += 1 }
 	if !(((c.gc >> 5) & 1) != 0) {
 		c.gc |= u8(1 << 5)
 		list_push(&rt.ext_cells, c)
@@ -462,16 +465,16 @@ ext_ref :: #force_inline proc(rt: ^Runtime, c: ^Cell) {
 }
 
 ext_unref :: #force_inline proc "contextless" (c: ^Cell) {
-	#if GC_POISON {if c.ext == 0 {intrinsics.trap()}} // a reference released twice, or one the host never owned
-	if c.ext > 0 && c.ext < CELL_EXT_STUCK {c.ext -= 1}
+	#if GC_POISON { if c.ext == 0 { intrinsics.trap() } } // a reference released twice, or one the host never owned
+	if c.ext > 0 && c.ext < CELL_EXT_STUCK { c.ext -= 1 }
 }
 
 persist :: proc(rt: ^Runtime, v: Value) {
-	if is_heap(v) {ext_ref(rt, as_cell(v))}
+	if is_heap(v) { ext_ref(rt, as_cell(v)) }
 }
 
 unpersist :: proc(rt: ^Runtime, v: Value) {
-	if is_heap(v) {ext_unref(as_cell(v))}
+	if is_heap(v) { ext_unref(as_cell(v)) }
 }
 
 // --- safe points ---
@@ -489,7 +492,7 @@ back_edge :: #force_inline proc(ctx: ^_Pkg_Context, root_base: int) -> bool {
 	rt := ctx.rt
 	temp_reset(rt, root_base)
 	rt.interrupt_counter += 1
-	if rt.interrupt_counter < INTERRUPT_POLL_EVERY && !gc_should_run(rt) {return true}
+	if rt.interrupt_counter < INTERRUPT_POLL_EVERY && !gc_should_run(rt) { return true }
 	return !poll_interrupt(ctx) && gc_safepoint(ctx)
 }
 
@@ -505,7 +508,7 @@ gc_safepoint :: proc(ctx: ^_Pkg_Context) -> bool {
 			gc_sweep_step(rt)
 		} else {
 			gc_mark(rt)
-			if rt.pool_chunk_bytes < GC_SWEEP_LAZY_BYTES {gc_sweep_finish(rt)} else {rt.gc_threshold = rt.heap_bytes + GC_SWEEP_STEP_BYTES}
+			if rt.pool_chunk_bytes < GC_SWEEP_LAZY_BYTES { gc_sweep_finish(rt) } else { rt.gc_threshold = rt.heap_bytes + GC_SWEEP_STEP_BYTES }
 		}
 		if rt.config.malloc_limit >= 0 && rt.heap_bytes > rt.config.malloc_limit {
 			gc_sweep_finish(rt)
@@ -522,33 +525,33 @@ gc_safepoint :: proc(ctx: ^_Pkg_Context) -> bool {
 
 mark_cell :: #force_inline proc(rt: ^Runtime, c: ^Cell) {
 	poison_check(c)
-	if c == nil {return}
+	if c == nil { return }
 	if c.size <= POOL_MAX_BYTES {
 		g, bit := cell_bits(rt, c)
-		if g.marks & bit != 0 {return}
+		if g.marks & bit != 0 { return }
 		g.marks |= bit
 	} else {
-		if c.mark {return}
+		if c.mark { return }
 		c.mark = true
 	}
 	// (a plain string holds no cell: it does not go through the list, nearly half of what a page's heap has; one that
 	// caches a weak atom holds that atom: gc_trace)
-	if Cell_Kind(c.gc & 15) != .string || u8((c.gc >> 6) & 3) & STR_TAIL != 0 || (cast(^JS_String)c).atom >= Atom(PREDEF_ATOM_COUNT) {list_push(&rt.gray, c)}
+	if Cell_Kind(c.gc & 15) != .string || u8((c.gc >> 6) & 3) & STR_TAIL != 0 || (cast(^JS_String) c).atom >= Atom(PREDEF_ATOM_COUNT) { list_push(&rt.gray, c) }
 }
 
 mark_value :: #force_inline proc(rt: ^Runtime, v: Value) {
-	if is_heap(v) {mark_cell(rt, as_cell(v))}
+	if is_heap(v) { mark_cell(rt, as_cell(v)) }
 }
 
 mark_values :: proc(rt: ^Runtime, vs: []Value) {
 	for v in vs {
-		if is_heap(v) {mark_cell(rt, as_cell(v))}
+		if is_heap(v) { mark_cell(rt, as_cell(v)) }
 	}
 }
 
 // A whole collection, at once.
 gc_collect :: proc(rt: ^Runtime) {
-	if rt.in_gc {return}
+	if rt.in_gc { return }
 	gc_mark(rt)
 	gc_sweep_finish(rt)
 }
@@ -564,10 +567,10 @@ gc_mark :: proc(rt: ^Runtime) {
 	span_stage(rt, .gc, true)
 	defer span_stage(rt, .gc, false)
 	t0 := now_ns(rt)
-	if rt.config.gc_prologue != nil {rt.config.gc_prologue(rt, rt.config.gc_prologue_user)}
+	if rt.config.gc_prologue != nil { rt.config.gc_prologue(rt, rt.config.gc_prologue_user) }
 	gc_clear_marks(rt) // (after the prologue: what it makes, the host's groups, is traced like the rest)
 
-	rt.int_strings = {} // (what they hold may die: they are caches, not roots)
+	rt.int_strings    = {} // (what they hold may die: they are caches, not roots)
 	rt.concat_strings = {}
 	// String atoms are weak unless a native call is in progress: a builtin may hold an atom in a local that nothing
 	// marks (a key it read from a shape a getter then changed), and an atom freed under it would come back as another key.
@@ -579,29 +582,29 @@ gc_mark :: proc(rt: ^Runtime) {
 	gc_release_map_iters(rt)
 	host_run_finalizers(rt)
 	gc_clear_weak_caches(rt)
-	if weak_atoms {atoms_sweep(rt)}
+	if weak_atoms { atoms_sweep(rt) }
 	gc_list_trim(rt, &rt.gray) // (drained: its room was the deepest marking's)
 	rt.sweep = {active = true, chunk = rt.pool_chunks, big = rt.big_cells.count, big_kept = rt.big_cells.count, heap = rt.heap_bytes}
 
 	rt.gc_count += 1
-	if rt.config.gc_epilogue != nil {rt.config.gc_epilogue(rt, rt.config.gc_prologue_user)}
+	if rt.config.gc_epilogue != nil { rt.config.gc_epilogue(rt, rt.config.gc_prologue_user) }
 	dt := now_ns(rt) - t0
 	rt.gc_last_pause_ns = dt
-	if dt > rt.gc_max_pause_ns {rt.gc_max_pause_ns = dt}
+	if dt > rt.gc_max_pause_ns { rt.gc_max_pause_ns = dt }
 	rt.gc_ns += dt
 }
 
 // The embedder's monotonic clock (Host_Config.clock_hook: wasm has none of its own), for the collector's statistics.
 now_ns :: proc(rt: ^Runtime) -> i64 {
-	if rt.config.clock_hook != nil {return rt.config.clock_hook()}
+	if rt.config.clock_hook != nil { return rt.config.clock_hook() }
 	return 0
 }
 
 // What the engine does, for the embedder's measures (WREN_SPANS). The values are the embedder's: base.Span_Kind.
-Span_Stage :: enum i32 {compile = 7, deserialize = 8, gc = 9, jit = 10}
+Span_Stage :: enum i32 { compile = 7, deserialize = 8, gc = 9, jit = 10 }
 
 span_stage :: #force_inline proc(rt: ^Runtime, s: Span_Stage, begin: bool) {
-	if rt.config.span_hook != nil {rt.config.span_hook(i32(s), begin)}
+	if rt.config.span_hook != nil { rt.config.span_hook(i32(s), begin) }
 }
 
 @(private = "file")
@@ -610,25 +613,38 @@ gc_mark_roots :: proc(rt: ^Runtime, weak_atoms: bool) {
 	// traced so a symbol's description stays alive. Symbols used as keys stay too. A string atom made at run time is
 	// a root only when the atoms are not weak in this collection (atom.odin).
 	for &e, i in collections.to_slice(&rt.atoms) {
-		if e.str != nil && (!weak_atoms || i < PREDEF_ATOM_COUNT) {mark_cell(rt, e.str)}
-		if e.sym != nil {mark_cell(rt, e.sym)}
+		if e.str != nil && (!weak_atoms || i < PREDEF_ATOM_COUNT) { mark_cell(rt, e.str) }
+		if e.sym != nil { mark_cell(rt, e.sym) }
 	}
-	for s in rt.char_strings {if s != nil {mark_cell(rt, s)}}
+
+	for s in rt.char_strings { if s != nil { mark_cell(rt, s) } }
+
 	mark_cell(rt, rt.empty_string)
-	for s in rt.well_known {if s != nil {mark_cell(rt, s)}}
-	for _me0 in rt.symbol_registry.entries { if _me0.state != .Occupied do continue; s := _me0.value;mark_cell(rt, s)}
-	for ctx in collections.to_slice(&rt.contexts) {mark_context(rt, ctx)}
-	for f := rt.cur_frame; f != nil; f = f.prev {mark_frame(rt, f)}
+
+	for s in rt.well_known { if s != nil { mark_cell(rt, s) } }
+
+	for _me0 in rt.symbol_registry.entries { if _me0.state != .Occupied do continue; s := _me0.value; mark_cell(rt, s) }
+
+	for ctx in collections.to_slice(&rt.contexts) { mark_context(rt, ctx) }
+
+	for f := rt.cur_frame; f != nil; f = f.prev { mark_frame(rt, f) }
+
 	for nc := rt.native_calls; nc != nil; nc = nc.prev {
 		mark_cell(rt, nc.fn)
 		mark_value(rt, nc.this)
 		mark_values(rt, nc.args)
 	}
-	for c in collections.to_slice(&rt.temp_roots) {mark_cell(rt, c)}
+
+	for c in collections.to_slice(&rt.temp_roots) { mark_cell(rt, c) }
+
 	gc_mark_ext(rt)
-	for &j in collections.to_slice(&rt.jobs) {mark_values(rt, collections.to_slice(&j.args))}
+
+	for &j in collections.to_slice(&rt.jobs) { mark_values(rt, collections.to_slice(&j.args)) }
+
 	mark_value(rt, rt.exception)
-	for m in collections.to_slice(&rt.modules) {mark_cell(rt, m)}
+
+	for m in collections.to_slice(&rt.modules) { mark_cell(rt, m) }
+
 	mark_values(rt, collections.to_slice(&rt.finrec_cleanup))
 }
 
@@ -639,6 +655,7 @@ gc_mark_roots :: proc(rt: ^Runtime, weak_atoms: bool) {
 @(private = "file")
 gc_mark_ext :: proc(rt: ^Runtime) {
 	j := 0
+
 	for c in collections.to_slice(&rt.ext_cells) {
 		if c.ext > 0 {
 			rt.ext_cells.data[j] = c
@@ -647,21 +664,27 @@ gc_mark_ext :: proc(rt: ^Runtime) {
 			c.gc &= ~u8(1 << 5)
 		}
 	}
+
 	_ = collections.resize(&rt.ext_cells, j)
 	if rt.gc_hooked.count == 0 {
-		for c in collections.to_slice(&rt.ext_cells) {mark_cell(rt, c)}
+		for c in collections.to_slice(&rt.ext_cells) { mark_cell(rt, c) }
+
 		return
 	}
 	// the counts are subtracted from in place (host_mark_value), then put back
 	saved := (mem.make_slice(u16, rt.ext_cells.count, rt.allocator) or_else nil)
 	defer mem.free(saved, rt.allocator)
-	for c, i in collections.to_slice(&rt.ext_cells) {saved[i] = c.ext}
-	st := Host_Mark_State{rt = rt, counting = true}
-	for o in collections.to_slice(&rt.gc_hooked) {host_class_mark(rt, o, &st)}
+
+	for c, i in collections.to_slice(&rt.ext_cells) { saved[i] = c.ext }
+
+	st := Host_Mark_State {rt = rt, counting = true}
+
+	for o in collections.to_slice(&rt.gc_hooked) { host_class_mark(rt, o, &st) }
+
 	for c, i in collections.to_slice(&rt.ext_cells) {
 		held := c.ext > 0
 		c.ext = saved[i]
-		if held {mark_cell(rt, c)}
+		if held { mark_cell(rt, c) }
 	}
 }
 
@@ -669,6 +692,7 @@ gc_mark_ext :: proc(rt: ^Runtime) {
 @(private = "file")
 gc_prune_ext :: proc(rt: ^Runtime) {
 	j := 0
+
 	for c in collections.to_slice(&rt.ext_cells) {
 		if cell_marked(rt, c) || (((c.gc >> 4) & 1) != 0) {
 			rt.ext_cells.data[j] = c
@@ -677,6 +701,7 @@ gc_prune_ext :: proc(rt: ^Runtime) {
 			c.gc &= ~u8(1 << 5)
 		}
 	}
+
 	_ = collections.resize(&rt.ext_cells, j)
 }
 
@@ -684,7 +709,9 @@ gc_prune_ext :: proc(rt: ^Runtime) {
 mark_context :: proc(rt: ^Runtime, ctx: ^_Pkg_Context) {
 	mark_cell(rt, ctx.global_obj)
 	mark_cell(rt, ctx.global_var_obj)
-	for p in ctx.class_proto {mark_cell(rt, p)}
+
+	for p in ctx.class_proto { mark_cell(rt, p) }
+
 	mark_cell(rt, ctx.function_proto)
 	mark_cell(rt, ctx.object_ctor)
 	mark_cell(rt, ctx.array_ctor)
@@ -692,8 +719,11 @@ mark_context :: proc(rt: ^Runtime, ctx: ^_Pkg_Context) {
 	mark_cell(rt, ctx.promise_ctor)
 	mark_cell(rt, ctx.regexp_ctor)
 	mark_cell(rt, ctx.iterator_ctor)
-	for p in ctx.native_error_proto {mark_cell(rt, p)}
-	for p in ctx.native_error_ctor {mark_cell(rt, p)}
+
+	for p in ctx.native_error_proto { mark_cell(rt, p) }
+
+	for p in ctx.native_error_ctor { mark_cell(rt, p) }
+
 	mark_cell(rt, ctx.eval_obj)
 	mark_cell(rt, ctx.throw_type_error)
 	mark_cell(rt, ctx.array_proto_values)
@@ -704,14 +734,19 @@ mark_context :: proc(rt: ^Runtime, ctx: ^_Pkg_Context) {
 	mark_cell(rt, ctx.promise_resolve_fn)
 	mark_cell(rt, ctx.regexp_exec)
 	mark_cell(rt, ctx.typed_array_ctor)
-	for p in ctx.typed_array_ctors {mark_cell(rt, p)}
+
+	for p in ctx.typed_array_ctors { mark_cell(rt, p) }
+
 	mark_cell(rt, ctx.array_shape)
 	mark_cell(rt, ctx.plain_shape)
 	mark_cell(rt, ctx.ctor_proto_shape)
+
 	for &shapes in ctx.mapped_args_shapes {
-		for sh in shapes {if sh != nil {mark_cell(rt, sh)}}
+		for sh in shapes { if sh != nil { mark_cell(rt, sh) } }
 	}
-	for &shapes in ctx.closure_shapes {for sh in shapes {mark_cell(rt, sh)}}
+
+	for &shapes in ctx.closure_shapes { for sh in shapes { mark_cell(rt, sh) } }
+
 	mark_cell(rt, ctx.arguments_shape)
 	mark_cell(rt, ctx.regexp_shape)
 	mark_cell(rt, ctx.match_shape)
@@ -719,7 +754,7 @@ mark_context :: proc(rt: ^Runtime, ctx: ^_Pkg_Context) {
 	mark_cell(rt, ctx.rx_snap_shape)
 	if ctx.rx_snap_shape != nil {
 		// the snapshot of RegExp.prototype's functions stays alive: regexp_pristine compares addresses
-		for i in 0 ..< ctx.rx_snap_n {
+		for i in 0..<ctx.rx_snap_n {
 			if ctx.rx_snap_shape.props.data[i].kind == .accessor {
 				mark_cell(rt, ctx.rx_snap[i].getset.getter)
 				mark_cell(rt, ctx.rx_snap[i].getset.setter)
@@ -734,19 +769,19 @@ mark_frame :: proc(rt: ^Runtime, f: ^Frame) {
 	mark_value(rt, f.func)
 	mark_value(rt, f.this_val)
 	mark_value(rt, f.new_target)
-	if f.args != nil {mark_values(rt, f.args[:f.arg_buf_len])}
+	if f.args != nil { mark_values(rt, f.args[:f.arg_buf_len]) }
 	if f.bc != nil {
-		if f.locals != nil {mark_values(rt, f.locals[:f.bc.var_count])}
+		if f.locals != nil { mark_values(rt, f.locals[:f.bc.var_count]) }
 		// the whole operand stack is traced (slots above sp hold stale but valid values), so the
 		// interpreter keeps sp in a register and never has to publish it before calling out
-		if f.stack != nil {mark_values(rt, f.stack[:f.bc.stack_size])}
+		if f.stack != nil { mark_values(rt, f.stack[:f.bc.stack_size]) }
 		if f.var_refs != nil {
-			for i in 0 ..< int(f.bc.var_ref_count) {
-				if f.var_refs[i] != nil {mark_cell(rt, f.var_refs[i])}
+			for i in 0..<int(f.bc.var_ref_count) {
+				if f.var_refs[i] != nil { mark_cell(rt, f.var_refs[i]) }
 			}
 		}
 	}
-	if f.extra_args != nil {mark_values(rt, f.extra_args[:])}
+	if f.extra_args != nil { mark_values(rt, f.extra_args[:]) }
 }
 
 @(private = "file")
@@ -761,7 +796,7 @@ gc_drain :: proc(rt: ^Runtime) {
 gc_trace :: proc(rt: ^Runtime, c: ^Cell) {
 	switch Cell_Kind(c.gc & 15) {
 	case .string:
-		s := cast(^JS_String)c
+		s := cast(^JS_String) c
 		mark_atom(rt, s.atom) // (its own string, or the atom a probe string cached: the cache must not outlive the atom)
 		if u8((s.gc >> 6) & 3) & STR_TAIL != 0 {
 			if s.is_rope {
@@ -772,34 +807,36 @@ gc_trace :: proc(rt: ^Runtime, c: ^Cell) {
 			}
 		}
 	case .symbol:
-		sym := cast(^Symbol)c
+		sym := cast(^Symbol) c
 		mark_value(rt, sym.description)
 	case .bigint:
 	case .shape:
-		sh := cast(^Shape)c
+		sh := cast(^Shape) c
 		mark_cell(rt, sh.proto)
-		for &p in collections.to_slice(&sh.props) {mark_atom(rt, p.atom)}
+
+		for &p in collections.to_slice(&sh.props) { mark_atom(rt, p.atom) }
+
 		// (a transition's key is a key of the shape it leads to: it lives as long as that shape, and a dead one goes)
-		if sh.transitions.count > 0 {list_push(&rt.gc_shapes, sh)}
+		if sh.transitions.count > 0 { list_push(&rt.gc_shapes, sh) }
 	case .function_bc:
-		b := cast(^Function_Bytecode)c
+		b := cast(^Function_Bytecode) c
 		store_mark_atoms(rt, b.store)
 		mark_atom(rt, b.func_name)
 		mark_atom(rt, b.filename)
 		mark_values(rt, b.cpool)
 		mark_cell(rt, b.source_string)
-		if b.jit != nil {jit_mark(rt, b.jit)}
+		if b.jit != nil { jit_mark(rt, b.jit) }
 	case .var_ref:
-		vr := cast(^Var_Ref)c
+		vr := cast(^Var_Ref) c
 		if var_ref_is_detached(vr) {
 			mark_value(rt, vr.value)
 		} else {
 			mark_cell(rt, vr.owner)
 		}
 	case .module:
-		module_trace(rt, cast(^Module)c)
+		module_trace(rt, cast(^Module) c)
 	case .object:
-		object_trace(rt, cast(^Object)c)
+		object_trace(rt, cast(^Object) c)
 	}
 }
 
@@ -809,13 +846,14 @@ gc_trace :: proc(rt: ^Runtime, c: ^Cell) {
 gc_process_weak :: proc(rt: ^Runtime) {
 	for {
 		changed := false
+
 		for o in collections.to_slice(&rt.weak_list) {
-			if !cell_marked(rt, o) {continue}
+			if !cell_marked(rt, o) { continue }
 			#partial switch d in o.data {
 			case ^Map_State:
 				if o.class == .weakmap {
 					for &e in collections.to_slice(&d.entries) {
-						if e.deleted {continue}
+						if e.deleted { continue }
 						if weak_key_live(rt, e.key) && is_heap(e.value) && !cell_marked(rt, as_cell(e.value)) {
 							mark_value(rt, e.value)
 							changed = true
@@ -824,39 +862,44 @@ gc_process_weak :: proc(rt: ^Runtime) {
 				}
 			}
 		}
-		if !changed {break}
+
+		if !changed { break }
 		gc_drain(rt)
 	}
+
 	// clear dead entries
 	for o in collections.to_slice(&rt.weak_list) {
-		if !cell_marked(rt, o) {continue}
+		if !cell_marked(rt, o) { continue }
 		#partial switch d in o.data {
 		case ^Map_State:
 			d.iterators += 1 // no compaction while scanning
-			for i in 0 ..< d.entries.count {
+
+			for i in 0..<d.entries.count {
 				e := d.entries.data[i]
-				if e.deleted {continue}
+				if e.deleted { continue }
 				if !weak_key_live(rt, e.key) {
 					map_delete_index(rt, d, i)
 				}
 			}
+
 			d.iterators -= 1
 		case ^Weak_Ref_Data:
-			if is_heap(d.target) && !cell_marked(rt, as_cell(d.target)) {d.target = UNDEFINED}
+			if is_heap(d.target) && !cell_marked(rt, as_cell(d.target)) { d.target = UNDEFINED }
 		case ^Fin_Rec_Data:
 			for i := 0; i < d.cells.count; {
 				cell := d.cells.data[i]
 				if is_heap(cell.target) && !cell_marked(rt, as_cell(cell.target)) {
-					collections.append_slice(&rt.finrec_cleanup, []Value{mk_obj(o), cell.held})
+					collections.append_slice(&rt.finrec_cleanup, []Value {mk_obj(o), cell.held})
 					mark_value(rt, cell.held)
 					collections.unordered_remove(&d.cells, i)
 					continue
 				}
-				if is_heap(cell.token) && !cell_marked(rt, as_cell(cell.token)) {cell.token = UNDEFINED; d.cells.data[i] = cell}
+				if is_heap(cell.token) && !cell_marked(rt, as_cell(cell.token)) { cell.token = UNDEFINED; d.cells.data[i] = cell }
 				i += 1
 			}
 		}
 	}
+
 	gc_drain(rt)
 }
 
@@ -871,6 +914,7 @@ gc_clear_weak_caches :: proc(rt: ^Runtime) {
 	// walk of every cell for them cost as much as the sweep)
 	for sh in collections.to_slice(&rt.gc_shapes) {
 		before := sh.transitions.count
+
 		for i := 0; i < sh.transitions.count; {
 			if !cell_marked(rt, sh.transitions.data[i].to) {
 				collections.unordered_remove(&sh.transitions, i)
@@ -878,14 +922,18 @@ gc_clear_weak_caches :: proc(rt: ^Runtime) {
 				i += 1
 			}
 		}
-		if sh.transitions.count != before {shape_hash_transitions(rt, sh, rebuild = true)}
+
+		if sh.transitions.count != before { shape_hash_transitions(rt, sh, rebuild = true) }
 	}
+
 	collections.clear(&rt.gc_shapes)
+
 	for _me0 in rt.shape_root.entries { if _me0.state != .Occupied do continue; proto := _me0.key; sh := _me0.value;
 		if !cell_marked(rt, sh) || (proto != nil && !cell_marked(rt, proto)) {
 			collections.remove(&rt.shape_root, proto)
 		}
 	}
+
 	for i := 0; i < rt.weak_list.count; {
 		if !cell_marked(rt, rt.weak_list.data[i]) {
 			collections.unordered_remove(&rt.weak_list, i)
@@ -908,19 +956,23 @@ gc_sweep_step :: proc(rt: ^Runtime, all: bool = false) {
 	defer rt.gc_ns += now_ns(rt) - t0
 	sw := &rt.sweep
 	rt.gc_sweep_steps += 1
-	made := max(rt.heap_bytes - sw.heap, 0)
+	made    := max(rt.heap_bytes - sw.heap, 0)
 	sw.made += made
-	budget := GC_SWEEP_STEP_CHUNK_BYTES * int(1 + made / GC_SWEEP_STEP_BYTES)
+	budget  := GC_SWEEP_STEP_CHUNK_BYTES * int(1 + made / GC_SWEEP_STEP_BYTES)
 	freed: i64
 	dead: collections.Array(^Cell) // GC_POISON: the cells of this step (a finalizer may still read another one of them)
+
 	for sw.chunk != nil && (all || budget > 0) {
-		freed += chunk_sweep(rt, sw.chunk, &dead)
-		budget -= sw.chunk.size
+		freed   += chunk_sweep(rt, sw.chunk, &dead)
+		budget  -= sw.chunk.size
 		sw.chunk = sw.chunk.next
 	}
-	if sw.chunk == nil {freed += big_sweep(rt, &dead)}
+
+	if sw.chunk == nil { freed += big_sweep(rt, &dead) }
 	rt.heap_bytes -= freed
-	for d in collections.to_slice(&dead) {d.gc = (d.gc & ~u8(15)) | (u8(CELL_DEAD) & 15)}
+
+	for d in collections.to_slice(&dead) { d.gc = (d.gc & ~u8(15)) | (u8(CELL_DEAD) & 15) }
+
 	collections.destroy(&dead)
 	sw.heap = rt.heap_bytes
 	if sw.chunk != nil {
@@ -941,51 +993,56 @@ gc_sweep_step :: proc(rt: ^Runtime, all: bool = false) {
 @(private = "file")
 chunk_sweep :: proc(rt: ^Runtime, ch: ^Pool_Chunk, dead_list: ^collections.Array(^Cell)) -> (freed: i64) {
 	base := uintptr(ch)
+
 	for &g, gi in chunk_groups(ch) {
 		dead := g.cells &~ g.marks
 		rt.gc_swept.kept += i64(intrinsics.count_ones(g.cells & g.marks))
+
 		for dead != 0 {
-			k := intrinsics.count_trailing_zeros(dead)
-			bit := u32(1) << k
+			k     := intrinsics.count_trailing_zeros(dead)
+			bit   := u32(1) << k
 			dead &~= bit
-			c := cast(^Cell)(base + uintptr(gi * CHUNK_GROUP_GRAINS + int(k)) << POOL_GRAIN_SHIFT)
-			if (((c.gc >> 4) & 1) != 0) {rt.gc_swept.kept += 1; continue}
+			c     := cast(^Cell)(base + uintptr(gi * CHUNK_GROUP_GRAINS + int(k)) << POOL_GRAIN_SHIFT)
+			if (((c.gc >> 4) & 1) != 0) { rt.gc_swept.kept += 1; continue }
 			g.cells &~= bit
-			freed += cell_free(rt, c, dead_list)
+			freed    += cell_free(rt, c, dead_list)
 		}
 	}
+
 	return
 }
 
 // The cells over POOL_MAX_BYTES, listed apart (Runtime.big_cells): from the newest, the survivors gathered up to those made since the marking.
 @(private = "file")
 big_sweep :: proc(rt: ^Runtime, dead_list: ^collections.Array(^Cell)) -> (freed: i64) {
-	sw := &rt.sweep
+	sw    := &rt.sweep
 	cells := collections.to_slice(&rt.big_cells)
+
 	for i := sw.big - 1; i >= 0; i -= 1 {
 		c := cells[i]
 		if c.mark || (((c.gc >> 4) & 1) != 0) {
-			sw.big_kept -= 1
+			sw.big_kept       -= 1
 			cells[sw.big_kept] = c
-			rt.gc_swept.kept += 1
+			rt.gc_swept.kept  += 1
 		} else {
 			freed += cell_free(rt, c, dead_list)
 		}
 	}
+
 	survivors := len(cells) - sw.big_kept
 	copy(cells, cells[sw.big_kept:])
-	_ = collections.resize(&rt.big_cells, survivors)
+	_      = collections.resize(&rt.big_cells, survivors)
 	sw.big = 0
 	return
 }
 
 @(private = "file")
 cell_free :: #force_inline proc(rt: ^Runtime, c: ^Cell, dead_list: ^collections.Array(^Cell)) -> i64 {
-	#if GC_CENSUS {census_cell(&rt.gc_dead, c, true)}
-	if !cell_alone(c) {cell_finalize(rt, c)}
+	#if GC_CENSUS { census_cell(&rt.gc_dead, c, true) }
+	if !cell_alone(c) { cell_finalize(rt, c) }
 	size := c.size
 	rt.gc_swept.dead += 1
-	rt.cell_count -= 1
+	rt.cell_count    -= 1
 	#if GC_POISON {
 		collections.append(dead_list, c)
 	} else {
@@ -998,14 +1055,15 @@ cell_free :: #force_inline proc(rt: ^Runtime, c: ^Cell, dead_list: ^collections.
 @(private = "file")
 gc_clear_marks :: proc(rt: ^Runtime) {
 	for ch := rt.pool_chunks; ch != nil; ch = ch.next {
-		for &g in chunk_groups(ch) {g.marks = 0}
+		for &g in chunk_groups(ch) { g.marks = 0 }
 	}
-	for c in collections.to_slice(&rt.big_cells) {c.mark = false}
+
+	for c in collections.to_slice(&rt.big_cells) { c.mark = false }
 }
 
 // What is left of the sweep, at once.
 gc_sweep_finish :: proc(rt: ^Runtime) {
-	if rt.sweep.active && !rt.in_gc {gc_sweep_step(rt, all = true)}
+	if rt.sweep.active && !rt.in_gc { gc_sweep_step(rt, all = true) }
 }
 
 // A cell that owns nothing but its block, as most of what dies (a plain object, a closure, a flat string, a closure cell): the sweep
@@ -1014,11 +1072,11 @@ gc_sweep_finish :: proc(rt: ^Runtime) {
 cell_alone :: #force_inline proc "contextless" (c: ^Cell) -> bool {
 	#partial switch Cell_Kind(c.gc & 15) {
 	case .object:
-		o := cast(^Object)c
+		o := cast(^Object) c
 		_, closure := o.data.(Func_Data)
 		return (o.data == nil || closure) && (o.slots == nil || slots_are_inline(o))
 	case .string:
-		return !(cast(^JS_String)c).owns_buf
+		return !(cast(^JS_String) c).owns_buf
 	case .symbol, .var_ref:
 		return true
 	}
@@ -1030,19 +1088,19 @@ cell_alone :: #force_inline proc "contextless" (c: ^Cell) -> bool {
 cell_finalize :: proc(rt: ^Runtime, c: ^Cell) {
 	switch Cell_Kind(c.gc & 15) {
 	case .string:
-		string_finalize(rt, cast(^JS_String)c)
+		string_finalize(rt, cast(^JS_String) c)
 	case .symbol:
 	case .bigint:
-		bigint_finalize(rt, cast(^JS_BigInt)c)
+		bigint_finalize(rt, cast(^JS_BigInt) c)
 	case .object:
-		object_finalize(rt, cast(^Object)c)
+		object_finalize(rt, cast(^Object) c)
 	case .shape:
-		shape_finalize(rt, cast(^Shape)c)
+		shape_finalize(rt, cast(^Shape) c)
 	case .function_bc:
-		function_bc_finalize(rt, cast(^Function_Bytecode)c)
+		function_bc_finalize(rt, cast(^Function_Bytecode) c)
 	case .var_ref:
 	case .module:
-		module_finalize(rt, cast(^Module)c)
+		module_finalize(rt, cast(^Module) c)
 	}
 }
 
@@ -1050,23 +1108,27 @@ cell_finalize :: proc(rt: ^Runtime, c: ^Cell) {
 gc_free_all :: proc(rt: ^Runtime) {
 	gc_sweep_finish(rt)
 	host_finalize_all(rt)
-	if rt.config.gc_epilogue != nil {rt.config.gc_epilogue(rt, rt.config.gc_prologue_user)}
+	if rt.config.gc_epilogue != nil { rt.config.gc_epilogue(rt, rt.config.gc_prologue_user) }
+
 	for ch := rt.pool_chunks; ch != nil; ch = ch.next {
 		base := uintptr(ch)
+
 		for &g, gi in chunk_groups(ch) {
 			for g.cells != 0 {
-				k := intrinsics.count_trailing_zeros(g.cells)
+				k        := intrinsics.count_trailing_zeros(g.cells)
 				g.cells &~= u32(1) << k
-				c := cast(^Cell)(base + uintptr(gi * CHUNK_GROUP_GRAINS + int(k)) << POOL_GRAIN_SHIFT)
+				c        := cast(^Cell)(base + uintptr(gi * CHUNK_GROUP_GRAINS + int(k)) << POOL_GRAIN_SHIFT)
 				cell_finalize(rt, c)
 				mem_free(rt, c, int(c.size))
 			}
 		}
 	}
+
 	for c in collections.to_slice(&rt.big_cells) {
 		cell_finalize(rt, c)
 		mem_free(rt, c, int(c.size))
 	}
+
 	collections.clear(&rt.big_cells)
 	rt.cell_count = 0
 }
@@ -1074,7 +1136,7 @@ gc_free_all :: proc(rt: ^Runtime) {
 // A context-allocator wrapper so packages that allocate through `context.allocator` (bigint,
 // regexp) are charged to the runtime heap.
 rt_allocator :: proc(rt: ^Runtime) -> Allocator {
-	return Allocator{procedure = transmute(rawptr)rt_allocator_proc, data = rt}
+	return Allocator {procedure = transmute(rawptr) rt_allocator_proc, data = rt}
 }
 
 @(private = "file")
@@ -1086,9 +1148,9 @@ rt_allocator_proc :: proc(
 	old_size: int,
 	loc: Source_Place,
 ) -> ([]byte, mem.Allocator_Error) {
-	rt := cast(^Runtime)allocator_data
+	rt := cast(^Runtime) allocator_data
 	if rt.allocator.procedure == nil { return nil, .Invalid_Argument }
-	cb := transmute(mem.Allocator_Proc)rt.allocator.procedure
+	cb       := transmute(mem.Allocator_Proc) rt.allocator.procedure
 	res, err := cb(rt.allocator.data, mode, size, alignment, old_memory, old_size, loc)
 	if err == .None {
 		#partial switch mode {
@@ -1099,7 +1161,7 @@ rt_allocator_proc :: proc(
 		case .Resize, .Resize_Non_Zeroed:
 			rt.heap_bytes += i64(size - old_size)
 		}
-		if rt.heap_bytes > rt.peak_heap_bytes {rt.peak_heap_bytes = rt.heap_bytes}
+		if rt.heap_bytes > rt.peak_heap_bytes { rt.peak_heap_bytes = rt.heap_bytes }
 	}
 	return res, err
 }

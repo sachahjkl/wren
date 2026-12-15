@@ -22,13 +22,13 @@ time :: #import "std:temporal"
 #import "std:threads"
 
 Tl_Frame :: struct {
-	n:       int,       // the frame's number since the start (frames the recorder saw, missed ones included)
+	n:       int, // the frame's number since the start (frames the recorder saw, missed ones included)
 	ms:      f64,
-	nested:  bool,      // a chrome frame, made while a page kept the thread
+	nested:  bool, // a chrome frame, made while a page kept the thread
 	scroll:  f32,
-	hold:    bool,      // the page of the navigation before is being held
+	hold:    bool, // the page of the navigation before is being held
 	loading: bool,
-	skipped: int,       // frames missed since the one before
+	skipped: int, // frames missed since the one before
 	pixels:  []u8,
 	w, h:    int,
 }
@@ -40,8 +40,8 @@ Timeline :: struct {
 	max:    int,
 	t0:     i64,
 	frames: collections.Array(Tl_Frame),
-	asked:  bool,       // a copy of the frame before is waiting to be read
-	every:  bool,       // no frame is missed: the read waits for the GPU (a test, whose frames come back to back)
+	asked:  bool, // a copy of the frame before is waiting to be read
+	every:  bool, // no frame is missed: the read waits for the GPU (a test, whose frames come back to back)
 	meta:   Tl_Frame,
 	missed: int,
 	seen:   int,
@@ -58,10 +58,12 @@ timeline_frame :: proc(app: ^App) {
 	if !tl.on || app.remote.capture_window != 0 { return }
 	if tl.asked {
 		pixels, size, st := render.capture_poll(&app.r)
+
 		for waited := 0; tl.every && st == .Pending && waited < TIMELINE_COPY_LIMIT_MS; waited += TIMELINE_COPY_POLL_MS {
 			threads.sleep(TIMELINE_COPY_POLL_MS * time.Millisecond)
 			pixels, size, st = render.capture_poll(&app.r)
 		}
+
 		#partial switch st {
 		case .Ready:
 			f := tl.meta
@@ -75,8 +77,8 @@ timeline_frame :: proc(app: ^App) {
 			collections.append(&tl.frames, f)
 			tl.asked = false
 		case .Pending:
-			tl.missed += 1   // the GPU has not finished the copy: this frame is not recorded
-			tl.seen += 1
+			tl.missed += 1 // the GPU has not finished the copy: this frame is not recorded
+			tl.seen   += 1
 			return
 		case: tl.asked = false
 		}
@@ -85,7 +87,7 @@ timeline_frame :: proc(app: ^App) {
 	if render.capture_pending(&app.r) { tl.missed += 1; tl.seen += 1; return }
 	if render.capture_request(&app.r, tl.rect) {
 		tl.asked = true
-		m := Tl_Frame{n = tl.seen, ms = f64(host.now_ns(&app.loop) - tl.t0) / 1e6, nested = shell_nested()}
+		m       := Tl_Frame {n = tl.seen, ms = f64(host.now_ns(&app.loop) - tl.t0) / 1e6, nested = shell_nested()}
 		if t := current_tab(app); t != nil { m.scroll, m.hold, m.loading = shell_shown_scroll(t).y, t.hold.state != .None, tab_loading(t) }
 		tl.meta = m
 	}
@@ -94,6 +96,7 @@ timeline_frame :: proc(app: ^App) {
 
 timeline_free :: proc(tl: ^Timeline) {
 	for f in collections.to_slice(&tl.frames) { mem.free(f.pixels, context.allocator) }
+
 	collections.destroy(&tl.frames)
 	tl.frames = nil
 	tl.asked, tl.missed, tl.seen = false, 0, 0
@@ -104,13 +107,13 @@ timeline_begin :: proc(app: ^App, scale: f32, max_frames: int, rect: [4]int, eve
 	tl := &app.remote.tl
 	timeline_free(tl)
 	tl.scale, tl.max, tl.rect = f32(clamp(scale, 0.05, 1)), clamp(max_frames, 2, TIMELINE_MAX_FRAMES), rect
-	tl.t0, tl.on, tl.every = host.now_ns(&app.loop), true, every
+	tl.t0, tl.on, tl.every    = host.now_ns(&app.loop), true, every
 	request_frames(app, 2)
 }
 
 // Stops recording, the frames are kept (timeline_write writes them, timeline_free forgets them).
 timeline_end :: proc(app: ^App) {
-	tl := &app.remote.tl
+	tl   := &app.remote.tl
 	tl.on = false
 	if tl.asked { render.capture_cancel(&app.r); tl.asked = false }
 }
@@ -120,9 +123,9 @@ m_timeline :: proc(app: ^App, c: ^Call) -> Reply {
 	action, _ := remote.param_string(c.params, "action", "status")
 	switch action {
 	case "start":
-		s, _ := remote.param_float(c.params, "scale", TIMELINE_SCALE)
-		mx, _ := remote.param_int(c.params, "max", TIMELINE_FRAMES)
-		tgt, _ := remote.param_string(c.params, "target", "window")
+		s, _        := remote.param_float(c.params, "scale", TIMELINE_SCALE)
+		mx, _       := remote.param_int(c.params, "max", TIMELINE_FRAMES)
+		tgt, _      := remote.param_string(c.params, "target", "window")
 		scale, most := control_timeline_start(app, s, mx, tgt == "page")
 		return done(fmt.temp(`{{"recording":true,"scale":{:.2f},"max":{}}}`, scale, most))
 	case "status":
@@ -136,8 +139,8 @@ m_timeline :: proc(app: ^App, c: ^Call) -> Reply {
 	case "stop":
 		dir, ok := remote.param_string(c.params, "dir")
 		if !ok { return fail(remote.ERR_PARAMS, "\"dir\": the folder for the pictures") }
-		cols, _ := remote.param_int(c.params, "cols", TIMELINE_COLS)
-		all, _ := remote.param_bool(c.params, "all")
+		cols, _       := remote.param_int(c.params, "cols", TIMELINE_COLS)
+		all, _        := remote.param_bool(c.params, "all")
 		document, why := control_timeline_stop(app, dir, cols, all)
 		if why != "" { return fail(remote.ERR_FAILED, why) }
 		return done(document)
@@ -152,9 +155,11 @@ m_timeline :: proc(app: ^App, c: ^Call) -> Reply {
 @(private = "file")
 pixels_differing :: proc(a, b: []u8) -> int {
 	n := 0
+
 	for i := 0; i + 3 < min(len(a), len(b)); i += 4 {
 		if abs(int(a[i]) - int(b[i])) > 8 || abs(int(a[i + 1]) - int(b[i + 1])) > 8 || abs(int(a[i + 2]) - int(b[i + 2])) > 8 { n += 1 }
 	}
+
 	return n
 }
 
@@ -162,12 +167,14 @@ pixels_differing :: proc(a, b: []u8) -> int {
 timeline_write_frames :: proc(tl: ^Timeline, file: string) -> (why: string) {
 	b: collections.Array(u8)
 	defer collections.destroy(&b)
+
 	for &f in collections.to_slice(&tl.frames) {
-		size := [2]i32{i32(f.w), i32(f.h)}
+		size := [2]i32 {i32(f.w), i32(f.h)}
 		collections.append_slice(&b, ([^]u8)(&f.ms)[:size_of(f.ms)])
 		collections.append_slice(&b, ([^]u8)(&size)[:size_of(size)])
 		collections.append_slice(&b, f.pixels)
 	}
+
 	if err := os.write_entire_file(file, collections.to_slice(&b)); err != .None { return fmt.temp("cannot write {}", file) }
 	return ""
 }
@@ -178,44 +185,55 @@ timeline_write :: proc(tl: ^Timeline, dir: string, cols: int, all: bool) -> (doc
 	frames := collections.to_slice(&tl.frames)
 	if len(frames) == 0 { return "", "no frame was recorded (was `timeline start` called, and did the window draw?)" }
 	if err := os.make_directory_all(dir); err != .None && !os.exists(dir) { return "", fmt.temp("cannot make {}", dir) }
-	n := len(frames)
+	n    := len(frames)
 	w, h := frames[0].w, frames[0].h
-	thr := max(30, w * h / 3000)   // pixels that must differ for a frame to count as changed
+	thr  := max(30, w * h / 3000) // pixels that must differ for a frame to count as changed
 	diff := (mem.make_slice(int, int(n), context.temp_allocator) or_else nil)
-	aba := (mem.make_slice(bool, int(n), context.temp_allocator) or_else nil)
-	for i in 1 ..< n {
+	aba  := (mem.make_slice(bool, int(n), context.temp_allocator) or_else nil)
+
+	for i in 1..<n {
 		if frames[i].w == w && frames[i].h == h && frames[i - 1].w == w && frames[i - 1].h == h { diff[i] = pixels_differing(frames[i - 1].pixels, frames[i].pixels) } else { diff[i] = w * h }
 	}
-	for i in 1 ..< n - 1 {
+
+	for i in 1..<n - 1 {
 		if diff[i] > thr && diff[i + 1] > thr && frames[i - 1].w == w && frames[i + 1].w == w {
 			if pixels_differing(frames[i - 1].pixels, frames[i + 1].pixels) * 5 < min(diff[i], diff[i + 1]) { aba[i] = true }
 		}
 	}
+
 	b := strings.builder_make(0, context.temp_allocator)
 	fmt.write(&b, `{{"dir":{},"frames":[`, base.json_quote(dir))
 	flagged, chrome := 0, 0
+
 	for f, i in frames {
 		file := fmt.temp("{}/{:03d}.png", dir, i)
 		if png, ok := images.encode_rgba(f.pixels, f.w, f.h, .Png, 0, false); ok { _ = os.write_entire_file(file, png); mem.free(png, context.allocator) }
 		if aba[i] { flagged += 1 }
 		if f.nested { chrome += 1 }
 		if i > 0 { strings.builder_write_byte(&b, ',') }
-		fmt.write(&b, `{{"i":{},"n":{},"ms":{:.1f},"kind":"{}","scroll":{:.0f},"hold":{},"loading":{},"skipped":{},"diff":{},"aba":{}}}`, i, f.n, f.ms, f.nested ? "chrome" : "full", f.scroll, f.hold, f.loading, f.skipped, diff[i], aba[i])
+		fmt.write(&b, `{{"i":{},"n":{},"ms":{:.1f},"kind":"{}","scroll":{:.0f},"hold":{},"loading":{},"skipped":{},"diff":{},"aba":{}}}`, i, f.n, f.ms, f.nested ?"chrome": "full", f.scroll, f.hold, f.loading, f.skipped, diff[i], aba[i])
 	}
+
 	// the contact sheet: the frames that changed (all of them with `all`), in order, a red frame on an A-B-A and an orange one on a chrome frame
 	shown := collections.array_make(int, 0, context.temp_allocator)
-	for i in 0 ..< n { if all || i == 0 || diff[i] > thr || aba[i] { collections.append(&shown, i) } }
+
+	for i in 0..<n { if all || i == 0 || diff[i] > thr || aba[i] { collections.append(&shown, i) } }
+
 	if shown.count > 120 && !all { _ = collections.resize(&shown, 120) }
-	rows := (shown.count + cols - 1) / cols
-	gap := 4
+	rows   := (shown.count + cols - 1) / cols
+	gap    := 4
 	sw, sh := cols * (w + gap) + gap, rows * (h + gap) + gap
-	sheet := (mem.make_slice(u8, int(sw * sh * 4), context.temp_allocator) or_else nil)
-	for i in 0 ..< len(sheet) / 4 { sheet[i * 4], sheet[i * 4 + 1], sheet[i * 4 + 2], sheet[i * 4 + 3] = 40, 40, 40, 255 }
+	sheet  := (mem.make_slice(u8, int(sw * sh * 4), context.temp_allocator) or_else nil)
+
+	for i in 0..<len(sheet) / 4 { sheet[i * 4], sheet[i * 4 + 1], sheet[i * 4 + 2], sheet[i * 4 + 3] = 40, 40, 40, 255 }
+
 	for k, slot in collections.to_slice(&shown) {
 		f := frames[k]
 		if f.w != w || f.h != h { continue }
 		ox, oy := gap + (slot % cols) * (w + gap), gap + (slot / cols) * (h + gap)
-		for y in 0 ..< h { copy(sheet[((oy + y) * sw + ox) * 4:][:w * 4], f.pixels[y * w * 4:][:w * 4]) }
+
+		for y in 0..<h { copy(sheet[((oy + y) * sw + ox) * 4:][:w * 4], f.pixels[y * w * 4:][:w * 4]) }
+
 		mark: [3]u8
 		has := true
 		switch {
@@ -224,23 +242,27 @@ timeline_write :: proc(tl: ^Timeline, dir: string, cols: int, all: bool) -> (doc
 		case: has = false
 		}
 		if has {
-			for t in 0 ..< 3 {
-				for x in 0 ..< w { for yy in ([2]int{t, h - 1 - t}) { o := ((oy + yy) * sw + ox + x) * 4; sheet[o], sheet[o + 1], sheet[o + 2] = mark[0], mark[1], mark[2] } }
-				for y in 0 ..< h { for xx in ([2]int{t, w - 1 - t}) { o := ((oy + y) * sw + ox + xx) * 4; sheet[o], sheet[o + 1], sheet[o + 2] = mark[0], mark[1], mark[2] } }
+			for t in 0..<3 {
+				for x in 0..<w { for yy in ([2]int { t, h - 1 - t }) { o := ((oy + yy) * sw + ox + x) * 4; sheet[o], sheet[o + 1], sheet[o + 2] = mark[0], mark[1], mark[2] } }
+
+				for y in 0..<h { for xx in ([2]int { t, w - 1 - t }) { o := ((oy + y) * sw + ox + xx) * 4; sheet[o], sheet[o + 1], sheet[o + 2] = mark[0], mark[1], mark[2] } }
 			}
 		}
 	}
+
 	sheet_path := fmt.temp("{}/sheet.png", dir)
 	if png, ok := images.encode_rgba(sheet, sw, sh, .Png, 0, false); ok { _ = os.write_entire_file(sheet_path, png); mem.free(png, context.allocator) }
 	shown_list := strings.builder_make(0, context.temp_allocator)
+
 	for k, slot in collections.to_slice(&shown) { if slot > 0 { strings.builder_write_byte(&shown_list, ',') }; fmt.write(&shown_list, "{}", k) }
+
 	fmt.write(&b, `],"count":{},"chrome":{},"aba":{},"sheet":{},"sheetFrames":[{}],"cols":{},"width":{},"height":{}}}`, n, chrome, flagged, base.json_quote(sheet_path), strings.to_string(&shown_list), cols, w, h)
-	if err := os.write_entire_file(fmt.temp("{}/timeline.json", dir), transmute([]byte)strings.to_string(&b)); err != .None { return "", "cannot write timeline.json" }
+	if err := os.write_entire_file(fmt.temp("{}/timeline.json", dir), transmute([]byte) strings.to_string(&b)); err != .None { return "", "cannot write timeline.json" }
 	page := strings.builder_make(0, context.temp_allocator)
 	strings.builder_write_string(&page, TIMELINE_VIEWER_HEAD)
 	strings.builder_write_string(&page, strings.to_string(&b))
 	strings.builder_write_string(&page, TIMELINE_VIEWER_TAIL)
-	_ = os.write_entire_file(fmt.temp("{}/index.html", dir), transmute([]byte)strings.to_string(&page))
+	_ = os.write_entire_file(fmt.temp("{}/index.html", dir), transmute([]byte) strings.to_string(&page))
 	return strings.to_string(&b), ""
 }
 

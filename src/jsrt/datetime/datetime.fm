@@ -47,7 +47,7 @@ Field :: enum {
 Fields :: [9]f64
 
 @(private)
-month_days := [12]int{31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31}
+month_days := [12]int {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31}
 
 @(private)
 month_names := "JanFebMarAprMayJunJulAugSepOctNovDec"
@@ -59,14 +59,14 @@ day_names := "SunMonTueWedThuFriSat"
 @(private)
 math_mod :: proc(a, b: i64) -> i64 {
 	m := a % b
-	return m + (m < 0 ? b : 0)
+	return m + (m < 0 ?b: 0)
 }
 
 // integer division rounding toward -Infinity
 @(private)
 floor_div :: proc(a, b: i64) -> i64 {
 	m := a % b
-	return (a - (m + (m < 0 ? b : 0))) / b
+	return (a - (m + (m < 0 ?b: 0))) / b
 }
 
 @(private)
@@ -76,7 +76,7 @@ days_from_year :: proc(y: i64) -> i64 {
 
 @(private)
 days_in_year :: proc(y: i64) -> i64 {
-	return 365 + (y % 4 == 0 ? 1 : 0) - (y % 100 == 0 ? 1 : 0) + (y % 400 == 0 ? 1 : 0)
+	return 365 + (y % 4 == 0 ?1: 0) - (y % 100 == 0 ?1: 0) + (y % 400 == 0 ?1: 0)
 }
 
 // Return the year, update *days to the day-of-year. Faithful to the C: the approximation is close,
@@ -85,6 +85,7 @@ days_in_year :: proc(y: i64) -> i64 {
 year_from_days :: proc(days: ^i64) -> i64 {
 	d := days^
 	y := floor_div(d * 10000, 3652425) + 1970
+
 	for {
 		d1 := d - days_from_year(y)
 		if d1 < 0 {
@@ -123,22 +124,23 @@ get_date_fields :: proc(dval: f64, is_local: bool, force: bool, tz: Timezone_Off
 		d = i64(dval)
 		if is_local {
 			offset = -i64(tz_offset(tz, d))
-			d += offset * MS_PER_MINUTE
+			d     += offset * MS_PER_MINUTE
 		}
 	}
 
-	h := math_mod(d, MS_PER_DAY)
+	h    := math_mod(d, MS_PER_DAY)
 	days := (d - h) / MS_PER_DAY
-	ms := h % 1000
-	h = (h - ms) / 1000
-	s := h % 60
-	h = (h - s) / 60
-	m := h % 60
-	h = (h - m) / 60
-	wd := math_mod(days + 4, 7)
-	y := year_from_days(&days)
+	ms   := h % 1000
+	h     = (h - ms) / 1000
+	s    := h % 60
+	h     = (h - s) / 60
+	m    := h % 60
+	h     = (h - m) / 60
+	wd   := math_mod(days + 4, 7)
+	y    := year_from_days(&days)
 
 	i := 0
+
 	for i = 0; i < 11; i += 1 {
 		md := i64(month_days[i])
 		if i == 1 {
@@ -149,6 +151,7 @@ get_date_fields :: proc(dval: f64, is_local: bool, force: bool, tz: Timezone_Off
 		}
 		days -= md
 	}
+
 	fields[0] = f64(y)
 	fields[1] = f64(i)
 	fields[2] = f64(days + 1)
@@ -165,8 +168,8 @@ get_date_fields :: proc(dval: f64, is_local: bool, force: bool, tz: Timezone_Off
 // Mirrors set_date_fields: the spec mandates f64 and a specific order of operations; we follow it so
 // the results match QuickJS and test262 (including fp-evaluation-order). Only fields[0..6] are read.
 set_date_fields :: proc(fields: Fields, is_local: bool, tz: Timezone_Offset) -> f64 {
-	y := fields[0]
-	m := fields[1]
+	y  := fields[0]
+	m  := fields[1]
 	dt := fields[2]
 	ym := y + floor_f64(m / 12)
 	mn := fmod_f64(m, 12)
@@ -177,32 +180,34 @@ set_date_fields :: proc(fields: Fields, is_local: bool, tz: Timezone_Offset) -> 
 		return nan()
 	}
 
-	yi := i64(ym)
-	mi := int(mn)
+	yi   := i64(ym)
+	mi   := int(mn)
 	days := days_from_year(yi)
-	for i in 0 ..< mi {
+
+	for i in 0..<mi {
 		days += i64(month_days[i])
 		if i == 1 {
 			days += days_in_year(yi) - 365
 		}
 	}
+
 	day := f64(days) + dt - 1
 
-	h := fields[3]
-	mm := fields[4]
-	s := fields[5]
+	h     := fields[3]
+	mm    := fields[4]
+	s     := fields[5]
 	milli := fields[6]
 	// The intermediate temporaries keep the operation order the spec requires (and stop a compiler
 	// from fusing a multiply-add, which would change the rounding).
 	time := h * 3600000
 	temp := mm * 60000
 	time += temp
-	temp = s * 1000
+	temp  = s * 1000
 	time += temp
 	time += milli
 
 	temp = day * 86400000
-	tv := temp + time
+	tv  := temp + time
 	if !is_finite(tv) {
 		return nan()
 	}
@@ -225,7 +230,7 @@ set_date_fields :: proc(fields: Fields, is_local: bool, tz: Timezone_Offset) -> 
 
 @(private)
 nan :: #force_inline proc() -> f64 {
-	return transmute(f64)u64(0x7ff8_0000_0000_0000)
+	return transmute(f64) u64(0x7ff8_0000_0000_0000)
 }
 
 @(private)
@@ -235,7 +240,7 @@ is_nan :: #force_inline proc(x: f64) -> bool {
 
 @(private)
 is_finite :: #force_inline proc(x: f64) -> bool {
-	bits := transmute(u64)x
+	bits := transmute(u64) x
 	return (bits & 0x7ff0_0000_0000_0000) != 0x7ff0_0000_0000_0000
 }
 

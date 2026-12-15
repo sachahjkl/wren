@@ -7,7 +7,7 @@
 fmt :: #import "std:format"
 
 @(private = "file")
-OPT :: Parse_Options{max_nesting_depth = 512, max_rules = 100_000, max_errors_kept = 100}
+OPT :: Parse_Options {max_nesting_depth = 512, max_rules = 100_000, max_errors_kept = 100}
 
 // Every length up to 64 (blocks of 16 and the bytes after them), filled with `fill`, and each with `special` at every
 // position: the block scans and their scalar references must agree.
@@ -19,22 +19,25 @@ block_scans_match_their_scalar_references :: proc(t: ^testing.T) {
 	defer base.arena_destroy(&arena)
 	a := base.arena_allocator(&arena)
 	Case :: struct { fill: u8, specials: []u8 }
-	cases := [4]Case{
-		{'a', []u8{' ', '(', '\\', 0x80, 0xC3, '-', '_', '9', 'Z', '{', '`', '@', '[', '/'}},
-		{' ', []u8{'x', '\n', '\t', '*', '"'}},
-		{'x', []u8{'*', '/', '"', '\'', '\\', '\n', 0, '\f', '\r', 0xFF}},
-		{0xA9, []u8{'a', '\n', '*', '"'}},
+	cases := [4]Case {
+		{'a', []u8 {' ', '(', '\\', 0x80, 0xC3, '-', '_', '9', 'Z', '{', '`', '@', '[', '/'}},
+		{' ', []u8 {'x', '\n', '\t', '*', '"'}},
+		{'x', []u8 {'*', '/', '"', '\'', '\\', '\n', 0, '\f', '\r', 0xFF}},
+		{0xA9, []u8 {'a', '\n', '*', '"'}},
 	}
+
 	for c in cases {
-		for n in 0 ..= len(buf) {
-			for at in -1 ..< n {
+		for n in 0..=len(buf) {
+			for at in -1..<n {
 				for sp in c.specials {
-					for i in 0 ..< n { buf[i] = c.fill }
+					for i in 0..<n { buf[i] = c.fill }
+
 					if at >= 0 { buf[at] = sp }
 					// a comment end needs a `/` after its `*`: put one after every special `*`
 					if sp == '*' && at >= 0 && at + 1 < n { buf[at + 1] = '/' }
 					s := string(buf[:n])
-					for from in ([5]int{0, 1, 15, 16, 17}) {
+
+					for from in ([5]int { 0, 1, 15, 16, 17 }) {
 						if from > n { continue }
 						testing.expectf(t, name_end(s, from) == name_end_scalar(s, from), "name_end {} from {}", buf[:n], from)
 						testing.expectf(t, ws_end(s, from) == ws_end_scalar(s, from), "ws_end {} from {}", buf[:n], from)
@@ -42,11 +45,12 @@ block_scans_match_their_scalar_references :: proc(t: ^testing.T) {
 						testing.expectf(t, string_end(s, from, '"') == string_end_scalar(s, from, '"'), "string_end {} from {}", buf[:n], from)
 						testing.expectf(t, string_end(s, from, '\'') == string_end_scalar(s, from, '\''), "string_end ' {} from {}", buf[:n], from)
 					}
+
 					testing.expectf(t, control_index(s) == control_index_scalar(s), "control_index {}", buf[:n])
-					got := newline_offsets(s, a)
-					ref := newline_offsets_scalar(s, a)
+					got  := newline_offsets(s, a)
+					ref  := newline_offsets_scalar(s, a)
 					same := len(got) == len(ref)
-					if same { for i in 0 ..< len(got) { if got[i] != ref[i] { same = false } } }
+					if same { for i in 0..<len(got) { if got[i] != ref[i] { same = false } } }
 					testing.expectf(t, same, "newline_offsets {}: {} {}", buf[:n], fmt.temp("[len={}]", len(got)), fmt.temp("[len={}]", len(ref)))
 					base.arena_free_all(&arena)
 				}
@@ -58,18 +62,19 @@ block_scans_match_their_scalar_references :: proc(t: ^testing.T) {
 // CR, CRLF and FF are line feeds, NUL and ill-formed UTF-8 U+FFFD; a clean input is not copied.
 @(test)
 preprocessing_in_bytes :: proc(t: ^testing.T) {
-	clean_in := "a { color: café }"
+	clean_in   := "a { color: café }"
 	out, clean := preprocess(clean_in, context.temp_allocator)
 	testing.expect(t, clean && raw_data(out) == raw_data(clean_in), "a clean input is read where it is")
 	Case :: struct { input, want: string }
-	cases := [6]Case{
+	cases := [6]Case {
 		{"a\r\nb\rc\fd", "a\nb\nc\nd"},
 		{"x\x00y", "x\uFFFDy"},
-		{"\xC3(", "\uFFFD("},               // a lead byte without its continuation
-		{"\xED\xA0\x80", "\uFFFD\uFFFD\uFFFD"},   // an encoded surrogate: three ill-formed bytes
+		{"\xC3(", "\uFFFD("}, // a lead byte without its continuation
+		{"\xED\xA0\x80", "\uFFFD\uFFFD\uFFFD"}, // an encoded surrogate: three ill-formed bytes
 		{"\xF0\x9F\x98\x80\r", "\U0001F600\n"},
 		{"\r\r\n", "\n\n"},
 	}
+
 	for c in cases {
 		got, was_clean := preprocess(c.input, context.temp_allocator)
 		testing.expectf(t, !was_clean && got == c.want, "{:q}: {:q}", c.input, got)
@@ -81,15 +86,17 @@ preprocessing_in_bytes :: proc(t: ^testing.T) {
 @(test)
 tokens_on_bytes :: proc(t: ^testing.T) {
 	toks, src := tokenize_with_source(`é.x "q\"r" 'ok' /* c */ 10px`, context.temp_allocator, context.temp_allocator)
-	want := [10]struct { kind: Token_Kind, text: string, pos: u32 }{
+	want := [10]struct { kind: Token_Kind, text: string, pos: u32 } {
 		{.Ident, "é", 0}, {.Delim, ".", 2}, {.Ident, "x", 3}, {.Whitespace, "", 4}, {.String, `q"r`, 5}, {.Whitespace, "", 11},
 		{.String, "ok", 12}, {.Whitespace, "", 16}, {.Whitespace, "", 24}, {.Dimension, "px", 25},
 	}
 	testing.expect_value(t, len(toks), len(want))
+
 	for w, i in want {
 		if i >= len(toks) { break }
 		testing.expectf(t, toks[i].kind == w.kind && toks[i].text == w.text && toks[i].pos == w.pos, "token {}: {}", i, "<Token>")
 	}
+
 	testing.expect_value(t, len(src), len(`é.x "q\"r" 'ok' /* c */ 10px`))
 
 	// a sheet's texts point into its source

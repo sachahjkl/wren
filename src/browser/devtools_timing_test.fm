@@ -7,7 +7,7 @@
 
 Timing_View :: struct {
 	network: Dev_Network,
-	entry: Net_Entry,
+	entry:   Net_Entry,
 }
 
 @(test)
@@ -17,41 +17,43 @@ network_timing_lanes :: proc(t: ^testing.T) {
 	app.active = &wnd
 	defer app.active = nil
 	wnd.own.devtools.font_pt = 12
-	app.hud.mono_tried = true
+	app.hud.mono_tried       = true
 	font.init(&app.fonts)
 	defer font.destroy(&app.fonts)
 	app.ui_font, _ = font.load_embedded(&app.fonts, font.FALLBACK_UI_DATA)
 	_, _ = font.load_embedded(&app.fonts, font.FALLBACK_MONO_DATA)
 	app.lucide, _ = font.load_embedded(&app.fonts, ui.ICON_FONT_DATA)
-	view := Timing_View{entry = {id = 7, ms = 100, has_timing = true,
-		timing = {started = 0, dns_start = 10, dns_end = 10.001, connect_start = 5, connect_end = 40,
-		          sending = 40, sent = 40, response = 90, done = 100}}}
+	view := Timing_View {entry = {id = 7, ms = 100, has_timing = true,
+			timing = {started = 0, dns_start = 10, dns_end = 10.001, connect_start = 5, connect_end = 40,
+				sending = 40, sent = 40, response = 90, done = 100}}}
 	view.network.detail.tab = 4
 	defer net_detail_destroy(app, &view.network.detail)
 	detail := &view.network.detail
-	s := session.start(t, {user = &view, size = {800, 360}, build = proc(s: ^session.Session) {
-		v := (^Timing_View)(s.user)
-		dt_begin(the_app)
-		ui.next({width = ui.fill(), height = ui.fill()})
-		if ui.column(id = "###network") { _ = net_detail_panel(the_app, nil, &v.network, &v.entry) }
-	}})
+	s := session.start(t, { user = &view, size = { 800, 360 }, build = proc(s: ^session.Session) {
+				v := (^Timing_View)(s.user)
+				dt_begin(the_app)
+				ui.next({width = ui.fill(), height = ui.fill()})
+				if ui.column(id = "###network") { _ = net_detail_panel(the_app, nil, &v.network, &v.entry) }
+			}})
 	ui.a11y_capture(s.state, true)
 	session.frames(s, 3)
 	// DNS falls inside connection setup. Queueing and sending took no time.
 	testing.expect(t, session.find(s, "phase", 4) != nil && session.find(s, "phase", 5) == nil)
-	dns := session.get(s, "interval_1", session.get(s, "DNS Lookup"))
+	dns  := session.get(s, "interval_1", session.get(s, "DNS Lookup"))
 	conn := session.get(s, "interval_1", session.get(s, "Initial connection"))
 	testing.expect(t, dns.a11y != nil && dns.a11y.name == "DNS Lookup: <0.01 ms")
 	testing.expect(t, dns.rect.max.x - dns.rect.min.x == 1 && conn.rect.min.x < dns.rect.min.x && conn.rect.max.x > dns.rect.max.x)
 	testing.expect(t, .Draw_Text not_in conn.flags && conn.a11y != nil && conn.a11y.name == "Initial connection: 35 ms")
-	img := session.capture(s)
+	img  := session.capture(s)
 	x, y := int(dns.rect.min.x), int(dns.rect.min.y) + 3
 	testing.expect(t, !session.near(session.pixel(img, x, y), session.pixel(img, x + 1, y)))
 	first := session.get(s, "phase", session.get(s, "Stalled"))
-	for _ in 0 ..< 16 {
+
+	for _ in 0..<16 {
 		if ui.focus_key_of(s.state) == first.key { break }
 		session.key(s, .Tab)
 	}
+
 	session.key(s, .Right)
 	testing.expect(t, detail.phase == "Stalled")
 	session.click_at(s, {f32(x), f32(y)})
@@ -80,7 +82,7 @@ network_timing_lanes :: proc(t: ^testing.T) {
 	session.key(s, .Left)
 	testing.expect(t, detail.phase == "Content Download")
 	view.entry.has_timing = false
-	view.entry.cache = .Hit
+	view.entry.cache      = .Hit
 	session.frame(s)
 	testing.expect(t, session.find(s, "phase") == nil)
 }

@@ -28,8 +28,8 @@
 @(private)
 Splice_Root :: struct {
 	box:    i32,
-	before: Rect,     // layout coordinates
-	any:    bool,     // it had content
+	before: Rect, // layout coordinates
+	any:    bool, // it had content
 }
 
 @(private)
@@ -43,7 +43,7 @@ Snap :: struct {
 @(private)
 snap_of :: proc(l: ^Layout, bi: i32) -> Snap {
 	b := &l.boxes.data[bi]
-	return Snap{box = bi, pos = b.pos, size = b.size, marker = l.cold.data[bi].marker_pos, baselines = {b.baseline, b.last_baseline}}
+	return Snap {box = bi, pos = b.pos, size = b.size, marker = l.cold.data[bi].marker_pos, baselines = {b.baseline, b.last_baseline}}
 }
 
 // Is the content of inline formatting context `p` only text and plain inline boxes? Styles are read from `st` (the
@@ -53,7 +53,8 @@ snap_of :: proc(l: ^Layout, bi: i32) -> Snap {
 inline_only :: proc(l: ^Layout, st: ^style.Styled, p: i32) -> bool {
 	b := &l.boxes.data[p]
 	if .Ifc not_in b.flags || .Scroll in b.flags { return false }
-	for i in b.items[0] ..< b.items[1] {
+
+	for i in b.items[0]..<b.items[1] {
 		it := &l.inline_items.data[i]
 		#partial switch it.kind {
 		case .Atomic, .Float, .Abs, .Block: return false
@@ -65,24 +66,28 @@ inline_only :: proc(l: ^Layout, st: ^style.Styled, p: i32) -> bool {
 			if cs == nil || cs.outline_width > 0 { return false }
 		}
 	}
+
 	return true
 }
 
 // What the lines of context `p` cover (layout coordinates), and whether there is anything.
 @(private)
 lines_extent :: proc(l: ^Layout, p: i32) -> (Rect, bool) {
-	b := &l.boxes.data[p]
-	r := Rect{{math.F32_MAX, math.F32_MAX}, {-math.F32_MAX, -math.F32_MAX}}
+	b   := &l.boxes.data[p]
+	r   := Rect {{math.F32_MAX, math.F32_MAX}, {-math.F32_MAX, -math.F32_MAX}}
 	any := false
-	for li in b.lines[0] ..< b.lines[1] {
+
+	for li in b.lines[0]..<b.lines[1] {
 		ln := &l.lines.data[li]
-		for fi in ln.frags[0] ..< ln.frags[1] {
+
+		for fi in ln.frags[0]..<ln.frags[1] {
 			f := &l.frags.data[fi]
 			if f.w <= 0 || f.h <= 0 { continue }
-			r = rect_union(r, rect_shift(Rect{{f.x, f.y}, {f.x + f.w, f.y + f.h}}, b.abs))
+			r   = rect_union(r, rect_shift(Rect {{f.x, f.y}, {f.x + f.w, f.y + f.h}}, b.abs))
 			any = true
 		}
 	}
+
 	return r, any
 }
 
@@ -90,12 +95,14 @@ lines_extent :: proc(l: ^Layout, p: i32) -> (Rect, bool) {
 @(private)
 splice_candidates :: proc(l: ^Layout, st: ^style.Styled, roots: []i32) -> collections.Map(i32, Splice_Root) {
 	out := collections.map_make(i32, Splice_Root, len(roots), context.temp_allocator)
+
 	for r in roots {
 		inf := &l.inc.info.data[r]
 		if inf.items_gen != l.inc.dl_gen || !inline_only(l, st, r) { continue }
 		ext, any := lines_extent(l, r)
-		collections.set(&out, r, Splice_Root{box = r, before = ext, any = any})
+		collections.set(&out, r, Splice_Root {box = r, before = ext, any = any})
 	}
+
 	return out
 }
 
@@ -109,6 +116,7 @@ snap_children :: proc(c: ^Ctx, bi: i32) {
 	l := c.l
 	b := &l.boxes.data[bi]
 	collections.append(&pass.snap, snap_of(l, bi))
+
 	for ch := b.first; ch != NONE; ch = l.boxes.data[ch].next {
 		k := &l.boxes.data[ch]
 		collections.append(&pass.snap, snap_of(l, ch))
@@ -116,29 +124,33 @@ snap_children :: proc(c: ^Ctx, bi: i32) {
 			for g := k.first; g != NONE; g = l.boxes.data[g].next { collections.append(&pass.snap, snap_of(l, g)) }
 		}
 	}
+
 	for a := b.abs_first; a != NONE; a = l.cold.data[a].abs_next { collections.append(&pass.snap, snap_of(l, a)) }
 }
 
 // Coordinates, clips, spaces and groups of the inline boxes of context `p` (all plain: see inline_only).
 @(private)
 finish_inline :: proc(l: ^Layout, p: i32) {
-	pb := &l.boxes.data[p]
+	pb    := &l.boxes.data[p]
 	stack := collections.array_make(i32, 16, context.temp_allocator)
+
 	for ch := pb.first; ch != NONE; ch = l.boxes.data[ch].next { collections.append(&stack, ch) }
+
 	for stack.count > 0 {
-		x := (collections.pop(&stack) or_else {})
-		b := &l.boxes.data[x]
-		par := &l.boxes.data[b.parent]
-		pf := &l.fin.data[b.parent]
-		bf := &l.fin.data[x]
+		x    := (collections.pop(&stack) or_else {})
+		b    := &l.boxes.data[x]
+		par  := &l.boxes.data[b.parent]
+		pf   := &l.fin.data[b.parent]
+		bf   := &l.fin.data[x]
 		b.rel = {}
 		b.abs = l.boxes.data[b.pos_ref].abs
-		bf.clip_owner = (.Clips in par.flags && .Propagated not_in par.flags && par.kind != .Inline) ? b.parent : pf.clip_owner
+		bf.clip_owner   = (.Clips in par.flags && .Propagated not_in par.flags && par.kind != .Inline) ?b.parent: pf.clip_owner
 		b.space, b.clip = pf.content_space, pf.content_clip
 		bf.content_space, bf.content_clip = b.space, b.clip
-		b.group = par.group
+		b.group         = par.group
 		bf.scroll_space = NONE
-		bf.layer = NONE
+		bf.layer        = NONE
+
 		for ch := b.first; ch != NONE; ch = l.boxes.data[ch].next { collections.append(&stack, ch) }
 	}
 }
@@ -147,7 +159,7 @@ finish_inline :: proc(l: ^Layout, p: i32) {
 // the owner defines by itself.
 @(private)
 overflow_of :: proc(l: ^Layout, owner: i32) -> (all, base: Rect) {
-	if owner == NONE { return l.inc.doc_extent, Rect{{0, 0}, l.icb} }
+	if owner == NONE { return l.inc.doc_extent, Rect { { 0, 0 }, l.icb } }
 	return l.fin.data[owner].overflow, padding_rect(&l.boxes.data[owner])
 }
 
@@ -155,14 +167,16 @@ overflow_of :: proc(l: ^Layout, owner: i32) -> (all, base: Rect) {
 @(private)
 overflow_kept :: proc(l: ^Layout, p: i32, before: Rect, had: bool, after: Rect, has: bool) -> bool {
 	b := &l.boxes.data[p]
-	if .Clips in b.flags && .Propagated not_in b.flags { return true }   // its own clip holds it: its box is what counts
+	if .Clips in b.flags && .Propagated not_in b.flags { return true } // its own clip holds it: its box is what counts
 	owner := l.fin.data[p].clip_owner
+
 	// a transform between the context and the owner bounds the content by its transformed corners: not followed here
 	for x := p; x != NONE && x != owner; x = containing_parent(l, x) {
 		if .Transformed in l.boxes.data[x].flags { return false }
-		if .Fixed in l.boxes.data[x].flags && owner == NONE { return true }   // in a fixed box: not part of the document
+		if .Fixed in l.boxes.data[x].flags && owner == NONE { return true } // in a fixed box: not part of the document
 	}
-	if owner != NONE && .Scroll not_in l.boxes.data[owner].flags { return true }   // only scroll containers gather it
+
+	if owner != NONE && .Scroll not_in l.boxes.data[owner].flags { return true } // only scroll containers gather it
 	all, base := overflow_of(l, owner)
 	if has && !(after.min.x >= all.min.x && after.min.y >= all.min.y && after.max.x <= all.max.x && after.max.y <= all.max.y) { return false }
 	if had {
@@ -187,8 +201,8 @@ remap_item :: #force_inline proc(l: ^Layout, it: ^Display_Item) {
 	if it.item >= 0 {
 		it.cs = l.inline_items.data[it.item].cs
 	} else if it.box >= 0 {
-		b := &l.boxes.data[it.box]
-		it.cs = it.kind == .Text && .Ifc not_in b.flags && b.ifc_root != NONE ? l.boxes.data[b.ifc_root].cs : b.cs
+		b    := &l.boxes.data[it.box]
+		it.cs = it.kind == .Text && .Ifc not_in b.flags && b.ifc_root != NONE ?l.boxes.data[b.ifc_root].cs: b.cs
 	}
 }
 
@@ -201,21 +215,29 @@ remap_box_items :: proc(l: ^Layout, boxes: []i32) {
 	nb := l.boxes.count
 	if ix.ver != l.items_ver || ix.start.count != nb + 1 {
 		_ = collections.resize(&ix.start, nb + 1)
+
 		for &s in collections.to_slice(&ix.start) { s = 0 }
+
 		for &it in collections.to_slice(&l.items) { if it.box >= 0 && int(it.box) < nb { ix.start.data[it.box + 1] += 1 } }
-		for b in 0 ..< nb { ix.start.data[b + 1] += ix.start.data[b] }
-		_ = collections.resize(&ix.list, int(ix.start.data[nb]))
+
+		for b in 0..<nb { ix.start.data[b + 1] += ix.start.data[b] }
+
+		_     = collections.resize(&ix.list, int(ix.start.data[nb]))
 		fill := (memory.make_slice(i32, int(nb), context.temp_allocator) or_else nil)
+
 		for &it, i in collections.to_slice(&l.items) {
 			if it.box < 0 || int(it.box) >= nb { continue }
 			ix.list.data[ix.start.data[it.box] + fill[it.box]] = i32(i)
 			fill[it.box] += 1
 		}
+
 		ix.ver = l.items_ver
 	}
+
 	for b in boxes {
 		if b < 0 || int(b) >= nb { continue }
-		for k in ix.start.data[b] ..< ix.start.data[b + 1] { remap_item(l, &l.items.data[ix.list.data[k]]) }
+
+		for k in ix.start.data[b]..<ix.start.data[b + 1] { remap_item(l, &l.items.data[ix.list.data[k]]) }
 	}
 }
 
@@ -223,15 +245,17 @@ remap_box_items :: proc(l: ^Layout, boxes: []i32) {
 // built again (counts or bands differ).
 @(private)
 replace_items :: proc(l: ^Layout, p: i32, fresh: []Display_Item) -> (bands_kept: bool) {
-	r := l.inc.info.data[p].items
+	r     := l.inc.info.data[p].items
 	old_n := int(r[1] - r[0])
 	if old_n == len(fresh) {
 		bands_kept = true
-		for i in 0 ..< old_n {
+
+		for i in 0..<old_n {
 			o := &l.items.data[int(r[0]) + i]
 			if o.space != fresh[i].space || band_span(l, o.space, o.rect) != band_span(l, fresh[i].space, fresh[i].rect) { bands_kept = false }
 			o^ = fresh[i]
 		}
+
 		return
 	}
 	delta := i32(len(fresh)) - i32(old_n)
@@ -243,12 +267,16 @@ replace_items :: proc(l: ^Layout, p: i32, fresh: []Display_Item) -> (bands_kept:
 		_ = collections.resize(&l.items, l.items.count + int(delta))
 	}
 	copy(collections.to_slice(&l.items)[int(r[0]):], fresh)
+
 	// later ranges move
 	for &inf in collections.to_slice(&l.inc.info) {
 		if inf.items_gen == l.inc.dl_gen && inf.items[0] >= r[1] { inf.items += delta }
 	}
+
 	l.inc.info.data[p].items = {r[0], r[0] + i32(len(fresh))}
+
 	for &ci in l.canvas_items { if ci >= r[1] { ci += delta } }
+
 	return false
 }
 
@@ -257,14 +285,20 @@ replace_items :: proc(l: ^Layout, p: i32, fresh: []Display_Item) -> (bands_kept:
 @(private)
 splice_deco_items :: proc(l: ^Layout, r_old: [2]i32, r_new: [2]i32) {
 	delta := (r_new[1] - r_new[0]) - (r_old[1] - r_old[0])
-	lo := 0
+	lo    := 0
+
 	for lo < l.deco_items.count && l.deco_items.data[lo] < r_old[0] { lo += 1 }
+
 	hi := lo
+
 	for hi < l.deco_items.count && l.deco_items.data[hi] < r_old[1] { hi += 1 }
+
 	for &di in collections.to_slice(&l.deco_items)[hi:] { di += delta }
+
 	collections.remove_range(&l.deco_items, lo, hi)
 	at := lo
-	for i in r_new[0] ..< r_new[1] {
+
+	for i in r_new[0]..<r_new[1] {
 		it := &l.items.data[i]
 		if it.kind == .Text && it.deco != {} && it.deco_box > 0 { collections.insert(&l.deco_items, at, i); at += 1 }
 	}
@@ -273,7 +307,7 @@ splice_deco_items :: proc(l: ^Layout, r_old: [2]i32, r_new: [2]i32) {
 @(private)
 band_span :: proc(l: ^Layout, s: i32, r: Rect) -> [2]int {
 	sp := &l.spaces.data[s]
-	if sp.band_count == 0 { return {-1, -1} }
+	if sp.band_count == 0 { return { -1, -1 } }
 	b0 := clamp(int((r.min.y - sp.band0) / sp.band_h), 0, int(sp.band_count) - 1)
 	b1 := clamp(int((r.max.y - sp.band0) / sp.band_h), b0, int(sp.band_count) - 1)
 	return {b0, b1}
@@ -285,75 +319,92 @@ band_span :: proc(l: ^Layout, s: i32, r: Rect) -> [2]int {
 range_stands_alone :: proc(l: ^Layout, p: i32) -> bool {
 	r := l.inc.info.data[p].items
 	if r[0] != r[1] { return true }
+
 	for &inf, i in collections.to_slice(&l.inc.info) {
 		if i32(i) != p && inf.items_gen == l.inc.dl_gen && inf.items == r && .Dead not_in l.boxes.data[i].flags { return false }
 	}
+
 	return true
 }
 
 // Splices what it can. false: nothing was changed in the display list; the caller finishes and builds it as usual.
 @(private)
 try_splice :: proc(c: ^Ctx, roots: []i32, cand: collections.Map(i32, Splice_Root), input: Input) -> bool {
-	l := c.l
+	l    := c.l
 	pass := c.inc
 	if !pass.snapping { return false }
+
 	for r in roots {
 		if !collections.has(&cand, r) || !inline_only(l, c.st, r) { return false }
 	}
+
 	// nothing outside the contexts moved
 	inside := collections.map_make(i32, bool, 16, context.temp_allocator)
+
 	for r in roots { collections.set(&inside, r, true) }
+
 	in_root :: proc(l: ^Layout, x: i32, inside: collections.Map(i32, bool)) -> bool {
 		for p := l.boxes.data[x].parent; p != NONE; p = l.boxes.data[p].parent { if (collections.get(&inside, p) or_else {}) { return true } }
+
 		return false
 	}
+
 	for &s in collections.to_slice(&pass.snap) {
 		b := &l.boxes.data[s.box]
 		if .Dead in b.flags || in_root(l, s.box, inside) { continue }
 		if b.pos != s.pos || b.size != s.size { return false }
 		// (an inline-block that stays where it is, with another baseline: what is on its line with it moves)
-		if .Atomic in b.flags && s.baselines != {b.baseline, b.last_baseline} { return false }
+		if .Atomic in b.flags && s.baselines != { b.baseline, b.last_baseline } { return false }
 		if l.cold.data[s.box].marker_pos != s.marker && !(collections.get(&inside, s.box) or_else {}) { return false }
 	}
+
 	// coordinates of the new inline boxes, then the overflow test
 	for r in roots { finish_inline(l, r) }
+
 	for r in roots {
 		after, has := lines_extent(l, r)
-		sr := (collections.get(&cand, r) or_else {})
+		sr         := (collections.get(&cand, r) or_else {})
 		if !overflow_kept(l, r, sr.before, sr.any, after, has) { return false }
 	}
+
 	for r in roots { if !range_stands_alone(l, r) { return false } }
+
 	// from here on the display list changes
 	l.items_ver += 1
-	bands_kept := true
-	outlines := collections.array_make(i32, 0, context.temp_allocator)
-	scrollers := collections.array_make(i32, 0, context.temp_allocator)
-	p := Paint_Ctx{c = c, outlines = &outlines, scrollers = &scrollers}
+	bands_kept  := true
+	outlines    := collections.array_make(i32, 0, context.temp_allocator)
+	scrollers   := collections.array_make(i32, 0, context.temp_allocator)
+	p     := Paint_Ctx {c = c, outlines = &outlines, scrollers = &scrollers}
 	fresh := collections.array_make(Display_Item, 32, context.temp_allocator)
+
 	for r in roots {
 		// generate at the end of the list, move aside, then replace the old range
 		start := l.items.count
-		gen := l.inc.dl_gen
+		gen   := l.inc.dl_gen
 		saved := l.inc.info.data[r]
 		emit_own_lines(&p, r)
 		l.inc.info.data[r] = saved
 		l.inc.info.data[r].items_gen = gen
 		collections.clear(&fresh)
 		collections.append_slice(&fresh, collections.to_slice(&l.items)[start:])
-		_ = collections.resize(&l.items, start)
+		_      = collections.resize(&l.items, start)
 		r_old := l.inc.info.data[r].items
 		if !replace_items(l, r, collections.to_slice(&fresh)) { bands_kept = false }
 		splice_deco_items(l, r_old, l.inc.info.data[r].items)
 	}
+
 	remap_display_items(l)
+
 	// the loose-style flag of the refresh path
 	for r in roots {
 		b := &l.boxes.data[r]
-		for i in b.items[0] ..< b.items[1] {
+
+		for i in b.items[0]..<b.items[1] {
 			it := &l.inline_items.data[i]
 			if it.node != base.NIL_HANDLE && box_index(l, it.node) == NONE { l.loose_styles = true }
 		}
 	}
+
 	if !bands_kept { build_bands(l, max(input.band_h, BAND_MIN_H) * input.scale) }
 	if !refresh_paint_values(l, input) {
 		// a transform moved and some container starts or stops scrolling: finish everything after all

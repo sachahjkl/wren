@@ -26,7 +26,8 @@ hexc :: proc(rgb: u32) -> css.Color { return css.color_from_u32(rgb) }
 
 @(private = "file")
 same :: proc(a, b: css.Color) -> bool {
-	for i in 0 ..< 4 { if math.absolute(a[i] - b[i]) > 0.01 { return false } }
+	for i in 0..<4 { if math.absolute(a[i] - b[i]) > 0.01 { return false } }
+
 	return true
 }
 
@@ -58,21 +59,24 @@ color_currentcolor_everywhere :: proc(t: ^testing.T) {
 
 @(test)
 color_scheme_values :: proc(t: ^testing.T) {
-	ok_cases := [11]struct { src: string, v: Color_Scheme_Value }{
+	ok_cases := [11]struct { src: string, v: Color_Scheme_Value } {
 		{"normal", {}}, {"light", {.Listed, .Light}}, {"dark", {.Listed, .Dark}}, {"light dark", {.Listed, .Light, .Dark}},
 		{"dark light", {.Listed, .Light, .Dark}}, {"only light", {.Listed, .Light, .Only}}, {"dark only", {.Listed, .Dark, .Only}},
 		{"my-theme", {.Listed}}, {"my-theme dark", {.Listed, .Dark}}, {"only foo", {.Listed, .Only}}, {"LIGHT Dark", {.Listed, .Light, .Dark}},
 	}
+
 	for c in ok_cases {
-		vs := css.parse_component_values(c.src, {max_nesting_depth = 32, max_rules = 1}, context.temp_allocator)
+		vs    := css.parse_component_values(c.src, {max_nesting_depth = 32, max_rules = 1}, context.temp_allocator)
 		v, ok := parse_color_scheme(vs)
 		testing.expectf(t, ok && v == c.v, "{:q}: {} {}", c.src, u64(v), ok)
 	}
-	for bad in ([9]string{"", "only", "only only dark", "normal light", "light normal", "default", "inherit dark", "light 3px", "light, dark"}) {
-		vs := css.parse_component_values(bad, {max_nesting_depth = 32, max_rules = 1}, context.temp_allocator)
+
+	for bad in ([9]string { "", "only", "only only dark", "normal light", "light normal", "default", "inherit dark", "light 3px", "light, dark" }) {
+		vs    := css.parse_component_values(bad, {max_nesting_depth = 32, max_rules = 1}, context.temp_allocator)
 		_, ok := parse_color_scheme(vs)
 		testing.expectf(t, !ok, "{:q} must be invalid", bad)
 	}
+
 	testing.expect_value(t, used_scheme({}, true), Scheme.Light)
 	testing.expect_value(t, used_scheme({.Listed}, true), Scheme.Light)
 	testing.expect_value(t, used_scheme({.Listed, .Dark}, false), Scheme.Dark)
@@ -89,17 +93,18 @@ used_schemes_and_inheritance :: proc(t: ^testing.T) {
 	</style>
 	<div id=d><p id=d_in>x</p><div id=l><p id=l_in>y</p></div><div id=n>n</div><div id=bad>b</div></div>
 	<div id=b>b</div><div id=o>o</div><div id=c>c</div><p id=plain>p</p>`
-	for dark in ([2]bool{false, true}) {
+
+	for dark in ([2]bool { false, true }) {
 		f := sx_load(SRC, dark)
 		defer fixture_unload(f)
 		testing.expect_value(t, sx(f, "d").used_scheme, Scheme.Dark)
-		testing.expect_value(t, sx(f, "d_in").used_scheme, Scheme.Dark)                  // inherited
-		testing.expect_value(t, sx(f, "l_in").used_scheme, Scheme.Light)                 // overridden below a dark one
-		testing.expect_value(t, sx(f, "n").used_scheme, Scheme.Light)                    // normal: the browser default
-		testing.expect_value(t, sx(f, "bad").used_scheme, Scheme.Dark)                   // invalid declaration: inherits
-		testing.expect_value(t, sx(f, "b").used_scheme, dark ? Scheme.Dark : Scheme.Light)   // both: the preference
+		testing.expect_value(t, sx(f, "d_in").used_scheme, Scheme.Dark) // inherited
+		testing.expect_value(t, sx(f, "l_in").used_scheme, Scheme.Light) // overridden below a dark one
+		testing.expect_value(t, sx(f, "n").used_scheme, Scheme.Light) // normal: the browser default
+		testing.expect_value(t, sx(f, "bad").used_scheme, Scheme.Dark) // invalid declaration: inherits
+		testing.expect_value(t, sx(f, "b").used_scheme, dark ?Scheme.Dark: Scheme.Light) // both: the preference
 		testing.expect_value(t, sx(f, "o").used_scheme, Scheme.Dark)
-		testing.expect_value(t, sx(f, "c").used_scheme, Scheme.Light)                    // only unknown schemes
+		testing.expect_value(t, sx(f, "c").used_scheme, Scheme.Light) // only unknown schemes
 		testing.expect_value(t, sx(f, "plain").used_scheme, Scheme.Light)
 		testing.expect(t, sx(f, "d").color_scheme == {.Listed, .Dark})
 	}
@@ -157,7 +162,7 @@ page_color_scheme_meta :: proc(t: ^testing.T) {
 	{
 		f := sx_load(`<head><meta name=color-scheme content="bogus 12px"><meta name="Color-Scheme" content="dark"><meta name=color-scheme content=light></head><p id=p>x</p><a id=a href=y>l</a>`, false)
 		defer fixture_unload(f)
-		testing.expect_value(t, sx(f, "p").used_scheme, Scheme.Dark)   // the first valid meta wins
+		testing.expect_value(t, sx(f, "p").used_scheme, Scheme.Dark) // the first valid meta wins
 		testing.expect(t, same(sx(f, "a").color, hexc(0x9e9eff)))
 		testing.expect_value(t, f.st.root_scheme, Scheme.Dark)
 		testing.expect(t, same(f.st.canvas, hexc(0x121212)), "the canvas of a dark page")
@@ -198,23 +203,23 @@ page_color_scheme_meta :: proc(t: ^testing.T) {
 page_color_scheme_metas_in_tree_order :: proc(t: ^testing.T) {
 	d := dom.document_create(nil)
 	defer dom.document_destroy(d)
-	html.parse_into(d, d.root, transmute([]byte)string(`<head><meta id=late name=color-scheme content=light></head><body><template><meta name=color-scheme content=dark></template><p id=p>x</p></body>`), 100_000)
+	html.parse_into(d, d.root, transmute([]byte) string(`<head><meta id=late name=color-scheme content=light></head><body><template><meta name=color-scheme content=dark></template><p id=p>x</p></body>`), 100_000)
 	v, found := page_color_scheme(d)
 	testing.expect(t, found && .Light in v && .Dark not_in v)
 	mk :: proc(d: ^dom.Document, content: string) -> base.Handle {
 		m := dom.create_element(d, "meta")
-		_ = dom.set_attribute(d, m, "name", "color-scheme")
-		_ = dom.set_attribute(d, m, "content", content)
+		_  = dom.set_attribute(d, m, "name", "color-scheme")
+		_  = dom.set_attribute(d, m, "content", content)
 		return m
 	}
 	// made after the head's, inserted before it: first in tree order
-	head := dom.get(d, dom.find_by_id(d, "late")).parent
-	first := mk(d, "dark")
-	_ = dom.insert_before(d, head, first, dom.get(d, head).first_child)
-	_ = mk(d, "light dark")   // never inserted
-	nested := mk(d, "light dark")
-	_ = dom.append_child(d, first, nested)
-	metas := collections.array_make(base.Handle, 0, context.temp_allocator)
+	head    := dom.get(d, dom.find_by_id(d, "late")).parent
+	first   := mk(d, "dark")
+	_        = dom.insert_before(d, head, first, dom.get(d, head).first_child)
+	_        = mk(d, "light dark") // never inserted
+	nested  := mk(d, "light dark")
+	_        = dom.append_child(d, first, nested)
+	metas   := collections.array_make(base.Handle, 0, context.temp_allocator)
 	v, found = page_color_scheme(d, &metas)
 	testing.expect(t, found && .Dark in v && .Light not_in v)
 	testing.expect_value(t, metas.count, 2)
@@ -229,24 +234,27 @@ sheets_chosen_by_prefers_color_scheme :: proc(t: ^testing.T) {
 		<style media="(prefers-color-scheme: light)">:root { color-scheme: light; background-color: #fefefe }</style>
 		<style media="(prefers-color-scheme: dark)">:root { color-scheme: dark; background-color: #1e1e1e }</style>
 		<meta name="color-scheme" content="light dark"></noscript></head><p id=p>x</p><a id=a href=y>l</a>`
-	for dark in ([2]bool{false, true}) {
+
+	for dark in ([2]bool { false, true }) {
 		f := sx_load(SRC, dark)
 		defer fixture_unload(f)
-		for _ in 0 ..< 2 {
-			testing.expect_value(t, sx(f, "p").used_scheme, dark ? Scheme.Dark : Scheme.Light)
-			testing.expect(t, same(f.st.canvas, hexc(dark ? 0x1e1e1e : 0xfefefe)))
-			testing.expect(t, same(sx(f, "a").color, hexc(dark ? 0x9e9eff : 0x0000ee)))
-			f.eng.dirty = true   // a rebuild (a sheet added, preferences...) must change nothing
+
+		for _ in 0..<2 {
+			testing.expect_value(t, sx(f, "p").used_scheme, dark ?Scheme.Dark: Scheme.Light)
+			testing.expect(t, same(f.st.canvas, hexc(dark ?0x1e1e1e: 0xfefefe)))
+			testing.expect(t, same(sx(f, "a").color, hexc(dark ?0x9e9eff: 0x0000ee)))
+			f.eng.dirty = true // a rebuild (a sheet added, preferences...) must change nothing
 			styled_destroy(f.st)
 			f.st = compute_styles(f.eng, f.doc, {})
 		}
+
 		// the preference changes: the other sheet applies
 		env := f.eng.env
 		env.prefers_dark = !dark
 		engine_set_environment(f.eng, env)
 		styled_destroy(f.st)
 		f.st = compute_styles(f.eng, f.doc, {})
-		testing.expect_value(t, sx(f, "p").used_scheme, dark ? Scheme.Light : Scheme.Dark)
+		testing.expect_value(t, sx(f, "p").used_scheme, dark ?Scheme.Light: Scheme.Dark)
 	}
 }
 
@@ -256,7 +264,7 @@ meta_changes_restyle :: proc(t: ^testing.T) {
 	defer fixture_unload(f)
 	testing.expect_value(t, sx(f, "p").used_scheme, Scheme.Light)
 	head := dom.find_first_by_tag(f.doc, "head")
-	m := dom.create_element(f.doc, "meta")
+	m    := dom.create_element(f.doc, "meta")
 	dom.set_attribute(f.doc, m, "name", "color-scheme")
 	dom.set_attribute(f.doc, m, "content", "dark")
 	dom.append_child(f.doc, head, m)
@@ -292,10 +300,10 @@ meta_changes_restyle :: proc(t: ^testing.T) {
 auto_follows_the_browser_look :: proc(t: ^testing.T) {
 	saved_os, saved_look := os_appearance(), browser_look
 	defer { set_os_appearance(saved_os); set_browser_look(saved_look) }
-	s := Settings{color_scheme = .Auto}
-	set_os_appearance(Os_Appearance{known = true, dark = true})
+	s := Settings {color_scheme = .Auto}
+	set_os_appearance(Os_Appearance {known = true, dark = true})
 	set_browser_look(.Unknown)
-	testing.expect_value(t, preferred_scheme(&s), Scheme.Dark)   // (before the browser's first frame: the desktop's)
+	testing.expect_value(t, preferred_scheme(&s), Scheme.Dark) // (before the browser's first frame: the desktop's)
 	set_browser_look(.Light)
 	testing.expect_value(t, preferred_scheme(&s), Scheme.Light)
 	testing.expect(t, !media_env_from(&s, 800, 600, 1).prefers_dark, "prefers-color-scheme agrees")
@@ -312,11 +320,11 @@ system_color_preferences :: proc(t: ^testing.T) {
 	config.set_from_string(&p, "page.color.dark.field", "not a color", .User)
 	saved := os_appearance()
 	defer set_os_appearance(saved)
-	set_os_appearance(Os_Appearance{known = true, has_accent = true, accent = {.Light = hexc(0xffd000), .Dark = hexc(0x3b5b76)}, has_highlight = true, highlight = hexc(0x0078d7), highlight_text = hexc(0xffffff)})
+	set_os_appearance(Os_Appearance {known = true, has_accent = true, accent = {.Light = hexc(0xffd000), .Dark = hexc(0x3b5b76)}, has_highlight = true, highlight = hexc(0x0078d7), highlight_text = hexc(0xffffff)})
 	s := settings_from_prefs(&p)
 	defer settings_destroy(&s)
 	testing.expect(t, same(s.colors[.Dark][.Link_Text], hexc(0x00ff00)))
-	testing.expect(t, same(s.colors[.Light][.Canvas], css.Color{250.0 / 255, 240.0 / 255, 230.0 / 255, 1}))
+	testing.expect(t, same(s.colors[.Light][.Canvas], css.Color {250.0 / 255, 240.0 / 255, 230.0 / 255, 1}))
 	testing.expect(t, same(s.colors[.Dark][.Field], hexc(0x3b3b3b)), "an invalid value falls back to the default")
 	testing.expect(t, same(s.colors[.Light][.Accent_Color], hexc(0xffd000)), "system: the platform's accent")
 	testing.expect(t, same(s.colors[.Light][.Accent_Color_Text], hexc(0x000000)), "auto: black on a light accent")

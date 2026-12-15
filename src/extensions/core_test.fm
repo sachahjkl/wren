@@ -30,7 +30,7 @@ test_id_from_path_and_key :: proc(t: ^testing.T) {
 	// a key is the base64 of a DER public key: the id is its hash (any bytes give an id; not base64 gives none)
 	k, ok := id_from_key("AAECAwQFBgcICQ==", context.temp_allocator)
 	testing.expect(t, ok && id_valid(k))
-	testing.expect_value(t, k, id_from_bytes([]byte{0, 1, 2, 3, 4, 5, 6, 7, 8, 9}, context.temp_allocator))
+	testing.expect_value(t, k, id_from_bytes([]byte {0, 1, 2, 3, 4, 5, 6, 7, 8, 9}, context.temp_allocator))
 	_, bad := id_from_key("not base64 !!", context.temp_allocator)
 	testing.expect(t, !bad)
 }
@@ -47,7 +47,7 @@ test_catalogue_messages :: proc(t: ^testing.T) {
 	c: Catalogue
 	c.messages = collections.map_make(string, Message, 4, a)
 	c.fallback = collections.map_make(string, Message, 4, a)
-	c.locale = "fr"
+	c.locale   = "fr"
 	testing.expect(t, catalogue_parse(`{
 	  // comments are allowed
 	  "Greeting": {"message": "Bonjour $Who$ et $other$ ($$5)", "placeholders": {"who": {"content": "$1"}, "OTHER": {"content": "<$2>"}}},
@@ -61,7 +61,7 @@ test_catalogue_messages :: proc(t: ^testing.T) {
 	testing.expect_value(t, m, "a x b  c")
 	m, ok = catalogue_get(&c, "onlyEnglish", nil)
 	testing.expect(t, ok)
-	testing.expect_value(t, m, "English")   // (the fallback: default_locale)
+	testing.expect_value(t, m, "English") // (the fallback: default_locale)
 	_, ok = catalogue_get(&c, "absent", nil)
 	testing.expect(t, !ok)
 	m, _ = catalogue_get(&c, "@@extension_id", nil, "abc")
@@ -79,7 +79,7 @@ test_manifest_localize :: proc(t: ^testing.T) {
 	a := base.arena_allocator(&arena)
 	c: Catalogue
 	c.messages = collections.map_make(string, Message, 4, a)
-	_ = catalogue_parse(`{"extName": {"message": "Say \"hi\"\\"}}`, &c.messages, a)
+	_    = catalogue_parse(`{"extName": {"message": "Say \"hi\"\\"}}`, &c.messages, a)
 	out := manifest_localize(`{"name": "__MSG_extName__", "d": "__MSG_absent__"}`, &c, "id")
 	testing.expect_value(t, out, `{"name": "Say \"hi\"\\", "d": ""}`)
 	testing.expect_value(t, json_strip_comments(`{"a": "//x" /* c */, // d` + "\n" + `"b": 1}`), `{"a": "//x"  , ` + "\n" + `"b": 1}`)
@@ -100,7 +100,7 @@ test_locale_candidates :: proc(t: ^testing.T) {
 @(test)
 test_package_path_normalize :: proc(t: ^testing.T) {
 	Case :: struct { in_, out: string, ok: bool }
-	cases := [11]Case{
+	cases := [11]Case {
 		{"popup/index.html", "popup/index.html", true},
 		{"/popup/index.html", "popup/index.html", true},
 		{"./popup//./index.html", "popup/index.html", true},
@@ -113,6 +113,7 @@ test_package_path_normalize :: proc(t: ^testing.T) {
 		{"a\x00b", "", false},
 		{"", "", true},
 	}
+
 	for c in cases {
 		got, ok := package_path_normalize(c.in_, context.temp_allocator)
 		testing.expectf(t, ok == c.ok && (!ok || got == c.out), "{:q}: {:q} {}, expected {:q} {}", c.in_, got, ok, c.out, c.ok)
@@ -122,14 +123,14 @@ test_package_path_normalize :: proc(t: ^testing.T) {
 @(private = "file")
 temp_package :: proc(name: string) -> string {
 	root := fmt.temp("{}/wren_ext_test_{}_{}", os.temp_directory(context.temp_allocator) or_else ".", name, os.pid())
-	_ = os.remove_all(root)
-	_ = os.make_directory_all((strings.concatenate([]string{root, "/sub"}, context.temp_allocator) or_else ""))
+	_     = os.remove_all(root)
+	_     = os.make_directory_all((strings.concatenate([]string {root, "/sub"}, context.temp_allocator) or_else ""))
 	return root
 }
 
 @(private = "file")
 put :: proc(root, rel, text: string) {
-	_ = os.write_entire_file((strings.concatenate([]string{root, "/", rel}, context.temp_allocator) or_else ""), transmute([]byte)text)
+	_ = os.write_entire_file((strings.concatenate([]string {root, "/", rel}, context.temp_allocator) or_else ""), transmute([]byte) text)
 }
 
 @(test)
@@ -139,7 +140,7 @@ test_package_index_and_limits :: proc(t: ^testing.T) {
 	put(root, "manifest.json", "{}")
 	put(root, "sub/a.js", "12345")
 	put(root, "sub/b.js", "12345")
-	s := settings_default()
+	s     := settings_default()
 	files := collections.map_make(string, File_Entry, 8, context.temp_allocator)
 	testing.expect_value(t, package_index_dir(root, &s, &files, context.temp_allocator), Package_Error.None)
 	testing.expect_value(t, files.count, 3)
@@ -147,7 +148,7 @@ test_package_index_and_limits :: proc(t: ^testing.T) {
 	data, ok := package_read(root, &files, "sub/a.js", 100, context.temp_allocator)
 	testing.expect(t, ok && string(data) == "12345")
 	_, absent := package_read(root, &files, "sub/c.js", 100, context.temp_allocator)
-	testing.expect(t, !absent)   // (a file not in the index is never read, even if it appears later)
+	testing.expect(t, !absent) // (a file not in the index is never read, even if it appears later)
 
 	s.package_max_files = 2
 	few := collections.map_make(string, File_Entry, 8, context.temp_allocator)
@@ -157,7 +158,7 @@ test_package_index_and_limits :: proc(t: ^testing.T) {
 	small := collections.map_make(string, File_Entry, 8, context.temp_allocator)
 	testing.expect_value(t, package_index_dir(root, &s, &small, context.temp_allocator), Package_Error.Too_Large)
 	none := collections.map_make(string, File_Entry, 8, context.temp_allocator)
-	testing.expect_value(t, package_index_dir((strings.concatenate([]string{root, "/absent"}, context.temp_allocator) or_else ""), &s, &none, context.temp_allocator), Package_Error.Not_Found)
+	testing.expect_value(t, package_index_dir((strings.concatenate([]string {root, "/absent"}, context.temp_allocator) or_else ""), &s, &none, context.temp_allocator), Package_Error.Not_Found)
 }
 
 // The fixture extension loads as a whole: id from its path, catalogue, localized manifest, background script.
@@ -176,7 +177,7 @@ test_image_load_fixture :: proc(t: ^testing.T) {
 	msg, ok := catalogue_get(&im.catalogue, "greeting", {"you"})
 	testing.expect(t, ok)
 	testing.expect_value(t, msg, "Hello you!")
-	testing.expect(t, strings.contains(im.manifest.text, "\"Hello extension\""))   // (getManifest gives the messages put in)
+	testing.expect(t, strings.contains(im.manifest.text, "\"Hello extension\"")) // (getManifest gives the messages put in)
 }
 
 @(test)
@@ -184,11 +185,11 @@ test_image_load_errors :: proc(t: ^testing.T) {
 	root := temp_package("errors")
 	defer { _ = os.remove_all(root) }
 	r := image_load(root, settings_default(), "en-US", "")
-	testing.expect(t, r.error != "")   // no manifest.json
+	testing.expect(t, r.error != "") // no manifest.json
 	load_result_destroy(&r)
 	put(root, "manifest.json", `{"manifest_version": 3, "name": "__MSG_n__", "version": "1", "default_locale": "en"}`)
 	r2 := image_load(root, settings_default(), "en-US", "")
-	testing.expect(t, r2.image != nil && !r2.image.ok)   // default_locale without _locales
+	testing.expect(t, r2.image != nil && !r2.image.ok) // default_locale without _locales
 	testing.expect(t, strings.contains(r2.error, "_locales/en/messages.json"))
 	load_result_destroy(&r2)
 }
@@ -201,16 +202,16 @@ test_area_quota_and_changes :: proc(t: ^testing.T) {
 	a: Area
 	defer area_destroy(&a)
 	a.max_bytes = 20
-	ch, err := area_set(&a, {"k"}, {`"value"`})
+	ch, err    := area_set(&a, {"k"}, {`"value"`})
 	testing.expect_value(t, err, Area_Error.None)
 	testing.expect_value(t, len(ch), 1)
 	testing.expect(t, ch[0].has && !ch[0].had)
 	testing.expect_value(t, a.bytes, 1 + 7)
 	ch, err = area_set(&a, {"k"}, {`"value"`})
-	testing.expect_value(t, len(ch), 0)   // (the same value: no change, no event)
+	testing.expect_value(t, len(ch), 0) // (the same value: no change, no event)
 	_, err = area_set(&a, {"big"}, {`"0123456789abcdef"`})
 	testing.expect_value(t, err, Area_Error.Quota_Bytes)
-	testing.expect_value(t, a.items.count, 1)   // (refused whole: nothing written)
+	testing.expect_value(t, a.items.count, 1) // (refused whole: nothing written)
 	rm := area_remove(&a, {"k", "absent"})
 	testing.expect_value(t, len(rm), 1)
 	testing.expect_value(t, a.bytes, 0)
@@ -228,7 +229,7 @@ test_area_quota_and_changes :: proc(t: ^testing.T) {
 test_area_roundtrip :: proc(t: ^testing.T) {
 	a: Area
 	defer area_destroy(&a)
-	_, _ = area_set(&a, {"b", "a\tkey"}, {`{"x":[1,2]}`, `"text\nwith escapes"`})
+	_, _  = area_set(&a, {"b", "a\tkey"}, {`{"x":[1,2]}`, `"text\nwith escapes"`})
 	text := area_serialize(&a)
 	b: Area
 	defer area_destroy(&b)
@@ -240,7 +241,7 @@ test_area_roundtrip :: proc(t: ^testing.T) {
 	c: Area
 	defer area_destroy(&c)
 	area_load(&c, "garbage\n\"k\"\t1\n")
-	testing.expect_value(t, c.items.count, 1)   // (a torn line loses that item only)
+	testing.expect_value(t, c.items.count, 1) // (a torn line loses that item only)
 }
 
 ////////////////////////////////
@@ -251,8 +252,8 @@ test_registry_list_roundtrip :: proc(t: ^testing.T) {
 	reg: Registry
 	registry_init(&reg, settings_default(), "", "en-US")
 	defer registry_destroy(&reg)
-	le := List_Entry{id = "odlameecjipmbmbejkplpemijjgpljce", path = "/a path/with\ttab", enabled = false, granted = {"https://*/*", "http://*/*"}}
-	e := registry_add_listed(&reg, le)
+	le := List_Entry {id = "odlameecjipmbmbejkplpemijjgpljce", path = "/a path/with\ttab", enabled = false, granted = {"https://*/*", "http://*/*"}}
+	e  := registry_add_listed(&reg, le)
 	testing.expect(t, e.loading)
 	testing.expect_value(t, e.grants.count, 2)
 	text := registry_list_text(&reg)

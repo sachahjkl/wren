@@ -10,7 +10,7 @@ pthread_lib :: #foreign "system:pthread"
 @(private = "file")
 #foreign pthread_lib {
 	pthread_setname_np :: proc "c" (thread: u64, name: cstring) -> i32 ---
-	pthread_self       :: proc "c" () -> u64 ---
+	pthread_self :: proc "c" () -> u64 ---
 }
 
 // The calling thread's name, as top, gdb and /proc/<pid>/task/<tid>/comm show it (the kernel keeps 15 bytes).

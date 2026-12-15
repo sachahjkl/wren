@@ -15,22 +15,22 @@ Relation :: enum u8 { Match, Mismatch }
 
 Ref_Link :: struct {
 	relation: Relation,
-	url:      string,   // the path on the server, resolved against the page
+	url:      string, // the path on the server, resolved against the page
 }
 
 // <meta name=fuzzy content="[url:]maxDifference=a-b;totalPixels=c-d">: the differences allowed. `url` empty: for every
 // reference of the page; else for that reference only.
 Fuzzy :: struct {
-	url:           string,
+	url: string,
 	max_difference: [2]int,
-	total_pixels:  [2]int,
+	total_pixels:   [2]int,
 }
 
 Page_Info :: struct {
 	refs:     []Ref_Link,
 	fuzzy:    []Fuzzy,
-	paged:    bool,     // <meta name=reftest-pages>: compared page by page, in print layout
-	viewport: [2]int,   // <meta name=viewport-size content=WxH>, 0: the default
+	paged:    bool, // <meta name=reftest-pages>: compared page by page, in print layout
+	viewport: [2]int, // <meta name=viewport-size content=WxH>, 0: the default
 }
 
 @(private = "file")
@@ -47,13 +47,14 @@ FUZZY_NAME_PIXELS :: "totalPixels"
 
 // The elements whose content is no markup: a link written in a script or a sheet is not a link.
 @(private = "file")
-RAW_TEXT_TAGS := [4]string{"script", "style", "textarea", "title"}
+RAW_TEXT_TAGS := [4]string {"script", "style", "textarea", "title"}
 
 // The tag's name in lower case without a namespace prefix ("h:link"), from `s` just after '<'; n: its length, 0 when no
 // tag starts here.
 @(private = "file")
 tag_name :: proc(s: string) -> (name: string, n: int) {
 	for n < len(s) && (s[n] == ':' || s[n] == '-' || (s[n] >= '0' && s[n] <= '9') || (s[n] | ASCII_CASE_BIT >= 'a' && s[n] | ASCII_CASE_BIT <= 'z')) { n += 1 }
+
 	name = s[:n]
 	if k := strings.last_index_byte(name, ':'); k >= 0 { name = name[k + 1:] }
 	return
@@ -66,28 +67,39 @@ is_space :: #force_inline proc(c: byte) -> bool { return c == ' ' || c == '\t' |
 @(private = "file")
 next_attribute :: proc(s: string, i: ^int) -> (name, value: string, ok: bool) {
 	for i^ < len(s) && (is_space(s[i^]) || s[i^] == '/') { i^ += 1 }
+
 	if i^ >= len(s) { return }
 	if s[i^] == '>' { i^ += 1; return }
 	start := i^
+
 	for i^ < len(s) && !is_space(s[i^]) && s[i^] != '=' && s[i^] != '>' && s[i^] != '/' { i^ += 1 }
+
 	name = s[start:i^]
+
 	for i^ < len(s) && is_space(s[i^]) { i^ += 1 }
+
 	ok = true
 	if i^ >= len(s) || s[i^] != '=' { return }
 	i^ += 1
+
 	for i^ < len(s) && is_space(s[i^]) { i^ += 1 }
+
 	if i^ >= len(s) { return }
 	if s[i^] == '"' || s[i^] == '\'' {
-		q := s[i^]
-		i^ += 1
+		q      := s[i^]
+		i^     += 1
 		vstart := i^
+
 		for i^ < len(s) && s[i^] != q { i^ += 1 }
+
 		value = s[vstart:i^]
 		if i^ < len(s) { i^ += 1 }
 		return
 	}
 	vstart := i^
+
 	for i^ < len(s) && !is_space(s[i^]) && s[i^] != '>' { i^ += 1 }
+
 	value = s[vstart:i^]
 	return
 }
@@ -99,23 +111,24 @@ resolve_path :: proc(base, href: string, allocator: Allocator = context.allocato
 	if k := strings.index_byte(h, '#'); k >= 0 { h = h[:k] }
 	if k := strings.index_string(h, "://"); k >= 0 {
 		rest := h[k + 3:]
-		s := strings.index_byte(rest, '/')
-		h = s >= 0 ? rest[s:] : "/"
+		s    := strings.index_byte(rest, '/')
+		h     = s >= 0 ?rest[s:]: "/"
 	} else if strings.has_prefix(h, "//") {
 		s := strings.index_byte(h[2:], '/')
-		h = s >= 0 ? h[2 + s:] : "/"
+		h  = s >= 0 ?h[2 + s:]: "/"
 	}
 	query := ""
 	if k := strings.index_byte(h, '?'); k >= 0 { h, query = h[:k], h[k:] }
 	b := base
 	if k := strings.index_byte(b, '?'); k >= 0 { b = b[:k] }
-	if h == "" { return (strings.concatenate([]string{b, query}, allocator) or_else "") }
+	if h == "" { return (strings.concatenate([]string { b, query }, allocator) or_else "") }
 	full := h
 	if h[0] != '/' {
-		k := strings.last_index_byte(b, '/')
-		full = (strings.concatenate([]string{k >= 0 ? b[:k + 1] : "/", h}, context.temp_allocator) or_else "")
+		k   := strings.last_index_byte(b, '/')
+		full = (strings.concatenate([]string {k >= 0 ?b[:k + 1]: "/", h}, context.temp_allocator) or_else "")
 	}
 	parts := collections.array_make(string, 16, context.temp_allocator)
+
 	for part in (strings.split(full, "/", context.temp_allocator) or_else nil) {
 		switch part {
 		case "", ".":
@@ -123,8 +136,11 @@ resolve_path :: proc(base, href: string, allocator: Allocator = context.allocato
 		case: collections.append(&parts, part)
 		}
 	}
+
 	out := strings.builder_make(0, allocator)
+
 	for part in collections.to_slice(&parts) { strings.builder_write_byte(&out, '/'); strings.builder_write_string(&out, part) }
+
 	if parts.count == 0 || strings.has_suffix(full, "/") { strings.builder_write_byte(&out, '/') }
 	strings.builder_write_string(&out, query)
 	return strings.to_string(&out)
@@ -133,7 +149,7 @@ resolve_path :: proc(base, href: string, allocator: Allocator = context.allocato
 // "a-b" or "a" (a range of one value), spaces allowed.
 @(private = "file")
 parse_range :: proc(s: string) -> (r: [2]int, ok: bool) {
-	t := strings.trim_space(s)
+	t      := strings.trim_space(s)
 	lo, hi := t, t
 	if k := strings.index_byte(t, '-'); k >= 0 { lo, hi = t[:k], t[k + 1:] }
 	a, aok := strconv.parse_int(strings.trim_space(lo), 10)
@@ -155,6 +171,7 @@ parse_fuzzy :: proc(content, base: string, allocator: Allocator = context.alloca
 	if len(parts) != 2 { return f, false }
 	have_difference, have_pixels := false, false
 	positional := collections.array_make([2]int, 2, context.temp_allocator)
+
 	for part in parts {
 		text := part
 		name := ""
@@ -172,6 +189,7 @@ parse_fuzzy :: proc(content, base: string, allocator: Allocator = context.alloca
 		case: return f, false
 		}
 	}
+
 	next := 0
 	if !have_difference { f.max_difference = positional.data[next]; next += 1 }
 	if !have_pixels { f.total_pixels = positional.data[next]; next += 1 }
@@ -184,17 +202,18 @@ parse_viewport :: proc(content: string) -> (v: [2]int) {
 	if k < 0 { return }
 	w, wok := strconv.parse_int(strings.trim_space(content[:k]), 10)
 	h, hok := strconv.parse_int(strings.trim_space(content[k + 1:]), 10)
-	if wok && hok && w > 0 && h > 0 { v = {w, h} }
+	if wok && hok && w > 0 && h > 0 { v = { w, h } }
 	return
 }
 
 // Reads the links and annotations of the page at `path` from its source. Comments and the content of raw text elements
 // are skipped; an invalid fuzzy annotation is ignored (no test of the pinned commit has one). In `allocator`.
 scan_page :: proc(text, path: string, allocator: Allocator = context.allocator) -> Page_Info {
-	refs := collections.array_make(Ref_Link, 0, allocator)
+	refs  := collections.array_make(Ref_Link, 0, allocator)
 	fuzzy := collections.array_make(Fuzzy, 0, allocator)
 	info: Page_Info
 	i := 0
+
 	for i < len(text) {
 		k := strings.index_byte(text[i:], '<')
 		if k < 0 { break }
@@ -207,9 +226,10 @@ scan_page :: proc(text, path: string, allocator: Allocator = context.allocator) 
 		}
 		name, n := tag_name(text[i + 1:])
 		if n == 0 { i += 1; continue }
-		i += 1 + n
+		i     += 1 + n
 		lower := (strings.to_lower(name, context.temp_allocator) or_else "")
 		rel, href, meta_name, content: string
+
 		for {
 			an, av, ok := next_attribute(text, &i)
 			if !ok { break }
@@ -220,11 +240,12 @@ scan_page :: proc(text, path: string, allocator: Allocator = context.allocator) 
 			case "content": content = av
 			}
 		}
+
 		switch lower {
 		case "link":
 			r := (strings.to_lower(strings.trim_space(rel), context.temp_allocator) or_else "")
-			if r == "match" { collections.append(&refs, Ref_Link{.Match, resolve_path(path, href, allocator)}) }
-			if r == "mismatch" { collections.append(&refs, Ref_Link{.Mismatch, resolve_path(path, href, allocator)}) }
+			if r == "match" { collections.append(&refs, Ref_Link { .Match, resolve_path(path, href, allocator) }) }
+			if r == "mismatch" { collections.append(&refs, Ref_Link { .Mismatch, resolve_path(path, href, allocator) }) }
 		case "meta":
 			switch (strings.to_lower(meta_name, context.temp_allocator) or_else "") {
 			case "fuzzy": if f, ok := parse_fuzzy(content, path, allocator); ok { collections.append(&fuzzy, f) }
@@ -232,14 +253,16 @@ scan_page :: proc(text, path: string, allocator: Allocator = context.allocator) 
 			case "viewport-size": info.viewport = parse_viewport(content)
 			}
 		}
+
 		for raw in RAW_TEXT_TAGS {
 			if lower != raw { continue }
-			closing := (strings.concatenate([]string{"</", raw}, context.temp_allocator) or_else "")
-			e := index_fold(text[i:], closing)
-			i = e >= 0 ? i + e : len(text)
+			closing := (strings.concatenate([]string {"</", raw}, context.temp_allocator) or_else "")
+			e       := index_fold(text[i:], closing)
+			i        = e >= 0 ?i + e: len(text)
 			break
 		}
 	}
+
 	info.refs, info.fuzzy = collections.to_slice(&refs), collections.to_slice(&fuzzy)
 	return info
 }
@@ -248,15 +271,19 @@ scan_page :: proc(text, path: string, allocator: Allocator = context.allocator) 
 @(private = "file")
 index_fold :: proc(s, needle: string) -> int {
 	if len(needle) == 0 || len(s) < len(needle) { return -1 }
-	for i in 0 ..= len(s) - len(needle) {
+
+	for i in 0..=len(s) - len(needle) {
 		if s[i] == '<' && strings.equal_fold(s[i:i + len(needle)], needle) { return i }
 	}
+
 	return -1
 }
 
 page_info_destroy :: proc(info: Page_Info, allocator: Allocator = context.allocator) {
 	for r in info.refs { memory.free(r.url, allocator) }
+
 	for f in info.fuzzy { memory.free(f.url, allocator) }
+
 	memory.free(info.refs, allocator)
 	memory.free(info.fuzzy, allocator)
 }
@@ -264,7 +291,9 @@ page_info_destroy :: proc(info: Page_Info, allocator: Allocator = context.alloca
 // The annotation that applies to the comparison with reference `ref`: its own, else the page's general one.
 fuzzy_for :: proc(info: ^Page_Info, ref: string) -> (f: Fuzzy, ok: bool) {
 	for x in info.fuzzy { if x.url == ref { return x, true } }
+
 	for x in info.fuzzy { if x.url == "" { return x, true } }
+
 	return {}, false
 }
 
@@ -304,17 +333,23 @@ is_reference_name :: proc(path: string) -> bool {
 	WORD_REF :: "ref"
 	WORD_NOT :: "not"
 	name := base_name(path)
+
 	for start := 0; start <= len(name); {
 		end := start
+
 		for end < len(name) && name[end] != '-' && name[end] != '_' { end += 1 }
+
 		word := name[start:end]
 		if strings.has_prefix(word, WORD_NOT) { word = word[len(WORD_NOT):] }
 		if strings.has_prefix(word, WORD_REF) {
 			only_digits := true
-			for c in transmute([]byte)word[len(WORD_REF):] { if c < '0' || c > '9' { only_digits = false } }
+
+			for c in transmute([]byte) word[len(WORD_REF):] { if c < '0' || c > '9' { only_digits = false } }
+
 			if only_digits { return true }
 		}
 		start = end + 1
 	}
+
 	return false
 }

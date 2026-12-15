@@ -15,18 +15,19 @@ fmt :: #import "std:format"
 
 // The pseudo-elements CSS 2 wrote with one colon: serialized with two.
 @(private = "file")
-LEGACY_PSEUDO_ELEMENTS :: [4]string{"before", "after", "first-line", "first-letter"}
+LEGACY_PSEUDO_ELEMENTS :: [4]string {"before", "after", "first-line", "first-letter"}
 
 // The functional pseudo-classes and pseudo-elements whose argument is a selector list (relative for :has).
 @(private = "file")
-SELECTOR_ARGUMENT_PSEUDOS :: [11]string{"not", "is", "where", "has", "matches", "-webkit-any", "-webkit-matches", "host", "host-context", "slotted", "cue"}
+SELECTOR_ARGUMENT_PSEUDOS :: [11]string {"not", "is", "where", "has", "matches", "-webkit-any", "-webkit-matches", "host", "host-context", "slotted", "cue"}
 
 @(private = "file")
-NTH_PSEUDOS :: [6]string{"nth-child", "nth-last-child", "nth-of-type", "nth-last-of-type", "nth-col", "nth-last-col"}
+NTH_PSEUDOS :: [6]string {"nth-child", "nth-last-child", "nth-of-type", "nth-last-of-type", "nth-col", "nth-last-col"}
 
 @(private = "file")
 in_list :: proc(name: string, list: [$N]string) -> bool {
 	for n in list { if base.ascii_equal_fold(name, n) { return true } }
+
 	return false
 }
 
@@ -36,6 +37,7 @@ write_hex_escape :: proc(sb: ^strings.Builder, r: rune) { fmt.write(sb, "\\{:x} 
 // CSSOM "serialize an identifier".
 write_ident :: proc(sb: ^strings.Builder, s: string) {
 	first: rune
+
 	for r, i in s {
 		if i == 0 { first = r }
 		switch {
@@ -54,6 +56,7 @@ write_ident :: proc(sb: ^strings.Builder, s: string) {
 // CSSOM "serialize a string": in double quotes.
 write_css_string :: proc(sb: ^strings.Builder, s: string) {
 	strings.builder_write_byte(sb, '"')
+
 	for r in s {
 		switch {
 		case r == 0: strings.builder_write_rune(sb, rune(utf8.RUNE_ERROR))
@@ -64,6 +67,7 @@ write_css_string :: proc(sb: ^strings.Builder, s: string) {
 		case: strings.builder_write_rune(sb, rune(r))
 		}
 	}
+
 	strings.builder_write_byte(sb, '"')
 }
 
@@ -104,6 +108,7 @@ has_nesting_selector :: proc(vs: []Value) -> bool {
 		if is_delim(v, "&") { return true }
 		if v.kind != .Token && has_nesting_selector(v.children) { return true }
 	}
+
 	return false
 }
 
@@ -114,11 +119,12 @@ is_combinator_value :: proc(v: Value) -> bool {
 
 @(private = "file")
 write_complex :: proc(sb: ^strings.Builder, vs: []Value, relative: bool, ns: ^Namespaces) {
-	comb: string    // a combinator read since the last compound
-	space := false  // whitespace since the last compound: a descendant combinator unless another follows
+	comb: string // a combinator read since the last compound
+	space := false // whitespace since the last compound: a descendant combinator unless another follows
 	wrote := false
-	start := true   // at the start of a compound
-	i := 0
+	start := true // at the start of a compound
+	i     := 0
+
 	for i < len(vs) {
 		v := vs[i]
 		if is_ws_value(v) { space, start = true, true; i += 1; continue }
@@ -149,7 +155,7 @@ write_type_selector :: proc(sb: ^strings.Builder, vs: []Value, ns: ^Namespaces) 
 	is_name :: proc(v: Value) -> bool { return v.kind == .Token && v.tok.kind == .Ident || is_delim(v, "*") }
 	Prefix :: enum u8 { Unwritten, Any, None, Named }
 	prefix := Prefix.Unwritten
-	at := 0
+	at     := 0
 	switch {
 	case len(vs) >= 3 && is_delim(vs[0], "*") && is_delim(vs[1], "|") && is_name(vs[2]): prefix, at = .Any, 2
 	case len(vs) >= 2 && is_delim(vs[0], "|") && is_name(vs[1]): prefix, at = .None, 1
@@ -206,10 +212,10 @@ write_simple :: proc(sb: ^strings.Builder, vs: []Value, ns: ^Namespaces) -> int 
 		colons := 1
 		if len(vs) > 1 && vs[1].kind == .Token && vs[1].tok.kind == .Colon { colons = 2 }
 		if colons >= len(vs) { strings.builder_write_byte(sb, ':'); return 1 }
-		name := vs[colons]
-		lname := base.ascii_lower(name.tok.text)
+		name    := vs[colons]
+		lname   := base.ascii_lower(name.tok.text)
 		element := colons == 2 || (name.kind == .Token && in_list(lname, LEGACY_PSEUDO_ELEMENTS))
-		strings.builder_write_string(sb, element ? "::" : ":")
+		strings.builder_write_string(sb, element ?"::": ":")
 		write_ident(sb, lname)
 		if name.kind == .Function {
 			strings.builder_write_byte(sb, '(')
@@ -228,11 +234,13 @@ write_pseudo_argument :: proc(sb: ^strings.Builder, name: string, args: []Value,
 	case in_list(name, SELECTOR_ARGUMENT_PSEUDOS): write_selector_list(sb, args, name == "has", ns)
 	case in_list(name, NTH_PSEUDOS):
 		formula := trim_values(args)
-		of := -1   // where `of S` starts
+		of      := -1 // where `of S` starts
+
 		for v, i in formula {
 			if v.kind == .Token && v.tok.kind == .Ident && base.ascii_equal_fold(v.tok.text, "of") { of = i; break }
 		}
-		an_b := of >= 0 ? trim_values(formula[:of]) : formula
+
+		an_b := of >= 0 ?trim_values(formula[:of]): formula
 		if a, b, ok := parse_nth(an_b); ok { write_nth(sb, a, b) } else { write_compact(sb, an_b) }
 		if of >= 0 {
 			strings.builder_write_string(sb, " of ")
@@ -260,18 +268,22 @@ write_nth :: proc(sb: ^strings.Builder, a, b: int) {
 write_attribute :: proc(sb: ^strings.Builder, children: []Value) {
 	strings.builder_write_byte(sb, '[')
 	items := collections.array_make(Value, 0, context.temp_allocator)
+
 	for v in children { if !is_ws_value(v) { collections.append(&items, v) } }
+
 	i := 0
-	if items.count > 1 && is_delim(items.data[0], "|") && !is_delim(items.data[1], "=") { i = 1 }   // (no namespace: an attribute's own, written without)
+	if items.count > 1 && is_delim(items.data[0], "|") && !is_delim(items.data[1], "=") { i = 1 } // (no namespace: an attribute's own, written without)
 	op_at :: proc(items: []Value, i: int) -> bool {
 		if is_delim(items[i], "=") { return true }
 		return i + 1 < len(items) && is_delim(items[i + 1], "=") && items[i].kind == .Token && items[i].tok.kind == .Delim && strings.contains("~|^$*", items[i].tok.text)
 	}
+
 	for i < items.count && !op_at(collections.to_slice(&items), i) {
 		v := items.data[i]
 		if v.kind == .Token && v.tok.kind == .Ident { write_ident(sb, v.tok.text) } else { write_values(sb, collections.to_slice(&items)[i:i + 1]) }
 		i += 1
 	}
+
 	if i < items.count {
 		if !is_delim(items.data[i], "=") { write_token(sb, items.data[i].tok); i += 1 }
 		strings.builder_write_byte(sb, '=')
@@ -280,7 +292,8 @@ write_attribute :: proc(sb: ^strings.Builder, children: []Value) {
 			write_css_string(sb, items.data[i].tok.text)
 			i += 1
 		}
-		for ; i < items.count; i += 1 {
+
+		for; i < items.count; i += 1 {
 			strings.builder_write_byte(sb, ' ')
 			if items.data[i].kind == .Token && items.data[i].tok.kind == .Ident { write_ident(sb, base.ascii_lower(items.data[i].tok.text)) } else { write_values(sb, collections.to_slice(&items)[i:i + 1]) }
 		}
@@ -295,6 +308,7 @@ write_attribute :: proc(sb: ^strings.Builder, children: []Value) {
 // inside the brackets' ends, one after a colon and none before; `lower`: the identifiers lower-cased.
 write_compact :: proc(sb: ^strings.Builder, input: []Value, lower: bool = false) {
 	vs := trim_values(input)
+
 	for v, i in vs {
 		if is_ws_value(v) {
 			if i + 1 < len(vs) && vs[i + 1].kind == .Token && (vs[i + 1].tok.kind == .Colon || vs[i + 1].tok.kind == .Comma) { continue }
@@ -305,7 +319,7 @@ write_compact :: proc(sb: ^strings.Builder, input: []Value, lower: bool = false)
 		switch v.kind {
 		case .Token:
 			#partial switch v.tok.kind {
-			case .Ident: write_ident(sb, lower ? base.ascii_lower(v.tok.text) : v.tok.text)
+			case .Ident: write_ident(sb, lower ?base.ascii_lower(v.tok.text): v.tok.text)
 			case .String: write_css_string(sb, v.tok.text)
 			case .Colon: strings.builder_write_string(sb, ": ")
 			case .Comma: strings.builder_write_string(sb, ", ")
@@ -337,6 +351,7 @@ write_compact :: proc(sb: ^strings.Builder, input: []Value, lower: bool = false)
 serialize_media_list :: proc(vs: []Value, allocator: Allocator = context.allocator) -> string {
 	sb := strings.builder_make(0, allocator)
 	if len(trim_values(vs)) == 0 { return "" }
+
 	for item, i in split_commas(trim_values(vs), context.temp_allocator) {
 		if i > 0 { strings.builder_write_string(&sb, ", ") }
 		q := trim_values(item)
@@ -347,5 +362,6 @@ serialize_media_list :: proc(vs: []Value, allocator: Allocator = context.allocat
 		}
 		write_compact(&sb, q, lower = true)
 	}
+
 	return strings.to_string(&sb)
 }

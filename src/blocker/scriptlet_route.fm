@@ -19,7 +19,7 @@ Scriptlet_Route :: enum u8 { Dom, Network, Hook, Js }
 // The name a scriptlet is known by: aliases and the `.js` suffix resolved, `trusted-` forms folded into theirs.
 scriptlet_canonical :: proc(name: string) -> string {
 	n := strings.trim_space(name)
-	n = strings.trim_suffix(n, ".js")
+	n  = strings.trim_suffix(n, ".js")
 	switch n {
 	case "set", "set-constant", "trusted-set-constant": return "set-constant"
 	case "aopr", "abort-on-property-read": return "abort-on-property-read"
@@ -66,14 +66,14 @@ scriptlet_canonical :: proc(name: string) -> string {
 scriptlet_route :: proc(canonical: string) -> Scriptlet_Route {
 	switch canonical {
 	case "remove-attr", "remove-class", "set-attr", "remove-node-text", "replace-node-text", "click-element", "href-sanitizer",
-	     "disable-newtab-links", "set-cookie", "set-cookie-reload", "remove-cookie", "set-local-storage-item", "set-session-storage-item",
-	     "remove-local-storage-item", "remove-session-storage-item", "noop":
+		"disable-newtab-links", "set-cookie", "set-cookie-reload", "remove-cookie", "set-local-storage-item", "set-session-storage-item",
+		"remove-local-storage-item", "remove-session-storage-item", "noop":
 		return .Dom
 	case "json-prune-fetch-response", "json-prune-xhr-response", "xml-prune", "replace-fetch-response", "replace-xhr-response":
 		return .Network
 	case "set-constant", "abort-on-property-read", "abort-on-property-write", "abort-current-script", "abort-on-stack-trace",
-	     "no-setTimeout-if", "no-setInterval-if", "nano-setTimeout-booster", "nano-setInterval-booster", "no-fetch-if", "no-xhr-if",
-	     "addEventListener-defuser", "window.open-defuser", "noeval", "nowebrtc", "json-prune":
+		"no-setTimeout-if", "no-setInterval-if", "nano-setTimeout-booster", "nano-setInterval-booster", "no-fetch-if", "no-xhr-if",
+		"addEventListener-defuser", "window.open-defuser", "noeval", "nowebrtc", "json-prune":
 		return .Hook
 	}
 	return .Js

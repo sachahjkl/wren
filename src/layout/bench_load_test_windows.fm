@@ -34,13 +34,14 @@ bench_load :: proc(t: ^testing.T) {
 	defer memory.destroy(&temp)
 	_ctx_1 := context; _ctx_1.temp_allocator = memory.allocator(&temp); context = _ctx_1
 	env_pages := os.get_env("WREN_LOADBENCH_PAGES", context.allocator)
-	defer memory.free(env_pages, context.allocator)   // (not the default below: a literal)
-	pages := env_pages != "" ? env_pages : "p10k,p50k"
+	defer memory.free(env_pages, context.allocator) // (not the default below: a literal)
+	pages  := env_pages != "" ?env_pages: "p10k,p50k"
 	rounds := 7
 	if r := os.get_env("WREN_LOADBENCH_ROUNDS", context.temp_allocator); r != "" { rounds = max(1, parse_int(r)) }
 	sample_s := parse_int(os.get_env("WREN_LOADBENCH_SAMPLE", context.temp_allocator))
-	names := (strings.split(pages, ",", context.allocator) or_else nil)
+	names    := (strings.split(pages, ",", context.allocator) or_else nil)
 	defer memory.free(names, context.allocator)
+
 	for name in names {
 		data, err := os.read_entire_file(fmt.temp("build/perf/{}.html", name), context.allocator)
 		if err != .None { _ = os.write_standard_output(fmt.temp("{} {}\n", "missing page", name)); continue }
@@ -48,7 +49,7 @@ bench_load :: proc(t: ^testing.T) {
 		doc := dom.document_create(nil)
 		defer dom.document_destroy(doc)
 		html.parse_into(doc, doc.root, data, 4_000_000)
-		ss := style.settings_default()
+		ss  := style.settings_default()
 		eng := style.engine_make(ss)
 		style.settings_destroy(&ss)
 		defer style.engine_destroy(eng)
@@ -58,32 +59,34 @@ bench_load :: proc(t: ^testing.T) {
 		set := settings_default()
 		if th := os.get_env("WREN_LOADBENCH_THREADS", context.temp_allocator); th != "" { set.threads = parse_int(th) }
 		if mb := os.get_env("WREN_LOADBENCH_MIN_BOXES", context.temp_allocator); mb != "" { set.threads_min_boxes = parse_int(mb) }
-		in_ := Input{doc = doc, styled = st, settings = &set, text = bench_text_api(), viewport = {1500, 900}, scale = 1.5, band_h = 256}
+		in_ := Input {doc = doc, styled = st, settings = &set, text = bench_text_api(), viewport = {1500, 900}, scale = 1.5, band_h = 256}
 
 		cold := (memory.make_slice(f64, int(rounds), context.temp_allocator) or_else nil)
 		warm := (memory.make_slice(f64, int(rounds), context.temp_allocator) or_else nil)
-		cs := (memory.make_slice([5]f32, int(rounds), context.temp_allocator) or_else nil)
-		ws := (memory.make_slice([5]f32, int(rounds), context.temp_allocator) or_else nil)
+		cs   := (memory.make_slice([5]f32, int(rounds), context.temp_allocator) or_else nil)
+		ws   := (memory.make_slice([5]f32, int(rounds), context.temp_allocator) or_else nil)
 		nb, ni: int
-		for r in 0 ..< rounds {
+
+		for r in 0..<rounds {
 			l: Layout
 			t0 := time.monotonic_now()
 			run(&l, in_)
 			cold[r], cs[r] = time.duration_milliseconds(time.monotonic_since(t0)), l.stats
-			l.valid = false
+			l.valid        = false
 			t1 := time.monotonic_now()
 			run(&l, in_)
 			warm[r], ws[r] = time.duration_milliseconds(time.monotonic_since(t1)), l.stats
-			nb, ni = l.boxes.count, l.items.count
+			nb, ni         = l.boxes.count, l.items.count
 			if r == 0 { _ = os.write_standard_output(fmt.temp("LOADBENCH {} contexts ahead {} taken {}\n", name, l.pre_counts[0], l.pre_counts[1])) }
 			if r == 0 { _ = os.write_standard_output(fmt.temp("LOADBENCH {} nodes {} (used {}) inline_items {} lines {} frags {} fonts {}\n", name, doc.nodes.count, doc.nodes.used, l.inline_items.count, l.lines.count, l.frags.count, l.fonts.count)) }
 			destroy(&l)
 		}
+
 		c, w := bench_median_stats(cs), bench_median_stats(ws)
-		_ = os.write_standard_output(fmt.temp("LOADBENCH {} ({} boxes, {} items) size_of Box {} Box_Info {} Inline_Item {} Line {} Frag {} Display_Item {}\n", name, nb, ni, size_of(Box), size_of(Box_Info), size_of(Inline_Item), size_of(Line), size_of(Frag), size_of(Display_Item)))
-		_ = os.write_standard_output(fmt.temp("LOADBENCH size_of Computed {}, Node {}\n", size_of(style.Computed), size_of(dom.Node)))
-		_ = os.write_standard_output(fmt.temp("LOADBENCH {} cold {:6.2f} ms [tree {:.2f} layout {:.2f} finish {:.2f} display {:.2f} bands {:.2f}]\n", name, bench_median(cold), c[0], c[1], c[2], c[3], c[4]))
-		_ = os.write_standard_output(fmt.temp("LOADBENCH {} warm {:6.2f} ms [tree {:.2f} layout {:.2f} finish {:.2f} display {:.2f} bands {:.2f}]\n", name, bench_median(warm), w[0], w[1], w[2], w[3], w[4]))
+		_     = os.write_standard_output(fmt.temp("LOADBENCH {} ({} boxes, {} items) size_of Box {} Box_Info {} Inline_Item {} Line {} Frag {} Display_Item {}\n", name, nb, ni, size_of(Box), size_of(Box_Info), size_of(Inline_Item), size_of(Line), size_of(Frag), size_of(Display_Item)))
+		_     = os.write_standard_output(fmt.temp("LOADBENCH size_of Computed {}, Node {}\n", size_of(style.Computed), size_of(dom.Node)))
+		_     = os.write_standard_output(fmt.temp("LOADBENCH {} cold {:6.2f} ms [tree {:.2f} layout {:.2f} finish {:.2f} display {:.2f} bands {:.2f}]\n", name, bench_median(cold), c[0], c[1], c[2], c[3], c[4]))
+		_     = os.write_standard_output(fmt.temp("LOADBENCH {} warm {:6.2f} ms [tree {:.2f} layout {:.2f} finish {:.2f} display {:.2f} bands {:.2f}]\n", name, bench_median(warm), w[0], w[1], w[2], w[3], w[4]))
 
 		// WREN_LOADBENCH_RESIZE=<steps>: incremental passes at a width that changes every pass (a window being resized),
 		// medians of each step; with WREN_LOADBENCH_SAMPLE, those are what is sampled
@@ -98,26 +101,29 @@ bench_load :: proc(t: ^testing.T) {
 			// WREN_LOADBENCH_RESIZE_GAP_MS: a pause between passes, as between the frames of a window (threads go idle)
 			gap := parse_int(os.get_env("WREN_LOADBENCH_RESIZE_GAP_MS", context.temp_allocator))
 			// WREN_LOADBENCH_RESIZE_AXIS=h: the height changes instead (a window resized from its bottom edge), =wh: both
-			axis := os.get_env("WREN_LOADBENCH_RESIZE_AXIS", context.allocator)   // (the temp allocator is emptied every step)
+			axis := os.get_env("WREN_LOADBENCH_RESIZE_AXIS", context.allocator) // (the temp allocator is emptied every step)
 			defer memory.free(axis, context.allocator)
-			for k in 0 ..< resize_steps {
-				if gap > 0 { thread.sleep(time.Duration(gap) * time.Millisecond) }   // (stays: a benchmark asked for this real pause, what the threads do when idle is what it measures)
+
+			for k in 0..<resize_steps {
+				if gap > 0 { thread.sleep(time.Duration(gap) * time.Millisecond) } // (stays: a benchmark asked for this real pause, what the threads do when idle is what it measures)
 				ri := in_
 				if axis != "h" { ri.viewport.x = resize_width(k) }
 				if axis == "h" || axis == "wh" { ri.viewport.y = resize_width(k) - 600 }
 				t0 := time.monotonic_now()
 				run(&rl, ri)
 				tot[k], st5[k] = time.duration_milliseconds(time.monotonic_since(t0)), rl.stats
-				ahead, taken = ahead + rl.pre_counts[0], taken + rl.pre_counts[1]
+				ahead, taken   = ahead + rl.pre_counts[0], taken + rl.pre_counts[1]
 				if rl.last_pass != .Incremental { _ = os.write_standard_output(fmt.temp("RESIZEBENCH {} step {}: {} ({})\n", name, k, (proc "contextless" (_v: Pass_Kind) -> string { #partial switch _v { case .None: return "None"; case .Full: return "Full"; case .Refresh: return "Refresh"; case .Incremental: return "Incremental"; }; return "" })(rl.last_pass), rl.inc.fallback)) }
 				memory.free_all(context.temp_allocator)
 			}
+
 			s := bench_median_stats(st5)
-			_ = os.write_standard_output(fmt.temp("RESIZEBENCH {} {} steps: median {:6.2f} ms p95 {:6.2f} [tree {:.2f} layout {:.2f} finish {:.2f} display {:.2f} bands {:.2f}] ahead {} taken {}\n", name, resize_steps, bench_median(tot), bench_pct(tot, 0.95), s[0], s[1], s[2], s[3], s[4], ahead, taken))
+			_  = os.write_standard_output(fmt.temp("RESIZEBENCH {} {} steps: median {:6.2f} ms p95 {:6.2f} [tree {:.2f} layout {:.2f} finish {:.2f} display {:.2f} bands {:.2f}] ahead {} taken {}\n", name, resize_steps, bench_median(tot), bench_pct(tot, 0.95), s[0], s[1], s[2], s[3], s[4], ahead, taken))
 			if sample_s > 0 && name == names[len(names) - 1] {
 				sampler_start()
 				end := time.monotonic_now()
-				n := 0
+				n   := 0
+
 				for time.duration_seconds(time.monotonic_since(end)) < f64(sample_s) {
 					ri := in_
 					ri.viewport.x = resize_width(n)
@@ -125,6 +131,7 @@ bench_load :: proc(t: ^testing.T) {
 					memory.free_all(context.temp_allocator)
 					n += 1
 				}
+
 				sampler_stop()
 				_ = os.write_standard_output(fmt.temp("SAMPLE {}: {} resize passes\n", name, n))
 				sampler_report()
@@ -140,7 +147,8 @@ bench_load :: proc(t: ^testing.T) {
 			if warm_only { run(&wl, in_) }
 			sampler_start()
 			end := time.monotonic_now()
-			n := 0
+			n   := 0
+
 			for time.duration_seconds(time.monotonic_since(end)) < f64(sample_s) {
 				if warm_only {
 					wl.valid = false
@@ -152,9 +160,10 @@ bench_load :: proc(t: ^testing.T) {
 				}
 				n += 1
 			}
+
 			sampler_stop()
 			destroy(&wl)
-			_ = os.write_standard_output(fmt.temp("SAMPLE {}: {} {} passes\n", name, n, warm_only ? "warm" : "cold"))
+			_ = os.write_standard_output(fmt.temp("SAMPLE {}: {} {} passes\n", name, n, warm_only ?"warm": "cold"))
 			sampler_report()
 		}
 		memory.free_all(context.temp_allocator)
@@ -165,7 +174,7 @@ bench_load :: proc(t: ^testing.T) {
 @(private = "file")
 resize_width :: proc(k: int) -> f32 {
 	p := k % 160
-	return p < 80 ? 1500 - f32(p) * 5 : 1100 + f32(p - 80) * 5
+	return p < 80 ?1500 - f32(p) * 5: 1100 + f32(p - 80) * 5
 }
 
 @(private = "file")
@@ -178,16 +187,18 @@ bench_pct :: proc(v: []f64, q: f64) -> f64 {
 @(private = "file")
 parse_int :: proc(s: string) -> int {
 	v := 0
+
 	for ch in s { if ch >= '0' && ch <= '9' { v = v * 10 + int(ch - '0') } }
+
 	return v
 }
 
 // Text measured as a fixed advance per byte: the pass without the font (the browser caches advances per font and size).
 bench_text_api :: proc() -> Text_Api {
-	return Text_Api{
-		font = proc(user: rawptr, families: []string, weight: u16, italic: bool) -> Font { return 1 },
-		width = proc(user: rawptr, f: Font, size: f32, text: string) -> f32 { return 0.5 * size * f32(len(text)) },
-		metrics = proc(user: rawptr, f: Font, size: f32) -> Font_Metrics { return {ascent = 0.8 * size, descent = 0.2 * size, x_height = 0.5 * size} },
+	return Text_Api {
+		font       = proc(user: rawptr, families: []string, weight: u16, italic: bool) -> Font { return 1 },
+		width      = proc(user: rawptr, f: Font, size: f32, text: string) -> f32 { return 0.5 * size * f32(len(text)) },
+		metrics    = proc(user: rawptr, f: Font, size: f32) -> Font_Metrics { return { ascent = 0.8 * size, descent = 0.2 * size, x_height = 0.5 * size } },
 		concurrent = true,
 	}
 }
@@ -200,10 +211,13 @@ bench_median :: proc(v: []f64) -> f64 {
 
 bench_median_stats :: proc(v: [][5]f32) -> (o: [5]f64) {
 	x := (memory.make_slice(f64, len(v), context.temp_allocator) or_else nil)
-	for k in 0 ..< 5 {
+
+	for k in 0..<5 {
 		for r, i in v { x[i] = f64(r[k]) }
+
 		o[k] = bench_median(x)
 	}
+
 	return
 }
 
@@ -223,13 +237,13 @@ dbghelp :: #foreign "system:dbghelp.lib"
 @(private = "file")
 SYMBOL_INFO :: struct {
 	SizeOfStruct, TypeIndex: u32,
-	Reserved:   [2]u64,
+	Reserved:    [2]u64,
 	Index, Size: u32,
-	ModBase:    u64,
-	Flags:      u32,
+	ModBase:     u64,
+	Flags:       u32,
 	Value, Address: u64,
 	Register, Scope, Tag, NameLen, MaxNameLen: u32,
-	Name:       [1]u8,
+	Name: [1]u8,
 }
 
 @(private = "file")
@@ -244,10 +258,10 @@ SYMBOL_INFO :: struct {
 @(private = "file")
 IMAGEHLP_LINE64 :: struct {
 	SizeOfStruct: u32,
-	Key:          rawptr,
-	LineNumber:   u32,
-	FileName:     cstring,
-	Address:      u64,
+	Key:        rawptr,
+	LineNumber: u32,
+	FileName:   cstring,
+	Address:    u64,
 }
 
 @(private = "file")
@@ -255,12 +269,12 @@ DEPTH :: 48
 
 @(private = "file")
 Sampler :: struct {
-	target:  win.HANDLE,
-	th:      ^thread.Thread,
-	stop:    bool,
-	frames:  [][DEPTH]u64,
-	depth:   []u8,
-	n:       int,
+	target: win.HANDLE,
+	th:     ^thread.Thread,
+	stop:   bool,
+	frames: [][DEPTH]u64,
+	depth:  []u8,
+	n:      int,
 }
 
 @(private = "file")
@@ -271,38 +285,40 @@ sampler_start :: proc() {
 	win.timeBeginPeriod(1)
 	win.DuplicateHandle(win.GetCurrentProcess(), win.GetCurrentThread(), win.GetCurrentProcess(), &smp.target, 0, false, win.DUPLICATE_SAME_ACCESS)
 	smp.frames = (memory.make_slice([DEPTH]u64, 200_000, context.allocator) or_else nil)
-	smp.depth = (memory.make_slice(u8, 200_000, context.allocator) or_else nil)
-	smp.n = 0
-	smp.stop = false
+	smp.depth  = (memory.make_slice(u8, 200_000, context.allocator) or_else nil)
+	smp.n      = 0
+	smp.stop   = false
 	smp.th = thread.create(proc(_: ^thread.Thread) {
-		for !(^Atomic(bool))(rawptr(&smp.stop)).load(.Acquire) {
-			win.Sleep(1)
-			if smp.n >= len(smp.frames) { continue }
-			if win.SuspendThread(smp.target) == ~u32(0) { continue }
-			ctx: win.CONTEXT
-			ctx.ContextFlags = 0x10000B   // CONTEXT_FULL (AMD64)
-			if win.GetThreadContext(smp.target, &ctx) {
-				d := 0
-				for d < DEPTH && ctx.Rip != 0 {
-					smp.frames[smp.n][d] = ctx.Rip
-					d += 1
-					base: u64
-					fe := RtlLookupFunctionEntry(ctx.Rip, &base, nil)
-					if fe == nil {
-						ctx.Rip = (^u64)(uintptr(ctx.Rsp))^
-						ctx.Rsp += 8
-					} else {
-						hd: rawptr
-						ef: u64
-						RtlVirtualUnwind(0, base, ctx.Rip, fe, &ctx, &hd, &ef, nil)
+			for !(^Atomic(bool))(rawptr(&smp.stop)).load(.Acquire) {
+				win.Sleep(1)
+				if smp.n >= len(smp.frames) { continue }
+				if win.SuspendThread(smp.target) == ~u32(0) { continue }
+				ctx: win.CONTEXT
+				ctx.ContextFlags = 0x10000B // CONTEXT_FULL (AMD64)
+				if win.GetThreadContext(smp.target, &ctx) {
+					d := 0
+
+					for d < DEPTH && ctx.Rip != 0 {
+						smp.frames[smp.n][d] = ctx.Rip
+						d += 1
+						base: u64
+						fe := RtlLookupFunctionEntry(ctx.Rip, &base, nil)
+						if fe == nil {
+							ctx.Rip  = (^u64)(uintptr(ctx.Rsp))^
+							ctx.Rsp += 8
+						} else {
+							hd: rawptr
+							ef: u64
+							RtlVirtualUnwind(0, base, ctx.Rip, fe, &ctx, &hd, &ef, nil)
+						}
 					}
+
+					smp.depth[smp.n] = u8(d)
+					smp.n += 1
 				}
-				smp.depth[smp.n] = u8(d)
-				smp.n += 1
+				win.ResumeThread(smp.target)
 			}
-			win.ResumeThread(smp.target)
-		}
-	})
+		})
 	thread.start(smp.th)
 }
 
@@ -328,7 +344,7 @@ sampler_report :: proc() {
 		info := (^SYMBOL_INFO)(raw_data(buf))
 		info^ = {}
 		info.SizeOfStruct = size_of(SYMBOL_INFO)
-		info.MaxNameLen = u32(len(buf) - size_of(SYMBOL_INFO))
+		info.MaxNameLen   = u32(len(buf) - size_of(SYMBOL_INFO))
 		disp: u64
 		n := fmt.temp("?{:x}", addr)
 		if SymFromAddr(ph, addr, &disp, info) { n = (strings.clone(string(cstring(&info.Name[0])), context.temp_allocator) or_else "") }
@@ -338,20 +354,26 @@ sampler_report :: proc() {
 	self := collections.map_make(string, int, 256, context.temp_allocator)
 	incl := collections.map_make(string, int, 256, context.temp_allocator)
 	seen := collections.map_make(string, bool, 64, context.temp_allocator)
-	for i in 0 ..< smp.n {
+
+	for i in 0..<smp.n {
 		collections.clear(&seen)
-		for d in 0 ..< int(smp.depth[i]) {
+
+		for d in 0..<int(smp.depth[i]) {
 			nm := name_of(smp.frames[i][d], ph, buf[:], &names)
 			if d == 0 { _mk_0 := (nm); _ = collections.set(&self, _mk_0, (collections.get(&self, _mk_0) or_else {}) + (1)) }
 			if !(collections.get(&seen, nm) or_else {}) { collections.set(&seen, nm, true); _mk_1 := (nm); _ = collections.set(&incl, _mk_1, (collections.get(&incl, _mk_1) or_else {}) + (1)) }
 		}
 	}
+
 	Row :: struct { k: string, v: int }
 	top :: proc(m: collections.Map(string, int), n, total: int, what: string) {
 		rows := collections.array_make(Row, 0, context.temp_allocator)
-		for _me0 in m.entries { if _me0.state != .Occupied do continue; k := _me0.key; v := _me0.value; collections.append(&rows, Row{k, v}) }
+
+		for _me0 in m.entries { if _me0.state != .Occupied do continue; k := _me0.key; v := _me0.value; collections.append(&rows, Row { k, v }) }
+
 		slice.sort_by(collections.to_slice(&rows), proc(a, b: Row) -> bool { return a.v > b.v })
 		_ = os.write_standard_output(fmt.temp("SAMPLE -- {} ({} samples)\n", what, total))
+
 		for r, i in collections.to_slice(&rows) { if i >= n { break }; _ = os.write_standard_output(fmt.temp("SAMPLE {:5.1f} %  {:6}  {}\n", f64(r.v) * 100 / f64(max(total, 1)), r.v, r.k)) }
 	}
 	top(self, 45, smp.n, "self")
@@ -359,10 +381,11 @@ sampler_report :: proc() {
 	// WREN_LOADBENCH_LINES=<file.odin>: self samples by source line of that file
 	if want := os.get_env("WREN_LOADBENCH_LINES", context.temp_allocator); want != "" {
 		by_line := collections.map_make(string, int, 256, context.temp_allocator)
-		total := 0
-		for i in 0 ..< smp.n {
+		total   := 0
+
+		for i in 0..<smp.n {
 			if smp.depth[i] == 0 { continue }
-			ln := IMAGEHLP_LINE64{SizeOfStruct = size_of(IMAGEHLP_LINE64)}
+			ln := IMAGEHLP_LINE64 {SizeOfStruct = size_of(IMAGEHLP_LINE64)}
 			disp: u32
 			if !SymGetLineFromAddr64(ph, smp.frames[i][0], &disp, &ln) { continue }
 			file := string(ln.FileName)
@@ -370,6 +393,7 @@ sampler_report :: proc() {
 			_mk_2 := (fmt.temp("{}:{}", want, ln.LineNumber)); _ = collections.set(&by_line, _mk_2, (collections.get(&by_line, _mk_2) or_else {}) + (1))
 			total += 1
 		}
+
 		top(by_line, 40, total, fmt.temp("self by line in {}", want))
 	}
 }

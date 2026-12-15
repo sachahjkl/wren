@@ -18,15 +18,15 @@
 #import "std:memory"
 
 Canvas_Placeholder :: struct {
-	refs:     i32,            // atomic
-	mu:       sync.Mutex,     // everything below but ui_loop
-	pix:      []u8,           // the latest picture, premultiplied, top row first (process allocator)
-	w, h:     int,
-	opaque:   bool,
-	fresh:    bool,           // a picture the element has not taken yet
-	posted:   bool,           // a wake of the page's loop is on its way
-	backing:  ^Canvas_Backing,  // the element's (only the page's thread reads it); nil once it went
-	ui_loop:  ^host.Loop,
+	refs:    i32, // atomic
+	mu:      sync.Mutex, // everything below but ui_loop
+	pix:     []u8, // the latest picture, premultiplied, top row first (process allocator)
+	w, h:    int,
+	opaque:  bool,
+	fresh:   bool, // a picture the element has not taken yet
+	posted:  bool, // a wake of the page's loop is on its way
+	backing: ^Canvas_Backing, // the element's (only the page's thread reads it); nil once it went
+	ui_loop: ^host.Loop,
 }
 
 @(private = "file")
@@ -59,7 +59,7 @@ placeholder_wake :: proc(data: rawptr) {
 	ph := (^Canvas_Placeholder)(data)
 	sync.mutex_lock(&ph.mu)
 	ph.posted = false
-	b := ph.backing
+	b        := ph.backing
 	sync.mutex_unlock(&ph.mu)
 	if b != nil { placeholder_take(b) }
 	placeholder_release(ph)
@@ -93,7 +93,7 @@ placeholder_commit :: proc(b: ^Canvas_Backing) {
 	ph := b.placeholder
 	if ph == nil || b.node != base.NIL_HANDLE || b.ctx_obj == nil || b.bmp.version == b.committed || b.bmp.w <= 0 || b.bmp.h <= 0 { return }
 	b.committed = b.bmp.version
-	n := len(b.bmp.pix)
+	n    := len(b.bmp.pix)
 	post := false
 	sync.mutex_lock(&ph.mu)
 	if len(ph.pix) != n {
@@ -103,16 +103,16 @@ placeholder_commit :: proc(b: ^Canvas_Backing) {
 	if len(ph.pix) == n {
 		copy(ph.pix, b.bmp.pix)
 		ph.w, ph.h = b.bmp.w, b.bmp.h
-		ph.opaque = b.opaque || b.bmp.all_opaque
-		ph.fresh = true
+		ph.opaque  = b.opaque || b.bmp.all_opaque
+		ph.fresh   = true
 		if !ph.posted {
 			ph.posted = true
-			post = true
+			post      = true
 		}
 	}
 	sync.mutex_unlock(&ph.mu)
 	if post {
-		placeholder_retain(ph)   // (the wake's)
+		placeholder_retain(ph) // (the wake's)
 		host.post(ph.ui_loop, placeholder_wake, ph)
 	}
 }
@@ -126,13 +126,13 @@ HTMLCanvasElement_transferControl :: proc(c: ^Call, canvas: Api_HTMLCanvasElemen
 	canvas_sync(b)
 	if b.ctx_obj != nil { return 0, fail(c, .Invalid_State, "Cannot transfer control from a canvas that has a rendering context.") }
 	if b.placeholder != nil { return 0, fail(c, .Invalid_State, "Cannot transfer control from a canvas for a second time.") }
-	ph := (memory.new(Canvas_Placeholder, base.process_allocator()) or_else nil)
-	ph.refs = 2   // the element's and the OffscreenCanvas's
+	ph     := (memory.new(Canvas_Placeholder, base.process_allocator()) or_else nil)
+	ph.refs = 2 // the element's and the OffscreenCanvas's
 	ph.backing, ph.ui_loop = b, p.loop
-	ph.w, ph.h = b.width, b.height
+	ph.w, ph.h    = b.width, b.height
 	b.placeholder = ph
-	b.read_freq = true   // (a bitmap with pixels, always: pictures are copied into it)
-	o, h := canvas_new_object(p, c.owner, .Offscreen)
+	b.read_freq   = true // (a bitmap with pixels, always: pictures are copied into it)
+	o, h         := canvas_new_object(p, c.owner, .Offscreen)
 	nb := canvas_backing_new(p, base.NIL_HANDLE, b.width, b.height)
 	nb.owner, o.backing, nb.placeholder = o, nb, ph
 	nb.read_freq = true
@@ -157,27 +157,29 @@ OffscreenCanvas_takeForTransfer :: proc(c: ^Call, canvas: Api_OffscreenCanvas) -
 	if b.ctx_obj != nil { return 0, fail(c, .Invalid_State, "An OffscreenCanvas with a rendering context could not be transferred.") }
 	t := (memory.new(Offscreen_Token, base.process_allocator()) or_else nil)
 	t.w, t.h, t.ph = b.width, b.height, b.placeholder
-	b.placeholder = nil   // (its reference goes with the token)
+	b.placeholder  = nil // (its reference goes with the token)
 	sync.mutex_lock(&offscreen_tokens_mu)
 	if offscreen_tokens.allocator.procedure == nil { offscreen_tokens.allocator = base.process_allocator() }
 	collections.array_append(&offscreen_tokens, t)
 	sync.mutex_unlock(&offscreen_tokens_mu)
-	b.owner = nil
+	b.owner   = nil
 	o.backing = nil
 	canvas_backing_free(b)
 	return u64(uintptr(t)), .None
 }
 
 OffscreenCanvas_adoptTransfer :: proc(c: ^Call, token: u64) -> (u64, Api_Error) {
-	t := (^Offscreen_Token)(uintptr(token))
+	t     := (^Offscreen_Token)(uintptr(token))
 	found := false
 	sync.mutex_lock(&offscreen_tokens_mu)
+
 	for x, i in collections.array_to_slice(&offscreen_tokens) { if x == t { collections.unordered_remove(&offscreen_tokens, i); found = true; break } }
+
 	sync.mutex_unlock(&offscreen_tokens_mu)
 	if !found { return 0, fail(c, .Data_Clone, "DataCloneError: no such OffscreenCanvas in transfer.") }
-	p := c.page
+	p    := c.page
 	o, h := canvas_new_object(p, c.owner, .Offscreen)
-	b := canvas_backing_new(p, base.NIL_HANDLE, t.w, t.h)
+	b    := canvas_backing_new(p, base.NIL_HANDLE, t.w, t.h)
 	b.owner, o.backing, b.placeholder = o, b, t.ph
 	b.read_freq = t.ph != nil
 	memory.free_ptr(t, base.process_allocator())
@@ -187,10 +189,12 @@ OffscreenCanvas_adoptTransfer :: proc(c: ^Call, token: u64) -> (u64, Api_Error) 
 // Process end: the tokens of messages never received.
 offscreen_tokens_shutdown :: proc() {
 	sync.mutex_lock(&offscreen_tokens_mu)
+
 	for t in collections.array_to_slice(&offscreen_tokens) {
 		placeholder_release(t.ph)
 		memory.free_ptr(t, base.process_allocator())
 	}
+
 	collections.array_destroy(&offscreen_tokens)
 	offscreen_tokens = nil
 	sync.mutex_unlock(&offscreen_tokens_mu)

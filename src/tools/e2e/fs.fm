@@ -10,7 +10,7 @@ fmt :: #import "std:format"
 #import "std:testing"
 #import "wb:e2e"
 
-@(private = "file") FS_SIZE :: [2]int{1000, 700}
+@(private = "file") FS_SIZE :: [2]int {1000, 700}
 @(private = "file") FS_PAGE :: "/site/fs/index.html"
 @(private = "file") SMALL_QUOTA :: "1048576"
 @(private = "file") USUAL_QUOTA :: "1073741824"
@@ -27,7 +27,7 @@ click_picker :: proc(s: ^e2e.Session, button: string) {
 @(test)
 origin_private_file_system :: proc(t: ^testing.T) {
 	server := e2e.test_server(t)
-	s := e2e.start(t, {size = FS_SIZE, url = e2e.url(server, FS_PAGE)})
+	s      := e2e.start(t, {size = FS_SIZE, url = e2e.url(server, FS_PAGE)})
 	e2e.expect_eval(s, `navigator.storage.getDirectory().then(async (r) => { window.R = r; return r.kind + " " + JSON.stringify(r.name) + " " + (r instanceof FileSystemDirectoryHandle); })`, `directory "" true`, `navigator.storage.getDirectory(): the root, a FileSystemDirectoryHandle named ""`)
 	e2e.expect_eval(s, `R.getFileHandle("Notes.txt", {create: true}).then(async (h) => { await put(h, "hello"); return h.kind + " " + h.name + " " + await text(h); })`, "file Notes.txt hello", "getFileHandle({create}), createWritable, write, close, getFile")
 	e2e.expect_eval(s, `R.getFileHandle("notes.txt", {create: true}).then(async (h) => { await put(h, "lower"); return await text(await R.getFileHandle("Notes.txt")) + " " + await text(h); })`, "hello lower", "names differing only by case are two files (the disk ignores case)")
@@ -50,8 +50,8 @@ origin_private_file_system :: proc(t: ^testing.T) {
 @(test)
 file_system_access_on_the_disk :: proc(t: ^testing.T) {
 	server := e2e.test_server(t)
-	dir := e2e.temp_folder(t, "picked")
-	file := fmt.temp("{}/a.txt", dir)
+	dir    := e2e.temp_folder(t, "picked")
+	file   := fmt.temp("{}/a.txt", dir)
 	folder := fmt.temp("{}/folder", dir)
 	e2e.write_text(file, "from the disk")
 	_ = os.make_directory_all(folder)
@@ -62,7 +62,7 @@ file_system_access_on_the_disk :: proc(t: ^testing.T) {
 	e2e.pref_set(s, "browser.dialogs.test_answer", file)
 	click_picker(s, "#open")
 	e2e.expect_eval(s, `picked ? Promise.all([picked.length, picked[0].name, text(picked[0]), picked[0].queryPermission(), picked[0].queryPermission({mode: "readwrite"})]).then((a) => a.join(" ")) : "error " + pickError`, "1 a.txt from the disk granted prompt", "showOpenFilePicker: a file of the disk, read granted, write to be asked")
-	click_picker(s, "#open")   // (a gesture for requestPermission)
+	click_picker(s, "#open") // (a gesture for requestPermission)
 	e2e.expect_eval(s, `picked[0].requestPermission({mode: "readwrite"}).then(async (s) => { await put(picked[0], "written by the page"); return s; })`, "granted", "requestPermission (the prompt answered)")
 	testing.expect_value(t, e2e.read_text(file), "written by the page")
 	e2e.pref_set(s, "browser.dialogs.test_answer", folder)

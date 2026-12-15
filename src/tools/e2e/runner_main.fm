@@ -26,13 +26,13 @@ E2e_Test :: struct {
 // Custom test runner for src/tools/e2e: Formula's built-in --test harness ignores -tests:<names> and runs every
 // @(test) in the package. test_all splits src/tools/e2e by file and by test via -tests:<name1,name2,...>.
 main :: proc() {
-	heap := os.heap_allocator()
+	heap       := os.heap_allocator()
 	temp_arena := memory.growing_arena_make(heap)
 	defer memory.destroy(&temp_arena)
 	_ctx := context
-	_ctx.allocator = heap
+	_ctx.allocator      = heap
 	_ctx.temp_allocator = memory.allocator(&temp_arena)
-	_ctx.logger = log.logger_make(e2e_stderr_logger)
+	_ctx.logger         = log.logger_make(e2e_stderr_logger)
 	context = _ctx
 
 	all := collections.array_make(E2e_Test, 700, heap)
@@ -42,6 +42,7 @@ main :: proc() {
 
 	by_name := collections.map_make(string, proc(t: ^testing.T), all.count * 2, heap)
 	defer collections.destroy(&by_name)
+
 	for entry in collections.to_slice(&all) {
 		collections.set(&by_name, entry.name, entry.run)
 	}
@@ -49,32 +50,34 @@ main :: proc() {
 	selected := collections.array_make(E2e_Test, 0, heap)
 	defer collections.destroy(&selected)
 	filtered := false
-	missing := 0
+	missing  := 0
 
 	args := os.args[1:]
+
 	for i := 0; i < len(args); i += 1 {
-		arg := args[i]
+		arg   := args[i]
 		names := ""
 		if strings.has_prefix(arg, "-tests:") {
-			names = arg[len("-tests:"):]
+			names    = arg[len("-tests:"):]
 			filtered = true
 		} else if arg == "-tests" && i + 1 < len(args) {
-			i += 1
-			names = args[i]
+			i       += 1
+			names    = args[i]
 			filtered = true
 		} else {
 			continue
 		}
 		rest := names
+
 		for len(rest) > 0 {
 			comma := strings.index_byte(rest, ',')
-			name := comma >= 0 ? rest[:comma] : rest
-			rest = comma >= 0 ? rest[comma + 1:] : ""
+			name  := comma >= 0 ?rest[:comma]: rest
+			rest   = comma >= 0 ?rest[comma + 1:]: ""
 			if len(name) == 0 { continue }
 			if fn, ok := collections.get(&by_name, name); ok {
-				collections.append(&selected, E2e_Test{name = name, run = fn})
+				collections.append(&selected, E2e_Test {name = name, run = fn})
 			} else {
-				_ = os.write_standard_output(fmt.temp("No test found for the name: {}\n", name))
+				_        = os.write_standard_output(fmt.temp("No test found for the name: {}\n", name))
 				missing += 1
 			}
 		}
@@ -84,9 +87,10 @@ main :: proc() {
 		os.exit(1)
 	}
 
-	to_run := filtered ? collections.to_slice(&selected) : collections.to_slice(&all)
+	to_run := filtered ?collections.to_slice(&selected): collections.to_slice(&all)
 	passed := 0
 	failed := 0
+
 	for entry in to_run {
 		memory.free_all(context.temp_allocator)
 		_ = os.write_standard_output(fmt.temp("[RUN] {}\n", entry.name))
@@ -95,8 +99,8 @@ main :: proc() {
 		testing.run_cleanups(&t)
 		if testing.failed(&t) {
 			failed += 1
-			msg := len(t.last_message) > 0 ? t.last_message : "failed"
-			_ = os.write_standard_output(fmt.temp("FAIL {}: {} ({}:{})\n", entry.name, msg, t.last_file, t.last_line))
+			msg    := len(t.last_message) > 0 ?t.last_message: "failed"
+			_       = os.write_standard_output(fmt.temp("FAIL {}: {} ({}:{})\n", entry.name, msg, t.last_file, t.last_line))
 		} else {
 			passed += 1
 		}
@@ -105,5 +109,5 @@ main :: proc() {
 	}
 
 	_ = os.write_standard_output(fmt.temp("PASS {} FAIL {} TOTAL {}\n", passed, failed, passed + failed))
-	os.exit(failed == 0 ? 0 : 1)
+	os.exit(failed == 0 ?0: 1)
 }

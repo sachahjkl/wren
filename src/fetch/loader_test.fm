@@ -11,16 +11,18 @@ fmt :: #import "std:format"
 // were let through, as their URL is not https.
 @(test)
 mixed_content_follows_the_origin :: proc(t: ^testing.T) {
-	secure := url.Origin{scheme = "https", host = "a.example", port = 443}
-	for scheme in ([]string{"https", "blob", "about"}) {
-		env := Environment{origin = secure, location = url.URL{scheme = scheme}}
+	secure := url.Origin {scheme = "https", host = "a.example", port = 443}
+
+	for scheme in ([]string { "https", "blob", "about" }) {
+		env := Environment {origin = secure, location = url.URL {scheme = scheme}}
 		testing.expectf(t, prohibits_mixed_content(&env), "an https origin with a {}: URL", scheme)
 	}
-	plain := Environment{origin = url.Origin{scheme = "http", host = "a.example", port = 80}, location = url.URL{scheme = "blob"}}
+
+	plain := Environment {origin = url.Origin {scheme = "http", host = "a.example", port = 80}, location = url.URL {scheme = "blob"}}
 	testing.expect(t, !prohibits_mixed_content(&plain))
-	sandboxed := Environment{origin = url.Origin{opaque = true}, location = url.URL{scheme = "about"}, secure_context = true}
+	sandboxed := Environment {origin = url.Origin {opaque = true}, location = url.URL {scheme = "about"}, secure_context = true}
 	testing.expect(t, prohibits_mixed_content(&sandboxed), "an opaque srcdoc document of a secure creator")
-	local := Environment{origin = url.Origin{opaque = true}, location = url.URL{scheme = "file"}, secure_context = true}
+	local := Environment {origin = url.Origin {opaque = true}, location = url.URL {scheme = "file"}, secure_context = true}
 	testing.expect(t, !prohibits_mixed_content(&local), "a file: document may load http")
 }
 
@@ -28,8 +30,8 @@ mixed_content_follows_the_origin :: proc(t: ^testing.T) {
 Probe :: struct {
 	l:       ^Loader,
 	events:  collections.Array(Event_Kind),
-	cancel:  bool,           // cancel the task from its Response callback
-	other:   ^Probe,         // and start this one in the slot it freed
+	cancel:  bool, // cancel the task from its Response callback
+	other:   ^Probe, // and start this one in the slot it freed
 	started: base.Handle,
 }
 
@@ -39,7 +41,7 @@ probe_event :: proc(user: rawptr, task: base.Handle, ev: ^Event) {
 	collections.append(&pr.events, ev.kind)
 	if ev.kind == .Response && pr.cancel {
 		cancel(pr.l, task)
-		if pr.other != nil { pr.other.started = start(pr.l, {request = {url = "data:text/plain,second", mode = .No_Cors}, on_event = probe_event, user = pr.other}) }
+		if pr.other != nil { pr.other.started = start(pr.l, { request = { url = "data:text/plain,second", mode = .No_Cors }, on_event = probe_event, user = pr.other }) }
 	}
 }
 
@@ -56,11 +58,13 @@ cancel_from_a_synthetic_response :: proc(t: ^testing.T) {
 	loader_init(&l, &loop, nil, nil, &profile)
 	defer loader_destroy(&l)
 
-	second := Probe{l = &l}
-	first := Probe{l = &l, cancel = true, other = &second}
+	second := Probe {l = &l}
+	first  := Probe {l = &l, cancel = true, other = &second}
 	defer { collections.destroy(&first.events); collections.destroy(&second.events) }
 	start(&l, {request = {url = "data:text/plain,first", mode = .No_Cors}, on_event = probe_event, user = &first})
-	for in_flight(&l) > 0 { host.loop_wait(&loop) }   // every step is a posted task: the wait always ends
+
+	for in_flight(&l) > 0 { host.loop_wait(&loop) } // every step is a posted task: the wait always ends
+
 	testing.expect_value(t, first.events.count, 1)
 	testing.expect(t, first.events.count == 1 && first.events.data[0] == .Response, "nothing after the cancelling Response")
 	testing.expect(t, second.started != base.NIL_HANDLE, "the second request started")

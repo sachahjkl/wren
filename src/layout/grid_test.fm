@@ -22,7 +22,7 @@ g_unload :: proc(f: ^Fixture) {
 @(private = "file")
 g_rect :: proc(f: ^Fixture, id: string) -> Rect {
 	r, ok := box_of(&f.l, dom.find_by_id(f.doc, id), f.vp, 0)
-	if !ok { return Rect{{-1, -1}, {-1, -1}} }
+	if !ok { return Rect { { -1, -1 }, { -1, -1 } } }
 	return r.border
 }
 
@@ -31,7 +31,7 @@ g_near :: proc(a, b: f32) -> bool { return math.absolute(a - b) <= 0.02 }
 
 @(private = "file")
 expect_box :: proc(t: ^testing.T, f: ^Fixture, id: string, x0, y0, x1, y1: f32, loc := #caller_location) {
-	r := g_rect(f, id)
+	r  := g_rect(f, id)
 	ok := g_near(r.min.x, x0) && g_near(r.min.y, y0) && g_near(r.max.x, x1) && g_near(r.max.y, y1)
 	testing.expectf(t, ok, "{}: got ({}, {})-({}, {}), want ({}, {})-({}, {})", id, r.min.x, r.min.y, r.max.x, r.max.y, x0, y0, x1, y1, loc = loc)
 }
@@ -71,7 +71,8 @@ grid_controls_stretch :: proc(t: ^testing.T) {
 	// and in a flex line (Edge: the text field is 100 px high in a 100 px row)
 	f2 := fixture_load(`<body style="margin:0;font-size:10px;line-height:10px"><div style="display:flex;height:100px;width:300px"><input id=b><select id=s><option>x</option></select></div></body>`)
 	defer g_unload(f2)
-	for id in ([]string{"b", "s"}) {
+
+	for id in ([]string { "b", "s" }) {
 		r := g_rect(f2, id)
 		testing.expectf(t, g_near(r.min.y, 0) && g_near(r.max.y, 100), "flex {}: {}", id, "<Rect>")
 	}
@@ -174,8 +175,8 @@ grid_definite_and_locked :: proc(t: ^testing.T) {
 </div></body>`)
 	defer g_unload(f)
 	expect_box(t, f, "x", 10, 0 + 10, 20, 20)
-	expect_box(t, f, "y", 0, 0, 10, 10)                // locked to row 1
-	expect_box(t, f, "z", 10, 0, 20, 10)               // after y in that row
+	expect_box(t, f, "y", 0, 0, 10, 10) // locked to row 1
+	expect_box(t, f, "z", 10, 0, 20, 10) // after y in that row
 	// column 2, auto row: rows 1 and 2 are taken in that column
 	expect_box(t, f, "w", 10, 20, 20, 30)
 	// the cursor stays in row 3 after w
@@ -202,12 +203,12 @@ grid_areas_and_names :: proc(t: ^testing.T) {
 	expect_box(t, f, "sd", 0, 20, 100, 70)
 	expect_box(t, f, "mn", 100, 20, 400, 70)
 	expect_box(t, f, "ft", 0, 70, 400, 100)
-	expect_box(t, f, "over", 100, 0, 400, 20)          // implicit lines from the areas
+	expect_box(t, f, "over", 100, 0, 400, 20) // implicit lines from the areas
 	expect_box(t, f, "bd", 50, 100, 100, 100)
 	expect_box(t, f, "cc", 50, 100, 100, 100)
 	// no line named foo: the first implicit line after the explicit grid (line 4): an empty auto column, then its own
 	expect_box(t, f, "nope", 100, 100, 110, 110)
-	expect_box(t, f, "sp", 0, 110, 100, 110)           // span to the next line named d
+	expect_box(t, f, "sp", 0, 110, 100, 110) // span to the next line named d
 }
 
 @(test)
@@ -288,7 +289,7 @@ grid_alignment :: proc(t: ^testing.T) {
 	expect_box(t, f, "b", 150, 70, 200, 100)
 	expect_box(t, f, "c", 40, 120, 60, 130)
 	expect_box(t, f, "d", 190, 100, 200, 110)
-	expect_box(t, f, "e", 40, 145, 60, 155)                // auto margins center it in its 100x40 area
+	expect_box(t, f, "e", 40, 145, 60, 155) // auto margins center it in its 100x40 area
 	// baseline: f1's baseline at 16 (0.8 em of 20px), f2's at 8: f2 moves down 8
 	expect_box(t, f, "f1", 0, 170, 100, 190)
 	expect_box(t, f, "f2", 100, 178, 200, 188)
@@ -310,10 +311,10 @@ grid_absolute_items :: proc(t: ^testing.T) {
 </div></body>`)
 	defer g_unload(f)
 	expect_box(t, f, "ab", 110, 60, 210, 110)
-	expect_box(t, f, "ab4", 110, 60, 320, 220)             // `grid-column: 2` leaves the end auto: the padding edge
-	expect_box(t, f, "ab2", 310, 0, 320, 10)               // end line auto: the padding edge
+	expect_box(t, f, "ab4", 110, 60, 320, 220) // `grid-column: 2` leaves the end auto: the padding edge
+	expect_box(t, f, "ab2", 310, 0, 320, 10) // end line auto: the padding edge
 	expect_box(t, f, "ab3", 10, 10, 210, 110)
-	expect_box(t, f, "st", 10, 10, 15, 15)                 // static position: the content box start
+	expect_box(t, f, "st", 10, 10, 15, 15) // static position: the content box start
 	expect_box(t, f, "it", 110, 10, 210, 60)
 }
 
@@ -391,18 +392,20 @@ grid_hostile :: proc(t: ^testing.T) {
 		r := g_rect(f, "a")
 		testing.expectf(t, g_near(r.max.x - r.min.x, 0.08), "track of repeat(100000, 1fr): {}", "<Rect>")
 		r = g_rect(f, "b")
-		testing.expectf(t, math.absolute(r.min.x - 799.92) < 0.2, "last column: {}", "<Rect>")   // f32 sums of 10000 tracks
+		testing.expectf(t, math.absolute(r.min.x - 799.92) < 0.2, "last column: {}", "<Rect>") // f32 sums of 10000 tracks
 		testing.expect(t, g_rect(f, "c").min.x >= 0, "clamped lines still lay out")
 	}
 	; {
 		sb := strings.builder_make(0, context.temp_allocator)
 		strings.builder_write_string(&sb, `<body style="margin:0"><div id=g style="display:grid;grid-template-columns:repeat(10,1fr);grid-auto-rows:2px">`)
-		for i in 0 ..< 100_000 {
+
+		for i in 0..<100_000 {
 			if i == 99_999 { strings.builder_write_string(&sb, `<i id=last></i>`) } else { strings.builder_write_string(&sb, "<i></i>") }
 		}
+
 		strings.builder_write_string(&sb, "</div></body>")
 		t0 := time.monotonic_now()
-		f := fixture_load(strings.to_string(&sb))
+		f  := fixture_load(strings.to_string(&sb))
 		defer g_unload(f)
 		ms := time.duration_milliseconds(time.monotonic_since(t0))
 		// 10000 rows of 2px; the last item ends the last row (of a page less its classic scroll bar)
@@ -415,11 +418,13 @@ grid_hostile :: proc(t: ^testing.T) {
 		set.grid_max_items = 1000
 		sb := strings.builder_make(0, context.temp_allocator)
 		strings.builder_write_string(&sb, `<body style="margin:0"><div style="display:grid;grid-auto-rows:1px">`)
-		for _ in 0 ..< 1500 { strings.builder_write_string(&sb, "<i></i>") }
+
+		for _ in 0..<1500 { strings.builder_write_string(&sb, "<i></i>") }
+
 		strings.builder_write_string(&sb, `<i id=over></i></div></body>`)
 		f := fixture_load(strings.to_string(&sb), o = {set = &set})
 		defer g_unload(f)
-		expect_box(t, f, "over", 0, 0, 0, 0)               // past layout.grid.max_items: no box
+		expect_box(t, f, "over", 0, 0, 0, 0) // past layout.grid.max_items: no box
 	}
 }
 
@@ -441,7 +446,7 @@ grid_subgrid :: proc(t: ^testing.T) {
 	expect_box(t, f, "b", 30, 0, 280, 10)
 	expect_box(t, f, "c", 280, 0, 300, 10)
 	expect_box(t, f, "d", 0, 10, 30, 20)
-	expect_box(t, f, "e", 30, 10, 280, 20)           // the subgrid's own line name y
+	expect_box(t, f, "e", 30, 10, 280, 20) // the subgrid's own line name y
 	expect_box(t, f, "f", 280, 10, 300, 20)
 	// subgridded rows: row 1 fits g1 (10) and h1 (20), row 2 fits g2 (30)
 	expect_box(t, f, "r1", 0, 20, 100, 70)
@@ -460,15 +465,17 @@ grid_vs_flex_timing :: proc(t: ^testing.T) {
 		strings.builder_write_string(&sb, `<body style="margin:0;font-size:10px;line-height:10px"><div style="`)
 		strings.builder_write_string(&sb, container)
 		strings.builder_write_string(&sb, `">`)
-		for i in 0 ..< 10_000 { fmt.write(&sb, "<div>item {} text</div>", i) }
+
+		for i in 0..<10_000 { fmt.write(&sb, "<div>item {} text</div>", i) }
+
 		strings.builder_write_string(&sb, "</div></body>")
 		return strings.to_string(&sb)
 	}
 	grid := fixture_load(make_page("display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:4px"))
-	gl := grid.l.stats[1]
+	gl   := grid.l.stats[1]
 	g_unload(grid)
 	flex := fixture_load(make_page("display:flex;flex-wrap:wrap;gap:4px"))
-	fl := flex.l.stats[1]
+	fl   := flex.l.stats[1]
 	g_unload(flex)
 	_ = os.write_standard_output(fmt.temp("10000 items: grid layout {:.2f} ms, flex layout {:.2f} ms\n", gl, fl))
 	testing.expectf(t, gl < max(fl * 5, 20), "grid layout {:.2f} ms vs flex {:.2f} ms", gl, fl)

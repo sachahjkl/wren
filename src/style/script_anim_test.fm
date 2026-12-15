@@ -23,7 +23,7 @@ near :: proc(a, b: f64, eps: f64 = 0.002) -> bool { return math.absolute(a - b) 
 
 @(private = "file")
 timing :: proc(duration: f64, fill: Fill_Mode = Fill_Mode.None, iterations: f64 = 1.0, direction: Anim_Direction = Anim_Direction.Normal, delay: f64 = 0.0) -> Effect_Timing {
-	return Effect_Timing{duration = duration, iterations = iterations, fill = fill, direction = direction, delay = delay, easing = {kind = .Linear}}
+	return Effect_Timing {duration = duration, iterations = iterations, fill = fill, direction = direction, delay = delay, easing = {kind = .Linear}}
 }
 
 @(test)
@@ -36,7 +36,7 @@ effect_timing_model :: proc(t: ^testing.T) {
 	st = effect_state(tm, 2000, true)
 	testing.expect(t, st.phase == .After && !st.has_active, "after, fill none: no effect")
 	tm.fill = .Forwards
-	st = effect_state(tm, 2500, true)
+	st      = effect_state(tm, 2500, true)
 	testing.expect(t, st.has_active && near(st.progress, 1) && st.iteration == 1, "fill forwards holds the end of the last iteration")
 	tm.direction = .Alternate
 	st = effect_state(tm, 1250, true)
@@ -46,14 +46,14 @@ effect_timing_model :: proc(t: ^testing.T) {
 	testing.expect(t, st.phase == .Before && st.has_active && near(st.progress, 0), "fill backwards in the delay")
 	st = effect_state(d, 0, false)
 	testing.expect(t, !st.has_local && !st.has_active, "no local time: nothing")
-	testing.expect(t, effect_end_time(Effect_Timing{duration = 100, iterations = 3, delay = 50, end_delay = -400}) == 0, "the end time is never negative")
+	testing.expect(t, effect_end_time(Effect_Timing {duration = 100, iterations = 3, delay = 50, end_delay = -400}) == 0, "the end time is never negative")
 	inf := timing(100, .None, math.inf_f64(1))
 	testing.expect(t, math.is_inf(effect_end_time(inf)), "infinite iterations: infinite end")
 	st = effect_state(timing(0, .Forwards), 0, true)
 	testing.expect(t, st.phase == .After && near(st.progress, 1), "a zero duration fills forwards with its end")
-	ez := timing(1000)
-	ez.easing = Easing{kind = .Steps, steps = 2, pos = .Jump_End}
-	st = effect_state(ez, 600, true)
+	ez       := timing(1000)
+	ez.easing = Easing {kind = .Steps, steps = 2, pos = .Jump_End}
+	st        = effect_state(ez, 600, true)
 	testing.expect(t, near(st.progress, 0.5), "the effect's easing transforms the progress")
 }
 
@@ -65,7 +65,7 @@ scribble_proc :: proc(data: rawptr, mode: memory.Allocator_Mode, size, alignment
 	if mode == .Free && old_memory != nil { (^u64)(old_memory)^ = SCRIBBLE }
 	inner := (^Allocator)(data)
 	if inner.procedure == nil { return nil, .Invalid_Argument }
-	cb := transmute(memory.Allocator_Proc)inner.procedure
+	cb := transmute(memory.Allocator_Proc) inner.procedure
 	return cb(inner.data, mode, size, alignment, old_memory, old_size, loc)
 }
 
@@ -75,7 +75,7 @@ an_element_goes_with_its_last_script_effect :: proc(t: ^testing.T) {
 	f := open(`<div id=a></div>`)
 	defer fixture_unload(f)
 	inner := context.allocator
-	_ctx_0 := context; _ctx_0.allocator = Allocator{procedure = rawptr(scribble_proc), data = &inner}; context = _ctx_0
+	_ctx_0 := context; _ctx_0.allocator = Allocator {procedure = rawptr(scribble_proc), data = &inner}; context = _ctx_0
 	a := dom.find_by_id(f.doc, "a")
 	testing.expect(t, timeline_script_put(f.tl, 1, a, "0\x1f\x1fopacity\x1f0\x1e1\x1f\x1fopacity\x1f1", timing(1000), "", .Replace))
 	testing.expect_value(t, f.tl.elements.count, 1)
@@ -133,7 +133,7 @@ keyframe_composite_and_css_animations_for_scripts :: proc(t: ^testing.T) {
 	f := open(`<style>#b { width: 10px } #c { animation: grow 1000ms linear } @keyframes grow { from { height: 0 } to { height: 100px } }</style><div id=b></div><div id=c></div>`)
 	defer fixture_unload(f)
 	// a keyframe's own composite operation: `add` at 0% over the effect's `replace`
-	b := dom.find_by_id(f.doc, "b")
+	b  := dom.find_by_id(f.doc, "b")
 	ok := timeline_script_put(f.tl, 1, b, "0\x1f\x1fcomposite\x1fadd\x1fwidth\x1f100px\x1e1\x1f\x1fwidth\x1f100px", timing(100, .Both), "", .Replace)
 	testing.expect(t, ok)
 	timeline_script_clock(f.tl, 1, {hold = 0, has_hold = true, rate = 1, timeline = true})
@@ -144,7 +144,7 @@ keyframe_composite_and_css_animations_for_scripts :: proc(t: ^testing.T) {
 	testing.expectf(t, near(f64(node(f, "b").width.v), 100, 0.5), "100% replaces: {}", "<Length>")
 
 	// the CSS animation as scripts see it: listed, paused and played, sought, canceled
-	c := dom.find_by_id(f.doc, "c")
+	c    := dom.find_by_id(f.doc, "c")
 	list := timeline_css_animations(f.tl, c)
 	testing.expect(t, len(list) == 1 && list[0].name == "grow" && !list[0].transition && list[0].running, "the CSS animation is listed")
 	serial := list[0].serial

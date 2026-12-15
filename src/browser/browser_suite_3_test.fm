@@ -31,7 +31,6 @@ time :: #import "std:temporal"
 // Pure global history store tests live in src/profile/global_history_test.odin.
 // These tests cover browser scroll restoration, session history trees, and tree layout.
 
-
 // A scroller waits for enough room, unless the time is up: then it goes as far as it can.
 @(test)
 restore_waits_for_height :: proc(t: ^testing.T) {
@@ -46,8 +45,8 @@ restore_waits_for_height :: proc(t: ^testing.T) {
 	testing.expect(t, done && pos == 0)
 	start := i64(1)
 	testing.expect(t, !restore_expired(start, start, 0, false, 10_000, 1000))
-	testing.expect(t, restore_expired(start, start, 0, false, 0, 1000))   // max_wait 0: at once
-	testing.expect(t, restore_expired(start, start, start, true, 10_000, 0))   // loaded, no grace
+	testing.expect(t, restore_expired(start, start, 0, false, 0, 1000)) // max_wait 0: at once
+	testing.expect(t, restore_expired(start, start, start, true, 10_000, 0)) // loaded, no grace
 	testing.expect(t, !restore_expired(start, start, start, true, 10_000, 5000))
 }
 
@@ -60,14 +59,14 @@ session_trees_round_trip :: proc(t: ^testing.T) {
 	page.session_push(&sh, "https://a/1", 0)
 	page.session_push(&sh, "https://a/2", 0, "st\tate", true, dedupe = false)
 	page.session_go(&sh, -1)
-	page.session_push(&sh, "https://a/3", 0)   // a branch from 1
+	page.session_push(&sh, "https://a/3", 0) // a branch from 1
 	e3 := page.session_current(&sh)
 	e3.persisted.saved, e3.persisted.scroll, e3.persisted.zoom = true, {0, 640}, 1.25
 	e3.scroll_manual = true
 	page.session_set_title(&sh, "Three")
-	tab := Tab{url = "https://a/3", session = sh}
-	st := session_tab_of(&tab)
-	text := session_serialize_tabs([]Session_Tab{st, {url = "about:config"}}, 0, 1024, 1024)
+	tab  := Tab {url = "https://a/3", session = sh}
+	st   := session_tab_of(&tab)
+	text := session_serialize_tabs([]Session_Tab {st, {url = "about:config"}}, 0, 1024, 1024)
 	tabs, cur, ok := session_parse_tabs(text, 10, 1024)
 	testing.expect(t, ok && cur == 0 && len(tabs) == 2)
 	if len(tabs) != 2 { return }
@@ -80,7 +79,7 @@ session_trees_round_trip :: proc(t: ^testing.T) {
 	testing.expect(t, c != nil && c.url == "https://a/3" && c.title == "Three" && c.scroll_manual)
 	testing.expect(t, c != nil && c.persisted.saved && c.persisted.scroll.y == 640 && c.persisted.zoom == 1.25)
 	testing.expect_value(t, back.count, 3)
-	testing.expect_value(t, page.session_length(&back), 2)   // 1 then 3: 2 is a branch
+	testing.expect_value(t, page.session_length(&back), 2) // 1 then 3: 2 is a branch
 	two := page.session_find(&back, 2)
 	testing.expect(t, two != nil && two.has_state && two.state == "st\tate" && two.parent != nil && two.parent.url == "https://a/1")
 	// the first version's files still open
@@ -97,15 +96,16 @@ tree_layout_rows :: proc(t: ^testing.T) {
 	page.session_push(&sh, "b", 0)
 	page.session_push(&sh, "c", 0)
 	page.session_go(&sh, -1)
-	page.session_push(&sh, "d", 0)   // branch from b
+	page.session_push(&sh, "d", 0) // branch from b
 	page.session_go(&sh, -2)
-	page.session_push(&sh, "e", 0)   // branch from a
+	page.session_push(&sh, "e", 0) // branch from a
 	places, rows, cols := tree_place(&sh)
 	testing.expect_value(t, len(places), 5)
 	testing.expect_value(t, rows, 3)
 	testing.expect_value(t, cols, 3)
 	at :: proc(places: []Tree_Place, u: string) -> Tree_Place {
 		for p in places { if p.entry.url == u { return p } }
+
 		return {}
 	}
 	testing.expect(t, at(places, "a").row == 0 && at(places, "b").row == 0 && at(places, "c").row == 0 && at(places, "c").col == 2)
@@ -125,7 +125,8 @@ sample_tree :: proc(sh: ^page.Session_History, chain: int = 0) {
 	page.session_push(sh, "d", 0)
 	page.session_go(sh, -2)
 	page.session_push(sh, "e", 0, max_entries = 100)
-	for i in 0 ..< chain { page.session_push(sh, fmt.temp("x{}", i), 0, max_entries = 100) }
+
+	for i in 0..<chain { page.session_push(sh, fmt.temp("x{}", i), 0, max_entries = 100) }
 }
 
 @(private = "file")
@@ -145,26 +146,32 @@ tree_layouts_place_without_overlap :: proc(t: ^testing.T) {
 	defer collections.destroy(&m.nodes)
 	tree_model_build(&m, &sh)
 	testing.expect_value(t, m.nodes.count, 11)
+
 	for l in Tree_Layout {
 		ext := tree_extent(l, m.rows, m.cols)
+
 		for a, i in collections.to_slice(&m.nodes) {
 			pa := tree_node_pos(l, a.col, a.row)
 			testing.expect(t, pa.x >= 0 && pa.y >= 0 && pa.x + NODE_SIZE.x <= ext.x + 0.001 && pa.y + NODE_SIZE.y <= ext.y + 0.001)
+
 			for b, j in collections.to_slice(&m.nodes) {
 				if j <= i { continue }
 				testing.expect(t, !overlap(pa, tree_node_pos(l, b.col, b.row)), fmt.temp("{} {} {}", (proc "contextless" (_v: Tree_Layout) -> string { #partial switch _v { case .Horizontal: return "Horizontal"; case .Vertical: return "Vertical"; }; return "" })(l), a.entry.url, b.entry.url))
 			}
+
 			if a.parent >= 0 {
 				pp := tree_node_pos(l, m.nodes.data[a.parent].col, m.nodes.data[a.parent].row)
 				switch l {
 				case .Horizontal: testing.expect(t, pa.x > pp.x && pa.y >= pp.y)
-				case .Vertical:   testing.expect(t, pa.y > pp.y && pa.x >= pp.x)
+				case .Vertical: testing.expect(t, pa.y > pp.y && pa.x >= pp.x)
 				}
 			}
 		}
 	}
+
 	// the current entry and the active path
 	testing.expect(t, m.current >= 0 && m.nodes.data[m.current].entry.url == "x5")
+
 	for n in collections.to_slice(&m.nodes) {
 		on := n.entry.url != "b" && n.entry.url != "c" && n.entry.url != "d"
 		testing.expect(t, n.on_path == on, n.entry.url)
@@ -175,33 +182,35 @@ tree_layouts_place_without_overlap :: proc(t: ^testing.T) {
 tree_camera_math :: proc(t: ^testing.T) {
 	test_app(t)
 	em: f32 = 15
-	vc := [2]f32{400, 300}
-	c := Tree_Camera{{20, 10}, 1}
+	vc     := [2]f32 {400, 300}
+	c      := Tree_Camera {{20, 10}, 1}
 	// the world point under the pointer stays under it through a zoom
-	p := [2]f32{620, 120}
+	p := [2]f32 {620, 120}
 	w := cam_to_world(c, vc, em, p)
-	for z in ([]f32{0.1, 0.5, 2, 3.7}) {
-		c2 := cam_zoom_at(c, vc, em, p, z)
+
+	for z in ([]f32 { 0.1, 0.5, 2, 3.7 }) {
+		c2   := cam_zoom_at(c, vc, em, p, z)
 		back := cam_to_screen(c2, vc, em, w)
 		testing.expect(t, abs(back.x - p.x) < 0.01 && abs(back.y - p.y) < 0.01, fmt.temp("{} {}", z, fmt.temp("[{}, {}]", back[0], back[1])))
 	}
+
 	// a pan moves the content with the pointer
 	c3 := cam_pan(c, em, {30, -12})
 	s0 := cam_to_screen(c, vc, em, {5, 5})
 	s1 := cam_to_screen(c3, vc, em, {5, 5})
 	testing.expect(t, abs(s1.x - s0.x - 30) < 0.01 && abs(s1.y - s0.y + 12) < 0.01)
 	// fit: the whole extent inside the view, centered, within the bounds
-	ext := [2]f32{300, 40}
-	f := cam_fit(ext, {800, 600}, em, 1, 0.01, 1)
+	ext := [2]f32 {300, 40}
+	f   := cam_fit(ext, {800, 600}, em, 1, 0.01, 1)
 	testing.expect(t, f.center == ext * 0.5)
 	testing.expect(t, (ext.x + 2) * em * f.zoom <= 800.01 && f.zoom < 1)
 	small := cam_fit({10, 3}, {800, 600}, em, 1, 0.01, 1)
-	testing.expect_value(t, small.zoom, 1)   // never past the fit maximum
+	testing.expect_value(t, small.zoom, 1) // never past the fit maximum
 	fit_clear_cases(t)
 	// clamp, reveal, lerp
 	cl := cam_clamp({{-50, 500}, 9}, ext, 0.1, 4)
 	testing.expect(t, cl.center == {0, 40} && cl.zoom == 4)
-	r := cam_reveal(c, {800, 600}, em, {100, 0}, {111.5, 2.6}, 1)
+	r    := cam_reveal(c, {800, 600}, em, {100, 0}, {111.5, 2.6}, 1)
 	half := 800 / em * 0.5
 	testing.expect(t, abs(r.center.x - (112.5 - half)) < 0.01 && r.center.y == c.center.y)
 	inside := cam_reveal(c, {800, 600}, em, {18, 9}, {19, 10}, 0)
@@ -210,7 +219,7 @@ tree_camera_math :: proc(t: ^testing.T) {
 	ct := cam_contain({{300, 20}, 1}, {300, 40}, {800, 600}, em, {1, 1}, {1, 1})
 	testing.expect(t, abs(ct.center.x - (301 - 800 / em * 0.5)) < 0.01 && ct.center.y == 20)
 	short := cam_contain({{5, 0}, 1}, {10, 3}, {800, 600}, em, {1, 1}, {1, 5})
-	testing.expect(t, short.center == {5, 3.5})   // centered in what the bottom margin leaves
+	testing.expect(t, short.center == {5, 3.5}) // centered in what the bottom margin leaves
 	mid := cam_lerp({{0, 0}, 1}, {{10, 0}, 4}, 0.5)
 	testing.expect(t, abs(mid.zoom - 2) < 0.001 && mid.center.x == 5)
 	testing.expect(t, ease_out(0) == 0 && ease_out(1) == 1 && ease_out(0.5) > 0.5)
@@ -236,36 +245,42 @@ tree_culling_and_detail :: proc(t: ^testing.T) {
 	tree_model_build(&m, &sh)
 	out := collections.array_make(i32, 0, context.allocator)
 	defer collections.destroy(&out)
+
 	for l in Tree_Layout {
 		ext := tree_extent(l, m.rows, m.cols)
 		tree_cull(collections.to_slice(&m.nodes), l, {-1, -1}, ext + 1, &out)
 		testing.expect_value(t, out.count, m.nodes.count)
 		// a small window: exactly the nodes that meet it
-		lo, hi := [2]f32{20, 0}, [2]f32{60, 12}
+		lo, hi := [2]f32 {20, 0}, [2]f32 {60, 12}
 		tree_cull(collections.to_slice(&m.nodes), l, lo, hi, &out)
 		testing.expect(t, out.count > 0 && out.count < m.nodes.count)
 		k := 0
+
 		for n, i in collections.to_slice(&m.nodes) {
-			p := tree_node_pos(l, n.col, n.row)
+			p     := tree_node_pos(l, n.col, n.row)
 			meets := !(p.x > hi.x || p.y > hi.y || p.x + NODE_SIZE.x < lo.x || p.y + NODE_SIZE.y < lo.y)
 			if meets { testing.expect(t, k < out.count && out.data[k] == i32(i)); k += 1 }
 		}
+
 		testing.expect_value(t, k, out.count)
 		tree_cull(collections.to_slice(&m.nodes), l, {-500, -500}, {-400, -400}, &out)
 		testing.expect_value(t, out.count, 0)
 	}
+
 	// text sizes: exact at a zoom of 1, never above the ideal, few distinct sizes over a continuous zoom
 	testing.expect_value(t, text_size_step(15, 15), 15)
 	testing.expect_value(t, text_size_step(30, 15), 30)
-	sizes := collections.map_make(f32, bool, 64, context.temp_allocator)
+	sizes    := collections.map_make(f32, bool, 64, context.temp_allocator)
 	prev: f32 = 0
+
 	for px := f32(6); px < 60; px += 0.1 {
 		fs := text_size_step(px, 15)
 		testing.expect(t, fs <= px + 0.01 && fs >= prev, fmt.temp("{} {} {}", px, fs, prev))
 		prev = fs
 		collections.set(&sizes, fs, true)
 	}
-	testing.expect(t, sizes.count < 40, fmt.temp("{}", sizes.count))   // (54 whole pixels in that range)
+
+	testing.expect(t, sizes.count < 40, fmt.temp("{}", sizes.count)) // (54 whole pixels in that range)
 	testing.expect_value(t, tree_detail(15), Tree_Detail.Full)
 	testing.expect_value(t, tree_detail(9), Tree_Detail.Title)
 	testing.expect_value(t, tree_detail(5), Tree_Detail.Icon)
@@ -279,25 +294,25 @@ tree_takes_its_events :: proc(t: ^testing.T) {
 	page_render_test_lock()
 	defer page_render_test_unlock()
 	app := app_make()
-	defer app_free(app)   // (the tab with it)
+	defer app_free(app) // (the tab with it)
 	active_window(app).ui = (memory.new(ui.State, context.allocator) or_else nil)
 	defer memory.free(active_window(app).ui, context.allocator)
 	ui.init(active_window(app).ui, nil, nil)
 	defer ui.destroy(active_window(app).ui)
-	tab := tab_new_bare(app, active_window(app))
-	tab.kind = .History
+	tab        := tab_new_bare(app, active_window(app))
+	tab.kind    = .History
 	saved_mode := app.hview.mode
 	defer app.hview.mode = saved_mode
-	defer history_tree_destroy()   // the canvas's state, as about:history's closing leaves it
-	app.hview.mode = 1
-	app.tview.built = active_window(app).ui.build_index
+	defer history_tree_destroy() // the canvas's state, as about:history's closing leaves it
+	app.hview.mode      = 1
+	app.tview.built     = active_window(app).ui.build_index
 	app.tview.view_rect = {{0, 100}, {800, 600}}
-	events := []platform.Event{
+	events := []platform.Event {
 		{kind = .Scroll, pos = {400, 300}, delta = {0, 1}},
-		{kind = .Scroll, pos = {400, 50}, delta = {0, 1}},           // over the toolbar: not the canvas's
+		{kind = .Scroll, pos = {400, 50}, delta = {0, 1}}, // over the toolbar: not the canvas's
 		{kind = .Key_Press, key = .Equal, mods = {.Ctrl}},
 		{kind = .Key_Press, key = .N0, mods = {.Ctrl}},
-		{kind = .Key_Press, key = .T, mods = {.Ctrl}},               // a shortcut of the chrome
+		{kind = .Key_Press, key = .T, mods = {.Ctrl}}, // a shortcut of the chrome
 		{kind = .Mouse_Move, pos = {10, 10}},
 	}
 	rest := history_tree_events(app, events)
@@ -309,7 +324,7 @@ tree_takes_its_events :: proc(t: ^testing.T) {
 	app.hview.mode = 1
 	ui.set_focus(12345)
 	rest = history_tree_events(app, events)
-	testing.expect_value(t, len(rest), 5)   // the wheel still, not the keys
+	testing.expect_value(t, len(rest), 5) // the wheel still, not the keys
 	ui.set_focus(0)
 	tab.kind = .Web
 	testing.expect_value(t, len(history_tree_events(app, events)), len(events))
@@ -322,11 +337,13 @@ tree_large_model_is_cheap :: proc(t: ^testing.T) {
 	sh: page.Session_History
 	defer page.session_destroy(&sh)
 	page.session_set_limits(&sh, 100, 100_000)
-	for i in 0 ..< 5000 {
+
+	for i in 0..<5000 {
 		page.session_push(&sh, fmt.temp("https://site{}.example/{}", i % 37, i), 0, max_entries = 100)
-		if i % 9 == 8 { page.session_go(&sh, -3) }   // a new branch now and then
+		if i % 9 == 8 { page.session_go(&sh, -3) } // a new branch now and then
 		memory.free_all(context.temp_allocator)
 	}
+
 	m: Tree_Model
 	defer collections.destroy(&m.nodes)
 	start := time.monotonic_now()
@@ -343,9 +360,11 @@ tree_large_model_is_cheap :: proc(t: ^testing.T) {
 		return
 	}
 	start = time.monotonic_now()
-	for _ in 0 ..< 100 { tree_cull(collections.to_slice(&m.nodes), .Horizontal, {100, 100}, {180, 140}, &out) }
+
+	for _ in 0..<100 { tree_cull(collections.to_slice(&m.nodes), .Horizontal, { 100, 100 }, { 180, 140 }, &out) }
+
 	cull_ms := time.duration_milliseconds(time.monotonic_since(start)) / 100
-	_ = os.write_standard_output(fmt.temp("history tree, 5000 entries: model {:.3f} ms, cull {:.4f} ms ({} in view)\n", build_ms, cull_ms, out.count))
+	_        = os.write_standard_output(fmt.temp("history tree, 5000 entries: model {:.3f} ms, cull {:.4f} ms ({} in view)\n", build_ms, cull_ms, out.count))
 	// a time bound means nothing under AddressSanitizer (every access instrumented, several times slower)
 	#if false {
 	} else {
@@ -357,46 +376,47 @@ tree_large_model_is_cheap :: proc(t: ^testing.T) {
 // about two thirds of the height: the controls' band was taken off at the top too).
 @(private = "file")
 fit_clear_cases :: proc(t: ^testing.T) {
-	em := f32(27.8)
-	view := [2]f32{1780, 710}
-	under := draw.Rect{{22, 620}, {470, 690}}
+	em    := f32(27.8)
+	view  := [2]f32 {1780, 710}
+	under := draw.Rect {{22, 620}, {470, 690}}
 	screen_rect :: proc(c: Tree_Camera, extent, view: [2]f32, em: f32) -> draw.Rect {
 		vc := view * 0.5
 		return {cam_to_screen(c, vc, em, {0, 0}), cam_to_screen(c, vc, em, extent)}
 	}
+
 	overlaps :: proc(a, b: draw.Rect) -> bool { return a.min.x < b.max.x && a.max.x > b.min.x && a.min.y < b.max.y && a.max.y > b.min.y }
 	// a tall tree (the vertical layout): the whole height, beside the controls
-	tall := [2]f32{52, 50.6}
+	tall    := [2]f32 {52, 50.6}
 	c, need := cam_fit_clear(tall, view, em, em, under, 0.01, 4)
-	r := screen_rect(c, tall, view, em)
+	r       := screen_rect(c, tall, view, em)
 	testing.expectf(t, r.max.y - r.min.y >= 0.9 * view.y, "tall tree fills the height: {}", "<Rect>")
 	testing.expectf(t, !overlaps(r, under), "clear of the controls: {}", "<Rect>")
 	testing.expectf(t, r.min.x >= 0 && r.min.y >= 0 && r.max.x <= view.x && r.max.y <= view.y, "inside the view: {}", "<Rect>")
 	testing.expect(t, need == c.zoom)
 	// a long flat tree (horizontal): the whole width, centered (it does not reach the controls)
-	flat := [2]f32{170, 14}
-	c, _ = cam_fit_clear(flat, view, em, em, under, 0.01, 4)
-	r = screen_rect(c, flat, view, em)
+	flat := [2]f32 {170, 14}
+	c, _  = cam_fit_clear(flat, view, em, em, under, 0.01, 4)
+	r     = screen_rect(c, flat, view, em)
 	testing.expectf(t, r.max.x - r.min.x >= 0.95 * view.x, "flat tree fills the width: {}", "<Rect>")
 	testing.expect(t, abs(c.center.x - flat.x * 0.5) < 0.01 && abs(c.center.y - flat.y * 0.5) < 0.01, "centered")
 	// a tree that would reach the controls and is wide: above them
-	wide := [2]f32{120, 30}
-	c, _ = cam_fit_clear(wide, view, em, em, under, 0.01, 4)
-	r = screen_rect(c, wide, view, em)
+	wide := [2]f32 {120, 30}
+	c, _  = cam_fit_clear(wide, view, em, em, under, 0.01, 4)
+	r     = screen_rect(c, wide, view, em)
 	testing.expectf(t, !overlaps(r, under) && r.max.y <= under.min.y, "above the controls: {}", "<Rect>")
 	// a small tree: the fit maximum, centered
 	c, need = cam_fit_clear({10, 3}, view, em, em, under, 0.01, 1)
-	testing.expect(t, c.zoom == 1 && need > 1 && c.center == [2]f32{5, 1.5}, "small tree at the maximum, centered")
+	testing.expect(t, c.zoom == 1 && need > 1 && c.center == [2]f32 {5, 1.5}, "small tree at the maximum, centered")
 	// no controls: the whole view
 	c, _ = cam_fit_clear(tall, view, em, em, {}, 0.01, 4)
-	r = screen_rect(c, tall, view, em)
+	r    = screen_rect(c, tall, view, em)
 	testing.expectf(t, abs((r.max.y - r.min.y) - (view.y - 2 * em)) < 0.5, "whole height but the margins: {}", "<Rect>")
 }
 
 // hud test
 @(private = "file")
 values_full :: proc() -> (v: [Title_Field]string) {
-	v[.App], v[.Version], v[.Build], v[.Engine] = "Wren", "9.8.7", "release", "Wasmtime 49.0.3"   // made up: not APP_VERSION
+	v[.App], v[.Version], v[.Build], v[.Engine] = "Wren", "9.8.7", "release", "Wasmtime 49.0.3" // made up: not APP_VERSION
 	v[.Fps], v[.Cpu], v[.Gpu], v[.Mem] = "60", "1.2", "0.8", "312"
 	v[.Page], v[.Url] = "Example", "https://example.com/"
 	return
@@ -452,7 +472,7 @@ build_descriptions :: proc(t: ^testing.T) {
 	testing.expect_value(t, describe_build(.Release, false, dev = true), "dev")
 	testing.expect_value(t, describe_build(.Debug, false, dev = true), "dev debug")
 	testing.expect_value(t, describe_build(.Profile, true, dev = true), "dev profile +gpu-timing")
-	testing.expect_value(t, build_kind_name(BUILD_KIND), PROFILE ? "profile" : (#config(DEBUG, false) ? "debug" : "release"))
+	testing.expect_value(t, build_kind_name(BUILD_KIND), PROFILE ?"profile": (#config(DEBUG, false) ?"debug": "release"))
 	testing.expect(t, app_commit() != "" && app_commit()[0] != 'g' || app_commit() == "dev")
 }
 
@@ -496,7 +516,7 @@ hud_settings_parse :: proc(t: ^testing.T) {
 	testing.expect_value(t, s.items.count, 2)
 	testing.expect_value(t, s.items.data[0], Status_Item.Zoom)
 	testing.expect_value(t, s.items.data[1], Status_Item.Nodes)
-	_, tasks_set := s.colors[.Tasks].?
+	_, tasks_set  := s.colors[.Tasks].?
 	_, styles_set := s.colors[.Styles].?
 	_, layout_set := s.colors[.Layout].?
 	testing.expect(t, !tasks_set && styles_set && !layout_set)
@@ -507,27 +527,29 @@ hud_settings_parse :: proc(t: ^testing.T) {
 // over-budget frames, restyles and layout passes counted from the details.
 @(test)
 hud_numbers_from_history :: proc(t: ^testing.T) {
-	app := test_app(t)   // (no window: the budget's pacing is the bare window's)
+	app := test_app(t) // (no window: the budget's pacing is the bare window's)
 	app.hud.cfg.window_ms, app.hud.cfg.budget = 1000, 16.7
 	ui.history_init(&app.hud.history, 512, CPU_SERIES)
 	defer ui.history_destroy(&app.hud.history)
 	app.hud.details = (memory.make_slice(Frame_Detail, 512, context.allocator) or_else nil)
 	defer memory.free(app.hud.details, context.allocator)
+
 	// 3 s of frames 10 ms apart: 2 ms of styles, 1 ms of interface, 1 ms of GPU; every 10th frame a 20 ms layout
-	for i in 1 ..= 300 {
+	for i in 1..=300 {
 		app.hud.serial += 1
 		s := ui.history_push(&app.hud.history, f64(i) * 10, app.hud.serial)
 		s.v[Hud_Series.Styles], s.v[Hud_Series.UI], s.v[Hud_Series.GPU] = 2, 1, 1
-		d := Frame_Detail{serial = app.hud.serial, restyle = .Partial}
+		d := Frame_Detail {serial = app.hud.serial, restyle = .Partial}
 		if i % 10 == 0 { s.v[Hud_Series.Layout] = 20; d.lay_pass = .Full }
 		app.hud.details[app.hud.serial % 512] = d
 	}
+
 	hud_refresh(app, 3000)
 	n := app.hud.nums
-	testing.expect_value(t, n.frames, 101)                 // 2000 .. 3000 ms inclusive
+	testing.expect_value(t, n.frames, 101) // 2000 .. 3000 ms inclusive
 	testing.expect(t, abs(n.fps - 101) < 0.01)
 	testing.expect_value(t, n.cpu_max, 23)
-	testing.expect_value(t, n.over, 11)                    // the 20 ms layouts (frames 200, 210 ... 300)
+	testing.expect_value(t, n.over, 11) // the 20 ms layouts (frames 200, 210 ... 300)
 	testing.expect(t, abs(n.gpu_mean - 1) < 1e-4)
 	testing.expect_value(t, n.gpu_n, 101)
 	testing.expect_value(t, n.partial_restyles, 101)
@@ -535,7 +557,9 @@ hud_numbers_from_history :: proc(t: ^testing.T) {
 	testing.expect(t, abs(n.series[.Styles] - 2) < 1e-4)
 	// frames faster than the history keeps: the rate comes from the time the kept ones span
 	ui.history_clear(&app.hud.history)
-	for i in 0 ..< 600 { app.hud.serial += 1; ui.history_push(&app.hud.history, 5000 + f64(i) * 0.5, app.hud.serial) }
+
+	for i in 0..<600 { app.hud.serial += 1; ui.history_push(&app.hud.history, 5000 + f64(i) * 0.5, app.hud.serial) }
+
 	hud_refresh(app, 5300)
 	testing.expect_value(t, app.hud.nums.frames, 512)
 	testing.expect(t, app.hud.nums.fps > 1900 && app.hud.nums.fps < 2100)
@@ -557,7 +581,7 @@ hud_numbers_from_history :: proc(t: ^testing.T) {
 @(test)
 hud_shown_numbers :: proc(t: ^testing.T) {
 	test_app(t)
-	rest := Hud_Numbers{at_ms = 1000, working_set = 312_400_000, private_bytes = 200_000_000, mem_valid = true}
+	rest := Hud_Numbers {at_ms = 1000, working_set = 312_400_000, private_bytes = 200_000_000, mem_valid = true}
 	// another time, a few bytes more of memory, numbers no counter shows: the same
 	other := rest
 	other.at_ms, other.working_set, other.missed, other.lat_max = 5000, 312_400_100, 3, 12
@@ -567,7 +591,7 @@ hud_shown_numbers :: proc(t: ^testing.T) {
 	busy.frames, busy.fps, busy.cpu_mean = 10, 10, 4.2
 	testing.expect(t, hud_shown(busy, false, 16.7, 33.4) != hud_shown(rest, false, 16.7, 33.4))
 	// the same text of the CPU time, over the warning threshold: its tone changed
-	warm := busy
+	warm         := busy
 	warm.cpu_mean = 4.24
 	testing.expect_value(t, hud_shown(warm, false, 16.7, 33.4), hud_shown(busy, false, 16.7, 33.4))
 	testing.expect(t, hud_shown(warm, false, 4.21, 33.4) != hud_shown(busy, false, 4.21, 33.4))
@@ -592,7 +616,7 @@ frame_errands_join :: proc(t: ^testing.T) {
 	window_invalidate(&w, .Caret)
 	window_frame_begin(&w, {.Asked})
 	testing.expect(t, window_is_errand(&w), "errand causes stay errand-only when joined")
-	testing.expect_value(t, w.frame_causes, Frame_Causes{.Caret, .Status_Bar})
+	testing.expect_value(t, w.frame_causes, Frame_Causes {.Caret, .Status_Bar})
 	// a frame woken by input or another non-errand loop cause is not errand-only
 	window_invalidate(&w, .Caret)
 	window_frame_begin(&w, {.Input, .Asked})
@@ -606,7 +630,7 @@ window_errand_requests :: proc(t: ^testing.T) {
 	w: Browser_Window
 	window_invalidate(&w, .Status_Bar)
 	window_invalidate(&w, .Caret)
-	testing.expect_value(t, w.causes, Frame_Causes{.Caret, .Status_Bar})
+	testing.expect_value(t, w.causes, Frame_Causes {.Caret, .Status_Bar})
 	window_invalidate(&w, .Chrome)
 	window_frame_begin(&w, {.Asked})
 	testing.expect(t, !window_is_errand(&w), "non-errand cause clears errand-only status")
@@ -619,7 +643,7 @@ window_errand_requests :: proc(t: ^testing.T) {
 
 // image rendering test
 @(private = "file")
-IR_SIZE :: [2]int{256, 128}
+IR_SIZE :: [2]int {256, 128}
 
 @(private = "file")
 Ir_Fx :: struct {
@@ -629,9 +653,9 @@ Ir_Fx :: struct {
 	dc:    draw.Context,
 	doc:   ^dom.Document,
 	eng:   ^style.Engine,
-	st:          ^style.Styled,
-	l:           Layout,
-	prefs:       config.Prefs,
+	st:    ^style.Styled,
+	l:     Layout,
+	prefs: config.Prefs,
 	checker_tex: render.Texture,
 	down_tex:    render.Texture,
 	logo_tex:    render.Texture,
@@ -639,10 +663,12 @@ Ir_Fx :: struct {
 
 @(private = "file")
 ir_font :: proc(user: rawptr, families: []string, weight: u16, italic: bool) -> lay.Font { return lay.Font((^Ir_Fx)(user).face) }
+
 @(private = "file")
 ir_width :: proc(user: rawptr, f: lay.Font, size: f32, text: string) -> f32 { return font.text_width(&(^Ir_Fx)(user).fonts, font.Font_Id(f), size, text) }
+
 @(private = "file")
-ir_metrics :: proc(user: rawptr, f: lay.Font, size: f32) -> lay.Font_Metrics { return {ascent = 0.8 * size, descent = 0.2 * size, x_height = 0.5 * size} }
+ir_metrics :: proc(user: rawptr, f: lay.Font, size: f32) -> lay.Font_Metrics { return { ascent = 0.8 * size, descent = 0.2 * size, x_height = 0.5 * size } }
 
 @(private = "file")
 ir_open :: proc(f: ^Ir_Fx, src: string) -> bool {
@@ -656,17 +682,17 @@ ir_open :: proc(f: ^Ir_Fx, src: string) -> bool {
 	f.face, ok = font.load_embedded(&f.fonts, font.FALLBACK_UI_DATA)
 	draw.init(&f.dc, &f.r, &f.fonts)
 	the_app.page_render.settings = lay.settings_from_prefs(&f.prefs)
-	the_app.effects_settings = effects_settings_from_prefs(&f.prefs)
+	the_app.effects_settings     = effects_settings_from_prefs(&f.prefs)
 	f.doc = dom.document_create(nil)
-	html.parse_into(f.doc, f.doc.root, transmute([]byte)src, 2_000_000)
-	ss := style.settings_default()
+	html.parse_into(f.doc, f.doc.root, transmute([]byte) src, 2_000_000)
+	ss   := style.settings_default()
 	f.eng = style.engine_make(ss)
 	style.settings_destroy(&ss)
 	style.sync_document_sheets(f.eng, f.doc, "about:test")
 	f.st = style.compute_styles(f.eng, f.doc, {})
-	lay.run(&f.l, lay.Input{doc = f.doc, styled = f.st, settings = &the_app.page_render.settings,
-		text = lay.Text_Api{user = f, font = ir_font, width = ir_width, metrics = ir_metrics},
-		viewport = {f32(IR_SIZE.x), f32(IR_SIZE.y)}, scale = 1, band_h = 256})
+	lay.run(&f.l, lay.Input {doc = f.doc, styled = f.st, settings = &the_app.page_render.settings,
+			text = lay.Text_Api {user = f, font = ir_font, width = ir_width, metrics = ir_metrics},
+			viewport = {f32(IR_SIZE.x), f32(IR_SIZE.y)}, scale = 1, band_h = 256})
 	return ok
 }
 
@@ -684,7 +710,7 @@ ir_close :: proc(f: ^Ir_Fx) {
 
 @(private = "file")
 ir_paint :: proc(f: ^Ir_Fx, extra: proc(f: ^Ir_Fx)) -> []u8 {
-	size := draw.Vec2{f32(IR_SIZE.x), f32(IR_SIZE.y)}
+	size := draw.Vec2 {f32(IR_SIZE.x), f32(IR_SIZE.y)}
 	draw.begin_frame(&f.dc, size)
 	render.frame_begin(&f.r, {1, 1, 1, 1})
 	paint(&f.l, &f.dc, f.doc, {0, 0}, size, 0, {{0, 0}, size})
@@ -711,7 +737,7 @@ image_rendering_filter_mapping_and_hash :: proc(t: ^testing.T) {
 	bg: style.Background_Group
 	dec: style.Decor_Group
 	rare: style.Rare_Group
-	cs := style.Computed{inherited_group = &inh, background_group = &bg, decor_group = &dec, rare_group = &rare}
+	cs := style.Computed {inherited_group = &inh, background_group = &bg, decor_group = &dec, rare_group = &rare}
 
 	testing.expect_value(t, image_filter_of(&cs), draw.Image_Filter.Smooth)
 	h_auto := raster_hash(&cs, nil)
@@ -759,26 +785,27 @@ image_rendering_pixelated_end_to_end :: proc(t: ^testing.T) {
 	if !ir_open(f, IMAGE_RENDERING_PAGE) { testing.fail_now(t, "no offscreen renderer or font") }
 	defer ir_close(f)
 
-	cs_logo := style.style_of(f.st, dom.find_by_id(f.doc, "logo"))
-	cs_inh := style.style_of(f.st, dom.find_by_id(f.doc, "inh"))
-	cs_crisp := style.style_of(f.st, dom.find_by_id(f.doc, "crisp"))
+	cs_logo   := style.style_of(f.st, dom.find_by_id(f.doc, "logo"))
+	cs_inh    := style.style_of(f.st, dom.find_by_id(f.doc, "inh"))
+	cs_crisp  := style.style_of(f.st, dom.find_by_id(f.doc, "crisp"))
 	cs_smooth := style.style_of(f.st, dom.find_by_id(f.doc, "smooth"))
 	testing.expect_value(t, image_filter_of(cs_logo), draw.Image_Filter.Pixelated)
 	testing.expect_value(t, image_filter_of(cs_inh), draw.Image_Filter.Pixelated)
 	testing.expect_value(t, image_filter_of(cs_crisp), draw.Image_Filter.Nearest)
 	testing.expect_value(t, image_filter_of(cs_smooth), draw.Image_Filter.Smooth)
 
-	checker := [2 * 2 * 4]u8{
-		255, 0, 0, 255,   0, 0, 255, 255,
-		0, 0, 255, 255,   255, 0, 0, 255,
+	checker := [2 * 2 * 4]u8 {
+		255, 0, 0, 255, 0, 0, 255, 255,
+		0, 0, 255, 255, 255, 0, 0, 255,
 	}
 	f.checker_tex = render.create_texture_rgba(&f.r, 2, 2, mips = false)
 	defer render.destroy_texture(&f.r, f.checker_tex)
 	render.update_texture_rgba(&f.r, f.checker_tex, 0, 0, 2, 2, checker[:])
 
 	down_src: [4 * 4 * 4]u8
-	for y in 0 ..< 4 {
-		for x in 0 ..< 4 {
+
+	for y in 0..<4 {
+		for x in 0..<4 {
 			o := (y * 4 + x) * 4
 			if (x + y) & 1 == 0 {
 				down_src[o], down_src[o + 1], down_src[o + 2], down_src[o + 3] = 255, 0, 0, 255
@@ -787,14 +814,16 @@ image_rendering_pixelated_end_to_end :: proc(t: ^testing.T) {
 			}
 		}
 	}
+
 	f.down_tex = render.create_texture_rgba(&f.r, 4, 4, mips = true)
 	defer render.destroy_texture(&f.r, f.down_tex)
 	render.update_texture_rgba(&f.r, f.down_tex, 0, 0, 4, 4, down_src[:])
 
 	// 24x24 alternating 1-px vertical red/blue stripes (like a 24x24 pixel-art navbar logo)
 	logo_src: [24 * 24 * 4]u8
-	for y in 0 ..< 24 {
-		for x in 0 ..< 24 {
+
+	for y in 0..<24 {
+		for x in 0..<24 {
 			o := (y * 24 + x) * 4
 			if x & 1 == 0 {
 				logo_src[o], logo_src[o + 1], logo_src[o + 2], logo_src[o + 3] = 255, 0, 0, 255
@@ -803,37 +832,38 @@ image_rendering_pixelated_end_to_end :: proc(t: ^testing.T) {
 			}
 		}
 	}
+
 	f.logo_tex = render.create_texture_rgba(&f.r, 24, 24, mips = false)
 	defer render.destroy_texture(&f.r, f.logo_tex)
 	render.update_texture_rgba(&f.r, f.logo_tex, 0, 0, 24, 24, logo_src[:])
 
 	img := ir_paint(f, proc(f: ^Ir_Fx) {
-		cs_logo := style.style_of(f.st, dom.find_by_id(f.doc, "logo"))
-		cs_inh := style.style_of(f.st, dom.find_by_id(f.doc, "inh"))
-		cs_crisp := style.style_of(f.st, dom.find_by_id(f.doc, "crisp"))
-		cs_smooth := style.style_of(f.st, dom.find_by_id(f.doc, "smooth"))
+			cs_logo   := style.style_of(f.st, dom.find_by_id(f.doc, "logo"))
+			cs_inh    := style.style_of(f.st, dom.find_by_id(f.doc, "inh"))
+			cs_crisp  := style.style_of(f.st, dom.find_by_id(f.doc, "crisp"))
+			cs_smooth := style.style_of(f.st, dom.find_by_id(f.doc, "smooth"))
 
-		prev := draw.set_image_filter(&f.dc, image_filter_of(cs_logo))
-		draw.image_corners(&f.dc, f.checker_tex, {{0, 0}, {40, 40}}, {}, draw.WHITE, {})
-		draw.image_corners(&f.dc, f.down_tex, {{0, 50}, {2, 52}}, {}, draw.WHITE, {})
-		// 24x24 logo at 1.5x (36x36) and 2x (48x48) DPI
-		draw.image_corners(&f.dc, f.logo_tex, {{10, 60}, {46, 96}}, {}, draw.WHITE, {})
-		draw.image_corners(&f.dc, f.logo_tex, {{60, 60}, {108, 108}}, {}, draw.WHITE, {})
-		draw.set_image_filter(&f.dc, prev)
+			prev := draw.set_image_filter(&f.dc, image_filter_of(cs_logo))
+			draw.image_corners(&f.dc, f.checker_tex, {{0, 0}, {40, 40}}, {}, draw.WHITE, {})
+			draw.image_corners(&f.dc, f.down_tex, {{0, 50}, {2, 52}}, {}, draw.WHITE, {})
+			// 24x24 logo at 1.5x (36x36) and 2x (48x48) DPI
+			draw.image_corners(&f.dc, f.logo_tex, {{10, 60}, {46, 96}}, {}, draw.WHITE, {})
+			draw.image_corners(&f.dc, f.logo_tex, {{60, 60}, {108, 108}}, {}, draw.WHITE, {})
+			draw.set_image_filter(&f.dc, prev)
 
-		prev = draw.set_image_filter(&f.dc, image_filter_of(cs_inh))
-		draw.image_tiled(&f.dc, f.checker_tex, {{50, 0}, {90, 40}}, {{50, 0}, {70, 20}}, draw.WHITE, {})
-		draw.set_image_filter(&f.dc, prev)
+			prev = draw.set_image_filter(&f.dc, image_filter_of(cs_inh))
+			draw.image_tiled(&f.dc, f.checker_tex, {{50, 0}, {90, 40}}, {{50, 0}, {70, 20}}, draw.WHITE, {})
+			draw.set_image_filter(&f.dc, prev)
 
-		prev = draw.set_image_filter(&f.dc, image_filter_of(cs_crisp))
-		draw.image_corners(&f.dc, f.checker_tex, {{100, 0}, {140, 40}}, {}, draw.WHITE, {})
-		draw.image_corners(&f.dc, f.down_tex, {{100, 50}, {102, 52}}, {}, draw.WHITE, {})
-		draw.set_image_filter(&f.dc, prev)
+			prev = draw.set_image_filter(&f.dc, image_filter_of(cs_crisp))
+			draw.image_corners(&f.dc, f.checker_tex, {{100, 0}, {140, 40}}, {}, draw.WHITE, {})
+			draw.image_corners(&f.dc, f.down_tex, {{100, 50}, {102, 52}}, {}, draw.WHITE, {})
+			draw.set_image_filter(&f.dc, prev)
 
-		prev = draw.set_image_filter(&f.dc, image_filter_of(cs_smooth))
-		draw.image_corners(&f.dc, f.checker_tex, {{150, 0}, {190, 40}}, {}, draw.WHITE, {})
-		draw.set_image_filter(&f.dc, prev)
-	})
+			prev = draw.set_image_filter(&f.dc, image_filter_of(cs_smooth))
+			draw.image_corners(&f.dc, f.checker_tex, {{150, 0}, {190, 40}}, {}, draw.WHITE, {})
+			draw.set_image_filter(&f.dc, prev)
+		})
 
 	// pixelated upscale: razor-sharp red/blue seam at x=19 vs x=20
 	testing.expectf(t, ir_near(ir_px(img, 19, 10), 255, 0, 0, 1), "pixelated logo left of seam: {}", fmt.temp("[{}, {}, {}, {}]", ir_px(img, 19, 10)[0], ir_px(img, 19, 10)[1], ir_px(img, 19, 10)[2], ir_px(img, 19, 10)[3]))
@@ -843,13 +873,14 @@ image_rendering_pixelated_end_to_end :: proc(t: ^testing.T) {
 	testing.expectf(t, pd[0] >= 80 && pd[2] >= 80, "pixelated downscale blends smoothly: {}", fmt.temp("[{}, {}, {}, {}]", pd[0], pd[1], pd[2], pd[3]))
 
 	// 24x24 pixelated logo upscaled to 36x36 (1.5x) and 48x48 (2x): every pixel stays pure red or pure blue (no purple blur)
-	for x in 10 ..< 46 {
-		c := ir_px(img, x, 75)
+	for x in 10..<46 {
+		c    := ir_px(img, x, 75)
 		pure := ir_near(c, 255, 0, 0, 1) || ir_near(c, 0, 0, 255, 1)
 		testing.expectf(t, pure, "24x24 logo at 1.5x DPI x={} must be unblended: {}", x, fmt.temp("[{}, {}, {}, {}]", c[0], c[1], c[2], c[3]))
 	}
-	for x in 60 ..< 108 {
-		c := ir_px(img, x, 75)
+
+	for x in 60..<108 {
+		c        := ir_px(img, x, 75)
 		want_red := ((x - 60) / 2) & 1 == 0
 		if want_red {
 			testing.expectf(t, ir_near(c, 255, 0, 0, 1), "24x24 logo at 2x DPI x={} want red: {}", x, fmt.temp("[{}, {}, {}, {}]", c[0], c[1], c[2], c[3]))
@@ -885,13 +916,15 @@ unpremultiply_fast_is_exact :: proc(t: ^testing.T) {
 	W, H :: 256, 256
 	pix := (memory.make_slice(u8, int(W * H * 4), context.allocator) or_else nil)
 	defer memory.free(pix, context.allocator)
-	for a in 0 ..< H {
-		for c in 0 ..< W {
+
+	for a in 0..<H {
+		for c in 0..<W {
 			p := pix[(a * W + c) * 4:][:4]
 			p[0], p[1], p[2], p[3] = u8(c), u8(255 - c), u8(c / 2), u8(a)
 		}
 	}
-	bmp := canvas2d.Bitmap{w = W, h = H, pix = pix}
+
+	bmp  := canvas2d.Bitmap {w = W, h = H, pix = pix}
 	slow := (memory.make_slice(u8, int(W * H * 4), context.allocator) or_else nil)
 	defer memory.free(slow, context.allocator)
 	fast := (memory.make_slice(u8, int(W * H * 4), context.allocator) or_else nil)
@@ -899,14 +932,18 @@ unpremultiply_fast_is_exact :: proc(t: ^testing.T) {
 	canvas2d.bitmap_read_straight(&bmp, 0, 0, W, H, slow)
 	canvas2d.bitmap_read_straight_fast(&bmp, 0, 0, W, H, fast)
 	differ := 0
-	for i in 0 ..< len(slow) { if slow[i] != fast[i] { differ += 1 } }
+
+	for i in 0..<len(slow) { if slow[i] != fast[i] { differ += 1 } }
+
 	testing.expect_value(t, differ, 0)
 
 	// a block past the bitmap's edges
 	BW, BH :: 8, 6
 	slow2: [BW * BH * 4]u8
 	fast2: [BW * BH * 4]u8
-	for &b in fast2 { b = 0xAA }   // (what is outside must be written, not left)
+
+	for &b in fast2 { b = 0xAA } // (what is outside must be written, not left)
+
 	canvas2d.bitmap_read_straight(&bmp, W - 4, H - 3, BW, BH, slow2[:])
 	canvas2d.bitmap_read_straight_fast(&bmp, W - 4, H - 3, BW, BH, fast2[:])
 	testing.expect(t, slow2 == fast2, "the same bytes past the edges")
@@ -915,7 +952,7 @@ unpremultiply_fast_is_exact :: proc(t: ^testing.T) {
 	testing.expect(t, slow2 == fast2, "the same bytes before the edges")
 
 	// an opaque bitmap is copied
-	opaque := canvas2d.Bitmap{w = W, h = H, pix = pix, all_opaque = true}
+	opaque := canvas2d.Bitmap {w = W, h = H, pix = pix, all_opaque = true}
 	canvas2d.bitmap_read_straight(&opaque, 1, 1, BW, BH, slow2[:])
 	canvas2d.bitmap_read_straight_fast(&opaque, 1, 1, BW, BH, fast2[:])
 	testing.expect(t, slow2 == fast2, "an opaque bitmap: the same copy")
@@ -936,40 +973,41 @@ canvas_texture_uses_premultiplied_sparse_upload_and_on_demand_mips :: proc(t: ^t
 		destroys:    int,
 	}
 	m: Mock
-	saved_api := the_app.images_shell.api
+	saved_api      := the_app.images_shell.api
 	saved_textures := the_app.images_shell.textures
-	saved_bytes := the_app.images_shell.bytes
+	saved_bytes    := the_app.images_shell.bytes
 	the_app.images_shell.textures = collections.map_make(u64, ^Shell_Texture, 0, context.allocator)
-	the_app.images_shell.bytes = 0
+	the_app.images_shell.bytes    = 0
 	defer {
 		for _me0 in the_app.images_shell.textures.entries { if _me0.state != .Occupied do continue; st := _me0.value;
 			if the_app.images_shell.api.destroy != nil { the_app.images_shell.api.destroy(the_app.images_shell.api.user, st.tex) }
 			memory.free(st, context.allocator)
 		}
+
 		collections.destroy(&the_app.images_shell.textures)
 		the_app.images_shell.textures = saved_textures
-		the_app.images_shell.bytes = saved_bytes
-		the_app.images_shell.api = saved_api
+		the_app.images_shell.bytes    = saved_bytes
+		the_app.images_shell.api      = saved_api
 	}
-	the_app.images_shell.api = Texture_Api{
+	the_app.images_shell.api = Texture_Api {
 		user = rawptr(&m),
 		create = proc(u: rawptr, w, h: int, mips: bool) -> Image_Texture {
 			mk := (^Mock)(u)
 			mk.next_tex += 1
 			return mk.next_tex
 		},
-		update = proc(u: rawptr, tex: Image_Texture, x, y, w, h: int, px: []u8, stride: int) {},
+		update  = proc(u: rawptr, tex: Image_Texture, x, y, w, h: int, px: []u8, stride: int) {},
 		destroy = proc(u: rawptr, tex: Image_Texture) { (^Mock)(u).destroys += 1 },
-		draw = proc(u: rawptr, dc: ^draw.Context, tex: Image_Texture, dst, src: draw.Rect, tint: draw.Color, radii: [4]f32) {},
+		draw    = proc(u: rawptr, dc: ^draw.Context, tex: Image_Texture, dst, src: draw.Rect, tint: draw.Color, radii: [4]f32) {},
 		create_premultiplied = proc(u: rawptr, w, h: int, mips: bool) -> Image_Texture {
-			mk := (^Mock)(u)
+			mk         := (^Mock)(u)
 			mk.creates += 1
 			mk.last_mips = mips
 			mk.next_tex += 1
 			return mk.next_tex
 		},
 		update_premultiplied = proc(u: rawptr, tex: Image_Texture, x, y, w, h: int, px: []u8, stride: int) {
-			mk := (^Mock)(u)
+			mk         := (^Mock)(u)
 			mk.uploads += 1
 			mk.upload_area += w * h
 		},
@@ -982,7 +1020,7 @@ canvas_texture_uses_premultiplied_sparse_upload_and_on_demand_mips :: proc(t: ^t
 	canvas2d.context_init(&ctx, &bmp, canvas2d.DEFAULT_OPTIONS)
 	defer canvas2d.context_destroy(&ctx)
 
-	v := page.Canvas_View{id = 999_001, bmp = &bmp, ok = true}
+	v := page.Canvas_View {id = 999_001, bmp = &bmp, ok = true}
 
 	// 1:1 draw creates a premultiplied texture without mipmaps and uploads initial frame.
 	_, tok := canvas_texture_for(v, false)
@@ -1036,16 +1074,17 @@ canvas_srgb_colors_match_source_without_double_encoding :: proc(t: ^testing.T) {
 			if the_app.images_shell.api.destroy != nil { the_app.images_shell.api.destroy(the_app.images_shell.api.user, st.tex) }
 			memory.free(st, context.allocator)
 		}
+
 		collections.clear(&the_app.images_shell.textures)
 		the_app.images_shell.bytes = 0
 	}
 
-	saved_api := the_app.images_shell.api
+	saved_api      := the_app.images_shell.api
 	saved_textures := the_app.images_shell.textures
-	saved_bytes := the_app.images_shell.bytes
-	saved_scratch := the_app.images_shell.canvas_scratch
+	saved_bytes    := the_app.images_shell.bytes
+	saved_scratch  := the_app.images_shell.canvas_scratch
 	the_app.images_shell.textures = collections.map_make(u64, ^Shell_Texture, 0, context.allocator)
-	the_app.images_shell.bytes = 0
+	the_app.images_shell.bytes    = 0
 	the_app.images_shell.canvas_scratch = nil
 	the_app.images_shell.api = renderer_texture_api(app)
 	defer {
@@ -1053,7 +1092,7 @@ canvas_srgb_colors_match_source_without_double_encoding :: proc(t: ^testing.T) {
 		collections.destroy(&the_app.images_shell.textures)
 		collections.destroy(&the_app.images_shell.canvas_scratch)
 		the_app.images_shell.textures = saved_textures
-		the_app.images_shell.bytes = saved_bytes
+		the_app.images_shell.bytes    = saved_bytes
 		the_app.images_shell.canvas_scratch = saved_scratch
 		the_app.images_shell.api = saved_api
 	}
@@ -1066,20 +1105,22 @@ canvas_srgb_colors_match_source_without_double_encoding :: proc(t: ^testing.T) {
 	canvas2d.context_init(&ctx, &bmp, canvas2d.DEFAULT_OPTIONS)
 	defer canvas2d.context_destroy(&ctx)
 
-	eye_src   := [4]u8{11, 16, 24, 255}
-	body_src  := [4]u8{71, 116, 173, 255}
-	water_src := [4]u8{55, 150, 139, 255}
-	half_src  := [4]u8{71, 116, 173, 128}
+	eye_src   := [4]u8 {11, 16, 24, 255}
+	body_src  := [4]u8 {71, 116, 173, 255}
+	water_src := [4]u8 {55, 150, 139, 255}
+	half_src  := [4]u8 {71, 116, 173, 128}
 
 	fill_quad :: proc(b: ^canvas2d.Bitmap, x0, y0, x1, y1: int, rgba: [4]u8) {
 		w, h := x1 - x0, y1 - y0
-		row := (memory.make_slice(u8, int(w * h * 4), context.temp_allocator) or_else nil)
-		for i in 0 ..< w * h {
+		row  := (memory.make_slice(u8, int(w * h * 4), context.temp_allocator) or_else nil)
+
+		for i in 0..<w * h {
 			row[i * 4 + 0] = rgba[0]
 			row[i * 4 + 1] = rgba[1]
 			row[i * 4 + 2] = rgba[2]
 			row[i * 4 + 3] = rgba[3]
 		}
+
 		canvas2d.bitmap_write_straight(b, row, w, 0, 0, w, h, x0, y0)
 	}
 	fill_quad(&bmp, 0, 0, 16, 16, eye_src)
@@ -1087,12 +1128,13 @@ canvas_srgb_colors_match_source_without_double_encoding :: proc(t: ^testing.T) {
 	fill_quad(&bmp, 0, 16, 16, 32, water_src)
 	fill_quad(&bmp, 16, 16, 32, 32, half_src)
 
-	v := page.Canvas_View{id = 999_002, bmp = &bmp, ok = true}
+	v := page.Canvas_View {id = 999_002, bmp = &bmp, ok = true}
 
 	px_at :: proc(img: []u8, x, y: int) -> [4]int {
 		o := (y * _odin2fm_lc_0_SZ.x + x) * 4
 		return {int(img[o]), int(img[o + 1]), int(img[o + 2]), int(img[o + 3])}
 	}
+
 	near_rgb :: proc(p: [4]int, want: [4]u8, tol: int) -> bool {
 		return abs(p[0] - int(want[0])) <= tol && abs(p[1] - int(want[1])) <= tol && abs(p[2] - int(want[2])) <= tol
 	}
@@ -1105,7 +1147,7 @@ canvas_srgb_colors_match_source_without_double_encoding :: proc(t: ^testing.T) {
 	testing.expect(t, st != nil && !st.mips, "1:1 canvas still skips mipmaps on RGBA fallback")
 
 	draw_and_read :: proc(r: ^render.Renderer, dc: ^draw.Context, api: ^Texture_Api, tex: Image_Texture) -> []u8 {
-		size := draw.Vec2{f32(_odin2fm_lc_0_SZ.x), f32(_odin2fm_lc_0_SZ.y)}
+		size := draw.Vec2 {f32(_odin2fm_lc_0_SZ.x), f32(_odin2fm_lc_0_SZ.y)}
 		draw.begin_frame(dc, size)
 		render.frame_begin(r, {1, 1, 1, 1})
 		prev := draw.set_image_filter(dc, .Pixelated)
@@ -1119,12 +1161,13 @@ canvas_srgb_colors_match_source_without_double_encoding :: proc(t: ^testing.T) {
 	}
 
 	img := draw_and_read(&app.r, &dc, &the_app.images_shell.api, tex)
-	for ox in ([2]int{0, 40}) {
+
+	for ox in ([2]int { 0, 40 }) {
 		testing.expectf(t, near_rgb(px_at(img, ox + 8, 8), eye_src, 1), "sRGB eye at ox={}: got {} want {}", ox, fmt.temp("[{}, {}, {}, {}]", px_at(img, ox + 8, 8)[0], px_at(img, ox + 8, 8)[1], px_at(img, ox + 8, 8)[2], px_at(img, ox + 8, 8)[3]), fmt.temp("[{}, {}, {}, {}]", eye_src[0], eye_src[1], eye_src[2], eye_src[3]))
 		testing.expectf(t, near_rgb(px_at(img, ox + 24, 8), body_src, 1), "sRGB body at ox={}: got {} want {}", ox, fmt.temp("[{}, {}, {}, {}]", px_at(img, ox + 24, 8)[0], px_at(img, ox + 24, 8)[1], px_at(img, ox + 24, 8)[2], px_at(img, ox + 24, 8)[3]), fmt.temp("[{}, {}, {}, {}]", body_src[0], body_src[1], body_src[2], body_src[3]))
 		testing.expectf(t, near_rgb(px_at(img, ox + 8, 24), water_src, 1), "sRGB water at ox={}: got {} want {}", ox, fmt.temp("[{}, {}, {}, {}]", px_at(img, ox + 8, 24)[0], px_at(img, ox + 8, 24)[1], px_at(img, ox + 8, 24)[2], px_at(img, ox + 8, 24)[3]), fmt.temp("[{}, {}, {}, {}]", water_src[0], water_src[1], water_src[2], water_src[3]))
 		// Half-alpha body blue over white in sRGB space: round((c*128 + 255*127)/255) = (163, 185, 214)
-		want_half := [4]u8{163, 185, 214, 255}
+		want_half := [4]u8 {163, 185, 214, 255}
 		testing.expectf(t, near_rgb(px_at(img, ox + 24, 24), want_half, 2), "sRGB translucent at ox={}: got {} want {}", ox, fmt.temp("[{}, {}, {}, {}]", px_at(img, ox + 24, 24)[0], px_at(img, ox + 24, 24)[1], px_at(img, ox + 24, 24)[2], px_at(img, ox + 24, 24)[3]), fmt.temp("[{}, {}, {}, {}]", want_half[0], want_half[1], want_half[2], want_half[3]))
 	}
 
@@ -1139,7 +1182,7 @@ canvas_srgb_colors_match_source_without_double_encoding :: proc(t: ^testing.T) {
 	testing.expectf(t, near_rgb(px_at(img_lin, 8, 24), water_src, 2), "linear water: got {} want {}", fmt.temp("[{}, {}, {}, {}]", px_at(img_lin, 8, 24)[0], px_at(img_lin, 8, 24)[1], px_at(img_lin, 8, 24)[2], px_at(img_lin, 8, 24)[3]), fmt.temp("[{}, {}, {}, {}]", water_src[0], water_src[1], water_src[2], water_src[3]))
 }
 
-@(private = "file") _odin2fm_lc_0_SZ := [2]int{128, 64}
+@(private = "file") _odin2fm_lc_0_SZ := [2]int {128, 64}
 
 // instance shell test
 @(test)
@@ -1185,7 +1228,7 @@ single_instance_preference_defaults_on :: proc(t: ^testing.T) {
 // which keeps Ctrl+F4 and shows it in its menu line; a key set through the keymap is written back to the setting.
 @(test)
 a_key_from_the_settings_acts_in_wren :: proc(t: ^testing.T) {
-	app := test_app(t)
+	app      := test_app(t)
 	app.prefs = config.prefs_make()
 	defer config.prefs_destroy(&app.prefs)
 	register_all_prefs(&app.prefs)
@@ -1208,27 +1251,29 @@ a_key_from_the_settings_acts_in_wren :: proc(t: ^testing.T) {
 	defer prefs_page.standard_unwatch(&w)
 
 	specs := (memory.make_slice(ui.Command, len(commands(app)), context.temp_allocator) or_else nil)
+
 	for c, i in commands(app) { specs[i] = c.spec }
+
 	for line in ui.command_ids_check(specs) { testing.expectf(t, false, "a command's id: {}", line) }
 
 	// the first command whose keys in effect take the press, as commands_dispatch reads them
 	pressed :: proc(app: ^App, s: ^ui.State, ui_font: font.Font_Id, k: platform.Key, mods: platform.Modifiers) -> string {
-		events := [1]platform.Event{{kind = .Key_Press, key = k, mods = mods}}
+		events := [1]platform.Event {{kind = .Key_Press, key = k, mods = mods}}
 		Press :: struct { app: ^App, id: string }
-		press := Press{app = app}
+		press := Press {app = app}
 		ui.build_frame(s, {
-			window_size = {800, 600}, events = events[:], dt = 1.0 / 60, animations = false, dpi_scale = 1,
-			base = ui.Style{pref = {.X = ui.text_size(), .Y = ui.px(30)}, font = ui_font, font_size = 15, text_pad = 6},
-		}, &press, proc(press: ^Press) {
-			for &c in commands(press.app) {
-				if command_pressed(press.app, &c) { press.id = c.id; break }
-			}
-		})
+				window_size = {800, 600}, events = events[:], dt = 1.0 / 60, animations = false, dpi_scale = 1,
+				base = ui.Style {pref = {.X = ui.text_size(), .Y = ui.px(30)}, font = ui_font, font_size = 15, text_pad = 6},
+			}, &press, proc(press: ^Press) {
+				for &c in commands(press.app) {
+					if command_pressed(press.app, &c) { press.id = c.id; break }
+				}
+			})
 		return press.id
 	}
 	testing.expect_value(t, pressed(app, s, ui_font, .W, {.Ctrl}), "tab.new")
 	testing.expect_value(t, pressed(app, s, ui_font, .F4, {.Ctrl}), "tab.close")
-	testing.expect_value(t, pressed(app, s, ui_font, .T, {.Ctrl}), "")   // (New tab's own key gave way to the person's)
+	testing.expect_value(t, pressed(app, s, ui_font, .T, {.Ctrl}), "") // (New tab's own key gave way to the person's)
 	ui.use(s)
 	testing.expect_value(t, ui.command_shortcut(command(app, "tab.close").spec), "Ctrl+F4")
 
@@ -1241,7 +1286,7 @@ a_key_from_the_settings_acts_in_wren :: proc(t: ^testing.T) {
 @(test)
 open_page_offers_the_commands_pages :: proc(t: ^testing.T) {
 	app := test_app(t)
-	pt := palette_table(app)
+	pt  := palette_table(app)
 	testing.expect_value(t, len(pt.page_labels), len(pt.page_urls))
 	i, found := slice.linear_search(pt.page_urls, SETTINGS_URL)
 	if testing.expect(t, found, "about:settings is offered") { testing.expect_value(t, pt.page_labels[i], "Settings") }
@@ -1254,8 +1299,9 @@ open_page_offers_the_commands_pages :: proc(t: ^testing.T) {
 about_about_lists_the_builtin_pages :: proc(t: ^testing.T) {
 	test_app(t)
 	html := about_pages_html()
-	for u in ([]string{HOME_URL, DEMOS_URL, "about:config", ABOUT_URL, "about:blank"}) {
-		testing.expectf(t, strings.contains(html, (strings.concatenate([]string{`href="`, u, `"`}, context.temp_allocator) or_else "")), "{} is listed", u)
+
+	for u in ([]string { HOME_URL, DEMOS_URL, "about:config", ABOUT_URL, "about:blank" }) {
+		testing.expectf(t, strings.contains(html, (strings.concatenate([]string {`href="`, u, `"`}, context.temp_allocator) or_else "")), "{} is listed", u)
 	}
 }
 
@@ -1265,15 +1311,21 @@ about_about_lists_the_builtin_pages :: proc(t: ^testing.T) {
 @(test)
 a_frame_among_wakes_is_kept :: proc(t: ^testing.T) {
 	r: Loop_Rates
-	for i in 0 ..< 3 * LOOP_REASONS_KEPT { loop_rates_barren(&r, #location(), f64(i)) }
+
+	for i in 0..<3 * LOOP_REASONS_KEPT { loop_rates_barren(&r, #location(), f64(i)) }
+
 	loop_rates_frame(&r, {.Page}, #location(), 1000)
-	for i in 0 ..< 3 * LOOP_REASONS_KEPT { loop_rates_barren(&r, #location(), 1001 + f64(i)) }
-	st := loop_rates_stats(&r)
+
+	for i in 0..<3 * LOOP_REASONS_KEPT { loop_rates_barren(&r, #location(), 1001 + f64(i)) }
+
+	st     := loop_rates_stats(&r)
 	frames := 0
+
 	for e, k in st.reasons {
 		if e.causes != "wake, no frame" { frames += 1; testing.expect_value(t, e.at_ms, 1000) }
 		if k > 0 { testing.expectf(t, st.reasons[k - 1].at_ms <= e.at_ms, "in time: {} then {}", st.reasons[k - 1].at_ms, e.at_ms) }
 	}
+
 	testing.expect_value(t, frames, 1)
 	testing.expect_value(t, len(st.reasons), LOOP_REASONS_KEPT + 1)
 }
@@ -1282,7 +1334,7 @@ a_frame_among_wakes_is_kept :: proc(t: ^testing.T) {
 // The measurement cache gives what the toolkit gives (ASCII, Latin-1, anything else), also from several threads at once.
 
 @(private = "file")
-MEASURE_TEXTS := [12]string{
+MEASURE_TEXTS := [12]string {
 	"", "a", "Hello, world", "AVATAR Toto WAVE", "kerning: AV To Ty Wa",
 	"déjà vu à la française, ça suffit", "Ærøskøbing ÿ ½ « guillemets »", "naïve café",
 	"œuvre — l’été", "日本語のテキスト", "mixed é and 漢字", "tab\tand\nnewline",
@@ -1298,10 +1350,12 @@ measure_matches_toolkit :: proc(t: ^testing.T) {
 	testing.expect(t, ok)
 	m: Measure
 	defer measure_destroy(&m)
-	for size in ([]f32{9, 13.5, 16, 31}) {
+
+	for size in ([]f32 { 9, 13.5, 16, 31 }) {
 		for text in MEASURE_TEXTS {
 			want := font.text_width(&fs, id, size, text)
-			for _ in 0 ..< 2 {   // computed, then from the tables
+
+			for _ in 0..<2 { // computed, then from the tables
 				got := measure_width(&m, &fs, id, size, text)
 				testing.expectf(t, got == want, "size {} {:q}: {}, toolkit {}", size, text, got, want)
 			}
@@ -1311,11 +1365,11 @@ measure_matches_toolkit :: proc(t: ^testing.T) {
 
 @(private = "file")
 Measure_Race :: struct {
-	m:      ^Measure,
-	fs:     ^font.State,
-	id:     font.Font_Id,
-	want:   [12][3]f32,
-	bad:    Atomic(int),
+	m:    ^Measure,
+	fs:   ^font.State,
+	id:   font.Font_Id,
+	want: [12][3]f32,
+	bad:  Atomic(int),
 }
 
 @(test)
@@ -1325,32 +1379,38 @@ measure_concurrent :: proc(t: ^testing.T) {
 	font.init(&fs)
 	defer font.destroy(&fs)
 	id, _ := font.load_embedded(&fs, font.FALLBACK_UI_DATA)
-	r := (memory.new(Measure_Race, context.allocator) or_else nil)
+	r     := (memory.new(Measure_Race, context.allocator) or_else nil)
 	defer memory.free(r, context.allocator)
 	r.fs, r.id = &fs, id
-	sizes := _odin2fm_lc_0_SIZES
+	sizes     := _odin2fm_lc_0_SIZES
+
 	for text, i in MEASURE_TEXTS { for s, k in sizes { r.want[i][k] = font.text_width(&fs, id, s, text) } }
+
 	m: Measure
 	defer measure_destroy(&m)
 	r.m = &m
 	threads: [6]^thread.Thread
+
 	for &th in threads {
 		th = thread.create_and_start_with_data(rawptr(r), proc(data: rawptr) {
-			r := (^Measure_Race)(data)
-			sizes := _odin2fm_lc_0_SIZES
-			for round in 0 ..< 200 {
-				for text, i in MEASURE_TEXTS {
-					k := (round + i) % 3
-					if measure_width(r.m, r.fs, r.id, sizes[k], text) != r.want[i][k] { r.bad.add(1) }
+				r     := (^Measure_Race)(data)
+				sizes := _odin2fm_lc_0_SIZES
+
+				for round in 0..<200 {
+					for text, i in MEASURE_TEXTS {
+						k := (round + i) % 3
+						if measure_width(r.m, r.fs, r.id, sizes[k], text) != r.want[i][k] { r.bad.add(1) }
+					}
 				}
-			}
-		})
+			})
 	}
+
 	for th in threads { thread.join(th); thread.destroy(th) }
+
 	testing.expect_value(t, r.bad.load(.Acquire), 0)
 }
 
-@(private = "file") _odin2fm_lc_0_SIZES := [3]f32{11, 15, 22}
+@(private = "file") _odin2fm_lc_0_SIZES := [3]f32 {11, 15, 22}
 
 // nav trust test
 @(private = "file")
@@ -1362,81 +1422,82 @@ env_of :: proc(href: string) -> fetch.Environment {
 @(private = "file")
 Judge_Row :: struct {
 	origin:  Nav_Origin,
-	from:    string,   // the requester's address; "" none
+	from:    string, // the requester's address; "" none
 	target:  string,
-	address: string,   // expected
+	address: string, // expected
 	acts:    bool,
 	refused: bool,
 }
 
 @(private = "file") SITES_CLEAR :: "about:sites?clear=*&type=all"
-@(private = "file") WEB         :: "https://evil.example/page"
-@(private = "file") FILE_DOC    :: "file:///C:/site/index.html"
+@(private = "file") WEB :: "https://evil.example/page"
+@(private = "file") FILE_DOC :: "file:///C:/site/index.html"
 
 @(test)
 judge_table :: proc(t: ^testing.T) {
 	test_app(t)
-	rows := []Judge_Row{
+	rows := []Judge_Row {
 		// the destructive addresses: only a person, or the page itself, makes them act
-		{.Page,   WEB,       SITES_CLEAR,                       "about:sites", false, false},
-		{.Page,   "",        SITES_CLEAR,                       "about:sites", false, false},   // a requester that is gone is not a privilege
-		{.Page,   FILE_DOC,  SITES_CLEAR,                       "about:sites", false, false},
-		{.Page,   "about:demos", SITES_CLEAR,                   "about:sites", false, false},   // (only about:sites clears its data)
-		{.Page,   "about:sites", SITES_CLEAR,                   SITES_CLEAR,   true,  false},
-		{.User,   "",        SITES_CLEAR,                       SITES_CLEAR,   true,  false},
-		{.Replay, "",        SITES_CLEAR,                       "about:sites", false, false},   // F5, back and forward never clear
-		{.Replay, WEB,       SITES_CLEAR,                       "about:sites", false, false},
-		{.Page,   WEB,       "about:sites?q=ex&clear=a.example&type=cookies", "about:sites?q=ex", false, false},
-		{.Page,   WEB,       "about:sites?cl%65ar=*&type=all",  "about:sites", false, false},   // a name is never decoded into one that is kept
-		{.Page,   WEB,       "about:sites?q=ex#top",            "about:sites?q=ex#top", false, false},
-		{.Page,   WEB,       "about:cache?clear=1",             "about:cache", false, false},
-		{.Page,   "about:cache", "about:cache?clear=1",         "about:cache?clear=1", true, false},
-		{.Page,   "about:sites", "about:cache?clear=1",         "about:cache", false, false},   // not the cache's own page
-		{.Replay, "",        "about:cache?q=x&clear=1",         "about:cache?q=x", false, false},
-		{.User,   "",        "about:cache?clear=1",             "about:cache?clear=1", true, false},
-		{.Page,   WEB,       "about:wren?action=install_update", "about:wren", false, false},
-		{.Page,   WEB,       "about:wren?action=check_update#a", "about:wren#a", false, false},
-		{.Page,   WEB,       "about:wren?q=x&action=install_update", "about:wren", false, false},   // no query of about:wren is kept
-		{.Page,   "about:wren", "about:wren?action=install_update", "about:wren?action=install_update", true, false},   // the form of the page
-		{.Page,   "about:demos", "about:wren?action=install_update", "about:wren?action=install_update", true, false},
-		{.User,   "",        "about:wren?action=install_update", "about:wren?action=install_update", true, false},
-		{.Replay, "",        "about:wren?action=install_update", "about:wren",  false, false},
-		{.Page,   WEB,       "about:settings#licence",          "about:settings#licence", false, false},   // a page of the settings: nothing to cut
-		{.Page,   WEB,       "about:licenses#x",                "about:licenses#x", false, false},   // nothing to cut
+		{.Page, WEB, SITES_CLEAR, "about:sites", false, false},
+		{.Page, "", SITES_CLEAR, "about:sites", false, false}, // a requester that is gone is not a privilege
+		{.Page, FILE_DOC, SITES_CLEAR, "about:sites", false, false},
+		{.Page, "about:demos", SITES_CLEAR, "about:sites", false, false}, // (only about:sites clears its data)
+		{.Page, "about:sites", SITES_CLEAR, SITES_CLEAR, true, false},
+		{.User, "", SITES_CLEAR, SITES_CLEAR, true, false},
+		{.Replay, "", SITES_CLEAR, "about:sites", false, false}, // F5, back and forward never clear
+		{.Replay, WEB, SITES_CLEAR, "about:sites", false, false},
+		{.Page, WEB, "about:sites?q=ex&clear=a.example&type=cookies", "about:sites?q=ex", false, false},
+		{.Page, WEB, "about:sites?cl%65ar=*&type=all", "about:sites", false, false}, // a name is never decoded into one that is kept
+		{.Page, WEB, "about:sites?q=ex#top", "about:sites?q=ex#top", false, false},
+		{.Page, WEB, "about:cache?clear=1", "about:cache", false, false},
+		{.Page, "about:cache", "about:cache?clear=1", "about:cache?clear=1", true, false},
+		{.Page, "about:sites", "about:cache?clear=1", "about:cache", false, false}, // not the cache's own page
+		{.Replay, "", "about:cache?q=x&clear=1", "about:cache?q=x", false, false},
+		{.User, "", "about:cache?clear=1", "about:cache?clear=1", true, false},
+		{.Page, WEB, "about:wren?action=install_update", "about:wren", false, false},
+		{.Page, WEB, "about:wren?action=check_update#a", "about:wren#a", false, false},
+		{.Page, WEB, "about:wren?q=x&action=install_update", "about:wren", false, false}, // no query of about:wren is kept
+		{.Page, "about:wren", "about:wren?action=install_update", "about:wren?action=install_update", true, false}, // the form of the page
+		{.Page, "about:demos", "about:wren?action=install_update", "about:wren?action=install_update", true, false},
+		{.User, "", "about:wren?action=install_update", "about:wren?action=install_update", true, false},
+		{.Replay, "", "about:wren?action=install_update", "about:wren", false, false},
+		{.Page, WEB, "about:settings#licence", "about:settings#licence", false, false}, // a page of the settings: nothing to cut
+		{.Page, WEB, "about:licenses#x", "about:licenses#x", false, false}, // nothing to cut
 		// a licence file is read from disk only for a person or the browser's own pages
-		{.User,   "",        "file:///C:/Users/x/a.wrenlicense", "file:///C:/Users/x/a.wrenlicense", true, false},
-		{.Page,   "about:wren", "file:///C:/Users/x/a.wrenlicense", "file:///C:/Users/x/a.wrenlicense", true, false},
-		{.Page,   WEB,       "file:///C:/Users/x/a.wrenlicense", "file:///C:/Users/x/a.wrenlicense", false, true},
-		{.Page,   WEB,       "file://evil.example/s/x.wrenlicense", "file://evil.example/s/x.wrenlicense", false, true},
-		{.Replay, "",        "file:///C:/Users/x/a.wrenlicense", "file:///C:/Users/x/a.wrenlicense", false, false},
+		{.User, "", "file:///C:/Users/x/a.wrenlicense", "file:///C:/Users/x/a.wrenlicense", true, false},
+		{.Page, "about:wren", "file:///C:/Users/x/a.wrenlicense", "file:///C:/Users/x/a.wrenlicense", true, false},
+		{.Page, WEB, "file:///C:/Users/x/a.wrenlicense", "file:///C:/Users/x/a.wrenlicense", false, true},
+		{.Page, WEB, "file://evil.example/s/x.wrenlicense", "file://evil.example/s/x.wrenlicense", false, true},
+		{.Replay, "", "file:///C:/Users/x/a.wrenlicense", "file:///C:/Users/x/a.wrenlicense", false, false},
 		// files and shares: a web page gets none, a file document only what the loader allows it, a person all
-		{.Page,   WEB,       "file:///C:/Windows/win.ini",      "file:///C:/Windows/win.ini", false, true},
-		{.Page,   WEB,       "FILE:///C:/Windows/win.ini",      "FILE:///C:/Windows/win.ini", false, true},
-		{.Page,   WEB,       "file://attacker.example/share/x.html", "file://attacker.example/share/x.html", false, true},
-		{.Page,   WEB,       "view-source:file:///C:/x.html",   "view-source:file:///C:/x.html", false, true},
-		{.Page,   WEB,       "view-source:view-source:file:///C:/x.html", "view-source:view-source:file:///C:/x.html", false, true},
-		{.Page,   "",        "file:///C:/Windows/win.ini",      "file:///C:/Windows/win.ini", false, true},
-		{.Page,   "about:sites", "file:///C:/x.html",           "file:///C:/x.html", false, true},   // (a page of the browser that is not a link list)
-		{.Page,   "about:demos", "file:///C:/demos/a.html",     "file:///C:/demos/a.html", false, false},   // about:demos links to local files
-		{.Page,   FILE_DOC,  "file:///C:/site/other.html",      "file:///C:/site/other.html", false, false},
-		{.Page,   FILE_DOC,  "file://localhost/C:/site/o.html", "file://localhost/C:/site/o.html", false, false},
-		{.Page,   FILE_DOC,  "file://attacker.example/s/x.html", "file://attacker.example/s/x.html", false, true},   // another machine from a local page
-		{.Page,   "file://srv/share/a.html", "file://srv/share/b.html", "file://srv/share/b.html", false, false},   // the same machine
-		{.Page,   "file://srv/share/a.html", "file://other/share/b.html", "file://other/share/b.html", false, true},
-		{.User,   "",        "file:///C:/Windows/win.ini",      "file:///C:/Windows/win.ini", false, false},
-		{.User,   "",        "file://server/share/x.html",      "file://server/share/x.html", false, false},
-		{.Replay, "",        "file://server/share/x.html",      "file://server/share/x.html", false, false},
+		{.Page, WEB, "file:///C:/Windows/win.ini", "file:///C:/Windows/win.ini", false, true},
+		{.Page, WEB, "FILE:///C:/Windows/win.ini", "FILE:///C:/Windows/win.ini", false, true},
+		{.Page, WEB, "file://attacker.example/share/x.html", "file://attacker.example/share/x.html", false, true},
+		{.Page, WEB, "view-source:file:///C:/x.html", "view-source:file:///C:/x.html", false, true},
+		{.Page, WEB, "view-source:view-source:file:///C:/x.html", "view-source:view-source:file:///C:/x.html", false, true},
+		{.Page, "", "file:///C:/Windows/win.ini", "file:///C:/Windows/win.ini", false, true},
+		{.Page, "about:sites", "file:///C:/x.html", "file:///C:/x.html", false, true}, // (a page of the browser that is not a link list)
+		{.Page, "about:demos", "file:///C:/demos/a.html", "file:///C:/demos/a.html", false, false}, // about:demos links to local files
+		{.Page, FILE_DOC, "file:///C:/site/other.html", "file:///C:/site/other.html", false, false},
+		{.Page, FILE_DOC, "file://localhost/C:/site/o.html", "file://localhost/C:/site/o.html", false, false},
+		{.Page, FILE_DOC, "file://attacker.example/s/x.html", "file://attacker.example/s/x.html", false, true}, // another machine from a local page
+		{.Page, "file://srv/share/a.html", "file://srv/share/b.html", "file://srv/share/b.html", false, false}, // the same machine
+		{.Page, "file://srv/share/a.html", "file://other/share/b.html", "file://other/share/b.html", false, true},
+		{.User, "", "file:///C:/Windows/win.ini", "file:///C:/Windows/win.ini", false, false},
+		{.User, "", "file://server/share/x.html", "file://server/share/x.html", false, false},
+		{.Replay, "", "file://server/share/x.html", "file://server/share/x.html", false, false},
 		// the web goes through
-		{.Page,   WEB,       "https://example.org/a?clear=1",   "https://example.org/a?clear=1", false, false},
-		{.Page,   WEB,       "about:blank",                     "about:blank", false, false},
-		{.Page,   WEB,       "about:config?q=x&action=remove",  "about:config?q=x&action=remove", false, false},   // (no effect through the address)
+		{.Page, WEB, "https://example.org/a?clear=1", "https://example.org/a?clear=1", false, false},
+		{.Page, WEB, "about:blank", "about:blank", false, false},
+		{.Page, WEB, "about:config?q=x&action=remove", "about:config?q=x&action=remove", false, false}, // (no effect through the address)
 	}
+
 	for r, i in rows {
 		env: fetch.Environment
 		has_env := r.from != ""
 		if has_env { env = env_of(r.from) }
 		defer if has_env { fetch.environment_destroy(&env) }
-		v := nav_judge(r.origin, has_env ? &env : nil, .Own_Tree, r.target)
+		v := nav_judge(r.origin, has_env ? & env: nil, .Own_Tree, r.target)
 		testing.expectf(t, v.address == r.address, "row {} {} from {:q} to {:q}: address {:q}, want {:q}", i, (proc "contextless" (_v: Nav_Origin) -> string { #partial switch _v { case .Page: return "Page"; case .User: return "User"; case .Replay: return "Replay"; }; return "" })(r.origin), r.from, r.target, v.address, r.address)
 		testing.expectf(t, v.acts == r.acts, "row {} {} from {:q} to {:q}: acts {}, want {}", i, (proc "contextless" (_v: Nav_Origin) -> string { #partial switch _v { case .Page: return "Page"; case .User: return "User"; case .Replay: return "Replay"; }; return "" })(r.origin), r.from, r.target, v.acts, r.acts)
 		testing.expectf(t, (v.refuse != "") == r.refused, "row {} {} from {:q} to {:q}: refused {:q}, want {}", i, (proc "contextless" (_v: Nav_Origin) -> string { #partial switch _v { case .Page: return "Page"; case .User: return "User"; case .Replay: return "Replay"; }; return "" })(r.origin), r.from, r.target, v.refuse, r.refused)
@@ -1486,5 +1547,5 @@ only_a_person_trusts :: proc(t: ^testing.T) {
 	testing.expect(t, !nav_judge(.Page, &web, .Own_Tree, "https://example.org/").trusted)
 	testing.expect(t, !nav_judge(.Page, nil, .Own_Tree, "https://example.org/").trusted, "a navigation with no origin said is nobody's")
 	testing.expect(t, !nav_judge(.Replay, nil, .Own_Tree, "https://example.org/").trusted)
-	testing.expect_value(t, Nav_Origin{}, Nav_Origin.Page)   // the zero value is the least privileged
+	testing.expect_value(t, Nav_Origin {}, Nav_Origin.Page) // the zero value is the least privileged
 }

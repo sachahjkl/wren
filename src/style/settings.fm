@@ -19,78 +19,78 @@ Settings :: struct {
 	max_rules_total:     int,
 	max_sheet_bytes:     int,
 	max_import_depth:    int,
-	max_imports:         int,       // @import sheets loaded for one document, all levels together
-	counters_max_listed: int,       // counters(): innermost instances listed
-	counters_max_ops:    int,       // counter names in one counter-reset / counter-increment / counter-set
+	max_imports:         int, // @import sheets loaded for one document, all levels together
+	counters_max_listed: int, // counters(): innermost instances listed
+	counters_max_ops:    int, // counter names in one counter-reset / counter-increment / counter-set
 	max_selector_compounds: int,
-	max_var_depth:       int,       // var() substitution chain
-	max_var_bytes:       int,       // text var() may substitute for one element
-	restyle_waste_bytes: int,       // memory that partial restyles may leave behind before a full pass compacts it
-	recycle_bytes:       int,       // largest style memory kept from one full pass for the next
-	custom_max_layers:   int,       // layers of custom properties a lookup may walk (custom_props.odin)
-	inline_cache_entries: int,      // compiled style attributes (and CSSOM declarations) kept per pass (inline_cache.odin)
-	max_parse_errors_kept: int,     // parse errors a sheet keeps the text of (css.Parse_Options.max_errors_kept)
-	match_max_steps:     int,       // steps of one selector match (Match_Ctx.max_steps)
-	matched_max_bytes:   int,       // memory of the lists of what elements matched (matched.odin)
-	hint_cache_entries:  int,       // compiled presentational hints kept per pass (hints.odin)
-	key_sets_max_bytes:  int,       // memory of the invalidation indexes' subject keys kept across rebuilds (invalidation.odin)
-	var_parsed_bytes:    int,       // memory of the custom property texts a pass keeps parsed for var() (cascade.odin Var_Parsed)
-	ua_stylesheet:       bool,
-	author_stylesheets:  bool,      // false: pages are shown with the browser's styles only
-	author_colors:       bool,      // false: the page's colors are ignored (high-contrast reading)
-	author_fonts:        bool,      // false: font-family / font-size from pages are ignored
-	user_stylesheet:     string,    // owned: path of a user CSS file ("" = none)
-	user_stylesheet_css: string,    // owned: pre-loaded CSS text of user_stylesheet (loaded off the UI thread)
+	max_var_depth:         int, // var() substitution chain
+	max_var_bytes:         int, // text var() may substitute for one element
+	restyle_waste_bytes:   int, // memory that partial restyles may leave behind before a full pass compacts it
+	recycle_bytes:         int, // largest style memory kept from one full pass for the next
+	custom_max_layers:     int, // layers of custom properties a lookup may walk (custom_props.odin)
+	inline_cache_entries:  int, // compiled style attributes (and CSSOM declarations) kept per pass (inline_cache.odin)
+	max_parse_errors_kept: int, // parse errors a sheet keeps the text of (css.Parse_Options.max_errors_kept)
+	match_max_steps:       int, // steps of one selector match (Match_Ctx.max_steps)
+	matched_max_bytes:     int, // memory of the lists of what elements matched (matched.odin)
+	hint_cache_entries:    int, // compiled presentational hints kept per pass (hints.odin)
+	key_sets_max_bytes:    int, // memory of the invalidation indexes' subject keys kept across rebuilds (invalidation.odin)
+	var_parsed_bytes:      int, // memory of the custom property texts a pass keeps parsed for var() (cascade.odin Var_Parsed)
+	ua_stylesheet:         bool,
+	author_stylesheets:    bool, // false: pages are shown with the browser's styles only
+	author_colors:         bool, // false: the page's colors are ignored (high-contrast reading)
+	author_fonts:        bool, // false: font-family / font-size from pages are ignored
+	user_stylesheet:     string, // owned: path of a user CSS file ("" = none)
+	user_stylesheet_css: string, // owned: pre-loaded CSS text of user_stylesheet (loaded off the UI thread)
 	color_scheme:        Color_Scheme,
 	reduced_motion:      bool,
 	prefers_contrast:    bool,
 	default_font_size:   f32,
 	monospace_font_size: f32,
 	minimum_font_size:   f32,
-	colors:              [Scheme][System_Color]css.Color,   // system colors of each color scheme (color_scheme.odin)
-	body_margin:         f32,
+	colors:      [Scheme][System_Color]css.Color, // system colors of each color scheme (color_scheme.odin)
+	body_margin: f32,
 	// generic family -> concrete family names, used by the painter
-	family_serif, family_sans_serif, family_monospace, family_cursive, family_fantasy, family_system_ui: string,  // owned
-	default_generic:     string,    // owned: the generic family used when a page names none
-	line_height_normal:  f32,       // multiple of font size for `line-height: normal`; 0: from the font (layout)
+	family_serif, family_sans_serif, family_monospace, family_cursive, family_fantasy, family_system_ui: string, // owned
+	default_generic:    string, // owned: the generic family used when a page names none
+	line_height_normal: f32, // multiple of font size for `line-height: normal`; 0: from the font (layout)
 	// transitions and animations (timeline.odin)
-	anim_mode:           Anim_Mode,
-	anim_reduced_max_ms: f32,       // Reduce: longest duration of a transition or of one animation iteration
-	anim_time_scale:     f32,       // document time runs this much faster (debugging aid)
-	anim_unseen_tick_ms: f64,       // an animation nobody sees ticks this often, at least (0: every frame; timeline.odin Seen_Probe)
-	anim_max_running:    int,       // transitions + animations alive in one document; more are not started
-	anim_max_events:     int,       // animation events queued per tick; the rest are dropped
+	anim_mode: Anim_Mode,
+	anim_reduced_max_ms: f32, // Reduce: longest duration of a transition or of one animation iteration
+	anim_time_scale:     f32, // document time runs this much faster (debugging aid)
+	anim_unseen_tick_ms: f64, // an animation nobody sees ticks this often, at least (0: every frame; timeline.odin Seen_Probe)
+	anim_max_running:    int, // transitions + animations alive in one document; more are not started
+	anim_max_events:     int, // animation events queued per tick; the rest are dropped
 	anim_color_space:    Anim_Color_Space,
 	// web fonts (fontface.odin, page/fonts.odin)
-	webfonts:            bool,
-	webfont_max_bytes:   int,
-	webfont_max_parallel: int,
-	webfont_max_faces:   int,
-	webfont_load_unused: bool,
-	webfont_block_ms:    f64,       // font-display auto / block: text waits this long for its font
-	webfont_short_block_ms: f64,    // fallback / optional
-	webfont_swap_ms:     f64,       // fallback: a font later than this is not used
-	webfont_cached_block_ms: f64,   // a font the HTTP cache holds fresh: waited for this long, whatever font-display
-	webfont_invisible_text: bool,   // text waiting for its font in a block period is drawn invisible
+	webfonts: bool,
+	webfont_max_bytes:       int,
+	webfont_max_parallel:    int,
+	webfont_max_faces:       int,
+	webfont_load_unused:     bool,
+	webfont_block_ms:        f64, // font-display auto / block: text waits this long for its font
+	webfont_short_block_ms:  f64, // fallback / optional
+	webfont_swap_ms:         f64, // fallback: a font later than this is not used
+	webfont_cached_block_ms: f64, // a font the HTTP cache holds fresh: waited for this long, whatever font-display
+	webfont_invisible_text:  bool, // text waiting for its font in a block period is drawn invisible
 	webfont_decoded_cache_bytes: int,
-	render_block_ms:     f64,       // the first paint waits at most this long for render-blocking stylesheets
+	render_block_ms: f64, // the first paint waits at most this long for render-blocking stylesheets
 	// restyle after DOM mutations (restyle_dom.odin)
-	inc_enabled:         bool,
-	inc_max_ratio:       f32,       // part of the document's nodes past which a full pass is done instead
-	sheet_partial:       bool,      // a sheet that arrives restyles what it matches (sheet_arrival.odin), not the document
-	inc_parallel_min:    int,       // elements restyled at least before forced subtrees go to the style threads
-	inc_verify:          bool,      // diagnostic: compare with a full pass after every partial one
-	inc_journal:         int,       // entries of the document's mutation journal
-	background_clip_text: bool,     // the painter clips backgrounds to text: `background-clip: text` is accepted
-	cq_max_rounds:       int,       // container queries: style + layout rounds per frame once container sizes change
-	cq_partial:          bool,      // ... and a changed container restyles its own subtree only
-	media_partial:       bool,      // a media query that changes value restyles the elements its rules reach only (media_gate.odin)
-	media_parallel_min:  int,       // ... shared out between the style threads from this many elements that its rules reach
-	presentational_hints: bool,     // HTML's presentational attributes (align, bgcolor, width...) style elements (hints.odin)
+	inc_enabled:      bool,
+	inc_max_ratio:    f32, // part of the document's nodes past which a full pass is done instead
+	sheet_partial:    bool, // a sheet that arrives restyles what it matches (sheet_arrival.odin), not the document
+	inc_parallel_min: int, // elements restyled at least before forced subtrees go to the style threads
+	inc_verify:       bool, // diagnostic: compare with a full pass after every partial one
+	inc_journal:      int, // entries of the document's mutation journal
+	background_clip_text: bool, // the painter clips backgrounds to text: `background-clip: text` is accepted
+	cq_max_rounds:        int, // container queries: style + layout rounds per frame once container sizes change
+	cq_partial:         bool, // ... and a changed container restyles its own subtree only
+	media_partial:      bool, // a media query that changes value restyles the elements its rules reach only (media_gate.odin)
+	media_parallel_min: int, // ... shared out between the style threads from this many elements that its rules reach
+	presentational_hints: bool, // HTML's presentational attributes (align, bgcolor, width...) style elements (hints.odin)
 	// not a preference: set by the page whose engine it is. Scripting is enabled for the document: <noscript> is not
 	// rendered (HTML 15.3.1), its content having been parsed as text (page/js_load_write.odin)
-	scripting:           bool,
-	quirks_rules:        bool,      // documents in quirks mode get the rendering quirks of HTML §15 (hints.odin, layout)
+	scripting:    bool,
+	quirks_rules: bool, // documents in quirks mode get the rendering quirks of HTML §15 (hints.odin, layout)
 }
 
 // Auto: Reduce when prefers-reduced-motion is reported, else Normal. Reduce: transitions and iterations are cut to
@@ -101,7 +101,7 @@ Anim_Color_Space :: enum u8 { Srgb, Oklab }
 
 // The mode in force for these settings.
 anim_mode_effective :: proc(s: ^Settings) -> Anim_Mode {
-	if s.anim_mode == .Auto { return s.reduced_motion ? .Reduce : .Normal }
+	if s.anim_mode == .Auto { return s.reduced_motion ? .Reduce: .Normal }
 	return s.anim_mode
 }
 
@@ -148,7 +148,7 @@ anim_mode_effective :: proc(s: ^Settings) -> Anim_Mode {
 	FONT_MATH :: "Cambria Math"
 }
 
-PREFS := [73]config.Def{
+PREFS := [73]config.Def {
 	{name = "style.max_nesting_depth", kind = .Int, default = {i = 256}, bounded = true, min = 8, max = 4096,
 		description = "Deepest nesting of blocks and functions in a stylesheet; deeper ones are skipped (stack protection: parsing, var() and calc() recurse once per level, so the bound stays far below what a thread stack holds)."},
 	{name = "style.max_rules_per_sheet", kind = .Int, default = {i = 200_000}, bounded = true, min = 100, max = 100_000_000,
@@ -286,50 +286,50 @@ register_prefs :: proc(p: ^config.Prefs) {
 
 settings_from_prefs :: proc(p: ^config.Prefs) -> Settings {
 	s: Settings
-	s.max_nesting_depth = int(config.int_of(p, "style.max_nesting_depth"))
+	s.max_nesting_depth   = int(config.int_of(p, "style.max_nesting_depth"))
 	s.max_rules_per_sheet = int(config.int_of(p, "style.max_rules_per_sheet"))
-	s.max_rules_total = int(config.int_of(p, "style.max_rules_total"))
-	s.max_sheet_bytes = int(config.int_of(p, "style.max_sheet_bytes"))
-	s.max_import_depth = int(config.int_of(p, "style.max_import_depth"))
-	s.max_imports = int(config.int_of(p, "style.max_imports"))
+	s.max_rules_total     = int(config.int_of(p, "style.max_rules_total"))
+	s.max_sheet_bytes     = int(config.int_of(p, "style.max_sheet_bytes"))
+	s.max_import_depth    = int(config.int_of(p, "style.max_import_depth"))
+	s.max_imports         = int(config.int_of(p, "style.max_imports"))
 	s.counters_max_listed = int(config.int_of(p, "style.counters.max_listed"))
-	s.counters_max_ops = int(config.int_of(p, "style.counters.max_ops"))
+	s.counters_max_ops    = int(config.int_of(p, "style.counters.max_ops"))
 	s.max_selector_compounds = int(config.int_of(p, "style.max_selector_compounds"))
-	s.max_var_depth = int(config.int_of(p, "style.max_var_depth"))
-	s.max_var_bytes = int(config.int_of(p, "style.max_var_bytes"))
-	s.restyle_waste_bytes = int(config.int_of(p, "style.restyle_waste_bytes"))
-	s.recycle_bytes = int(config.int_of(p, "style.recycle_bytes"))
-	s.custom_max_layers = int(config.int_of(p, "style.custom_properties.max_layers"))
-	s.inline_cache_entries = int(config.int_of(p, "style.inline_cache.entries"))
+	s.max_var_depth         = int(config.int_of(p, "style.max_var_depth"))
+	s.max_var_bytes         = int(config.int_of(p, "style.max_var_bytes"))
+	s.restyle_waste_bytes   = int(config.int_of(p, "style.restyle_waste_bytes"))
+	s.recycle_bytes         = int(config.int_of(p, "style.recycle_bytes"))
+	s.custom_max_layers     = int(config.int_of(p, "style.custom_properties.max_layers"))
+	s.inline_cache_entries  = int(config.int_of(p, "style.inline_cache.entries"))
 	s.max_parse_errors_kept = int(config.int_of(p, "style.max_parse_errors_kept"))
-	s.match_max_steps = int(config.int_of(p, "style.selector_match.max_steps"))
-	s.matched_max_bytes = int(config.int_of(p, "style.matched.max_bytes"))
-	s.hint_cache_entries = int(config.int_of(p, "style.presentational_hints.cache_entries"))
-	s.key_sets_max_bytes = int(config.int_of(p, "style.invalidation.key_sets_max_bytes"))
-	s.var_parsed_bytes = int(config.int_of(p, "style.custom_properties.parsed_cache_bytes"))
-	s.ua_stylesheet = config.bool_of(p, "style.ua_stylesheet.enabled")
-	s.author_stylesheets = config.bool_of(p, "style.author_stylesheets.enabled")
-	s.author_colors = config.bool_of(p, "style.author_colors.enabled")
-	s.author_fonts = config.bool_of(p, "style.author_fonts.enabled")
+	s.match_max_steps       = int(config.int_of(p, "style.selector_match.max_steps"))
+	s.matched_max_bytes     = int(config.int_of(p, "style.matched.max_bytes"))
+	s.hint_cache_entries    = int(config.int_of(p, "style.presentational_hints.cache_entries"))
+	s.key_sets_max_bytes    = int(config.int_of(p, "style.invalidation.key_sets_max_bytes"))
+	s.var_parsed_bytes      = int(config.int_of(p, "style.custom_properties.parsed_cache_bytes"))
+	s.ua_stylesheet         = config.bool_of(p, "style.ua_stylesheet.enabled")
+	s.author_stylesheets    = config.bool_of(p, "style.author_stylesheets.enabled")
+	s.author_colors         = config.bool_of(p, "style.author_colors.enabled")
+	s.author_fonts    = config.bool_of(p, "style.author_fonts.enabled")
 	s.user_stylesheet = (strings.clone(config.string_of(p, "style.user_stylesheet"), context.allocator) or_else "")
 	switch config.string_of(p, "style.color_scheme") {
 	case "light": s.color_scheme = .Light
-	case "dark":  s.color_scheme = .Dark
-	case:         s.color_scheme = .Auto
+	case "dark": s.color_scheme = .Dark
+	case: s.color_scheme = .Auto
 	}
-	s.reduced_motion = config.bool_of(p, "style.prefers_reduced_motion")
-	s.prefers_contrast = config.bool_of(p, "style.prefers_more_contrast")
-	s.default_font_size = f32(config.float_of(p, "font.size.default"))
+	s.reduced_motion      = config.bool_of(p, "style.prefers_reduced_motion")
+	s.prefers_contrast    = config.bool_of(p, "style.prefers_more_contrast")
+	s.default_font_size   = f32(config.float_of(p, "font.size.default"))
 	s.monospace_font_size = f32(config.float_of(p, "font.size.monospace"))
-	s.minimum_font_size = f32(config.float_of(p, "font.size.minimum"))
-	s.default_generic = (strings.clone(config.string_of(p, "font.family.default_generic"), context.allocator) or_else "")
-	s.family_serif = (strings.clone(config.string_of(p, "font.family.serif"), context.allocator) or_else "")
-	s.family_sans_serif = (strings.clone(config.string_of(p, "font.family.sans_serif"), context.allocator) or_else "")
-	s.family_monospace = (strings.clone(config.string_of(p, "font.family.monospace"), context.allocator) or_else "")
-	s.family_cursive = (strings.clone(config.string_of(p, "font.family.cursive"), context.allocator) or_else "")
-	s.family_fantasy = (strings.clone(config.string_of(p, "font.family.fantasy"), context.allocator) or_else "")
-	s.family_system_ui = (strings.clone(config.string_of(p, "font.family.system_ui"), context.allocator) or_else "")
-	s.line_height_normal = f32(config.float_of(p, "font.line_height.normal"))
+	s.minimum_font_size   = f32(config.float_of(p, "font.size.minimum"))
+	s.default_generic     = (strings.clone(config.string_of(p, "font.family.default_generic"), context.allocator) or_else "")
+	s.family_serif        = (strings.clone(config.string_of(p, "font.family.serif"), context.allocator) or_else "")
+	s.family_sans_serif   = (strings.clone(config.string_of(p, "font.family.sans_serif"), context.allocator) or_else "")
+	s.family_monospace    = (strings.clone(config.string_of(p, "font.family.monospace"), context.allocator) or_else "")
+	s.family_cursive      = (strings.clone(config.string_of(p, "font.family.cursive"), context.allocator) or_else "")
+	s.family_fantasy      = (strings.clone(config.string_of(p, "font.family.fantasy"), context.allocator) or_else "")
+	s.family_system_ui    = (strings.clone(config.string_of(p, "font.family.system_ui"), context.allocator) or_else "")
+	s.line_height_normal  = f32(config.float_of(p, "font.line_height.normal"))
 	colors_from_prefs(p, &s)
 	s.body_margin = f32(config.float_of(p, "page.body_margin"))
 	switch config.string_of(p, "style.animations.mode") {
@@ -339,35 +339,35 @@ settings_from_prefs :: proc(p: ^config.Prefs) -> Settings {
 	case: s.anim_mode = .Auto
 	}
 	s.anim_reduced_max_ms = f32(config.float_of(p, "style.animations.reduced_max_duration_ms"))
-	s.anim_time_scale = f32(config.float_of(p, "style.animations.time_scale"))
+	s.anim_time_scale     = f32(config.float_of(p, "style.animations.time_scale"))
 	s.anim_unseen_tick_ms = config.float_of(p, "style.animations.unseen_tick_ms")
-	s.anim_max_running = int(config.int_of(p, "style.animations.max_running"))
-	s.anim_max_events = int(config.int_of(p, "style.animations.max_events_per_tick"))
-	s.anim_color_space = config.string_of(p, "style.animations.color_space") == "oklab" ? .Oklab : .Srgb
+	s.anim_max_running    = int(config.int_of(p, "style.animations.max_running"))
+	s.anim_max_events     = int(config.int_of(p, "style.animations.max_events_per_tick"))
+	s.anim_color_space    = config.string_of(p, "style.animations.color_space") == "oklab" ? .Oklab: .Srgb
 	s.webfonts = config.bool_of(p, "style.webfonts.enabled")
-	s.webfont_max_bytes = int(config.int_of(p, "style.webfonts.max_bytes"))
-	s.webfont_max_parallel = int(config.int_of(p, "style.webfonts.max_parallel"))
-	s.webfont_max_faces = int(config.int_of(p, "style.webfonts.max_faces"))
-	s.webfont_load_unused = config.bool_of(p, "style.webfonts.load_unused")
-	s.webfont_block_ms = config.float_of(p, "style.webfonts.block_period_ms")
-	s.webfont_short_block_ms = config.float_of(p, "style.webfonts.short_block_period_ms")
-	s.webfont_swap_ms = config.float_of(p, "style.webfonts.swap_period_ms")
+	s.webfont_max_bytes       = int(config.int_of(p, "style.webfonts.max_bytes"))
+	s.webfont_max_parallel    = int(config.int_of(p, "style.webfonts.max_parallel"))
+	s.webfont_max_faces       = int(config.int_of(p, "style.webfonts.max_faces"))
+	s.webfont_load_unused     = config.bool_of(p, "style.webfonts.load_unused")
+	s.webfont_block_ms        = config.float_of(p, "style.webfonts.block_period_ms")
+	s.webfont_short_block_ms  = config.float_of(p, "style.webfonts.short_block_period_ms")
+	s.webfont_swap_ms         = config.float_of(p, "style.webfonts.swap_period_ms")
 	s.webfont_cached_block_ms = config.float_of(p, "style.webfonts.cached_block_period_ms")
-	s.webfont_invisible_text = config.bool_of(p, "style.webfonts.invisible_text")
+	s.webfont_invisible_text  = config.bool_of(p, "style.webfonts.invisible_text")
 	s.webfont_decoded_cache_bytes = int(config.int_of(p, "style.webfonts.decoded_cache_bytes"))
-	s.render_block_ms = config.float_of(p, "style.render_blocking.timeout_ms")
-	s.inc_enabled = config.bool_of(p, "style.incremental.enabled")
-	s.inc_max_ratio = f32(config.float_of(p, "style.incremental.max_ratio"))
-	s.sheet_partial = config.bool_of(p, "style.incremental.sheets")
+	s.render_block_ms  = config.float_of(p, "style.render_blocking.timeout_ms")
+	s.inc_enabled      = config.bool_of(p, "style.incremental.enabled")
+	s.inc_max_ratio    = f32(config.float_of(p, "style.incremental.max_ratio"))
+	s.sheet_partial    = config.bool_of(p, "style.incremental.sheets")
 	s.inc_parallel_min = int(config.int_of(p, "style.incremental.parallel_min"))
-	s.inc_verify = config.bool_of(p, "style.incremental.verify")
-	s.inc_journal = int(config.int_of(p, "style.incremental.journal_entries"))
+	s.inc_verify       = config.bool_of(p, "style.incremental.verify")
+	s.inc_journal      = int(config.int_of(p, "style.incremental.journal_entries"))
 	s.background_clip_text = config.bool_of(p, "style.background_clip_text.enabled")
 	s.presentational_hints = config.bool_of(p, "style.presentational_hints.enabled")
-	s.quirks_rules = config.bool_of(p, "style.quirks_mode.enabled")
-	s.cq_max_rounds = int(config.int_of(p, "style.container_queries.max_rounds"))
-	s.cq_partial = config.bool_of(p, "style.container_queries.partial")
-	s.media_partial = config.bool_of(p, "style.media_queries.partial")
+	s.quirks_rules         = config.bool_of(p, "style.quirks_mode.enabled")
+	s.cq_max_rounds        = int(config.int_of(p, "style.container_queries.max_rounds"))
+	s.cq_partial         = config.bool_of(p, "style.container_queries.partial")
+	s.media_partial      = config.bool_of(p, "style.media_queries.partial")
 	s.media_parallel_min = int(config.int_of(p, "style.media_queries.parallel_min"))
 	return s
 }
@@ -388,7 +388,7 @@ settings_destroy :: proc(s: ^Settings) {
 }
 
 parse_options :: proc(s: ^Settings) -> css.Parse_Options {
-	return css.Parse_Options{max_nesting_depth = s.max_nesting_depth, max_rules = s.max_rules_per_sheet, max_errors_kept = s.max_parse_errors_kept}
+	return css.Parse_Options {max_nesting_depth = s.max_nesting_depth, max_rules = s.max_rules_per_sheet, max_errors_kept = s.max_parse_errors_kept}
 }
 
 // The family name a generic keyword stands for.

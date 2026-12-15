@@ -19,26 +19,32 @@ virtual :: #import "std:os"
 // Property sets
 
 ps_has :: #force_inline proc "contextless" (s: Prop_Set, p: Prop) -> bool { return s.bits[int(p) >> 6] & (u64(1) << (uint(p) & 63)) != 0 }
+
 ps_add :: #force_inline proc "contextless" (s: ^Prop_Set, p: Prop) { s.bits[int(p) >> 6] |= u64(1) << (uint(p) & 63) }
+
 ps_remove :: #force_inline proc "contextless" (s: ^Prop_Set, p: Prop) { s.bits[int(p) >> 6] &~= u64(1) << (uint(p) & 63) }
 
 ps_union :: proc "contextless" (a, b: Prop_Set) -> (r: Prop_Set) {
-	for i in 0 ..< len(a.bits) { r.bits[i] = a.bits[i] | b.bits[i] }
+	for i in 0..<len(a.bits) { r.bits[i] = a.bits[i] | b.bits[i] }
+
 	return
 }
 
 ps_intersect :: proc "contextless" (a, b: Prop_Set) -> (r: Prop_Set) {
-	for i in 0 ..< len(a.bits) { r.bits[i] = a.bits[i] & b.bits[i] }
+	for i in 0..<len(a.bits) { r.bits[i] = a.bits[i] & b.bits[i] }
+
 	return
 }
 
 ps_empty :: proc "contextless" (s: Prop_Set) -> bool {
 	for w in s.bits { if w != 0 { return false } }
+
 	return true
 }
 
 ps_of :: proc "contextless" (props: ..Prop) -> (r: Prop_Set) {
 	for p in props { ps_add(&r, p) }
+
 	return
 }
 
@@ -56,7 +62,7 @@ Field_Info :: struct {
 	offset: uintptr,
 	size:   int,
 	ti:     ^reflect.Type_Info,
-	plain:  bool,     // no pointers and no padding: equal exactly when the bytes are
+	plain:  bool, // no pointers and no padding: equal exactly when the bytes are
 	name:   string,
 }
 
@@ -77,49 +83,60 @@ Prop_Slot :: struct { group: Group, off: [2]uintptr, size: [2]int, ti: [2]^refle
 @(private)
 props_init :: proc() {
 	sync.once_do(&props_once, proc() {
-		// a probe whose groups are its own: a field's address says which group it is in
-		probe: Computed
-		probe_groups: [Group][GROUP_MAX_BYTES]u8
-		for g in Group { if g != .Main { group_slot(&probe, g)^ = &probe_groups[g] } }
-		group_of :: proc(probe: ^Computed, groups: ^[Group][GROUP_MAX_BYTES]u8, addr: rawptr) -> (Group, uintptr) {
+			// a probe whose groups are its own: a field's address says which group it is in
+			probe: Computed
+			probe_groups: [Group][GROUP_MAX_BYTES]u8
+
+			for g in Group { if g != .Main { group_slot(&probe, g)^ = &probe_groups[g] } }
+
+			group_of :: proc(probe: ^Computed, groups: ^[Group][GROUP_MAX_BYTES]u8, addr: rawptr) -> (Group, uintptr) {
+				for g in Group {
+					lo := g == .Main ?uintptr(probe): uintptr(&groups[g])
+					if uintptr(addr) >= lo && uintptr(addr) < lo + uintptr(group_size(g)) { return g, uintptr(addr) - lo }
+				}
+
+				panic("a property outside its computed style")
+			}
+
+			for p in Prop {
+				a, b := prop_fields(&probe, p)
+				sl   := &prop_slots[p]
+				sl.group, sl.off[0]  = group_of(&probe, &probe_groups, a.data)
+				sl.size[0], sl.ti[0] = reflect.type_info_of(a.id).size, reflect.type_info_of(a.id)
+				if b.data != nil {
+					g: Group
+					g, sl.off[1] = group_of(&probe, &probe_groups, b.data)
+					assert(g == sl.group, "the two fields of a property in two groups")
+					sl.size[1], sl.ti[1] = reflect.type_info_of(b.id).size, reflect.type_info_of(b.id)
+				}
+			}
+
+			for p, i in INHERITED_PROPS {
+				inherited_table[p] = true
+				ps_add(&inherited_set, p)
+				inherited_list[i] = p
+			}
+
+			for p in Prop { assert((prop_slots[p].group == .Inherited) == inherited_table[p], "an inherited property outside the inherited group, or the reverse") }
+
+			computed_fields = collections.array_make(Field_Info, 0, base.permanent_allocator())
+			starts: [Group]int
+
 			for g in Group {
-				lo := g == .Main ? uintptr(probe) : uintptr(&groups[g])
-				if uintptr(addr) >= lo && uintptr(addr) < lo + uintptr(group_size(g)) { return g, uintptr(addr) - lo }
+				starts[g] = computed_fields.count
+				st       := reflect.type_info_base(group_type(g)).variant.(reflect.Type_Info_Struct)
+
+				for i in 0..<int(st.field_count) {
+					if g == .Main && len(st.names[i]) >= 6 && st.names[i][len(st.names[i]) - 6:] == "_group" { continue } // (Main: the group pointers)
+					ft := st.types[i]
+					collections.array_append(&computed_fields, Field_Info {group = g, offset = st.offsets[i], size = ft.size, ti = ft, plain = is_plain(ft), name = st.names[i]})
+				}
 			}
-			panic("a property outside its computed style")
-		}
-		for p in Prop {
-			a, b := prop_fields(&probe, p)
-			sl := &prop_slots[p]
-			sl.group, sl.off[0] = group_of(&probe, &probe_groups, a.data)
-			sl.size[0], sl.ti[0] = reflect.type_info_of(a.id).size, reflect.type_info_of(a.id)
-			if b.data != nil {
-				g: Group
-				g, sl.off[1] = group_of(&probe, &probe_groups, b.data)
-				assert(g == sl.group, "the two fields of a property in two groups")
-				sl.size[1], sl.ti[1] = reflect.type_info_of(b.id).size, reflect.type_info_of(b.id)
-			}
-		}
-		for p, i in INHERITED_PROPS {
-			inherited_table[p] = true
-			ps_add(&inherited_set, p)
-			inherited_list[i] = p
-		}
-		for p in Prop { assert((prop_slots[p].group == .Inherited) == inherited_table[p], "an inherited property outside the inherited group, or the reverse") }
-		computed_fields = collections.array_make(Field_Info, 0, base.permanent_allocator())
-		starts: [Group]int
-		for g in Group {
-			starts[g] = computed_fields.count
-			st := reflect.type_info_base(group_type(g)).variant.(reflect.Type_Info_Struct)
-			for i in 0 ..< int(st.field_count) {
-				if g == .Main && len(st.names[i]) >= 6 && st.names[i][len(st.names[i]) - 6:] == "_group" { continue }   // (Main: the group pointers)
-				ft := st.types[i]
-				collections.array_append(&computed_fields, Field_Info{group = g, offset = st.offsets[i], size = ft.size, ti = ft, plain = is_plain(ft), name = st.names[i]})
-			}
-		}
-		for g in Group { group_fields[g] = collections.array_to_slice(&computed_fields)[starts[g]:g == max(Group) ? computed_fields.count : starts[Group(int(g) + 1)]] }
-		initial_groups_build()
-	})
+
+			for g in Group { group_fields[g] = collections.array_to_slice(&computed_fields)[starts[g]:g == max(Group) ?computed_fields.count:starts[Group(int(g) + 1)]] }
+
+			initial_groups_build()
+		})
 }
 
 // The largest group (the probe's room for each).
@@ -172,7 +189,7 @@ group_slot :: #force_inline proc "contextless" (c: ^Computed, g: Group) -> ^rawp
 // Where the fields of group `g` of `c` start.
 @(private)
 group_base :: #force_inline proc "contextless" (c: ^Computed, g: Group) -> uintptr {
-	return g == .Main ? uintptr(c) : uintptr(group_slot(c, g)^)
+	return g == .Main ?uintptr(c): uintptr(group_slot(c, g)^)
 }
 
 // `c` gets a copy of its group `g` of its own, in `alloc` (zeroed when it had none: a blank Computed), which it may
@@ -180,9 +197,9 @@ group_base :: #force_inline proc "contextless" (c: ^Computed, g: Group) -> uintp
 group_take :: proc(c: ^Computed, g: Group, alloc: Allocator) {
 	if g == .Main { return }
 	slot := group_slot(c, g)
-	ti := group_type(g)
+	ti   := group_type(g)
 	if slot^ == nil { raw_bytes, _ := mem.allocate_bytes(ti.size, ti.align, alloc); slot^ = raw_data(raw_bytes); return }
-	data, _ := mem.allocate_bytes(ti.size, ti.align, alloc)   // (overwritten whole)
+	data, _ := mem.allocate_bytes(ti.size, ti.align, alloc) // (overwritten whole)
 	intrinsics.mem_copy(raw_data(data), slot^, ti.size)
 	slot^ = raw_data(data)
 }
@@ -218,19 +235,23 @@ cx_copy_prop :: proc(cx: ^Cx, src: ^Computed, p: Prop) {
 initial_groups_build :: proc() {
 	align_up :: proc(n, a: int) -> int { return (n + a - 1) & ~(a - 1) }
 	total := 0
+
 	for g in Group { if g != .Main && g != .Inherited { total += align_up(group_size(g), GROUP_ALIGN) } }
+
 	block, err := virtual.vmem_reserve(uint(total))
 	assert(err == .None, "no memory for the initial values")
 	cerr := virtual.vmem_commit(raw_data(block), uint(total))
 	assert(cerr == .None, "no memory for the initial values")
 	probe: Computed
 	at := 0
+
 	for g in Group {
 		if g == .Main || g == .Inherited { continue }
-		initial_groups[g] = &block[at]
+		initial_groups[g]      = &block[at]
 		group_slot(&probe, g)^ = initial_groups[g]
 		at += align_up(group_size(g), GROUP_ALIGN)
 	}
+
 	initial_groups_fill(&probe)
 	perr := virtual.vmem_protect(raw_data(block), uint(total), true, false, false)
 	assert(perr == .None, "the initial values cannot be made read-only")
@@ -242,7 +263,9 @@ initial_groups_build :: proc() {
 @(private)
 groups_initial :: proc(c: ^Computed, inh: ^Inherited_Group) {
 	props_init()
+
 	for g in Group { if g != .Main && g != .Inherited { group_slot(c, g)^ = initial_groups[g] } }
+
 	c.inherited_group = inh
 }
 
@@ -250,7 +273,9 @@ groups_initial :: proc(c: ^Computed, inh: ^Inherited_Group) {
 // and its values of the others; `dst` keeps its inherited group.
 reset_noninherited :: proc(dst, initial: ^Computed) {
 	props_init()
+
 	for g in Group { if g != .Main && g != .Inherited { group_slot(dst, g)^ = group_slot(initial, g)^ } }
+
 	for p in Prop { if prop_slots[p].group == .Main { copy_prop(dst, initial, p) } }
 }
 
@@ -264,15 +289,17 @@ is_plain :: proc(ti: ^reflect.Type_Info) -> bool {
 	case reflect.Type_Info_Integer, reflect.Type_Info_Enum, reflect.Type_Info_Boolean, reflect.Type_Info_Bit_Set:
 		return true
 	case reflect.Type_Info_Float:
-		return false   // -0 == 0
+		return false // -0 == 0
 	case reflect.Type_Info_Array:
 		return is_plain(v.elem)
 	case reflect.Type_Info_Struct:
 		sum := 0
-		for i in 0 ..< int(v.field_count) {
+
+		for i in 0..<int(v.field_count) {
 			if !is_plain(v.types[i]) { return false }
 			sum += v.types[i].size
 		}
+
 		return sum == t.size
 	}
 	return false
@@ -282,7 +309,7 @@ is_plain :: proc(ti: ^reflect.Type_Info) -> bool {
 // Field access
 
 @(private)
-fa :: #force_inline proc(p: ^$T) -> any { return any{data = p, id = typeid_of(T)} }
+fa :: #force_inline proc(p: ^$T) -> any { return any { data = p, id = typeid_of(T) } }
 
 // The field(s) holding property `p` in `c`.
 prop_fields :: proc(c: ^Computed, p: Prop) -> (a: any, b: any) {
@@ -542,7 +569,7 @@ field_size :: #force_inline proc(a: any) -> int { return reflect.type_info_of(a.
 // are shared, which is right inside one `Styled` arena. A property of a group: `dst` owns its group (cx_take,
 // prop_take), or shares the very group of `src` (nothing to copy).
 copy_prop :: proc(dst, src: ^Computed, p: Prop) {
-	sl := &prop_slots[p]
+	sl   := &prop_slots[p]
 	d, s := group_base(dst, sl.group), group_base(src, sl.group)
 	if d == s { return }
 	intrinsics.mem_copy(rawptr(d + sl.off[0]), rawptr(s + sl.off[0]), sl.size[0])
@@ -551,13 +578,15 @@ copy_prop :: proc(dst, src: ^Computed, p: Prop) {
 
 // Value equality of one property.
 prop_equal :: proc(a, b: ^Computed, p: Prop) -> bool {
-	sl := &prop_slots[p]
+	sl     := &prop_slots[p]
 	ba, bb := group_base(a, sl.group), group_base(b, sl.group)
 	if ba == bb { return true }
-	for k in 0 ..< 2 {
+
+	for k in 0..<2 {
 		if sl.size[k] == 0 { continue }
 		if !deep_equal(rawptr(ba + sl.off[k]), rawptr(bb + sl.off[k]), sl.ti[k]) { return false }
 	}
+
 	return true
 }
 
@@ -581,26 +610,31 @@ deep_equal :: proc(a, b: rawptr, ti: ^reflect.Type_Info) -> bool {
 	t := reflect.type_info_base(ti)
 	#partial switch v in t.variant {
 	case reflect.Type_Info_Struct:
-		for i in 0 ..< int(v.field_count) {
+		for i in 0..<int(v.field_count) {
 			off := v.offsets[i]
 			if !deep_equal(rawptr(uintptr(a) + off), rawptr(uintptr(b) + off), v.types[i]) { return false }
 		}
+
 		return true
 	case reflect.Type_Info_Array:
 		if is_plain(v.elem) { return mem.bytes_compare(([^]u8)(a)[:int(t.size)], ([^]u8)(b)[:int(t.size)]) == 0 }
-		for i in 0 ..< v.count {
+
+		for i in 0..<v.count {
 			off := uintptr(i * v.elem_size)
 			if !deep_equal(rawptr(uintptr(a) + off), rawptr(uintptr(b) + off), v.elem) { return false }
 		}
+
 		return true
 	case reflect.Type_Info_Slice:
 		sa, sb := (^_Raw_Slice)(a), (^_Raw_Slice)(b)
 		if sa.len != sb.len { return false }
 		if sa.data == sb.data || sa.len == 0 { return true }
-		for i in 0 ..< sa.len {
+
+		for i in 0..<sa.len {
 			off := uintptr(i * v.elem_size)
 			if !deep_equal(rawptr(uintptr(sa.data) + off), rawptr(uintptr(sb.data) + off), v.elem) { return false }
 		}
+
 		return true
 	case reflect.Type_Info_String:
 		return (^string)(a)^ == (^string)(b)^
@@ -619,7 +653,7 @@ deep_equal :: proc(a, b: rawptr, ti: ^reflect.Type_Info) -> bool {
 		case 8: return (^f64)(a)^ == (^f64)(b)^
 		}
 	case reflect.Type_Info_Union:
-		return false   // not used in computed values; conservative
+		return false // not used in computed values; conservative
 	}
 	return mem.bytes_compare(([^]u8)(a)[:int(t.size)], ([^]u8)(b)[:int(t.size)]) == 0
 }
@@ -630,19 +664,21 @@ deep_clone :: proc(p: rawptr, ti: ^reflect.Type_Info, alloc: Allocator) {
 	t := reflect.type_info_base(ti)
 	#partial switch v in t.variant {
 	case reflect.Type_Info_Struct:
-		for i in 0 ..< int(v.field_count) { deep_clone(rawptr(uintptr(p) + v.offsets[i]), v.types[i], alloc) }
+		for i in 0..<int(v.field_count) { deep_clone(rawptr(uintptr(p) + v.offsets[i]), v.types[i], alloc) }
 	case reflect.Type_Info_Array:
 		if is_plain(v.elem) { return }
-		for i in 0 ..< v.count { deep_clone(rawptr(uintptr(p) + uintptr(i * v.elem_size)), v.elem, alloc) }
+
+		for i in 0..<v.count { deep_clone(rawptr(uintptr(p) + uintptr(i * v.elem_size)), v.elem, alloc) }
 	case reflect.Type_Info_Slice:
 		s := (^_Raw_Slice)(p)
 		if s.len == 0 || s.data == nil { s.data = nil; s.len = 0; return }
 		n := s.len * v.elem_size
 		raw_bytes, _ := mem.allocate_bytes(n, v.elem.align, alloc)
-		data := raw_data(raw_bytes)
+		data         := raw_data(raw_bytes)
 		intrinsics.mem_copy(data, s.data, n)
 		s.data = data
-		for i in 0 ..< s.len { deep_clone(rawptr(uintptr(data) + uintptr(i * v.elem_size)), v.elem, alloc) }
+
+		for i in 0..<s.len { deep_clone(rawptr(uintptr(data) + uintptr(i * v.elem_size)), v.elem, alloc) }
 	case reflect.Type_Info_String:
 		s := (^string)(p)
 		if len(s^) == 0 { s^ = ""; return }
@@ -656,14 +692,12 @@ deep_clone :: proc(p: rawptr, ti: ^reflect.Type_Info, alloc: Allocator) {
 		case Computed, Custom_Props: return
 		}
 		raw_bytes, _ := mem.allocate_bytes(v.elem.size, v.elem.align, alloc)
-		data := raw_data(raw_bytes)
+		data         := raw_data(raw_bytes)
 		intrinsics.mem_copy(data, pp^, v.elem.size)
 		pp^ = data
 		deep_clone(data, v.elem, alloc)
 	}
 }
-
-
 
 @(private = "file")
 _Raw_Slice :: struct {

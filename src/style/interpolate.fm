@@ -15,7 +15,7 @@ mem :: #import "std:memory"
 // discrete: it flips at 50% (with the special cases of visibility and display).
 
 Interp_Ctx :: struct {
-	alloc: Allocator,   // memory for what the result points to (calc trees, lists)
+	alloc: Allocator, // memory for what the result points to (calc trees, lists)
 	space: Anim_Color_Space,
 }
 
@@ -23,9 +23,9 @@ Interp_Ctx :: struct {
 animatable :: proc(p: Prop) -> bool {
 	#partial switch p {
 	case .Transition_Property, .Transition_Duration, .Transition_Timing_Function, .Transition_Delay, .Transition_Behavior,
-	     .Animation_Name, .Animation_Duration, .Animation_Timing_Function, .Animation_Delay, .Animation_Iteration_Count,
-	     .Animation_Direction, .Animation_Fill_Mode, .Animation_Play_State, .Animation_Composition, .Animation_Timeline, .Animation_Range_Start, .Animation_Range_End,
-	     .Scroll_Timeline_Name, .Scroll_Timeline_Axis, .View_Timeline_Name, .View_Timeline_Axis, .View_Timeline_Inset, .Timeline_Scope, .Will_Change, .Direction:
+		.Animation_Name, .Animation_Duration, .Animation_Timing_Function, .Animation_Delay, .Animation_Iteration_Count,
+		.Animation_Direction, .Animation_Fill_Mode, .Animation_Play_State, .Animation_Composition, .Animation_Timeline, .Animation_Range_Start, .Animation_Range_End,
+		.Scroll_Timeline_Name, .Scroll_Timeline_Axis, .View_Timeline_Name, .View_Timeline_Axis, .View_Timeline_Inset, .Timeline_Scope, .Will_Change, .Direction:
 		return false
 	}
 	return true
@@ -36,25 +36,29 @@ animatable :: proc(p: Prop) -> bool {
 interpolate_prop :: proc(dst, a, b: ^Computed, p: Prop, t: f64, ctx: ^Interp_Ctx) -> bool {
 	#partial switch p {
 	case .Font_Feature_Settings:
-		return false   // discrete (CSS Fonts 4 §6.12)
+		return false // discrete (CSS Fonts 4 §6.12)
 	case .Font_Variation_Settings:
 		// the same axes in the same order: each value interpolates (CSS Fonts 4 §7.2); else discrete
 		va, vb := a.font_variation_settings, b.font_variation_settings
 		if len(va) != len(vb) { return false }
+
 		for x, i in va { if x.tag != vb[i].tag { return false } }
+
 		out := (mem.make_slice(Font_Variation_Setting, len(va), ctx.alloc) or_else nil)
-		for x, i in va { out[i] = {x.tag, x.value + (vb[i].value - x.value) * f32(t)} }
+
+		for x, i in va { out[i] = { x.tag, x.value + (vb[i].value - x.value) * f32(t) } }
+
 		dst.font_variation_settings = out
 		return true
 	case .Visibility:
 		// visible wins between the endpoints when one of them is visible
 		if a.visibility == b.visibility { dst.visibility = a.visibility; return true }
 		if a.visibility != .Visible && b.visibility != .Visible { return false }
-		dst.visibility = t <= 0 ? a.visibility : (t >= 1 ? b.visibility : .Visible)
+		dst.visibility = t <= 0 ?a.visibility: (t >= 1 ?b.visibility: .Visible)
 		return true
 	case .Z_Index:
 		if a.z_auto || b.z_auto { return a.z_auto && b.z_auto }
-		dst.z_auto, dst.z_index = false, i32(clamp(math.round(lerp64(f64(a.z_index), f64(b.z_index), t)), f64(min(i32)), f64(max(i32))))   // an overshooting easing
+		dst.z_auto, dst.z_index = false, i32(clamp(math.round(lerp64(f64(a.z_index), f64(b.z_index), t)), f64(min(i32)), f64(max(i32)))) // an overshooting easing
 		return true
 	case .Column_Count:
 		// an integer of at least 1; auto does not interpolate (discrete: the caller flips at the middle)
@@ -90,16 +94,16 @@ discrete_prop :: proc(dst, a, b: ^Computed, p: Prop, t: f64) {
 	#partial switch p {
 	case .Display:
 		if (a.display == .None) != (b.display == .None) && t > 0 && t < 1 {
-			copy_prop(dst, a.display == .None ? b : a, p)
+			copy_prop(dst, a.display == .None ?b: a, p)
 			return
 		}
 	case .Content_Visibility:
 		if (a.content_visibility == .Hidden) != (b.content_visibility == .Hidden) && t > 0 && t < 1 {
-			copy_prop(dst, a.content_visibility == .Hidden ? b : a, p)
+			copy_prop(dst, a.content_visibility == .Hidden ?b: a, p)
 			return
 		}
 	}
-	copy_prop(dst, t < 0.5 ? a : b, p)
+	copy_prop(dst, t < 0.5 ?a: b, p)
 }
 
 // Whether two values of `p` interpolate (they can be transitioned without allow-discrete).
@@ -107,7 +111,7 @@ interpolable :: proc(a, b: ^Computed, p: Prop, ctx: ^Interp_Ctx) -> bool {
 	scratch := (mem.new(Computed, context.temp_allocator) or_else nil)
 	scratch^ = a^
 	prop_take(scratch, p, context.temp_allocator)
-	tmp := Interp_Ctx{alloc = context.temp_allocator, space = ctx.space}
+	tmp := Interp_Ctx {alloc = context.temp_allocator, space = ctx.space}
 	return interpolate_prop(scratch, a, b, p, 0.5, &tmp)
 }
 
@@ -142,20 +146,20 @@ interp :: proc(dst, a, b: rawptr, ti: ^reflect.Type_Info, t: f64, ctx: ^Interp_C
 	case Translate_Value:
 		x, y := (^Translate_Value)(a)^, (^Translate_Value)(b)^
 		if !x.set && !y.set { (^Translate_Value)(dst)^ = x; return true }
-		if !x.set { x = Translate_Value{set = true, x = px(0), y = px(0)} }
-		if !y.set { y = Translate_Value{set = true, x = px(0), y = px(0)} }
-		r := Translate_Value{set = true, z = lerp32(x.z, y.z, t)}
+		if !x.set { x = Translate_Value { set = true, x = px(0), y = px(0) } }
+		if !y.set { y = Translate_Value { set = true, x = px(0), y = px(0) } }
+		r := Translate_Value {set = true, z = lerp32(x.z, y.z, t)}
 		if !interp_length(&r.x, x.x, y.x, t, ctx) || !interp_length(&r.y, x.y, y.y, t, ctx) { return false }
 		(^Translate_Value)(dst)^ = r
 		return true
 	case Rotate_Value:
 		x, y := (^Rotate_Value)(a)^, (^Rotate_Value)(b)^
 		if !x.set && !y.set { (^Rotate_Value)(dst)^ = x; return true }
-		if !x.set { x = Rotate_Value{set = true, axis = y.axis} }
-		if !y.set { y = Rotate_Value{set = true, axis = x.axis} }
-		ox := Transform_Op{v = {x.angle, 0, 0, 0, 0, 0}, axis = x.axis}
-		oy := Transform_Op{v = {y.angle, 0, 0, 0, 0, 0}, axis = y.axis}
-		r := Rotate_Value{set = true}
+		if !x.set { x = Rotate_Value { set = true, axis = y.axis } }
+		if !y.set { y = Rotate_Value { set = true, axis = x.axis } }
+		ox := Transform_Op {v = {x.angle, 0, 0, 0, 0, 0}, axis = x.axis}
+		oy := Transform_Op {v = {y.angle, 0, 0, 0, 0, 0}, axis = y.axis}
+		r  := Rotate_Value {set = true}
 		if axis, same := rotate_axes_match(ox, oy); same {
 			r.angle, r.axis = lerp32(x.angle, y.angle, t), axis
 		} else {
@@ -168,10 +172,12 @@ interp :: proc(dst, a, b: rawptr, ti: ^reflect.Type_Info, t: f64, ctx: ^Interp_C
 	case Scale_Value:
 		x, y := (^Scale_Value)(a)^, (^Scale_Value)(b)^
 		if !x.set && !y.set { (^Scale_Value)(dst)^ = x; return true }
-		if !x.set { x = Scale_Value{set = true, s = {1, 1, 1}} }
-		if !y.set { y = Scale_Value{set = true, s = {1, 1, 1}} }
-		r := Scale_Value{set = true}
-		for k in 0 ..< 3 { r.s[k] = lerp32(x.s[k], y.s[k], t) }
+		if !x.set { x = Scale_Value { set = true, s = { 1, 1, 1 } } }
+		if !y.set { y = Scale_Value { set = true, s = { 1, 1, 1 } } }
+		r := Scale_Value {set = true}
+
+		for k in 0..<3 { r.s[k] = lerp32(x.s[k], y.s[k], t) }
+
 		(^Scale_Value)(dst)^ = r
 		return true
 	case ^Clip_Path:
@@ -197,10 +203,10 @@ interp :: proc(dst, a, b: rawptr, ti: ^reflect.Type_Info, t: f64, ctx: ^Interp_C
 	case reflect.Type_Info_Integer:
 		x, y: f64
 		switch ti.size {
-		case 1: x, y = v.signed ? f64((^i8)(a)^) : f64((^u8)(a)^), v.signed ? f64((^i8)(b)^) : f64((^u8)(b)^)
-		case 2: x, y = v.signed ? f64((^i16)(a)^) : f64((^u16)(a)^), v.signed ? f64((^i16)(b)^) : f64((^u16)(b)^)
-		case 4: x, y = v.signed ? f64((^i32)(a)^) : f64((^u32)(a)^), v.signed ? f64((^i32)(b)^) : f64((^u32)(b)^)
-		case 8: x, y = v.signed ? f64((^i64)(a)^) : f64((^u64)(a)^), v.signed ? f64((^i64)(b)^) : f64((^u64)(b)^)
+		case 1: x, y = v.signed ?f64((^i8)(a)^): f64((^u8)(a)^), v.signed ?f64((^i8)(b)^): f64((^u8)(b)^)
+		case 2: x, y = v.signed ?f64((^i16)(a)^): f64((^u16)(a)^), v.signed ?f64((^i16)(b)^): f64((^u16)(b)^)
+		case 4: x, y = v.signed ?f64((^i32)(a)^): f64((^u32)(a)^), v.signed ?f64((^i32)(b)^): f64((^u32)(b)^)
+		case 8: x, y = v.signed ?f64((^i64)(a)^): f64((^u64)(a)^), v.signed ?f64((^i64)(b)^): f64((^u64)(b)^)
 		case: return false
 		}
 		r := math.round(lerp64(x, y, t))
@@ -212,16 +218,18 @@ interp :: proc(dst, a, b: rawptr, ti: ^reflect.Type_Info, t: f64, ctx: ^Interp_C
 		}
 		return true
 	case reflect.Type_Info_Struct:
-		for i in 0 ..< int(v.field_count) {
+		for i in 0..<int(v.field_count) {
 			off := v.offsets[i]
 			if !interp(rawptr(uintptr(dst) + off), rawptr(uintptr(a) + off), rawptr(uintptr(b) + off), v.types[i], t, ctx) { return false }
 		}
+
 		return true
 	case reflect.Type_Info_Array:
-		for i in 0 ..< v.count {
+		for i in 0..<v.count {
 			off := uintptr(i * v.elem_size)
 			if !interp(rawptr(uintptr(dst) + off), rawptr(uintptr(a) + off), rawptr(uintptr(b) + off), v.elem, t, ctx) { return false }
 		}
+
 		return true
 	case reflect.Type_Info_Slice:
 		sa, sb := (^_Raw_Slice)(a), (^_Raw_Slice)(b)
@@ -230,11 +238,13 @@ interp :: proc(dst, a, b: rawptr, ti: ^reflect.Type_Info, t: f64, ctx: ^Interp_C
 		raw_bytes, err := mem.allocate_bytes(sa.len * v.elem_size, v.elem.align, ctx.alloc)
 		data := raw_data(raw_bytes)
 		if err != .None { return false }
-		for i in 0 ..< sa.len {
+
+		for i in 0..<sa.len {
 			off := uintptr(i * v.elem_size)
 			if !interp(rawptr(uintptr(data) + off), rawptr(uintptr(sa.data) + off), rawptr(uintptr(sb.data) + off), v.elem, t, ctx) { return false }
 		}
-		(^_Raw_Slice)(dst)^ = _Raw_Slice{data = data, len = sa.len}
+
+		(^_Raw_Slice)(dst)^ = _Raw_Slice {data = data, len = sa.len}
 		return true
 	}
 	// enums, booleans, strings, sets, pointers: only equal values "interpolate"
@@ -245,27 +255,27 @@ interp :: proc(dst, a, b: rawptr, ti: ^reflect.Type_Info, t: f64, ctx: ^Interp_C
 @(private)
 interp_length :: proc(dst: ^Length, a, b: Length, t: f64, ctx: ^Interp_Ctx) -> bool {
 	if a.kind == b.kind && (a.kind == .Px || a.kind == .Percent) {
-		dst^ = Length{kind = a.kind, v = lerp32(a.v, b.v, t)}
+		dst^ = Length {kind = a.kind, v = lerp32(a.v, b.v, t)}
 		return true
 	}
 	numeric :: proc(l: Length) -> bool { return l.kind == .Px || l.kind == .Percent || l.kind == .Calc || (l.kind == .Anchor && l.calc != nil) }
 	if numeric(a) && numeric(b) {
 		if t == 0 { dst^ = a; return true }
 		if t == 1 { dst^ = b; return true }
-		wa := (mem.new(css.Calc, ctx.alloc) or_else nil)
-		wa^ = css.Calc{op = .Number, num = 1 - t}
-		wb := (mem.new(css.Calc, ctx.alloc) or_else nil)
-		wb^ = css.Calc{op = .Number, num = t}
-		ma := (mem.new(css.Calc, ctx.alloc) or_else nil)
-		ma^ = css.Calc{op = .Mul, a = length_to_calc(a, ctx.alloc), b = wa}
-		mb := (mem.new(css.Calc, ctx.alloc) or_else nil)
-		mb^ = css.Calc{op = .Mul, a = length_to_calc(b, ctx.alloc), b = wb}
+		wa  := (mem.new(css.Calc, ctx.alloc) or_else nil)
+		wa^  = css.Calc {op = .Number, num = 1 - t}
+		wb  := (mem.new(css.Calc, ctx.alloc) or_else nil)
+		wb^  = css.Calc {op = .Number, num = t}
+		ma  := (mem.new(css.Calc, ctx.alloc) or_else nil)
+		ma^  = css.Calc {op = .Mul, a = length_to_calc(a, ctx.alloc), b = wa}
+		mb  := (mem.new(css.Calc, ctx.alloc) or_else nil)
+		mb^  = css.Calc {op = .Mul, a = length_to_calc(b, ctx.alloc), b = wb}
 		sum := (mem.new(css.Calc, ctx.alloc) or_else nil)
-		sum^ = css.Calc{op = .Add, a = ma, b = mb}
-		dst^ = Length{kind = a.kind == .Anchor || b.kind == .Anchor ? .Anchor : .Calc, calc = sum}
+		sum^ = css.Calc {op = .Add, a = ma, b = mb}
+		dst^ = Length {kind = a.kind == .Anchor || b.kind == .Anchor ? .Anchor: .Calc, calc = sum}
 		return true
 	}
-	if a.kind == b.kind && a.v == b.v { dst^ = a; return true }   // auto, none, normal...
+	if a.kind == b.kind && a.v == b.v { dst^ = a; return true } // auto, none, normal...
 	return false
 }
 
@@ -275,18 +285,22 @@ interp_length :: proc(dst: ^Length, a, b: Length, t: f64, ctx: ^Interp_Ctx) -> b
 // Premultiplied interpolation: a transparent end takes the other end's hue instead of fading through black.
 mix_color :: proc(a, b: css.Color, t: f64, space: Anim_Color_Space) -> css.Color {
 	alpha := lerp64(f64(a.a), f64(b.a), t)
-	if alpha <= 0 { return {0, 0, 0, 0} }
+	if alpha <= 0 { return { 0, 0, 0, 0 } }
 	out: css.Color
 	switch space {
 	case .Srgb:
-		for k in 0 ..< 3 { out[k] = f32(lerp64(f64(a[k] * a.a), f64(b[k] * b.a), t) / alpha) }
+		for k in 0..<3 { out[k] = f32(lerp64(f64(a[k] * a.a), f64(b[k] * b.a), t) / alpha) }
 	case .Oklab:
 		la, lb := to_oklab(a), to_oklab(b)
 		m: [3]f64
-		for k in 0 ..< 3 { m[k] = lerp64(la[k] * f64(a.a), lb[k] * f64(b.a), t) / alpha }
+
+		for k in 0..<3 { m[k] = lerp64(la[k] * f64(a.a), lb[k] * f64(b.a), t) / alpha }
+
 		out = from_oklab(m)
 	}
-	for k in 0 ..< 3 { out[k] = clamp(out[k], 0, 1) }
+
+	for k in 0..<3 { out[k] = clamp(out[k], 0, 1) }
+
 	out.a = f32(clamp(alpha, 0, 1))
 	return out
 }
@@ -294,28 +308,28 @@ mix_color :: proc(a, b: css.Color, t: f64, space: Anim_Color_Space) -> css.Color
 @(private)
 lin :: proc(x: f32) -> f64 {
 	v := f64(x)
-	return v <= 0.04045 ? v / 12.92 : math.pow((v + 0.055) / 1.055, 2.4)
+	return v <= 0.04045 ?v / 12.92: math.pow((v + 0.055) / 1.055, 2.4)
 }
 
 @(private)
 gam :: proc(v: f64) -> f32 {
-	return f32(v <= 0.0031308 ? 12.92 * v : 1.055 * math.pow(max(v, 0), 1 / 2.4) - 0.055)
+	return f32(v <= 0.0031308 ?12.92 * v: 1.055 * math.pow(max(v, 0), 1 / 2.4) - 0.055)
 }
 
 @(private)
 to_oklab :: proc(c: css.Color) -> [3]f64 {
 	r, g, b := lin(c.r), lin(c.g), lin(c.b)
-	l := math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b)
-	m := math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b)
-	s := math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b)
+	l       := math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b)
+	m       := math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b)
+	s       := math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b)
 	return {0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s, 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s}
 }
 
 @(private)
 from_oklab :: proc(v: [3]f64) -> css.Color {
-	l_ := v[0] + 0.3963377774 * v[1] + 0.2158037573 * v[2]
-	m_ := v[0] - 0.1055613458 * v[1] - 0.0638541728 * v[2]
-	s_ := v[0] - 0.0894841775 * v[1] - 1.2914855480 * v[2]
+	l_      := v[0] + 0.3963377774 * v[1] + 0.2158037573 * v[2]
+	m_      := v[0] - 0.1055613458 * v[1] - 0.0638541728 * v[2]
+	s_      := v[0] - 0.0894841775 * v[1] - 1.2914855480 * v[2]
 	l, m, s := l_ * l_ * l_, m_ * m_ * m_, s_ * s_ * s_
 	return {
 		gam(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s),
@@ -334,18 +348,20 @@ interp_shadows :: proc(a, b: []Shadow, t: f64, ctx: ^Interp_Ctx) -> ([]Shadow, b
 	n := max(len(a), len(b))
 	if n == 0 { return nil, true }
 	out := (mem.make_slice(Shadow, int(n), ctx.alloc) or_else nil)
-	for i in 0 ..< n {
+
+	for i in 0..<n {
 		x, y: Shadow
 		if i < len(a) { x = a[i] }
 		if i < len(b) { y = b[i] }
-		if i >= len(a) { x = Shadow{inset = y.inset, color = {0, 0, 0, 0}} }
-		if i >= len(b) { y = Shadow{inset = x.inset, color = {0, 0, 0, 0}} }
+		if i >= len(a) { x = Shadow { inset = y.inset, color = { 0, 0, 0, 0 } } }
+		if i >= len(b) { y = Shadow { inset = x.inset, color = { 0, 0, 0, 0 } } }
 		if x.inset != y.inset { return nil, false }
-		out[i] = Shadow{
+		out[i] = Shadow {
 			x = lerp32(x.x, y.x, t), y = lerp32(x.y, y.y, t), blur = max(lerp32(x.blur, y.blur, t), 0),
 			spread = lerp32(x.spread, y.spread, t), color = mix_color(x.color, y.color, t, ctx.space), inset = x.inset,
 		}
 	}
+
 	return out, true
 }
 
@@ -353,14 +369,14 @@ interp_shadows :: proc(a, b: []Shadow, t: f64, ctx: ^Interp_Ctx) -> ([]Shadow, b
 identity_op :: proc(kind: Transform_Kind) -> Transform_Op {
 	switch kind {
 	case .Translate: return op_translate(px(0), px(0))
-	case .Scale: return Transform_Op{kind = .Scale, v = {1, 1, 1, 0, 0, 0}}
-	case .Rotate: return Transform_Op{kind = .Rotate, axis = {0, 0, 1}}
-	case .Skew: return Transform_Op{kind = .Skew}
-	case .Perspective: return Transform_Op{kind = .Perspective}
-	case .Matrix3D: return Transform_Op{kind = .Matrix3D, m3 = IDENTITY_MATRIX4}
-	case .Matrix, .Mix: return Transform_Op{kind = .Matrix, v = IDENTITY_MATRIX}
+	case .Scale: return Transform_Op {kind = .Scale, v = {1, 1, 1, 0, 0, 0}}
+	case .Rotate: return Transform_Op {kind = .Rotate, axis = {0, 0, 1}}
+	case .Skew: return Transform_Op {kind = .Skew}
+	case .Perspective: return Transform_Op {kind = .Perspective}
+	case .Matrix3D: return Transform_Op {kind = .Matrix3D, m3 = IDENTITY_MATRIX4}
+	case .Matrix, .Mix: return Transform_Op {kind = .Matrix, v = IDENTITY_MATRIX}
 	}
-	return Transform_Op{kind = .Matrix, v = IDENTITY_MATRIX}
+	return Transform_Op {kind = .Matrix, v = IDENTITY_MATRIX}
 }
 
 @(private)
@@ -369,6 +385,7 @@ box_relative :: proc(ops: []Transform_Op) -> bool {
 		if op.kind == .Mix { return true }
 		if op.kind == .Translate && (has_percent(op.l[0]) || has_percent(op.l[1])) { return true }
 	}
+
 	return false
 }
 
@@ -376,14 +393,16 @@ box_relative :: proc(ops: []Transform_Op) -> bool {
 @(private)
 rotate_axes_match :: proc(a, b: Transform_Op) -> (axis: [3]f32, ok: bool) {
 	norm :: proc(v: [3]f32) -> [3]f32 {
-		if v == {} { return {0, 0, 1} }
+		if v == {} { return { 0, 0, 1 } }
 		l := math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2])
 		return v / l
 	}
 	na, nb := norm(a.axis), norm(b.axis)
 	if a.v[0] == 0 { return nb, true }
 	if b.v[0] == 0 { return na, true }
-	for k in 0 ..< 3 { if abs(na[k] - nb[k]) > 1e-5 { return {}, false } }
+
+	for k in 0..<3 { if abs(na[k] - nb[k]) > 1e-5 { return {}, false } }
+
 	return a.axis, true
 }
 
@@ -398,28 +417,28 @@ ops_match :: proc(a, b: Transform_Op) -> bool {
 @(private)
 interp_op :: proc(a, b: Transform_Op, t: f64, ctx: ^Interp_Ctx) -> (Transform_Op, bool) {
 	if a.kind != b.kind { return {}, false }
-	r := Transform_Op{kind = a.kind}
+	r := Transform_Op {kind = a.kind}
 	switch a.kind {
 	case .Translate:
 		if !interp_length(&r.l[0], a.l[0], b.l[0], t, ctx) || !interp_length(&r.l[1], a.l[1], b.l[1], t, ctx) { return {}, false }
 		r.z = lerp32(a.z, b.z, t)
 	case .Scale:
-		for k in 0 ..< 3 { r.v[k] = lerp32(a.v[k], b.v[k], t) }
+		for k in 0..<3 { r.v[k] = lerp32(a.v[k], b.v[k], t) }
 	case .Rotate:
 		axis, ok := rotate_axes_match(a, b)
 		if !ok { return {}, false }
 		r.v[0] = lerp32(a.v[0], b.v[0], t)
 		r.axis = axis
 	case .Skew:
-		for k in 0 ..< 2 { r.v[k] = lerp32(a.v[k], b.v[k], t) }
+		for k in 0..<2 { r.v[k] = lerp32(a.v[k], b.v[k], t) }
 	case .Perspective:
 		// 1 / distance is what is linear (none is 1 / infinity = 0)
-		ia := a.v[0] > 0 ? 1 / max(a.v[0], 1) : 0
-		ib := b.v[0] > 0 ? 1 / max(b.v[0], 1) : 0
-		inv := lerp32(ia, ib, t)
-		r.v[0] = inv > 0 ? 1 / inv : 0
+		ia    := a.v[0] > 0 ?1 / max(a.v[0], 1): 0
+		ib    := b.v[0] > 0 ?1 / max(b.v[0], 1): 0
+		inv   := lerp32(ia, ib, t)
+		r.v[0] = inv > 0 ?1 / inv: 0
 	case .Matrix:
-		m := recompose(decomposed_lerp(decompose(Matrix{a.v[0], a.v[1], a.v[2], a.v[3], a.v[4], a.v[5]}), decompose(Matrix{b.v[0], b.v[1], b.v[2], b.v[3], b.v[4], b.v[5]}), f32(t)))
+		m  := recompose(decomposed_lerp(decompose(Matrix {a.v[0], a.v[1], a.v[2], a.v[3], a.v[4], a.v[5]}), decompose(Matrix {b.v[0], b.v[1], b.v[2], b.v[3], b.v[4], b.v[5]}), f32(t)))
 		r.v = m
 	case .Matrix3D:
 		da, oka := decompose4(a.m3)
@@ -440,40 +459,48 @@ interp_transforms :: proc(a_in, b_in: []Transform_Op, t: f64, ctx: ^Interp_Ctx) 
 	if len(a) == 0 && len(b) == 0 { return nil, true }
 	if len(a) == 0 {
 		id := (mem.make_slice(Transform_Op, len(b), context.temp_allocator) or_else nil)
+
 		for op, i in b { id[i] = identity_op(op.kind) }
+
 		a = id
 	}
 	if len(b) == 0 {
 		id := (mem.make_slice(Transform_Op, len(a), context.temp_allocator) or_else nil)
+
 		for op, i in a { id[i] = identity_op(op.kind) }
+
 		b = id
 	}
 	prefix := 0
+
 	for prefix < min(len(a), len(b)) && ops_match(a[prefix], b[prefix]) { prefix += 1 }
+
 	rest := prefix < len(a) || prefix < len(b)
-	out := collections.array_make(Transform_Op, 0, ctx.alloc)
-	for i in 0 ..< prefix {
+	out  := collections.array_make(Transform_Op, 0, ctx.alloc)
+
+	for i in 0..<prefix {
 		op, ok := interp_op(a[i], b[i], t, ctx)
 		if !ok { return nil, false }
 		collections.array_append(&out, op)
 	}
+
 	if rest {
 		ra, rb := a[prefix:], b[prefix:]
 		if box_relative(ra) || box_relative(rb) {
-			mix := (mem.new(Transform_Mix, ctx.alloc) or_else nil)
+			mix     := (mem.new(Transform_Mix, ctx.alloc) or_else nil)
 			mix.from = clone_ops(ra, ctx.alloc)
-			mix.to = clone_ops(rb, ctx.alloc)
-			mix.t = f32(t)
-			collections.array_append(&out, Transform_Op{kind = .Mix, mix = mix})
+			mix.to   = clone_ops(rb, ctx.alloc)
+			mix.t    = f32(t)
+			collections.array_append(&out, Transform_Op {kind = .Mix, mix = mix})
 		} else if ops_are_3d(ra) || ops_are_3d(rb) {
 			da, oka := decompose4(ops_matrix4(ra, 0, 0))
 			db, okb := decompose4(ops_matrix4(rb, 0, 0))
 			if !oka || !okb { return nil, false }
 			m := recompose4(decomposed4_lerp(da, db, t))
-			if m4_is_2d(m, 0) { collections.array_append(&out, Transform_Op{kind = .Matrix, v = m4_flatten(m)}) } else { collections.array_append(&out, Transform_Op{kind = .Matrix3D, m3 = m}) }
+			if m4_is_2d(m, 0) { collections.array_append(&out, Transform_Op { kind = .Matrix, v = m4_flatten(m) }) } else { collections.array_append(&out, Transform_Op { kind = .Matrix3D, m3 = m }) }
 		} else {
 			m := recompose(decomposed_lerp(decompose(ops_matrix(ra, 0, 0)), decompose(ops_matrix(rb, 0, 0)), f32(t)))
-			collections.array_append(&out, Transform_Op{kind = .Matrix, v = m})
+			collections.array_append(&out, Transform_Op {kind = .Matrix, v = m})
 		}
 	}
 	return collections.array_to_slice(&out), true
@@ -488,10 +515,10 @@ clone_ops :: proc(ops: []Transform_Op, a: Allocator) -> []Transform_Op {
 
 @(private)
 identity_filter :: proc(f: Filter_Op) -> Filter_Op {
-	r := Filter_Op{kind = f.kind}
+	r := Filter_Op {kind = f.kind}
 	#partial switch f.kind {
 	case .Brightness, .Contrast, .Opacity, .Saturate: r.v = 1
-	case .Drop_Shadow: r.shadow = Shadow{color = {0, 0, 0, 0}}
+	case .Drop_Shadow: r.shadow = Shadow {color = {0, 0, 0, 0}}
 	case .Url: r.url = f.url
 	}
 	return r
@@ -503,21 +530,25 @@ identity_filter :: proc(f: Filter_Op) -> Filter_Op {
 interp_filters :: proc(a, b: []Filter_Op, t: f64, ctx: ^Interp_Ctx) -> ([]Filter_Op, bool) {
 	n := max(len(a), len(b))
 	if n == 0 { return nil, true }
-	for i in 0 ..< min(len(a), len(b)) { if a[i].kind != b[i].kind || a[i].kind == .Url { return nil, false } }
+
+	for i in 0..<min(len(a), len(b)) { if a[i].kind != b[i].kind || a[i].kind == .Url { return nil, false } }
+
 	out := (mem.make_slice(Filter_Op, int(n), ctx.alloc) or_else nil)
-	for i in 0 ..< n {
-		x := i < len(a) ? a[i] : identity_filter(b[i])
-		y := i < len(b) ? b[i] : identity_filter(a[i])
+
+	for i in 0..<n {
+		x := i < len(a) ?a[i]: identity_filter(b[i])
+		y := i < len(b) ?b[i]: identity_filter(a[i])
 		if x.kind == .Url { return nil, false }
-		r := Filter_Op{kind = x.kind, v = lerp32(x.v, y.v, t)}
+		r := Filter_Op {kind = x.kind, v = lerp32(x.v, y.v, t)}
 		if x.kind == .Drop_Shadow {
-			sh, ok := interp_shadows([]Shadow{x.shadow}, []Shadow{y.shadow}, t, ctx)
+			sh, ok := interp_shadows([]Shadow {x.shadow}, []Shadow {y.shadow}, t, ctx)
 			if !ok { return nil, false }
 			r.shadow = sh[0]
 		}
 		if r.kind == .Blur { r.v = max(r.v, 0) }
 		out[i] = r
 	}
+
 	return out, true
 }
 
@@ -567,6 +598,7 @@ clamp_prop :: proc(c: ^Computed, p: Prop) {
 	case .Border_Spacing: c.border_spacing = {max(c.border_spacing[0], 0), max(c.border_spacing[1], 0)}
 	case .Background_Size:
 		for &s in c.background_sizes { clamp_len(&s.w); clamp_len(&s.h) }
+
 		clamp_len(&c.background_size.w); clamp_len(&c.background_size.h)
 	}
 }
@@ -590,7 +622,7 @@ add_prop :: proc(dst, underlying, value: ^Computed, p: Prop, ctx: ^Interp_Ctx) -
 	da, db := prop_fields(dst, p)
 	ua, ub := prop_fields(underlying, p)
 	va, vb := prop_fields(value, p)
-	if db.data != nil && p != .Color { return false }   // `color` adds in both color schemes
+	if db.data != nil && p != .Color { return false } // `color` adds in both color schemes
 	if !add_values(da.data, ua.data, va.data, reflect.type_info_of(da.id), ctx) { return false }
 	if db.data != nil && !add_values(db.data, ub.data, vb.data, reflect.type_info_of(db.id), ctx) { return false }
 	clamp_prop(dst, p)
@@ -606,40 +638,43 @@ add_values :: proc(dst, a, b: rawptr, ti: ^reflect.Type_Info, ctx: ^Interp_Ctx) 
 	case css.Color:
 		x, y := (^css.Color)(a)^, (^css.Color)(b)^
 		r: css.Color
-		for k in 0 ..< 4 { r[k] = clamp(x[k] + y[k], 0, 1) }
+
+		for k in 0..<4 { r[k] = clamp(x[k] + y[k], 0, 1) }
+
 		(^css.Color)(dst)^ = r
 		return true
 	case Length:
 		x, y := (^Length)(a)^, (^Length)(b)^
-		if x.kind == y.kind && (x.kind == .Px || x.kind == .Percent) { (^Length)(dst)^ = Length{kind = x.kind, v = x.v + y.v}; return true }
+		if x.kind == y.kind && (x.kind == .Px || x.kind == .Percent) { (^Length)(dst)^ = Length { kind = x.kind, v = x.v + y.v }; return true }
 		numeric :: proc(k: Length_Kind) -> bool { return k == .Px || k == .Percent || k == .Calc }
 		if !numeric(x.kind) || !numeric(y.kind) { return false }
 		sum := (mem.new(css.Calc, ctx.alloc) or_else nil)
-		sum^ = css.Calc{op = .Add, a = length_to_calc(x, ctx.alloc), b = length_to_calc(y, ctx.alloc)}
-		(^Length)(dst)^ = Length{kind = .Calc, calc = sum}
+		sum^ = css.Calc {op = .Add, a = length_to_calc(x, ctx.alloc), b = length_to_calc(y, ctx.alloc)}
+		(^Length)(dst)^ = Length {kind = .Calc, calc = sum}
 		return true
 	}
 	base := reflect.type_info_base(ti)
 	#partial switch v in base.variant {
 	case reflect.Type_Info_Array:
-		for i in 0 ..< v.count {
+		for i in 0..<v.count {
 			off := uintptr(i * v.elem_size)
 			if !add_values(rawptr(uintptr(dst) + off), rawptr(uintptr(a) + off), rawptr(uintptr(b) + off), v.elem, ctx) { return false }
 		}
+
 		return true
 	case reflect.Type_Info_Struct:
-		for i in 0 ..< int(v.field_count) {
-			off := v.offsets[i]
+		for i in 0..<int(v.field_count) {
+			off        := v.offsets[i]
 			pa, pb, pd := rawptr(uintptr(a) + off), rawptr(uintptr(b) + off), rawptr(uintptr(dst) + off)
 			if add_values(pd, pa, pb, v.types[i], ctx) { continue }
-			if !deep_equal(pa, pb, v.types[i]) { return false }   // a field that does not add must agree (kinds, flags)
+			if !deep_equal(pa, pb, v.types[i]) { return false } // a field that does not add must agree (kinds, flags)
 			intrinsics.mem_copy(pd, pa, v.types[i].size)
 		}
+
 		return true
 	}
 	return false
 }
-
 
 @(private = "file")
 _Raw_Slice :: struct {

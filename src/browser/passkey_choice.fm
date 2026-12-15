@@ -28,15 +28,15 @@ Passkey_Choice_State :: enum u8 { None, Asking, Choosing, Signing }
 
 Passkey_Choice :: struct {
 	state:        Passkey_Choice_State,
-	page_id:      u64,                        // the page's request
+	page_id:      u64, // the page's request
 	ticket:       u64,
-	vault_ticket: u64,                        // Asking, Signing: the Vault's request on its way (0: none)
-	rp_id:        string,                     // owned
-	hash:         string,                     // owned: base64url SHA-256 of the clientDataJSON the passkey signs
+	vault_ticket: u64, // Asking, Signing: the Vault's request on its way (0: none)
+	rp_id:        string, // owned
+	hash:         string, // owned: base64url SHA-256 of the clientDataJSON the passkey signs
 	rows:         collections.Array(vault.Passkey_Row), // owned: Choosing, the Vault's passkeys of the site
-	sel:          int,                        // the row Up, Down and Enter act on (the last one: the platform)
-	picked:       Maybe(int),                 // the row the person chose in the view's last build (the last one: the platform)
-	view:         Window_View,                // where the question is shown (views.odin)
+	sel:    int, // the row Up, Down and Enter act on (the last one: the platform)
+	picked: Maybe(int), // the row the person chose in the view's last build (the last one: the platform)
+	view:   Window_View, // where the question is shown (views.odin)
 }
 
 // Webauthn_Embedder.provider: true when the Vault is asked for the site's passkeys (the page's request is the shell's
@@ -49,7 +49,7 @@ passkey_choice_offer :: proc(app: ^App, rq: ^page.Webauthn_Provider_Request) -> 
 	if t == 0 { return false }
 	c.state, c.page_id, c.ticket, c.vault_ticket, c.sel = .Asking, rq.page_id, rq.ticket, t, 0
 	c.rp_id = (strings.clone(rq.rp_id, base.process_allocator()) or_else "")
-	c.hash = (strings.clone(rq.client_data_hash, base.process_allocator()) or_else "")
+	c.hash  = (strings.clone(rq.client_data_hash, base.process_allocator()) or_else "")
 	return true
 }
 
@@ -66,13 +66,13 @@ passkey_choice_end_later :: proc(app: ^App, how: Choice_End) {
 	j := (memory.new(J, base.process_allocator()) or_else nil)
 	j^ = {c.page_id, c.ticket, how}
 	host.post(&app.loop, proc(data: rawptr) {
-		j := (^J)(data)
-		defer memory.free(j, base.process_allocator())
-		switch j.how {
-		case .Platform: page.webauthn_provider_platform(j.page_id, j.ticket)
-		case .Refuse:   page.webauthn_provider_refuse(j.page_id, j.ticket)
-		}
-	}, j)
+			j := (^J)(data)
+			defer memory.free(j, base.process_allocator())
+			switch j.how {
+			case .Platform: page.webauthn_provider_platform(j.page_id, j.ticket)
+			case .Refuse: page.webauthn_provider_refuse(j.page_id, j.ticket)
+			}
+		}, j)
 }
 
 // The question ends: the Vault's request on its way is forgotten, the rows go.
@@ -89,7 +89,7 @@ passkey_choice_reset :: proc(app: ^App) {
 @(private = "file")
 passkey_rows_came :: proc(user: rawptr, ticket: u64, a: ^vault.Passkey_Answer) {
 	app := (^App)(user)
-	c := &app.passkey_choice
+	c   := &app.passkey_choice
 	if c.state != .Asking || c.vault_ticket != ticket { return }
 	c.vault_ticket = 0
 	if !page.webauthn_provider_waiting(c.page_id, c.ticket) { passkey_choice_reset(app); return }
@@ -100,15 +100,17 @@ passkey_rows_came :: proc(user: rawptr, ticket: u64, a: ^vault.Passkey_Answer) {
 		return
 	}
 	c.rows = collections.array_make(vault.Passkey_Row, len(a.rows), base.process_allocator())
+
 	for r in a.rows {
-		collections.append(&c.rows, vault.Passkey_Row{
-			item = (strings.clone(r.item, base.process_allocator()) or_else ""), name = (strings.clone(r.name, base.process_allocator()) or_else ""),
-			username = (strings.clone(r.username, base.process_allocator()) or_else ""),
-			credential_id = (strings.clone(r.credential_id, base.process_allocator()) or_else ""),
-			user_handle = (strings.clone(r.user_handle, base.process_allocator()) or_else ""),
-		})
+		collections.append(&c.rows, vault.Passkey_Row {
+				item = (strings.clone(r.item, base.process_allocator()) or_else ""), name = (strings.clone(r.name, base.process_allocator()) or_else ""),
+				username      = (strings.clone(r.username, base.process_allocator()) or_else ""),
+				credential_id = (strings.clone(r.credential_id, base.process_allocator()) or_else ""),
+				user_handle   = (strings.clone(r.user_handle, base.process_allocator()) or_else ""),
+			})
 	}
-	c.sel = 0
+
+	c.sel   = 0
 	c.state = .Choosing
 	request_frames(app, 2)
 }
@@ -117,15 +119,15 @@ passkey_rows_came :: proc(user: rawptr, ticket: u64, a: ^vault.Passkey_Answer) {
 @(private = "file")
 passkey_signed_came :: proc(user: rawptr, ticket: u64, a: ^vault.Passkey_Answer) {
 	app := (^App)(user)
-	c := &app.passkey_choice
+	c   := &app.passkey_choice
 	if c.state != .Signing || c.vault_ticket != ticket { return }
 	c.vault_ticket = 0
 	if a.ok {
 		// (only the helper's answer is ok, and it comes in a loop task of the Vault's, never in a frame)
 		s := a.signed
 		page.webauthn_provider_resolve(c.page_id, c.ticket, {
-			credential_id = s.credential_id, authenticator_data = s.authenticator_data, signature = s.signature, user_handle = s.user_handle,
-		})
+				credential_id = s.credential_id, authenticator_data = s.authenticator_data, signature = s.signature, user_handle = s.user_handle,
+			})
 	} else {
 		passkey_choice_end_later(app, .Refuse)
 	}
@@ -175,20 +177,20 @@ passkey_choice_build :: proc(app: ^App) {
 	}
 	// (Asking: the Vault's rows have not come, nothing to ask yet)
 	shown := c.state == .Choosing || c.state == .Signing
-	window_view_follow(app, &c.view, PASSKEY_CHOICE_VIEW, app, shown ? c.ticket : 0)
+	window_view_follow(app, &c.view, PASSKEY_CHOICE_VIEW, app, shown ?c.ticket: 0)
 }
 
 // The question (views.odin): a row per passkey of the Vault, then the platform's; a choice is taken by
 // passkey_choice_build, the view stays open while the helper signs.
 passkey_choice_view :: proc(v: ^ui.View, app: ^App) {
 	c := &app.passkey_choice
-	if c.state != .Choosing && c.state != .Signing { return }   // (over: passkey_choice_build closes it)
-	n := c.rows.count + 1               // the Vault's passkeys, then the platform's row
-	c.sel = clamp(c.sel, 0, n - 1)
+	if c.state != .Choosing && c.state != .Signing { return } // (over: passkey_choice_build closes it)
+	n       := c.rows.count + 1 // the Vault's passkeys, then the platform's row
+	c.sel    = clamp(c.sel, 0, n - 1)
 	signing := c.state == .Signing
-	em := ui.font_size()
-	cancel := false
-	chosen := -1
+	em      := ui.font_size()
+	cancel  := false
+	chosen  := -1
 	if !signing {
 		if ui.key_press(.Down) { c.sel = min(c.sel + 1, n - 1) }
 		if ui.key_press(.Up) { c.sel = max(c.sel - 1, 0) }
@@ -202,7 +204,7 @@ passkey_choice_view :: proc(v: ^ui.View, app: ^App) {
 			ui.next({width = ui.fill(), height = ui.children_sum()})
 			if ui.column(.Start, {}, "###pc_col") {
 				ui.spacer(ui.px(em * 0.9))
-				if ui.tags("weak") { ui.paragraph((strings.concatenate([]string{fmt.temp(i18n.tr("{} asks for a passkey. Use one of the Vault, or a security key or this device."), c.rp_id), "###pc_hint"}, ui.frame_allocator()) or_else "")) }
+				if ui.tags("weak") { ui.paragraph((strings.concatenate([]string { fmt.temp(i18n.tr("{} asks for a passkey. Use one of the Vault, or a security key or this device."), c.rp_id), "###pc_hint" }, ui.frame_allocator()) or_else "")) }
 				ui.space(ui.LINE_GAP)
 				if signing {
 					ui.next({width = ui.fill(), height = ui.children_sum()})
@@ -210,7 +212,7 @@ passkey_choice_view :: proc(v: ^ui.View, app: ^App) {
 						ui.spinner("###vd_spinner", em * 1.3)
 						ui.space(ui.ICON_GAP)
 						ui.next({width = ui.fill(), height = ui.text_size()})
-						ui.label((strings.concatenate([]string{i18n.tr("The Vault signs in with the passkey."), "###pc_wait_text"}, ui.frame_allocator()) or_else ""))
+						ui.label((strings.concatenate([]string {i18n.tr("The Vault signs in with the passkey."), "###pc_wait_text"}, ui.frame_allocator()) or_else ""))
 					}
 				} else {
 					for r, i in collections.to_slice(&c.rows) {
@@ -219,6 +221,7 @@ passkey_choice_view :: proc(v: ^ui.View, app: ^App) {
 						if title == "" { title = i18n.tr("Passkey without a name") }
 						if ui.choice_row(fmt.temp("pc_row_{}", i), i, &c.sel, title, detail, lucide.KEY_ROUND, app.lucide) { chosen = i }
 					}
+
 					last := c.rows.count
 					if ui.choice_row(fmt.temp("pc_row_{}", last), last, &c.sel, i18n.tr("Use a security key or this device"), "", lucide.USB, app.lucide) { chosen = last }
 				}
@@ -231,7 +234,7 @@ passkey_choice_view :: proc(v: ^ui.View, app: ^App) {
 	ui.next({width = ui.fill(), height = ui.children_sum()})
 	if ui.row(.Center, {}, "###pc_buttons") {
 		ui.spacer(ui.fill())
-		if ui.button("pc_cancel", i18n.tr("Cancel"), lucide.X, {width = ui.px(em * 8)}).clicked { cancel = true }
+		if ui.button("pc_cancel", i18n.tr("Cancel"), lucide.X, { width = ui.px(em * 8) }).clicked { cancel = true }
 		ui.space(ui.CARD_PAD)
 	}
 	ui.spacer(ui.px(em * 0.8))
@@ -239,6 +242,6 @@ passkey_choice_view :: proc(v: ^ui.View, app: ^App) {
 	case cancel: ui.view_end(v, ui.VIEW_CANCELLED)
 	case chosen >= 0 && !signing:
 		c.picked = chosen
-		request_frames(app, 2)   // (passkey_choice_build takes it in the next build)
+		request_frames(app, 2) // (passkey_choice_build takes it in the next build)
 	}
 }

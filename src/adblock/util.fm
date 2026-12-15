@@ -26,22 +26,26 @@
 #import "wb:base"
 
 FNV_OFFSET :: u32(2166136261)
-FNV_PRIME  :: u32(16777619)
+FNV_PRIME :: u32(16777619)
 
 // Hash of a string; never 0 (0 marks an empty hash-table slot).
 hash_str :: #force_inline proc "contextless" (s: string) -> u32 {
 	h := FNV_OFFSET
-	for i in 0 ..< len(s) { h = (h ~ u32(s[i])) * FNV_PRIME }
-	return h == 0 ? 1 : h
+
+	for i in 0..<len(s) { h = (h ~ u32(s[i])) * FNV_PRIME }
+
+	return h == 0 ?1: h
 }
 
 // The hash of `s` followed by ".*": the key of an entity (`google.*`) in a domain list.
 hash_entity :: #force_inline proc "contextless" (s: string) -> u32 {
 	h := FNV_OFFSET
-	for i in 0 ..< len(s) { h = (h ~ u32(s[i])) * FNV_PRIME }
+
+	for i in 0..<len(s) { h = (h ~ u32(s[i])) * FNV_PRIME }
+
 	h = (h ~ u32('.')) * FNV_PRIME
 	h = (h ~ u32('*')) * FNV_PRIME
-	return h == 0 ? 1 : h
+	return h == 0 ?1: h
 }
 
 @(private)
@@ -63,12 +67,13 @@ is_separator :: #force_inline proc "contextless" (c: u8) -> bool {
 // Lower-cases ASCII into `dst` (which must be at least as long as `s`).
 @(private)
 lower_into :: proc "contextless" (dst: []u8, s: string) {
-	for i in 0 ..< len(s) { dst[i] = base.ascii_lower_byte(s[i]) }
+	for i in 0..<len(s) { dst[i] = base.ascii_lower_byte(s[i]) }
 }
 
 @(private)
 has_upper :: proc "contextless" (s: string) -> bool {
-	for i in 0 ..< len(s) { if s[i] >= 'A' && s[i] <= 'Z' { return true } }
+	for i in 0..<len(s) { if s[i] >= 'A' && s[i] <= 'Z' { return true } }
+
 	return false
 }
 
@@ -91,11 +96,13 @@ is_ip_host :: proc "contextless" (h: string) -> bool {
 	if len(h) == 0 { return false }
 	if h[0] == '[' { return true }
 	dots := 0
-	for i in 0 ..< len(h) {
+
+	for i in 0..<len(h) {
 		c := h[i]
 		if c == '.' { dots += 1; continue }
 		if c < '0' || c > '9' { return false }
 	}
+
 	return dots == 3
 }
 
@@ -103,13 +110,16 @@ is_ip_host :: proc "contextless" (h: string) -> bool {
 registrable_domain :: proc(host: string) -> string {
 	if host == "" || is_ip_host(host) { return host }
 	n := 1
-	for i in 0 ..< len(host) { if host[i] == '.' { n += 1 } }
+
+	for i in 0..<len(host) { if host[i] == '.' { n += 1 } }
+
 	k := suffix_labels(host)
 	if n <= k { return host }
 	// keep k+1 labels from the right
 	want := k + 1
-	i := len(host)
+	i    := len(host)
 	seen := 0
+
 	for i > 0 {
 		i -= 1
 		if host[i] == '.' {
@@ -117,30 +127,37 @@ registrable_domain :: proc(host: string) -> string {
 			if seen == want { return host[i + 1:] }
 		}
 	}
+
 	return host
 }
 
 // Splits a URL into scheme end, host range (without userinfo and port) without allocating. Returns false for URLs
 // without an authority ("data:", "about:blank"...).
 URL_Parts :: struct {
-	host_start, host_end: int,   // in the URL string
-	path_start:           int,   // index of the first '/' '?' or '#' after the authority (len when none)
-	scheme_end:           int,
+	host_start, host_end: int, // in the URL string
+	path_start: int, // index of the first '/' '?' or '#' after the authority (len when none)
+	scheme_end: int,
 }
 
 url_parts :: proc "contextless" (u: string) -> (p: URL_Parts, ok: bool) {
 	n := len(u)
 	i := 0
+
 	for i < n && u[i] != ':' { c := u[i]; if !(is_alnum(c) || c == '+' || c == '-' || c == '.') { return {}, false }; i += 1 }
+
 	if i == 0 || i + 2 >= n || u[i + 1] != '/' || u[i + 2] != '/' { return {}, false }
 	p.scheme_end = i
 	a := i + 3
 	e := a
+
 	for e < n && u[e] != '/' && u[e] != '?' && u[e] != '#' && u[e] != '\\' { e += 1 }
+
 	p.path_start = e
 	// userinfo
 	hs := a
+
 	for k := e - 1; k >= a; k -= 1 { if u[k] == '@' { hs = k + 1; break } }
+
 	he := e
 	if hs < he && u[hs] == '[' {
 		for k := hs; k < e; k += 1 { if u[k] == ']' { he = k + 1; break } }

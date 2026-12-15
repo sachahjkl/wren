@@ -27,7 +27,7 @@ spans_keep_what_was_added_and_stop_at_their_room :: proc(t: ^testing.T) {
 	at := span_now()
 	span_add(.Script, at, string(label), copy_label = true)
 	label[0] = 'z'
-	span_add(.Task, at, "loop.odin", 42, work = Work{page = 3, origin = 2, class = .Arrival, third_party = true})
+	span_add(.Task, at, "loop.odin", 42, work = Work {page = 3, origin = 2, class = .Arrival, third_party = true})
 	span_add(.Gc, at, "past the room")
 	spans_write()
 

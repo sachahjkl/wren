@@ -40,9 +40,9 @@ STARTUP_RAW_REALMS :: "10"
 WASMBENCH_WASM :: "build/wasmbench.wasm"
 WASMBENCH_ROW :: "| 1 M host calls () (ns/call) |"
 // Edge, headless and quiet: its own profile is added by the caller.
-EDGE_ARGS := []string{"--headless=new", "--disable-gpu", "--no-first-run", "--disable-extensions"}
+EDGE_ARGS := []string {"--headless=new", "--disable-gpu", "--no-first-run", "--disable-extensions"}
 EDGE_REL :: `\Microsoft\Edge\Application\msedge.exe`
-EDGE_ROOTS := []string{"ProgramFiles(x86)", "ProgramFiles"}
+EDGE_ROOTS := []string {"ProgramFiles(x86)", "ProgramFiles"}
 EDGE_RESULTS_OPEN :: `<pre id="results">`
 EDGE_RESULTS_CLOSE :: "</pre>"
 
@@ -59,8 +59,8 @@ SCORE_PREFIX :: "SCORE "
 
 Engine :: enum { Wasm, Native, Edge }
 
-ENGINE_NAMES := [Engine]string{.Wasm = "wasm", .Native = "native", .Edge = "edge"}
-ENGINE_LABELS := [Engine]string{.Wasm = "Wren (Wasm)", .Native = "QuickJS native", .Edge = "Edge (V8)"}
+ENGINE_NAMES  := [Engine]string {.Wasm = "wasm", .Native = "native", .Edge = "edge"}
+ENGINE_LABELS := [Engine]string {.Wasm = "Wren (Wasm)", .Native = "QuickJS native", .Edge = "Edge (V8)"}
 
 bench_js :: proc(o: ^Options) -> int {
 	#if target.OS != .Windows {
@@ -70,11 +70,15 @@ bench_js :: proc(o: ^Options) -> int {
 		mode := tooling.flag(o.flags, "-Mode", "all")
 		if mode != "octane" && mode != "dom" && mode != "startup" && mode != "all" { _ = os.write_standard_error(fmt.to_string("no mode {} (octane, dom, startup, all)\n", mode)); return EXIT_USAGE }
 		engines: bit_set[Engine]
-		for name in tooling.flag_list(o.flags, "-Engines", {"wasm", "native", "edge"}) {
+
+		for name in tooling.flag_list(o.flags, "-Engines", { "wasm", "native", "edge" }) {
 			found := false
-			for n, e in ENGINE_NAMES { if n == name { engines += {e}; found = true } }
+
+			for n, e in ENGINE_NAMES { if n == name { engines += { e }; found = true } }
+
 			if !found { _ = os.write_standard_error(fmt.to_string("no engine {} (wasm, native, edge)\n", name)); return EXIT_USAGE }
 		}
+
 		if o.runs <= 0 { o.runs = JS_RUNS }
 		code := 0
 		if mode == "octane" || mode == "all" { code = max(code, js_octane(o, engines)) }
@@ -89,14 +93,14 @@ bench_js :: proc(o: ^Options) -> int {
 
 // A program run to its end, what it printed (both streams): ok false when it could not start or passed `limit` (the tree is killed). Waits on the process.
 run_text :: proc(command: []string, limit := time.Duration(RUN_LIMIT)) -> (text: string, ok: bool) {
-	_ = os.make_directory_all(OUT_DIR)   // (a fresh checkout has no build/bench)
-	log := fmt.temp("{}/run-{}.log", OUT_DIR, base.unique_name(context.temp_allocator))
+	_       = os.make_directory_all(OUT_DIR) // (a fresh checkout has no build/bench)
+	log    := fmt.temp("{}/run-{}.log", OUT_DIR, base.unique_name(context.temp_allocator))
 	p, why := tooling.spawn({command = command, log = log})
 	if why != "" { _ = os.write_standard_error(fmt.to_string("{} cannot start: {}\n", command[0], why)); return "", false }
 	_, timed_out := tooling.wait(&p, limit)
-	tooling.release(&p)   // (what it started dies with it)
+	tooling.release(&p) // (what it started dies with it)
 	data, _ := os.read_entire_file(log, context.temp_allocator)
-	_ = os.remove(log)
+	_        = os.remove(log)
 	if timed_out { _ = os.write_standard_error(fmt.to_string("{} did not finish in {} ms\n", command[0], i64(time.duration_milliseconds(limit)))) }
 	return string(data), !timed_out
 }
@@ -105,13 +109,13 @@ run_text :: proc(command: []string, limit := time.Duration(RUN_LIMIT)) -> (text:
 build_tool :: proc(name: string) -> (exe: string, ok: bool) {
 	exe = fmt.temp("build/{}{}", name, tooling.EXE_SUFFIX)
 	return exe, tooling.formula_build_if_stale({
-		pkg         = fmt.temp("src/tools/{}", name),
-		out         = exe,
-		release     = true,
-		link_native = true,
-		link_lexbor = name != "jsengine",
-		stack_bytes = tooling.JS_THREAD_STACK_BYTES,
-	}, name)
+			pkg         = fmt.temp("src/tools/{}", name),
+			out         = exe,
+			release     = true,
+			link_native = true,
+			link_lexbor = name != "jsengine",
+			stack_bytes = tooling.JS_THREAD_STACK_BYTES,
+		}, name)
 }
 
 // Microsoft Edge, "" when it is not installed.
@@ -120,7 +124,7 @@ edge_exe :: proc() -> string {
 		for name in EDGE_ROOTS {
 			root, found := os.lookup_env(name, context.temp_allocator)
 			if !found { continue }
-			path := (strings.concatenate([]string{root, EDGE_REL}, context.temp_allocator) or_else "")
+			path := (strings.concatenate([]string {root, EDGE_REL}, context.temp_allocator) or_else "")
 			if os.exists(path) { return path }
 		}
 	}
@@ -145,13 +149,13 @@ edge_dump :: proc(page: string) -> (results: string, ok: bool) {
 	cmd := collections.array_make(string, 0, context.temp_allocator)
 	collections.append(&cmd, edge_exe())
 	collections.append_slice(&cmd, EDGE_ARGS)
-	collections.append_slice(&cmd, []string{"--allow-file-access-from-files", fmt.temp("--user-data-dir={}", profile), "--dump-dom", file_url(page)})
+	collections.append_slice(&cmd, []string {"--allow-file-access-from-files", fmt.temp("--user-data-dir={}", profile), "--dump-dom", file_url(page)})
 	text, finished := run_text(collections.to_slice(&cmd))
 	if !finished { return "", false }
 	start := strings.index_string(text, EDGE_RESULTS_OPEN)
 	if start < 0 { return "", false }
 	rest := text[start + len(EDGE_RESULTS_OPEN):]
-	end := strings.index_string(rest, EDGE_RESULTS_CLOSE)
+	end  := strings.index_string(rest, EDGE_RESULTS_CLOSE)
 	if end < 0 { return "", false }
 	return html_decode(rest[:end]), true
 }
@@ -159,36 +163,44 @@ edge_dump :: proc(page: string) -> (results: string, ok: bool) {
 @(private = "file")
 html_decode :: proc(s: string) -> string {
 	out := s
-	for pair in ([][2]string{{"&lt;", "<"}, {"&gt;", ">"}, {"&quot;", `"`}, {"&#39;", "'"}, {"&amp;", "&"}}) { out, _ = strings.replace_all(out, pair[0], pair[1], context.temp_allocator) }
+
+	for pair in ([][2]string { { "&lt;", "<" }, { "&gt;", ">" }, { "&quot;", `"` }, { "&#39;", "'" }, { "&amp;", "&" } }) { out, _ = strings.replace_all(out, pair[0], pair[1], context.temp_allocator) }
+
 	return out
 }
 
 ////////////////////////////////
 // Figures
 
-figure :: proc(x: f64, decimals: int) -> string { return math.is_nan(x) ? "n/a" : fmt.temp(fmt.temp("{{:.{}f}}", decimals), x) }
+figure :: proc(x: f64, decimals: int) -> string { return math.is_nan(x) ?"n/a": fmt.temp(fmt.temp("{{:.{}f}}", decimals), x) }
 
-ratio :: proc(a, b: f64, decimals: int) -> string { return math.is_nan(a) || math.is_nan(b) || b == 0 ? "n/a" : figure(a / b, decimals) }
+ratio :: proc(a, b: f64, decimals: int) -> string { return math.is_nan(a) || math.is_nan(b) || b == 0 ?"n/a": figure(a / b, decimals) }
 
 // n/a (NaN) for no figure.
-median_of :: proc(values: []f64) -> f64 { return len(values) == 0 ? math.nan_f64() : median(values) }
+median_of :: proc(values: []f64) -> f64 { return len(values) == 0 ?math.nan_f64(): median(values) }
 
 geomean :: proc(values: []f64) -> f64 {
 	sum, n := 0.0, 0
+
 	for v in values { if v > 0 && !math.is_nan(v) { sum += math.log(v); n += 1 } }
-	return n == 0 ? math.nan_f64() : math.exp(sum / f64(n))
+
+	return n == 0 ?math.nan_f64(): math.exp(sum / f64(n))
 }
 
 // The numbers of a line, in order.
 numbers_in :: proc(line: string) -> []f64 {
 	out := collections.array_make(f64, 0, context.temp_allocator)
+
 	for i := 0; i < len(line); {
 		if line[i] < '0' || line[i] > '9' { i += 1; continue }
 		j := i
+
 		for j < len(line) && (line[j] >= '0' && line[j] <= '9' || line[j] == '.') { j += 1 }
+
 		if v, ok := strconv.parse_f64(line[i:j]); ok { collections.append(&out, v) }
 		i = j
 	}
+
 	return collections.to_slice(&out)
 }
 
@@ -204,11 +216,13 @@ Octane_Tools :: struct { jsengine, qjs: string }
 
 js_octane :: proc(o: ^Options, engines: bit_set[Engine]) -> int {
 	suite := collections.array_make(tooling.Octane_Benchmark, 0, context.temp_allocator)
+
 	for name in tooling.flag_list(o.flags, "-Benchmarks", nil) {
 		b, found := tooling.octane_benchmark(name)
 		if !found { _ = os.write_standard_error(fmt.to_string("no Octane benchmark {}\n", name)); return EXIT_USAGE }
 		collections.append(&suite, b)
 	}
+
 	if suite.count == 0 { collections.append_slice(&suite, tooling.OCTANE_SUITE) }
 	if !tooling.octane_fetch(tooling.OCTANE_DIR, nil) { return 1 }
 	tools: Octane_Tools
@@ -224,39 +238,52 @@ js_octane :: proc(o: ^Options, engines: bit_set[Engine]) -> int {
 	if .Edge in engines && edge_exe() == "" { _ = os.write_standard_error("Microsoft Edge is not installed\n"); return 1 }
 
 	log := OUT_DIR + "/octane.log"
-	_ = os.write_entire_file(log, transmute([]u8)(""))
+	_    = os.write_entire_file(log, transmute([]u8)(""))
 	scores: [Engine][]collections.Array(f64)
+
 	for e in Engine {
 		if e not_in engines { continue }
 		scores[e] = (memory.make_slice(collections.Array(f64), suite.count, context.temp_allocator) or_else nil)
+
 		for b, i in collections.to_slice(&suite) {
-			for _ in 0 ..< o.runs {
+			for _ in 0..<o.runs {
 				out, score, has := octane_once(e, b, tools)
 				tooling.append_text(log, fmt.temp("{} {} {}\n", ENGINE_NAMES[e], b.name, flat(out)))
 				if has { collections.append(&scores[e][i], score) }
 			}
+
 			_ = os.write_standard_output(fmt.to_string("{:<6} {:<14} {}\n", ENGINE_NAMES[e], b.name, fmt.temp("[len={}]", len(collections.to_slice(&scores[e][i])))))
 		}
 	}
 
 	columns := collections.array_make(string, 0, context.temp_allocator)
 	collections.append(&columns, "benchmark")
+
 	for e in Engine { if e in engines { collections.append(&columns, ENGINE_LABELS[e]) } }
-	if engines >= {.Wasm, .Native} { collections.append(&columns, "Wasm / native") }
-	if engines >= {.Wasm, .Edge} { collections.append(&columns, "Wasm / Edge") }
+
+	if engines >= { .Wasm, .Native } { collections.append(&columns, "Wasm / native") }
+	if engines >= { .Wasm, .Edge } { collections.append(&columns, "Wasm / Edge") }
 	r := report_begin("js_octane", ..collections.to_slice(&columns))
 	medians: [Engine][]f64
+
 	for e in Engine { medians[e] = (memory.make_slice(f64, suite.count, context.temp_allocator) or_else nil) }
+
 	for _, i in collections.to_slice(&suite) {
 		for e in Engine { if e in engines { medians[e][i] = median_of(collections.to_slice(&scores[e][i])) } }
 	}
+
 	for b, i in collections.to_slice(&suite) {
 		values: [Engine]f64
+
 		for e in Engine { values[e] = medians[e][i] }
+
 		octane_row(&r, b.name, engines, values)
 	}
+
 	total: [Engine]f64
+
 	for e in Engine { total[e] = geomean(medians[e]) }
+
 	octane_row(&r, "score (geometric mean)", engines, total)
 	report_end(&r, o)
 	_ = os.write_standard_output(fmt.to_string("Octane {}, median of {} runs (a fresh realm or process each); Edge {} headless. A benchmark that fails shows n/a.\n", fmt.temp("[len={}]", len(tooling.OCTANE_COMMIT[:OCTANE_COMMIT_SHOWN])), o.runs, edge_version()))
@@ -267,9 +294,11 @@ js_octane :: proc(o: ^Options, engines: bit_set[Engine]) -> int {
 octane_row :: proc(r: ^Report, name: string, engines: bit_set[Engine], v: [Engine]f64) {
 	cells := collections.array_make(string, 0, context.temp_allocator)
 	collections.append(&cells, name)
+
 	for e in Engine { if e in engines { collections.append(&cells, figure(v[e], 0)) } }
-	if engines >= {.Wasm, .Native} { collections.append(&cells, ratio(v[.Wasm], v[.Native], 2)) }
-	if engines >= {.Wasm, .Edge} { collections.append(&cells, ratio(v[.Wasm], v[.Edge], 3)) }
+
+	if engines >= { .Wasm, .Native } { collections.append(&cells, ratio(v[.Wasm], v[.Native], 2)) }
+	if engines >= { .Wasm, .Edge } { collections.append(&cells, ratio(v[.Wasm], v[.Edge], 3)) }
 	report_row_strings(r, collections.to_slice(&cells))
 }
 
@@ -279,30 +308,36 @@ octane_once :: proc(e: Engine, b: tooling.Octane_Benchmark, tools: Octane_Tools)
 	switch e {
 	case .Wasm:
 		text, _ := run_text({tools.jsengine, "bench", "-iterations", WASM_ITERATIONS, tooling.OCTANE_DIR, b.name})
+
 		for line in (strings.split_lines(text, context.temp_allocator) or_else nil) {
 			fields := (strings.fields(line, context.temp_allocator) or_else nil)
 			if len(fields) >= 2 && fields[0] == b.name { score, has = strconv.parse_f64(fields[1]) }
 		}
+
 		return text, score, has
 	case .Native:
 		script := fmt.temp("{}/native_{}.js", OUT_DIR, b.name)
-		text := strings.builder_make(0, context.temp_allocator)
+		text   := strings.builder_make(0, context.temp_allocator)
 		strings.builder_write_string(&text, NATIVE_PRELUDE)
 		write_octane_file(&text, "base.js")
+
 		for file in b.files { write_octane_file(&text, file) }
+
 		strings.builder_write_string(&text, OCTANE_RUNNER)
 		_ = os.write_entire_file(script, transmute([]u8)(strings.to_string(&text)))
 		printed, _ := run_text({tools.qjs, "--script", script})
-		score, has = last_score(printed)
+		score, has  = last_score(printed)
 		return printed, score, has
 	case .Edge:
 		tags := strings.builder_make(0, context.temp_allocator)
 		fmt.write(&tags, `<script src="octane/base.js"></script>`)
+
 		for file in b.files { fmt.write(&tags, "\n<script src=\"octane/{}\"></script>", file) }
+
 		page := fmt.temp("{}/edge_{}.html", OUT_DIR, b.name)
-		_ = os.write_entire_file(page, transmute([]u8)(fmt.temp(EDGE_OCTANE_PAGE, b.name, strings.to_string(&tags), OCTANE_RUNNER)))
+		_     = os.write_entire_file(page, transmute([]u8)(fmt.temp(EDGE_OCTANE_PAGE, b.name, strings.to_string(&tags), OCTANE_RUNNER)))
 		printed, _ := edge_dump(page)
-		score, has = last_score(printed)
+		score, has  = last_score(printed)
 		return printed, score, has
 	}
 	return
@@ -320,6 +355,7 @@ last_score :: proc(text: string) -> (score: f64, has: bool) {
 	for line in (strings.split_lines(text, context.temp_allocator) or_else nil) {
 		if strings.has_prefix(line, SCORE_PREFIX) { score, has = strconv.parse_f64(strings.trim_space(line[len(SCORE_PREFIX):])) }
 	}
+
 	return
 }
 
@@ -329,7 +365,7 @@ last_score :: proc(text: string) -> (score: f64, has: bool) {
 js_dom :: proc(o: ^Options, engines: bit_set[Engine]) -> int {
 	use := engines - {.Native}
 	log := OUT_DIR + "/dom.log"
-	_ = os.write_entire_file(log, transmute([]u8)(""))
+	_    = os.write_entire_file(log, transmute([]u8)(""))
 	jspage: string
 	if .Wasm in use {
 		good: bool
@@ -338,26 +374,31 @@ js_dom :: proc(o: ^Options, engines: bit_set[Engine]) -> int {
 	if .Edge in use && edge_exe() == "" { _ = os.write_standard_error("Microsoft Edge is not installed\n"); return 1 }
 	order := collections.array_make(string, 0, context.temp_allocator)
 	values: [Engine]collections.Map(string, collections.Array(string))
+
 	for e in use { values[e] = collections.map_make(string, collections.Array(string), 0, context.temp_allocator) }
+
 	for e in use {
-		for i in 0 ..< o.runs {
+		for i in 0..<o.runs {
 			text: string
 			if e == .Wasm {
 				cmd := collections.array_make(string, 0, context.temp_allocator)
-				collections.append_slice(&cmd, []string{jspage, "-wait", DOM_WAIT_MS, "-until", DOM_DONE})
-				for p in o.prefs { collections.append_slice(&cmd, []string{"--pref", p}) }
+				collections.append_slice(&cmd, []string {jspage, "-wait", DOM_WAIT_MS, "-until", DOM_DONE})
+
+				for p in o.prefs { collections.append_slice(&cmd, []string { "--pref", p }) }
+
 				collections.append(&cmd, file_url(DOM_PAGE))
 				text, _ = run_text(collections.to_slice(&cmd))
 			} else {
 				text, _ = edge_dump(DOM_PAGE)
 			}
 			tooling.append_text(log, fmt.temp("{} run {}\n{}\n", ENGINE_NAMES[e], i, text))
+
 			for line in (strings.split_lines(text, context.temp_allocator) or_else nil) {
 				fields := (strings.split(strings.trim_right(line, "\r"), "\t", context.temp_allocator) or_else nil)
 				if len(fields) < 3 || fields[0] != "CASE" { continue }
 				if !slice_has(collections.to_slice(&order), fields[1]) { collections.append(&order, fields[1]) }
 				cases := &values[e]
-				list := (collections.get(cases, fields[1]) or_else {})
+				list  := (collections.get(cases, fields[1]) or_else {})
 				collections.append(&list, fields[2])
 				collections.set(cases, fields[1], list)
 			}
@@ -365,11 +406,13 @@ js_dom :: proc(o: ^Options, engines: bit_set[Engine]) -> int {
 	}
 
 	r := report_begin("js_dom", "case", "Wren", "Edge", "Wren / Edge")
+
 	for name in collections.to_slice(&order) {
 		wren_text, wren_ns := dom_cell((collections.get(&values[.Wasm], name) or_else {}))
 		edge_text, edge_ns := dom_cell((collections.get(&values[.Edge], name) or_else {}))
-		report_row(&r, name, wren_text, edge_text, wren_ns > 0 && edge_ns > 0 ? figure(wren_ns / edge_ns, 1) : "")
+		report_row(&r, name, wren_text, edge_text, wren_ns > 0 && edge_ns > 0 ?figure(wren_ns / edge_ns, 1): "")
 	}
+
 	// The floor of a call from Wasm to the browser, without JavaScript (src/tools/wasmbench, Cranelift).
 	if .Wasm in use {
 		if floor, has := wasm_call_floor(); has { report_row(&r, "raw call Wasm -> browser, no argument (src/tools/wasmbench)", fmt.temp("{} ns", floor), "", "") }
@@ -382,6 +425,7 @@ js_dom :: proc(o: ^Options, engines: bit_set[Engine]) -> int {
 @(private = "file")
 slice_has :: proc(list: []string, s: string) -> bool {
 	for x in list { if x == s { return true } }
+
 	return false
 }
 
@@ -389,26 +433,30 @@ slice_has :: proc(list: []string, s: string) -> bool {
 @(private = "file")
 dom_cell :: proc(answers: collections.Array(string)) -> (text: string, ns: f64) {
 	numbers := collections.array_make(f64, 0, context.temp_allocator)
+
 	for a in collections.to_slice(&answers) { if v, ok := strconv.parse_f64(a); ok { collections.append(&numbers, v) } }
+
 	if numbers.count > 0 {
 		ns = median(collections.to_slice(&numbers))
 		return fmt.temp("{} ns", figure(ns, 1)), ns
 	}
-	return answers.count > 0 ? answers.data[0] : "n/a", 0
+	return answers.count > 0 ?answers.data[0]: "n/a", 0
 }
 
 @(private = "file")
 wasm_call_floor :: proc() -> (ns: string, has: bool) {
-	build := []string{tooling.odin_program(), "build", "examples/wasmbench", "-target:freestanding_wasm32", "-no-entry-point", "-default-to-nil-allocator", "-collection:wren=sdk/odin", fmt.temp("-out:{}", WASMBENCH_WASM), "-o:speed"}
-	if tooling.run({command = build}) != 0 { return }
+	build := []string {tooling.odin_program(), "build", "examples/wasmbench", "-target:freestanding_wasm32", "-no-entry-point", "-default-to-nil-allocator", "-collection:wren=sdk/odin", fmt.temp("-out:{}", WASMBENCH_WASM), "-o:speed"}
+	if tooling.run({ command = build }) != 0 { return }
 	exe, good := build_tool("wasmbench")
 	if !good { return }
 	text, _ := run_text({exe, WASMBENCH_WASM})
+
 	for line in (strings.split_lines(text, context.temp_allocator) or_else nil) {
 		if !strings.contains(line, WASMBENCH_ROW) { continue }
 		cells := (strings.split(line, "|", context.temp_allocator) or_else nil)
 		if len(cells) > 2 { return strings.trim_space(cells[2]), true }
 	}
+
 	return
 }
 
@@ -417,7 +465,7 @@ wasm_call_floor :: proc() -> (ns: string, has: bool) {
 
 Startup_Stat :: struct { name, label, unit: string }
 
-STARTUP_STATS := []Startup_Stat{
+STARTUP_STATS := []Startup_Stat {
 	{"first_script_ms", "first page of the process: from the navigation to its first script's output (fetch, parse, realm created on first use, engine code compiled or read from the cache)", "ms"},
 	{"next_page_first_script_ms", "next page: the same", "ms"},
 	{"js_heap_kib", "page: JavaScript heap after a small script", "KiB"},
@@ -428,9 +476,10 @@ js_startup :: proc(o: ^Options) -> int {
 	_ = tooling.build_js_engine({})
 	engine, good := build_tool("jsengine")
 	if !good { _ = os.write_standard_error("building src/tools/jsengine failed\n"); return 1 }
-	r := report_begin("js_startup", "measure", "value")
+	r       := report_begin("js_startup", "measure", "value")
 	text, _ := run_text({engine, "startup", "-n", STARTUP_REALMS})
 	tooling.append_text(OUT_DIR + "/startup.log", fmt.temp("startup\n{}\n", text))
+
 	for line in (strings.split_lines(text, context.temp_allocator) or_else nil) {
 		n := numbers_in(line)
 		switch {
@@ -443,18 +492,23 @@ js_startup :: proc(o: ^Options) -> int {
 			report_row(&r, "JavaScript heap of a fresh realm", fmt.temp("{} KiB", figure(n[1], 0)))
 		}
 	}
+
 	raw, _ := run_text({engine, "startup", "-raw", "-n", STARTUP_RAW_REALMS})
 	tooling.append_text(OUT_DIR + "/startup.log", fmt.temp("startup -raw\n{}\n", raw))
+
 	for line in (strings.split_lines(raw, context.temp_allocator) or_else nil) {
 		n := numbers_in(line)
 		if strings.has_prefix(line, "realm creation:") && len(n) >= 1 { report_row(&r, "realm creation without the pre-initialized image (-raw: the engine's start-up runs per realm)", fmt.temp("{} ms", figure(n[0], 3))) }
 	}
+
 	if jspage, built := build_tool("jspage"); built {
 		page, _ := run_text({jspage, "-wait", STARTUP_WAIT_MS, "-until", DOM_DONE, "-stats", file_url(STARTUP_PAGE)})
 		tooling.append_text(OUT_DIR + "/startup.log", fmt.temp("jspage -stats\n{}\n", page))
+
 		for line in (strings.split_lines(page, context.temp_allocator) or_else nil) {
 			fields := (strings.split(strings.trim_right(line, "\r"), "\t", context.temp_allocator) or_else nil)
 			if len(fields) < 3 || fields[0] != "STAT" { continue }
+
 			for s in STARTUP_STATS { if s.name == fields[1] { report_row(&r, s.label, fmt.temp("{} {}", fields[2], s.unit)) } }
 		}
 	}

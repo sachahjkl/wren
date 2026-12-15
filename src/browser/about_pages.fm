@@ -15,10 +15,10 @@ ABOUT_URL :: "about:about"
 About_Page :: struct {
 	url:   string,
 	title: string,
-	about: string,   // HTML
+	about: string, // HTML
 }
 
-ABOUT_PAGES := [12]About_Page{
+ABOUT_PAGES := [12]About_Page {
 	{HOME_URL, "Start page", "What a new tab shows (<code>browser.homepage</code>): links to the settings and the demos."},
 	{DEMOS_URL, "Demos and tests", "Every demo and test page that comes with Wren, by theme, with what each one shows."},
 	{HISTORY_URL, "History", "Every page visited (Ctrl+H), by day, searchable, and the history tree of each tab: going back then elsewhere keeps the old way as a branch."},
@@ -62,8 +62,9 @@ about_pages_html :: proc() -> string {
 	strings.builder_write_string(&sb, ABOUT_PAGES_STYLE)
 	strings.builder_write_string(&sb, "</style>\n</head>\n<body>\n<div class=\"main\">\n")
 	// which build this is: the logo of its channel, the version, the commit (a development build says so)
-	fmt.write(&sb, "<div class=\"build\"><img src=\"{}\" width=\"64\" height=\"64\" alt=\"\"><div><p class=\"name\">{} {}</p><p class=\"what\">Commit {}{} &middot; build: {}</p>{}</div></div>\n", app_logo_url(), APP_NAME, APP_VERSION_SHOWN, app_commit(), APP_COMMIT_DATE != "" ? fmt.temp(", {}", APP_COMMIT_DATE) : "", build_description(), dev_badge_html(with_commit = false))
+	fmt.write(&sb, "<div class=\"build\"><img src=\"{}\" width=\"64\" height=\"64\" alt=\"\"><div><p class=\"name\">{} {}</p><p class=\"what\">Commit {}{} &middot; build: {}</p>{}</div></div>\n", app_logo_url(), APP_NAME, APP_VERSION_SHOWN, app_commit(), APP_COMMIT_DATE != "" ?fmt.temp(", {}", APP_COMMIT_DATE): "", build_description(), dev_badge_html(with_commit = false))
 	strings.builder_write_string(&sb, "<h1>Built-in pages</h1>\n<p class=\"intro\">The pages of the browser itself. <code>view-source:</code> before an address shows a page's source; a path of this computer (<code>C:\\...</code>, <code>\\\\server\\share</code>) opens the file, or the folder's <code>index.html</code>, or its listing.</p>\n")
+
 	for p in ABOUT_PAGES {
 		strings.builder_write_string(&sb, "<div class=\"page\"><h3><a href=\"")
 		strings.builder_write_string(&sb, p.url)
@@ -72,9 +73,10 @@ about_pages_html :: proc() -> string {
 		strings.builder_write_string(&sb, "</a><span class=\"t\">")
 		strings.builder_write_string(&sb, p.title)
 		strings.builder_write_string(&sb, "</span></h3><p>")
-		strings.builder_write_string(&sb, p.about)   // (our own HTML)
+		strings.builder_write_string(&sb, p.about) // (our own HTML)
 		strings.builder_write_string(&sb, "</p></div>\n")
 	}
+
 	strings.builder_write_string(&sb, "</div>\n</body>\n</html>\n")
 	return strings.to_string(&sb)
 }
@@ -84,9 +86,9 @@ show_about_pages :: proc(app: ^App, t: ^Tab) {
 	nav_show_page(app, t, ABOUT_URL)
 	layout_reset(&t.layout)
 	t.scroll_target = base.NIL_HANDLE
-	t.scroll = 0
+	t.scroll        = 0
 	console_reset(t)
-	page.load_html(t.page, transmute([]byte)about_pages_html())
+	page.load_html(t.page, transmute([]byte) about_pages_html())
 	memory.free(t.url, context.allocator); t.url = (strings.clone(ABOUT_URL, context.allocator) or_else "")
 	memory.free(t.title, context.allocator); t.title = (strings.clone("Built-in pages", context.allocator) or_else "")
 	set_status(t, ABOUT_URL)

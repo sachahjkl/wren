@@ -28,35 +28,41 @@ link_carries_messages_between_threads_in_order :: proc(t: ^testing.T) {
 	ui: host.Loop
 	host.loop_init(&ui)
 	defer host.loop_destroy(&ui)
-	l := link_make(&ui, 1 << 30)
-	pr := Producer{l = l, n = 20_000}
-	link_retain(l)   // the producer's reference
+	l  := link_make(&ui, 1 << 30)
+	pr := Producer {l = l, n = 20_000}
+	link_retain(l) // the producer's reference
 	th := host.thread_start(proc(data: rawptr) {
-		p := (^Producer)(data)
-		for i in 0 ..< p.n {
-			m := (memory.new(Worker_Msg, context.allocator) or_else nil)
-			m.kind, m.id, m.size = .Message, u64(i), 16
-			m.text = (strings.clone("payload", context.allocator) or_else "")
-			link_send(p.l, true, m)
-		}
-		link_release(p.l)
-	}, &pr)
+			p := (^Producer)(data)
 
-	got := 0
+			for i in 0..<p.n {
+				m := (memory.new(Worker_Msg, context.allocator) or_else nil)
+				m.kind, m.id, m.size = .Message, u64(i), 16
+				m.text = (strings.clone("payload", context.allocator) or_else "")
+				link_send(p.l, true, m)
+			}
+
+			link_release(p.l)
+		}, &pr)
+
+	got      := 0
 	in_order := true
 	batch: collections.Array(^Worker_Msg)
 	defer collections.array_destroy(&batch)
 	deadline := time.monotonic_now()
+
 	for got < pr.n && time.duration_seconds(time.monotonic_since(deadline)) < 10 {
-		host.loop_wait(&l.loop, 50)   // woken by the producer's host.signal
+		host.loop_wait(&l.loop, 50) // woken by the producer's host.signal
 		link_take(l, true, &batch)
+
 		for m in collections.array_to_slice(&batch) {
 			if m.id != u64(got) || m.text != "payload" { in_order = false }
 			got += 1
 			msg_free(m)
 		}
+
 		collections.array_clear(&batch)
 	}
+
 	host.thread_join(th)
 	testing.expect_value(t, got, pr.n)
 	testing.expect(t, in_order, "messages arrive once each, in order")
@@ -71,7 +77,7 @@ link_carries_messages_between_threads_in_order :: proc(t: ^testing.T) {
 	ctl := (memory.new(Worker_Msg, context.allocator) or_else nil)
 	ctl.kind, ctl.size = .Fetch_Event, 200
 	testing.expect(t, link_send(l, true, ctl), "internal messages are not limited")
-	link_release(l)   // frees the queued one
+	link_release(l) // frees the queued one
 }
 
 ////////////////////////////////
@@ -99,23 +105,25 @@ transfer_detaches_the_sender_and_moves_the_bytes :: proc(t: ^testing.T) {
 	defer link_release(l)
 
 	bytes := (memory.make_slice(byte, 1 << 20, context.temp_allocator) or_else nil)
-	for i in 0 ..< len(bytes) { bytes[i] = u8(i * 7) }
-	h := buffer_create(a, bytes, 0)
+
+	for i in 0..<len(bytes) { bytes[i] = u8(i * 7) }
+
+	h     := buffer_create(a, bytes, 0)
 	other := buffer_create(a, bytes[:10], 0)
 	testing.expect_value(t, a.held, (1 << 20) + 10)
 
 	// refusals leave everything as it was
-	dup := [2]u64{h, h}
+	dup := [2]u64 {h, h}
 	testing.expect_value(t, post_message(a, l, true, "x", dup[:]), dom.Error.Invalid_Argument)
-	bogus := [1]u64{12345}
+	bogus := [1]u64 {12345}
 	testing.expect_value(t, post_message(a, l, true, "x", bogus[:]), dom.Error.Invalid_Argument)
 	settings.workers.max_message_bytes = 1000
-	one := [1]u64{h}
+	one := [1]u64 {h}
 	testing.expect_value(t, post_message(a, l, true, "x", one[:]), dom.Error.Invalid_Argument)
 	settings.workers.max_message_bytes = 1 << 30
 	testing.expect(t, !buffer_get(a, h).detached && len(buffer_bytes(a, h)) == 1 << 20, "nothing detached by a refused message")
 
-	two := [2]u64{h, other}
+	two := [2]u64 {h, other}
 	testing.expect_value(t, post_message(a, l, true, "hello", two[:]), dom.Error.None)
 	testing.expect(t, buffer_get(a, h).detached && len(buffer_bytes(a, h)) == 0, "the sender's buffer is detached")
 	testing.expect_value(t, a.held, 0)
@@ -135,7 +143,7 @@ transfer_detaches_the_sender_and_moves_the_bytes :: proc(t: ^testing.T) {
 	msg_free(m)
 
 	// a message that does not fit in the receiver's ceiling is a messageerror, and its bytes are freed
-	h2 := buffer_create(a, bytes, 0)
+	h2    := buffer_create(a, bytes, 0)
 	one[0] = h2
 	post_message(a, l, true, "", one[:])
 	collections.array_clear(&batch)
@@ -152,7 +160,7 @@ transfer_detaches_the_sender_and_moves_the_bytes :: proc(t: ^testing.T) {
 
 // A module whose wb_main never returns: (func (export "wb_main") (loop (br 0)))
 @(private = "file")
-SPIN_MODULE := [42]u8{
+SPIN_MODULE := [42]u8 {
 	0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
 	0x01, 0x04, 0x01, 0x60, 0x00, 0x00,
 	0x03, 0x02, 0x01, 0x00,
@@ -180,7 +188,7 @@ env_init :: proc(e: ^Env) {
 	host.loop_init(&e.loop)
 	host.blocking_init(&e.pool, &e.loop, 2)
 	e.profile = fetch.profile_make()
-	fetch.loader_init(&e.loader, &e.loop, nil, &e.pool, &e.profile)   // data: URLs only: no network client
+	fetch.loader_init(&e.loader, &e.loop, nil, &e.pool, &e.profile) // data: URLs only: no network client
 	e.settings = settings_default()
 	e.settings.workers.wasm.budget = 20_000_000
 	e.scope = base.scope_make("test")
@@ -190,7 +198,9 @@ env_init :: proc(e: ^Env) {
 @(private = "file")
 env_destroy :: proc(e: ^Env) {
 	base.scope_close(e.scope)
-	for _ in 0 ..< 5 { host.loop_wait(&e.loop, 5) }
+
+	for _ in 0..<5 { host.loop_wait(&e.loop, 5) }
+
 	fetch.loader_destroy(&e.loader)
 	host.blocking_destroy(&e.pool)
 	fetch.profile_destroy(&e.profile)
@@ -201,7 +211,7 @@ env_destroy :: proc(e: ^Env) {
 
 // The same, after a line of the console: (memory (export "memory") 1) (func (export "wb_main") (call $console_log (i32.const 0) (i32.const 0)) (loop (br 0)))
 @(private = "file")
-LOGGING_SPIN_MODULE := [92]u8{
+LOGGING_SPIN_MODULE := [92]u8 {
 	0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
 	0x01, 0x09, 0x02, 0x60, 0x00, 0x00, 0x60, 0x02, 0x7f, 0x7f, 0x00,
 	0x02, 0x17, 0x01, 0x07, 'c', 'o', 'n', 's', 'o', 'l', 'e', 0x0b, 'c', 'o', 'n', 's', 'o', 'l', 'e', '_', 'l', 'o', 'g', 0x00, 0x01,
@@ -214,7 +224,7 @@ LOGGING_SPIN_MODULE := [92]u8{
 @(private = "file")
 enc_url :: proc(module: []u8) -> string {
 	enc, _ := base64.base64_encode(module, true, context.temp_allocator)
-	return (strings.concatenate([]string{"data:application/wasm;base64,", enc}, context.temp_allocator) or_else "")
+	return (strings.concatenate([]string {"data:application/wasm;base64,", enc}, context.temp_allocator) or_else "")
 }
 
 @(private = "file")
@@ -223,12 +233,16 @@ spin_url :: proc() -> string { return enc_url(SPIN_MODULE[:]) }
 @(private = "file")
 wait_running :: proc(e: ^Env, p: ^Page, n: int) -> bool {
 	start := time.monotonic_now()
+
 	for time.duration_seconds(time.monotonic_since(start)) < 10 {
 		running := 0
+
 		for h in collections.array_to_slice(&p.workers.hosts) { if h.thread != nil { running += 1 } }
+
 		if running == n { return true }
 		host.loop_wait(&e.loop, 1)
 	}
+
 	return false
 }
 
@@ -249,15 +263,19 @@ terminate_stops_a_worker_busy_in_a_long_computation :: proc(t: ^testing.T) {
 	testing.expect(t, wait_running(&e, p, 1), "the worker thread started")
 	// the log line comes from inside wb_main, one instruction from its endless loop
 	start := time.monotonic_now()
+
 	for !spin_logged && time.duration_seconds(time.monotonic_since(start)) < WORKER_STOP_DEADLINE_S { host.loop_wait(&e.loop, 1) }
+
 	testing.expect(t, spin_logged, "the worker runs its module")
 	testing.expect_value(t, worker_terminate_object(p, w), dom.Error.None)
 	object_release(p, w)
 	// Pump the UI loop until .Exited is drained (joining the thread, decrementing workers_running(), and freeing the host).
 	start = time.monotonic_now()
+
 	for (p.workers.hosts.count > 0 || workers_running() > 0) && time.duration_seconds(time.monotonic_since(start)) < WORKER_STOP_DEADLINE_S {
 		host.loop_wait(&e.loop, 1)
 	}
+
 	testing.expect_value(t, p.workers.hosts.count, 0)
 	testing.expect_value(t, workers_running(), 0)
 }
@@ -277,9 +295,11 @@ terminate_before_worker_runs_exits_cleanly :: proc(t: ^testing.T) {
 	testing.expect_value(t, worker_terminate_object(p, w1), dom.Error.None)
 	object_release(p, w1)
 	start := time.monotonic_now()
+
 	for (p.workers.hosts.count > 0 || workers_running() > 0) && time.duration_seconds(time.monotonic_since(start)) < WORKER_STOP_DEADLINE_S {
 		host.loop_wait(&e.loop, 1)
 	}
+
 	testing.expect_value(t, p.workers.hosts.count, 0)
 	testing.expect_value(t, workers_running(), 0)
 
@@ -290,9 +310,11 @@ terminate_before_worker_runs_exits_cleanly :: proc(t: ^testing.T) {
 	testing.expect_value(t, worker_terminate_object(p, w2), dom.Error.None)
 	object_release(p, w2)
 	start = time.monotonic_now()
+
 	for (p.workers.hosts.count > 0 || workers_running() > 0) && time.duration_seconds(time.monotonic_since(start)) < WORKER_STOP_DEADLINE_S {
 		host.loop_wait(&e.loop, 1)
 	}
+
 	testing.expect_value(t, p.workers.hosts.count, 0)
 	testing.expect_value(t, workers_running(), 0)
 }
@@ -304,11 +326,13 @@ closing_a_page_joins_its_active_workers :: proc(t: ^testing.T) {
 	env_init(&e)
 	defer env_destroy(&e)
 	p := test_page(&e.loop, &e.loader, &e.settings, e.scope)
-	for _ in 0 ..< 3 { worker_create(p, spin_url(), "busy", 0) }
+
+	for _ in 0..<3 { worker_create(p, spin_url(), "busy", 0) }
+
 	testing.expect(t, wait_running(&e, p, 3), "three worker threads started")
 	testing.expect_value(t, workers_running(), 3)
 	page_close(p)
-	testing.expect_value(t, workers_running(), 0)   // joined before page_close returned
+	testing.expect_value(t, workers_running(), 0) // joined before page_close returned
 }
 
 @(test)

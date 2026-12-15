@@ -13,23 +13,25 @@
 
 stereo_panner_run :: proc(n: ^Node) {
 	in_mix := &n.inputs[0].mix
-	o := &n.outputs[0]
+	o      := &n.outputs[0]
 	if in_mix.silent { bus_clear(o, 2); return }
 	bus_prepare(o, 2)
-	pan := &n.params[0]
+	pan  := &n.params[0]
 	l, r := bus_ch(o, 0), bus_ch(o, 1)
 	if in_mix.channels == 1 {
 		s := bus_ch(in_mix, 0)
-		for i in 0 ..< RENDER_QUANTUM {
-			x := (f64(param_at(pan, i)) + 1) / 2
+
+		for i in 0..<RENDER_QUANTUM {
+			x   := (f64(param_at(pan, i)) + 1) / 2
 			l[i] = s[i] * f32(math.cos(x * 3.14159265358979323846 / 2))
 			r[i] = s[i] * f32(math.sin(x * 3.14159265358979323846 / 2))
 		}
 	} else {
 		sl, sr := bus_ch(in_mix, 0), bus_ch(in_mix, 1)
-		for i in 0 ..< RENDER_QUANTUM {
-			p := f64(param_at(pan, i))
-			x := p <= 0 ? p + 1 : p
+
+		for i in 0..<RENDER_QUANTUM {
+			p      := f64(param_at(pan, i))
+			x      := p <= 0 ?p + 1: p
 			gl, gr := f32(math.cos(x * 3.14159265358979323846 / 2)), f32(math.sin(x * 3.14159265358979323846 / 2))
 			if p <= 0 {
 				l[i] = sl[i] + sr[i] * gl
@@ -47,18 +49,19 @@ stereo_panner_run :: proc(n: ^Node) {
 Distance_Model :: enum i32 { Linear, Inverse, Exponential }
 
 Panner_Data :: struct {
-	model:      Distance_Model,
+	model: Distance_Model,
 	ref, max_d, rolloff: f64,
 	cone_inner, cone_outer, cone_gain: f64,
 }
 
 panner_init :: proc(n: ^Node) {
 	d, _ := memory.new(Panner_Data, context.allocator)
-	d.model, d.ref, d.max_d, d.rolloff = .Inverse, 1, 10000, 1
+	d.model, d.ref, d.max_d, d.rolloff      = .Inverse, 1, 10000, 1
 	d.cone_inner, d.cone_outer, d.cone_gain = 360, 360, 0
-	n.data = d
+	n.data      = d
 	n.params, _ = memory.make_slice(Param, 6, context.allocator)
-	defaults := [6]f32{0, 0, 0, 1, 0, 0}
+	defaults   := [6]f32 {0, 0, 0, 1, 0, 0}
+
 	for &p, i in n.params { param_init(&p, defaults[i], -PARAM_MAX, PARAM_MAX, true) }
 }
 
@@ -90,7 +93,7 @@ vec_len :: #force_inline proc "contextless" (a: Vec3) -> f64 { return math.sqrt(
 @(private = "file")
 normalized :: proc(a: Vec3) -> Vec3 {
 	l := vec_len(a)
-	return l > 0 ? a / l : Vec3{}
+	return l > 0 ?a / l: Vec3 {}
 }
 
 @(private = "file")
@@ -98,23 +101,23 @@ panner_gains :: proc(d: ^Panner_Data, lst, n: ^Node, i: int, channels: int) -> (
 	v3 :: proc(n: ^Node, first, i: int) -> Vec3 {
 		return {f64(param_at(&n.params[first], i)), f64(param_at(&n.params[first + 1], i)), f64(param_at(&n.params[first + 2], i))}
 	}
-	src, orient := v3(n, 0, i), v3(n, 3, i)
+	src, orient      := v3(n, 0, i), v3(n, 3, i)
 	pos, forward, up := v3(lst, 0, i), v3(lst, 3, i), v3(lst, 6, i)
-	to_source := src - pos
+	to_source        := src - pos
 	dist := vec_len(to_source)
 	// azimuth (Web Audio API, "Azimuth and Elevation")
 	if dist > 0 {
-		sl := to_source / dist
+		sl    := to_source / dist
 		right := cross(forward, up)
 		if vec_len(right) > 0 {
-			right = normalized(right)
-			front := normalized(forward)
-			up2 := cross(right, front)
+			right       = normalized(right)
+			front      := normalized(forward)
+			up2        := cross(right, front)
 			projection := sl - up2 * dot(sl, up2)
-			projection = normalized(projection)
-			azimuth = math.acos(clamp(dot(projection, right), -1, 1)) * (180.0 / math.PI)
+			projection  = normalized(projection)
+			azimuth     = math.acos(clamp(dot(projection, right), -1, 1)) * (180.0 / math.PI)
 			if dot(projection, front) < 0 { azimuth = 360 - azimuth }
-			azimuth = azimuth <= 270 ? 90 - azimuth : 450 - azimuth
+			azimuth = azimuth <= 270 ?90 - azimuth: 450 - azimuth
 		}
 	}
 	// equal-power
@@ -124,28 +127,28 @@ panner_gains :: proc(d: ^Panner_Data, lst, n: ^Node, i: int, channels: int) -> (
 	if channels == 1 {
 		x = (az + 90) / 180
 	} else {
-		x = az <= 0 ? (az + 90) / 90 : az / 90
+		x = az <= 0 ? (az + 90) / 90: az / 90
 	}
 	azimuth = az
-	gl, gr = math.cos(x * 3.14159265358979323846 / 2), math.sin(x * 3.14159265358979323846 / 2)
+	gl, gr  = math.cos(x * 3.14159265358979323846 / 2), math.sin(x * 3.14159265358979323846 / 2)
 	// distance
 	dg := 1.0
 	switch d.model {
 	case .Linear:
 		ref, top := min(d.ref, d.max_d), max(d.ref, d.max_d)
-		dc := clamp(dist, ref, top)
-		dg = top == ref ? 1 - d.rolloff : 1 - clamp(d.rolloff, 0, 1) * (dc - ref) / (top - ref)
+		dc       := clamp(dist, ref, top)
+		dg        = top == ref ?1 - d.rolloff: 1 - clamp(d.rolloff, 0, 1) * (dc - ref) / (top - ref)
 	case .Inverse:
 		// (a reference distance of 0: everything is infinitely far)
-		dg = d.ref > 0 ? d.ref / (d.ref + d.rolloff * (max(dist, d.ref) - d.ref)) : 0
+		dg = d.ref > 0 ?d.ref / (d.ref + d.rolloff * (max(dist, d.ref) - d.ref)): 0
 	case .Exponential:
-		dg = d.ref > 0 ? math.pow(max(dist, d.ref) / d.ref, -d.rolloff) : 0
+		dg = d.ref > 0 ?math.pow(max(dist, d.ref) / d.ref, -d.rolloff): 0
 	}
 	// cone
 	cg := 1.0
 	if dot(orient, orient) > 0 && !(d.cone_inner == 360 && d.cone_outer == 360) && dist > 0 {
-		cos_a := dot((pos - src) / dist, normalized(orient))
-		angle := math.acos(clamp(cos_a, -1, 1)) * (180.0 / math.PI)
+		cos_a        := dot((pos - src) / dist, normalized(orient))
+		angle        := math.acos(clamp(cos_a, -1, 1)) * (180.0 / math.PI)
 		inner, outer := abs(d.cone_inner) / 2, abs(d.cone_outer) / 2
 		if angle <= inner {
 			cg = 1
@@ -159,21 +162,25 @@ panner_gains :: proc(d: ^Panner_Data, lst, n: ^Node, i: int, channels: int) -> (
 }
 
 panner_run :: proc(g: ^Graph, n: ^Node) {
-	d := n.data.(^Panner_Data)
-	lst := g.listener
+	d      := n.data.(^Panner_Data)
+	lst    := g.listener
 	in_mix := &n.inputs[0].mix
-	o := &n.outputs[0]
+	o      := &n.outputs[0]
 	if in_mix.silent { bus_clear(o, 2); return }
 	bus_prepare(o, 2)
 	varying := false
+
 	for &p in n.params { varying = varying || p.varying }
+
 	for &p in lst.params { varying = varying || p.varying }
-	l, r := bus_ch(o, 0), bus_ch(o, 1)
+
+	l, r     := bus_ch(o, 0), bus_ch(o, 1)
 	channels := in_mix.channels
 	gl, gr, az, gain := panner_gains(d, lst, n, 0, channels)
 	sl := bus_ch(in_mix, 0)
-	sr := channels > 1 ? bus_ch(in_mix, 1) : sl
-	for i in 0 ..< RENDER_QUANTUM {
+	sr := channels > 1 ?bus_ch(in_mix, 1): sl
+
+	for i in 0..<RENDER_QUANTUM {
 		if varying { gl, gr, az, gain = panner_gains(d, lst, n, i, channels) }
 		a, b := f64(sl[i]) * gain, f64(sr[i]) * gain
 		switch {
@@ -201,27 +208,27 @@ COMPRESSOR_SLOPE_STEP :: 1.001
 COMPRESSOR_MIN_TIME_S :: 0.0001
 
 Compressor_Data :: struct {
-	ring:     []f32,        // the look-ahead, channels * frames
-	frames:   int,
-	channels: int,
-	pos:      int,
-	env:      f64,          // the gain now, linear
-	reduction: f32,         // dB, what `.reduction` reads
-	last:     [3]f32,       // threshold, knee, ratio the curve was made from
-	known:    bool,
+	ring:      []f32, // the look-ahead, channels * frames
+	frames:    int,
+	channels:  int,
+	pos:       int,
+	env:       f64, // the gain now, linear
+	reduction: f32, // dB, what `.reduction` reads
+	last:      [3]f32, // threshold, knee, ratio the curve was made from
+	known:     bool,
 	k, lin_thr, knee_thr, knee_db, slope, makeup: f64,
 }
 
 compressor_init :: proc(n: ^Node) {
-	d, _ := memory.new(Compressor_Data, context.allocator)
-	d.env = 1
-	n.data = d
+	d, _       := memory.new(Compressor_Data, context.allocator)
+	d.env       = 1
+	n.data      = d
 	n.params, _ = memory.make_slice(Param, 5, context.allocator)
-	param_init(&n.params[0], -24, -100, 0, false, true)   // threshold
-	param_init(&n.params[1], 30, 0, 40, false, true)      // knee
-	param_init(&n.params[2], 12, 1, 20, false, true)      // ratio
-	param_init(&n.params[3], 0.003, 0, 1, false, true)    // attack
-	param_init(&n.params[4], 0.25, 0, 1, false, true)     // release
+	param_init(&n.params[0], -24, -100, 0, false, true) // threshold
+	param_init(&n.params[1], 30, 0, 40, false, true) // knee
+	param_init(&n.params[2], 12, 1, 20, false, true) // ratio
+	param_init(&n.params[3], 0.003, 0, 1, false, true) // attack
+	param_init(&n.params[4], 0.25, 0, 1, false, true) // release
 }
 
 compressor_destroy :: proc(d: ^Compressor_Data) {
@@ -229,7 +236,8 @@ compressor_destroy :: proc(d: ^Compressor_Data) {
 	memory.free(d, context.allocator)
 }
 
-@(private = "file") db_of :: #force_inline proc "contextless" (x: f64) -> f64 { return x > 0 ? 20 * math.log10(x) : -1000 }
+@(private = "file") db_of :: #force_inline proc "contextless" (x: f64) -> f64 { return x > 0 ?20 * math.log10(x): -1000 }
+
 @(private = "file") linear_of :: #force_inline proc "contextless" (db: f64) -> f64 { return math.pow(10, db / 20) }
 
 @(private = "file")
@@ -247,61 +255,69 @@ saturate :: proc(d: ^Compressor_Data, x: f64) -> f64 {
 
 @(private = "file")
 compressor_curve :: proc(d: ^Compressor_Data, threshold, knee, ratio: f32) {
-	d.lin_thr = linear_of(f64(threshold))
-	d.slope = 1 / f64(ratio)
+	d.lin_thr  = linear_of(f64(threshold))
+	d.slope    = 1 / f64(ratio)
 	d.knee_thr = linear_of(f64(threshold) + f64(knee))
-	k := f64(COMPRESSOR_K_START)
-	lo, hi := f64(COMPRESSOR_K_MIN), f64(COMPRESSOR_K_MAX)
-	for _ in 0 ..< COMPRESSOR_K_STEPS {
-		x := d.knee_thr
+	k         := f64(COMPRESSOR_K_START)
+	lo, hi    := f64(COMPRESSOR_K_MIN), f64(COMPRESSOR_K_MAX)
+
+	for _ in 0..<COMPRESSOR_K_STEPS {
+		x  := d.knee_thr
 		x2 := x * COMPRESSOR_SLOPE_STEP
-		m := (db_of(knee_curve(d, x2, k)) - db_of(knee_curve(d, x, k))) / (db_of(x2) - db_of(x))
+		m  := (db_of(knee_curve(d, x2, k)) - db_of(knee_curve(d, x, k))) / (db_of(x2) - db_of(x))
 		if m < d.slope { hi = k } else { lo = k }
 		k = math.sqrt(lo * hi)
 	}
-	d.k = k
+
+	d.k       = k
 	d.knee_db = db_of(knee_curve(d, d.knee_thr, k))
-	full := saturate(d, 1)
-	d.makeup = math.pow(full > 0 ? 1 / full : 1, COMPRESSOR_MAKEUP_POWER)
+	full     := saturate(d, 1)
+	d.makeup  = math.pow(full > 0 ?1 / full: 1, COMPRESSOR_MAKEUP_POWER)
 }
 
 compressor_run :: proc(g: ^Graph, n: ^Node) {
-	d := n.data.(^Compressor_Data)
-	in_mix := &n.inputs[0].mix
-	o := &n.outputs[0]
+	d        := n.data.(^Compressor_Data)
+	in_mix   := &n.inputs[0].mix
+	o        := &n.outputs[0]
 	channels := in_mix.channels
 	if d.ring == nil || channels != d.channels {
 		memory.free(d.ring, context.allocator)
-		d.frames = max(int(COMPRESSOR_LOOKAHEAD_S * g.rate), 1)
+		d.frames   = max(int(COMPRESSOR_LOOKAHEAD_S * g.rate), 1)
 		d.channels = channels
-		d.ring, _ = memory.make_slice(f32, channels * d.frames, context.allocator)
-		d.pos = 0
+		d.ring, _  = memory.make_slice(f32, channels * d.frames, context.allocator)
+		d.pos      = 0
 	}
-	now := [3]f32{param_at(&n.params[0], 0), param_at(&n.params[1], 0), param_at(&n.params[2], 0)}
+	now := [3]f32 {param_at(&n.params[0], 0), param_at(&n.params[1], 0), param_at(&n.params[2], 0)}
 	if !d.known || now != d.last {
 		compressor_curve(d, now[0], now[1], now[2])
 		d.last, d.known = now, true
 	}
-	attack := math.exp(-1 / (max(f64(param_at(&n.params[3], 0)), COMPRESSOR_MIN_TIME_S) * g.rate))
+	attack  := math.exp(-1 / (max(f64(param_at(&n.params[3], 0)), COMPRESSOR_MIN_TIME_S) * g.rate))
 	release := math.exp(-1 / (max(f64(param_at(&n.params[4], 0)), COMPRESSOR_MIN_TIME_S) * g.rate))
 	bus_prepare(o, channels)
 	o.silent = false
-	for i in 0 ..< RENDER_QUANTUM {
+
+	for i in 0..<RENDER_QUANTUM {
 		level := 0.0
-		for c in 0 ..< channels { level = max(level, abs(f64(bus_ch(in_mix, c)[i]))) }
-		target := level > 0 ? saturate(d, level) / level : 1
-		target = min(target, 1)
-		coef := target < d.env ? attack : release
-		d.env = target + (d.env - target) * coef
+
+		for c in 0..<channels { level = max(level, abs(f64(bus_ch(in_mix, c)[i]))) }
+
+		target   := level > 0 ?saturate(d, level) / level: 1
+		target    = min(target, 1)
+		coef     := target < d.env ?attack: release
+		d.env     = target + (d.env - target) * coef
 		out_gain := f32(d.env * d.makeup)
-		for c in 0 ..< channels {
-			ring := d.ring[c * d.frames:][:d.frames]
-			delayed := ring[d.pos]
+
+		for c in 0..<channels {
+			ring       := d.ring[c * d.frames:][:d.frames]
+			delayed    := ring[d.pos]
 			ring[d.pos] = bus_ch(in_mix, c)[i]
 			bus_ch(o, c)[i] = delayed * out_gain
 		}
+
 		d.pos = (d.pos + 1) % d.frames
 	}
+
 	d.reduction = f32(db_of(d.env))
 }
 
@@ -327,26 +343,28 @@ shaper_set_curve :: proc(g: ^Graph, id: i32, curve: []f32) {
 }
 
 shaper_run :: proc(n: ^Node) {
-	d := n.data.(^Shaper_Data)
+	d      := n.data.(^Shaper_Data)
 	in_mix := &n.inputs[0].mix
-	o := &n.outputs[0]
+	o      := &n.outputs[0]
 	if len(d.curve) == 0 {
 		bus_copy(o, in_mix)
 		return
 	}
 	bus_prepare(o, in_mix.channels)
 	o.silent = false
-	last := len(d.curve) - 1
-	for c in 0 ..< in_mix.channels {
+	last    := len(d.curve) - 1
+
+	for c in 0..<in_mix.channels {
 		s, t := bus_ch(in_mix, c), bus_ch(o, c)
-		for i in 0 ..< RENDER_QUANTUM {
+
+		for i in 0..<RENDER_QUANTUM {
 			if last == 0 { t[i] = d.curve[0]; continue }
 			v := f64(last) * (f64(s[i]) + 1) / 2
 			if v <= 0 { t[i] = d.curve[0]; continue }
 			if v >= f64(last) { t[i] = d.curve[last]; continue }
-			k := int(v)
+			k    := int(v)
 			frac := f32(v - f64(k))
-			t[i] = d.curve[k] + (d.curve[k + 1] - d.curve[k]) * frac
+			t[i]  = d.curve[k] + (d.curve[k + 1] - d.curve[k]) * frac
 		}
 	}
 }
@@ -361,18 +379,18 @@ BLACKMAN_ALPHA :: 0.16
 Analyser_Read :: enum i32 { Float_Frequency, Byte_Frequency, Float_Time, Byte_Time }
 
 Analyser_Data :: struct {
-	ring:      []f32,    // mono, the last ANALYSER_MAX_FFT frames
-	pos:       int,
-	fft_size:  int,
+	ring:     []f32, // mono, the last ANALYSER_MAX_FFT frames
+	pos:      int,
+	fft_size: int,
 	min_db, max_db, smoothing: f64,
-	smoothed:  []f64,    // ANALYSER_MAX_FFT / 2
-	smoothed_for: i64,   // the frame they were computed at
-	mono:      Bus,
+	smoothed:     []f64, // ANALYSER_MAX_FFT / 2
+	smoothed_for: i64, // the frame they were computed at
+	mono:         Bus,
 }
 
 analyser_new :: proc() -> ^Analyser_Data {
-	d, _ := memory.new(Analyser_Data, context.allocator)
-	d.ring, _ = memory.make_slice(f32, int(ANALYSER_MAX_FFT), context.allocator)
+	d, _         := memory.new(Analyser_Data, context.allocator)
+	d.ring, _     = memory.make_slice(f32, int(ANALYSER_MAX_FFT), context.allocator)
 	d.smoothed, _ = memory.make_slice(f64, int(ANALYSER_MAX_FFT / 2), context.allocator)
 	d.fft_size, d.min_db, d.max_db, d.smoothing = 2048, -100, -30, 0.8
 	d.smoothed_for = -1
@@ -387,13 +405,15 @@ analyser_destroy :: proc(d: ^Analyser_Data) {
 }
 
 analyser_run :: proc(g: ^Graph, n: ^Node) {
-	d := n.data.(^Analyser_Data)
+	d      := n.data.(^Analyser_Data)
 	in_mix := &n.inputs[0].mix
 	bus_copy(&n.outputs[0], in_mix)
 	bus_clear(&d.mono, 1)
 	bus_sum(&d.mono, in_mix, .Speakers)
 	s := bus_ch(&d.mono, 0)
-	for i in 0 ..< RENDER_QUANTUM { d.ring[(d.pos + i) % ANALYSER_MAX_FFT] = s[i] }
+
+	for i in 0..<RENDER_QUANTUM { d.ring[(d.pos + i) % ANALYSER_MAX_FFT] = s[i] }
+
 	d.pos = (d.pos + RENDER_QUANTUM) % ANALYSER_MAX_FFT
 }
 
@@ -406,12 +426,13 @@ analyser_read :: proc(g: ^Graph, id: i32, what: Analyser_Read, out: []u8) -> int
 	d, ok := n.data.(^Analyser_Data)
 	if !ok { return 0 }
 	floats := ([^]f32)(raw_data(out))
-	size := d.fft_size
+	size   := d.fft_size
 	switch what {
 	case .Float_Time, .Byte_Time:
-		count := what == .Float_Time ? min(len(out) / 4, size) : min(len(out), size)
+		count := what == .Float_Time ?min(len(out) / 4, size): min(len(out), size)
 		start := (d.pos - size + ANALYSER_MAX_FFT) % ANALYSER_MAX_FFT
-		for i in 0 ..< count {
+
+		for i in 0..<count {
 			v := d.ring[(start + i) % ANALYSER_MAX_FFT]
 			if what == .Float_Time {
 				floats[i] = v
@@ -419,36 +440,43 @@ analyser_read :: proc(g: ^Graph, id: i32, what: Analyser_Read, out: []u8) -> int
 				out[i] = u8(clamp(128 * (f64(v) + 1), 0, 255))
 			}
 		}
+
 		return count
 	case .Float_Frequency, .Byte_Frequency:
 		if d.smoothed_for != g.frame {
 			re, _ := memory.make_slice(f64, size, context.allocator)
 			im, _ := memory.make_slice(f64, size, context.allocator)
 			defer { memory.free(re, context.allocator); memory.free(im, context.allocator) }
-			start := (d.pos - size + ANALYSER_MAX_FFT) % ANALYSER_MAX_FFT
+			start      := (d.pos - size + ANALYSER_MAX_FFT) % ANALYSER_MAX_FFT
 			a0, a1, a2 := (1 - BLACKMAN_ALPHA) / 2, 0.5, BLACKMAN_ALPHA / 2
-			for i in 0 ..< size {
-				x := f64(i) / f64(size)
-				w := a0 - a1 * math.cos(2 * 3.14159265358979323846 * x) + a2 * math.cos(4 * 3.14159265358979323846 * x)
+
+			for i in 0..<size {
+				x    := f64(i) / f64(size)
+				w    := a0 - a1 * math.cos(2 * 3.14159265358979323846 * x) + a2 * math.cos(4 * 3.14159265358979323846 * x)
 				re[i] = f64(d.ring[(start + i) % ANALYSER_MAX_FFT]) * w
 			}
+
 			fft(re, im)
-			for k in 0 ..< size / 2 {
+
+			for k in 0..<size / 2 {
 				mag := math.sqrt(re[k] * re[k] + im[k] * im[k]) / f64(size)
-				v := d.smoothing * d.smoothed[k] + (1 - d.smoothing) * mag
-				d.smoothed[k] = math.is_nan(v) || math.is_inf(v) ? 0 : v
+				v   := d.smoothing * d.smoothed[k] + (1 - d.smoothing) * mag
+				d.smoothed[k] = math.is_nan(v) || math.is_inf(v) ?0: v
 			}
+
 			d.smoothed_for = g.frame
 		}
-		count := what == .Float_Frequency ? min(len(out) / 4, size / 2) : min(len(out), size / 2)
-		for k in 0 ..< count {
-			db := d.smoothed[k] > 0 ? 20 * math.log10(d.smoothed[k]) : math.inf_f64(-1)
+		count := what == .Float_Frequency ?min(len(out) / 4, size / 2): min(len(out), size / 2)
+
+		for k in 0..<count {
+			db := d.smoothed[k] > 0 ?20 * math.log10(d.smoothed[k]): math.inf_f64(-1)
 			if what == .Float_Frequency {
 				floats[k] = f32(db)
 			} else {
 				out[k] = u8(clamp(255 / (d.max_db - d.min_db) * (db - d.min_db), 0, 255))
 			}
 		}
+
 		return count
 	}
 	return 0
@@ -483,27 +511,27 @@ Conv_Spectra :: struct {
 // The impulse's frames [offset, offset + count * block), in `count` partitions of `block` frames.
 Conv_Stage :: struct {
 	block, count, offset: int,
-	stride:  int,                // block + 4
-	plan:    Fft_Plan,           // of 2 * block
-	kernels: [4]Conv_Spectra,    // per impulse channel, `count` partitions
-	inputs:  [2]Conv_Spectra,    // per path (input side), the spectra of its last `count` blocks, a ring
-	time:    [2][]f64,           // per path, 2 * block frames: the last block, then the one being filled
-	acc:     [2]Conv_Spectra,    // per output channel, the partitions added so far for the block being filled
-	head:    int,                // the ring slot of the newest input spectrum
-	fill:    int,                // frames of the block being filled
-	done:    int,                // partitions (from 1) already in `acc`
+	stride:  int, // block + 4
+	plan:    Fft_Plan, // of 2 * block
+	kernels: [4]Conv_Spectra, // per impulse channel, `count` partitions
+	inputs:  [2]Conv_Spectra, // per path (input side), the spectra of its last `count` blocks, a ring
+	time:    [2][]f64, // per path, 2 * block frames: the last block, then the one being filled
+	acc:     [2]Conv_Spectra, // per output channel, the partitions added so far for the block being filled
+	head:    int, // the ring slot of the newest input spectrum
+	fill:    int, // frames of the block being filled
+	done:    int, // partitions (from 1) already in `acc`
 }
 
 Convolver_Data :: struct {
-	normalize:  bool,
-	channels:   int,          // of the impulse: 1, 2 or 4; 0: none
-	scale:      f64,
-	stages:     []Conv_Stage,
-	out:        [2][]f32,     // per output channel, what is still to come: a ring, a power of two long
-	out_pos:    int,          // the ring's frame of the current quantum
-	work_re, work_im: []f64,  // 2 * the largest block
-	tail_frames: int,         // how long the output goes on after the input ends
-	quiet_quanta: int,        // quanta of silent input in a row
+	normalize: bool,
+	channels:  int, // of the impulse: 1, 2 or 4; 0: none
+	scale:     f64,
+	stages:    []Conv_Stage,
+	out:       [2][]f32, // per output channel, what is still to come: a ring, a power of two long
+	out_pos:   int, // the ring's frame of the current quantum
+	work_re, work_im: []f64, // 2 * the largest block
+	tail_frames:      int, // how long the output goes on after the input ends
+	quiet_quanta:     int, // quanta of silent input in a row
 }
 
 @(private = "file")
@@ -524,11 +552,16 @@ spectra_free :: proc(s: ^Conv_Spectra) {
 convolver_free_content :: proc(d: ^Convolver_Data) {
 	for &st in d.stages {
 		fft_plan_destroy(&st.plan)
+
 		for &k in st.kernels { spectra_free(&k) }
+
 		for &x in st.inputs { spectra_free(&x) }
+
 		for &a in st.acc { spectra_free(&a) }
+
 		for t in st.time { memory.free(t, context.allocator) }
 	}
+
 	memory.free(d.stages, context.allocator)
 	memory.free(d.out[0], context.allocator); memory.free(d.out[1], context.allocator); memory.free(d.work_re, context.allocator); memory.free(d.work_im, context.allocator)
 	d.stages, d.out, d.work_re, d.work_im = nil, {}, nil, nil
@@ -553,7 +586,9 @@ convolver_set :: proc(g: ^Graph, id: i32, pcm: ^Pcm, normalize: bool, max_second
 		if normalize {
 			// (the power of the whole buffer, as the specification says, even past the part that is used)
 			power := 0.0
+
 			for v in pcm.samples { power += f64(v) * f64(v) }
+
 			power = math.sqrt(power / f64(pcm.channels * pcm.length))
 			if power < CONV_MIN_POWER { power = CONV_MIN_POWER }
 			new_data.scale = 1 / power * CONV_CALIBRATION * CONV_CALIBRATION_RATE / pcm.rate
@@ -575,51 +610,68 @@ convolver_set :: proc(g: ^Graph, id: i32, pcm: ^Pcm, normalize: bool, max_second
 // The stages of an impulse of `length` frames, and their spectra.
 @(private = "file")
 conv_build :: proc(d: ^Convolver_Data, pcm: ^Pcm, length: int) {
-	stages := 0
+	stages     := 0
 	off, block := 0, RENDER_QUANTUM
+
 	for off < length {
 		off += conv_stage_count(length - off, block) * block
 		if block < CONV_MAX_BLOCK { block *= 2 }
 		stages += 1
 	}
+
 	d.stages, _ = memory.make_slice(Conv_Stage, int(stages), context.allocator)
-	off, block = 0, RENDER_QUANTUM
-	biggest := RENDER_QUANTUM
+	off, block  = 0, RENDER_QUANTUM
+	biggest    := RENDER_QUANTUM
+
 	for &st in d.stages {
 		st.block, st.count, st.offset, st.stride = block, conv_stage_count(length - off, block), off, block + 4
 		st.plan = fft_plan_make(2 * block)
 		st.done = 1
-		for c in 0 ..< pcm.channels { st.kernels[c] = spectra_make(st.count * st.stride) }
-		for p in 0 ..< 2 {
-			st.inputs[p] = spectra_make(st.count * st.stride)
-			st.acc[p] = spectra_make(st.stride)
+
+		for c in 0..<pcm.channels { st.kernels[c] = spectra_make(st.count * st.stride) }
+
+		for p in 0..<2 {
+			st.inputs[p]  = spectra_make(st.count * st.stride)
+			st.acc[p]     = spectra_make(st.stride)
 			st.time[p], _ = memory.make_slice(f64, int(2 * block), context.allocator)
 		}
-		off += st.count * block
+
+		off    += st.count * block
 		biggest = block
 		if block < CONV_MAX_BLOCK { block *= 2 }
 	}
+
 	d.work_re, _ = memory.make_slice(f64, int(2 * biggest), context.allocator)
 	d.work_im, _ = memory.make_slice(f64, int(2 * biggest), context.allocator)
+
 	for &st in d.stages {
 		re, im := d.work_re[:2 * st.block], d.work_im[:2 * st.block]
-		for c in 0 ..< pcm.channels {
+
+		for c in 0..<pcm.channels {
 			src := pcm_channel(pcm, c)
-			k := &st.kernels[c]
-			for q in 0 ..< st.count {
-				for i in 0 ..< len(re) { re[i], im[i] = 0, 0 }
+			k   := &st.kernels[c]
+
+			for q in 0..<st.count {
+				for i in 0..<len(re) { re[i], im[i] = 0, 0 }
+
 				from := st.offset + q * st.block
-				for i in 0 ..< min(st.block, length - from) { re[i] = f64(src[from + i]) * d.scale }
+
+				for i in 0..<min(st.block, length - from) { re[i] = f64(src[from + i]) * d.scale }
+
 				fft_planned(&st.plan, re, im)
-				for b in 0 ..= st.block { k.re[q * st.stride + b], k.im[q * st.stride + b] = f32(re[b]), f32(im[b]) }
+
+				for b in 0..=st.block { k.re[q * st.stride + b], k.im[q * st.stride + b] = f32(re[b]), f32(im[b]) }
 			}
 		}
 	}
+
 	// the ring reaches from the current quantum to the end of what the last stage writes (its offset + 128)
 	ring := RENDER_QUANTUM
+
 	for ring < off + 2 * biggest + RENDER_QUANTUM { ring *= 2 }
-	d.out[0], _ = memory.make_slice(f32, int(ring), context.allocator)
-	d.out[1], _ = memory.make_slice(f32, int(ring), context.allocator)
+
+	d.out[0], _   = memory.make_slice(f32, int(ring), context.allocator)
+	d.out[1], _   = memory.make_slice(f32, int(ring), context.allocator)
 	d.tail_frames = off + 2 * biggest
 }
 
@@ -627,7 +679,7 @@ conv_build :: proc(d: ^Convolver_Data, pcm: ^Pcm, length: int) {
 @(private = "file")
 conv_stage_count :: proc "contextless" (rest, block: int) -> int {
 	n := (rest + block - 1) / block
-	return block < CONV_MAX_BLOCK ? min(n, CONV_STAGE_BLOCKS) : n
+	return block < CONV_MAX_BLOCK ?min(n, CONV_STAGE_BLOCKS): n
 }
 
 // The (path, impulse channel) pairs summed into an output channel (Web Audio API, "Channel Configurations for Input,
@@ -639,7 +691,7 @@ conv_pairs :: proc "contextless" (channels, out: int) -> (pairs: [2][2]int, n: i
 	case 1: return {{out, 0}, {}}, 1
 	case 2: return {{out, out}, {}}, 1
 	}
-	if out == 0 { return {{0, 0}, {1, 2}}, 2 }
+	if out == 0 { return { { 0, 0 }, { 1, 2 } }, 2 }
 	return {{0, 1}, {1, 3}}, 2
 }
 
@@ -649,18 +701,20 @@ conv_cmac :: proc "contextless" (acc_re, acc_im, xr, xi, hr, hi: []f32) #no_boun
 	if len(acc_im) < n || len(xr) < n || len(xi) < n || len(hr) < n || len(hi) < n { return }
 	V :: #simd[4]f32
 	i := 0
-	for ; i + 4 <= n; i += 4 {
+
+	for; i + 4 <= n; i += 4 {
 		a, b := intrinsics.unaligned_load((^V)(&xr[i])), intrinsics.unaligned_load((^V)(&xi[i]))
 		c, e := intrinsics.unaligned_load((^V)(&hr[i])), intrinsics.unaligned_load((^V)(&hi[i]))
 		intrinsics.unaligned_store((^V)(&acc_re[i]), intrinsics.unaligned_load((^V)(&acc_re[i])) + (a * c - b * e))
 		intrinsics.unaligned_store((^V)(&acc_im[i]), intrinsics.unaligned_load((^V)(&acc_im[i])) + (a * e + b * c))
 	}
+
 	conv_cmac_scalar(acc_re[i:n], acc_im[i:n], xr[i:n], xi[i:n], hr[i:n], hi[i:n])
 }
 
 // The reference of conv_cmac.
 conv_cmac_scalar :: proc "contextless" (acc_re, acc_im, xr, xi, hr, hi: []f32) {
-	for b in 0 ..< len(acc_re) {
+	for b in 0..<len(acc_re) {
 		acc_re[b] += xr[b] * hr[b] - xi[b] * hi[b]
 		acc_im[b] += xr[b] * hi[b] + xi[b] * hr[b]
 	}
@@ -671,17 +725,21 @@ conv_cmac_scalar :: proc "contextless" (acc_re, acc_im, xr, xi, hr, hi: []f32) {
 @(private = "file")
 conv_accumulate :: proc(d: ^Convolver_Data, st: ^Conv_Stage, upto: int) {
 	w := st.stride
-	for q in st.done ..< upto {
+
+	for q in st.done..<upto {
 		x := ((st.head - (q - 1)) % st.count + st.count) % st.count * w
-		for ch in 0 ..< 2 {
-			acc := &st.acc[ch]
+
+		for ch in 0..<2 {
+			acc       := &st.acc[ch]
 			pairs, np := conv_pairs(d.channels, ch)
-			for k in 0 ..< np {
+
+			for k in 0..<np {
 				in_s, h := &st.inputs[pairs[k][0]], &st.kernels[pairs[k][1]]
 				conv_cmac(acc.re, acc.im, in_s.re[x:][:w], in_s.im[x:][:w], h.re[q * w:][:w], h.im[q * w:][:w])
 			}
 		}
 	}
+
 	st.done = max(st.done, upto)
 }
 
@@ -689,10 +747,13 @@ conv_accumulate :: proc(d: ^Convolver_Data, st: ^Conv_Stage, upto: int) {
 @(private = "file")
 conv_stage_run :: proc(d: ^Convolver_Data, st: ^Conv_Stage, ins: [2][]f32) {
 	B := st.block
-	for p in 0 ..< 2 {
+
+	for p in 0..<2 {
 		t := st.time[p][B + st.fill:][:RENDER_QUANTUM]
-		for i in 0 ..< RENDER_QUANTUM { t[i] = f64(ins[p][i]) }
+
+		for i in 0..<RENDER_QUANTUM { t[i] = f64(ins[p][i]) }
 	}
+
 	st.fill += RENDER_QUANTUM
 	if st.fill < B {
 		// the older partitions' share of this quantum
@@ -703,42 +764,56 @@ conv_stage_run :: proc(d: ^Convolver_Data, st: ^Conv_Stage, ins: [2][]f32) {
 	// the block is complete: its spectrum becomes the newest, and it the last block
 	st.head = (st.head + 1) % st.count
 	re, im := d.work_re[:2 * B], d.work_im[:2 * B]
-	w := st.stride
-	for p in 0 ..< 2 {
+	w      := st.stride
+
+	for p in 0..<2 {
 		copy(re, st.time[p])
-		for i in 0 ..< len(im) { im[i] = 0 }
+
+		for i in 0..<len(im) { im[i] = 0 }
+
 		fft_planned(&st.plan, re, im)
 		x := &st.inputs[p]
-		for b in 0 ..= B { x.re[st.head * w + b], x.im[st.head * w + b] = f32(re[b]), f32(im[b]) }
+
+		for b in 0..=B { x.re[st.head * w + b], x.im[st.head * w + b] = f32(re[b]), f32(im[b]) }
+
 		copy(st.time[p][:B], st.time[p][B:])
 	}
+
 	ring_mask := len(d.out[0]) - 1
 	// overlap-save: the second half of the inverse is the block's output, due `offset` frames after the block began
-	at := d.out_pos + RENDER_QUANTUM - B + st.offset
+	at    := d.out_pos + RENDER_QUANTUM - B + st.offset
 	inv_n := 1 / f64(2 * B)
-	for ch in 0 ..< 2 {
-		acc := &st.acc[ch]
+
+	for ch in 0..<2 {
+		acc       := &st.acc[ch]
 		pairs, np := conv_pairs(d.channels, ch)
-		for k in 0 ..< np {
+
+		for k in 0..<np {
 			in_s, h := &st.inputs[pairs[k][0]], &st.kernels[pairs[k][1]]
 			conv_cmac(acc.re, acc.im, in_s.re[st.head * w:][:w], in_s.im[st.head * w:][:w], h.re[:w], h.im[:w])
 		}
-		for b in 0 ..= B { re[b], im[b] = f64(acc.re[b]), f64(acc.im[b]) }
+
+		for b in 0..=B { re[b], im[b] = f64(acc.re[b]), f64(acc.im[b]) }
+
 		// the other half of the spectrum of a real signal
-		for b in 1 ..< B { re[2 * B - b], im[2 * B - b] = re[b], -im[b] }
+		for b in 1..<B { re[2 * B - b], im[2 * B - b] = re[b], -im[b] }
+
 		fft_planned(&st.plan, re, im, true)
 		out := d.out[ch]
-		for i in 0 ..< B { out[(at + i) & ring_mask] += f32(re[B + i] * inv_n) }
-		for b in 0 ..< w { acc.re[b], acc.im[b] = 0, 0 }
+
+		for i in 0..<B { out[(at + i) & ring_mask] += f32(re[B + i] * inv_n) }
+
+		for b in 0..<w { acc.re[b], acc.im[b] = 0, 0 }
 	}
+
 	st.fill = 0
 	st.done = 1
 }
 
 convolver_run :: proc(n: ^Node) {
-	d := n.data.(^Convolver_Data)
+	d      := n.data.(^Convolver_Data)
 	in_mix := &n.inputs[0].mix
-	o := &n.outputs[0]
+	o      := &n.outputs[0]
 	if d.channels == 0 {
 		bus_clear(o, 1)
 		return
@@ -756,23 +831,28 @@ convolver_run :: proc(n: ^Node) {
 	}
 	// mono only for a mono input and a mono impulse (Web Audio API, "Channel Configurations for Input, Impulse Response and Output")
 	stereo := in_mix.channels > 1 || d.channels > 1
-	bus_clear(o, stereo ? 2 : 1)
+	bus_clear(o, stereo ?2: 1)
 	o.silent = false
-	sl := bus_ch(in_mix, 0)
+	sl      := bus_ch(in_mix, 0)
 	// (a mono input up-mixed: to both by the speakers rule, to the left alone by the discrete one)
-	sr := in_mix.channels > 1 ? bus_ch(in_mix, 1) : (n.interp == .Discrete ? conv_silence[:] : sl)
-	for &st in d.stages { conv_stage_run(d, &st, {sl, sr}) }
+	sr := in_mix.channels > 1 ?bus_ch(in_mix, 1): (n.interp == .Discrete ?conv_silence[:]: sl)
+
+	for &st in d.stages { conv_stage_run(d, &st, { sl, sr }) }
+
 	// the quantum due now, out of the ring, then cleared for its next turn
-	for ch in 0 ..< 2 {
+	for ch in 0..<2 {
 		ring := d.out[ch][d.out_pos:][:RENDER_QUANTUM]
 		if ch < o.channels {
 			out := bus_ch(o, ch)
-			for i in 0 ..< RENDER_QUANTUM {
-				if abs(ring[i]) > CONV_NOISE { out[i] += ring[i] }   // (what is left of a zero after two transforms stays a zero)
+
+			for i in 0..<RENDER_QUANTUM {
+				if abs(ring[i]) > CONV_NOISE { out[i] += ring[i] } // (what is left of a zero after two transforms stays a zero)
 			}
 		}
+
 		for &v in ring { v = 0 }
 	}
+
 	d.out_pos = (d.out_pos + RENDER_QUANTUM) & (len(d.out[0]) - 1)
 }
 
@@ -782,16 +862,16 @@ convolver_run :: proc(n: ^Node) {
 ELEMENT_RING_SECONDS :: 1
 
 Element_Data :: struct {
-	ring:  []f32,     // stereo interleaved
+	ring:        []f32, // stereo interleaved
 	read, write: i64, // frames, ever
-	frac:  f64,       // of the conversion of rates
-	last:  [2]f32,
-	rate:  f64,       // the context's
+	frac:        f64, // of the conversion of rates
+	last:        [2]f32,
+	rate:        f64, // the context's
 }
 
 element_new :: proc(g: ^Graph) -> ^Element_Data {
-	d, _ := memory.new(Element_Data, context.allocator)
-	d.rate = g.rate
+	d, _     := memory.new(Element_Data, context.allocator)
+	d.rate    = g.rate
 	d.ring, _ = memory.make_slice(f32, int(g.rate * ELEMENT_RING_SECONDS) * 2, context.allocator)
 	return d
 }
@@ -808,23 +888,25 @@ element_push :: proc(g: ^Graph, id: i32, samples: []f32, rate: f64) {
 	if n == nil { return }
 	d, ok := n.data.(^Element_Data)
 	if !ok { return }
-	frames := len(samples) / 2
+	frames   := len(samples) / 2
 	capacity := i64(len(d.ring) / 2)
-	step := rate / d.rate
-	pos := d.frac
+	step     := rate / d.rate
+	pos      := d.frac
+
 	for pos < f64(frames) {
-		k := int(pos)
-		t := f32(pos - f64(k))
-		a0, a1 := k == 0 ? d.last[0] : samples[(k - 1) * 2], k == 0 ? d.last[1] : samples[(k - 1) * 2 + 1]
-		b0, b1 := samples[k * 2], samples[k * 2 + 1]
-		at := int(d.write % capacity) * 2
+		k         := int(pos)
+		t         := f32(pos - f64(k))
+		a0, a1    := k == 0 ?d.last[0]: samples[(k - 1) * 2], k == 0 ?d.last[1]: samples[(k - 1) * 2 + 1]
+		b0, b1    := samples[k * 2], samples[k * 2 + 1]
+		at        := int(d.write % capacity) * 2
 		d.ring[at] = a0 + (b0 - a0) * t
 		d.ring[at + 1] = a1 + (b1 - a1) * t
-		d.write += 1
+		d.write       += 1
 		pos += step
 	}
+
 	d.frac = pos - f64(frames)
-	if frames > 0 { d.last = {samples[(frames - 1) * 2], samples[(frames - 1) * 2 + 1]} }
+	if frames > 0 { d.last = { samples[(frames - 1) * 2], samples[(frames - 1) * 2 + 1] } }
 	if d.write - d.read > capacity { d.read = d.write - capacity }
 }
 
@@ -833,14 +915,15 @@ element_run :: proc(n: ^Node) {
 	o := &n.outputs[0]
 	if d.read >= d.write { bus_clear(o, 2); return }
 	bus_clear(o, 2)
-	o.silent = false
-	l, r := bus_ch(o, 0), bus_ch(o, 1)
+	o.silent  = false
+	l, r     := bus_ch(o, 0), bus_ch(o, 1)
 	capacity := i64(len(d.ring) / 2)
-	for i in 0 ..< RENDER_QUANTUM {
+
+	for i in 0..<RENDER_QUANTUM {
 		if d.read >= d.write { break }
-		at := int(d.read % capacity) * 2
+		at        := int(d.read % capacity) * 2
 		l[i], r[i] = d.ring[at], d.ring[at + 1]
-		d.read += 1
+		d.read    += 1
 	}
 }
 // ---- ScriptProcessorNode: blocks go to the page and come back, in rings: the thread renders a few quanta in a go, and the
@@ -852,21 +935,21 @@ SCRIPT_RING_BLOCKS :: 8
 SCRIPT_PREFILL_BLOCKS :: 2
 
 Script_Data :: struct {
-	size:     int,            // frames of a block
+	size: int, // frames of a block
 	in_ch, out_ch: int,
-	in_ring:  []f32,          // SCRIPT_RING_BLOCKS * in_ch * size
-	out_ring: []f32,          // SCRIPT_RING_BLOCKS * out_ch * size
-	in_w, in_r, out_w, out_r: i64,   // blocks, ever
-	pos:      int,            // within the block
-	playing:  bool,           // this block has an answer (else silence until its end)
+	in_ring:       []f32, // SCRIPT_RING_BLOCKS * in_ch * size
+	out_ring:      []f32, // SCRIPT_RING_BLOCKS * out_ch * size
+	in_w, in_r, out_w, out_r: i64, // blocks, ever
+	pos:     int, // within the block
+	playing: bool, // this block has an answer (else silence until its end)
 }
 
 script_new :: proc(size, in_ch, out_ch: int) -> ^Script_Data {
 	d, _ := memory.new(Script_Data, context.allocator)
 	d.size, d.in_ch, d.out_ch = size, in_ch, out_ch
-	d.in_ring, _ = memory.make_slice(f32, int(SCRIPT_RING_BLOCKS * in_ch * size), context.allocator)
+	d.in_ring, _  = memory.make_slice(f32, int(SCRIPT_RING_BLOCKS * in_ch * size), context.allocator)
 	d.out_ring, _ = memory.make_slice(f32, int(SCRIPT_RING_BLOCKS * out_ch * size), context.allocator)
-	d.out_w = SCRIPT_PREFILL_BLOCKS
+	d.out_w       = SCRIPT_PREFILL_BLOCKS
 	return d
 }
 
@@ -882,19 +965,22 @@ script_channel :: #force_inline proc "contextless" (ring: []f32, block: i64, cha
 }
 
 script_run :: proc(g: ^Graph, n: ^Node) {
-	d := n.data.(^Script_Data)
+	d      := n.data.(^Script_Data)
 	in_mix := &n.inputs[0].mix
-	o := &n.outputs[0]
+	o      := &n.outputs[0]
 	if d.pos == 0 { d.playing = d.out_r < d.out_w }
-	for c in 0 ..< d.in_ch {
+
+	for c in 0..<d.in_ch {
 		s := bus_ch(in_mix, min(c, in_mix.channels - 1))
 		copy(script_channel(d.in_ring, d.in_w, d.in_ch, d.size, c)[d.pos:][:RENDER_QUANTUM], s)
 	}
+
 	if d.out_ch == 0 || !d.playing {
 		bus_clear(o, max(d.out_ch, 1))
 	} else {
 		bus_prepare(o, d.out_ch)
-		for c in 0 ..< d.out_ch { copy(bus_ch(o, c), script_channel(d.out_ring, d.out_r, d.out_ch, d.size, c)[d.pos:][:RENDER_QUANTUM]) }
+
+		for c in 0..<d.out_ch { copy(bus_ch(o, c), script_channel(d.out_ring, d.out_r, d.out_ch, d.size, c)[d.pos:][:RENDER_QUANTUM]) }
 	}
 	d.pos += RENDER_QUANTUM
 	if d.pos >= d.size {
@@ -906,6 +992,7 @@ script_run :: proc(g: ^Graph, n: ^Node) {
 		// An offline rendering has all the time: it waits for the answer, which then comes exactly a block later.
 		if g.offline {
 			want := d.out_w + 1
+
 			for d.out_w < want && !intrinsics.atomic_load(&g.thread.quit) { sync.cond_wait(&g.thread.wake, &g.mu) }
 		}
 	}
@@ -937,13 +1024,12 @@ script_push :: proc(g: ^Graph, id: i32, data: []u8) {
 	sync.cond_broadcast(&g.thread.wake)
 }
 
-
 // ---- IIRFilterNode: y[n] = sum(b[k] x[n-k]) - sum(a[k] y[n-k]), normalized by a[0] ----
 
 IIR_Data :: struct {
 	feedforward, feedback: []f64,
-	x, y:  collections.Array(f64),    // per channel: the last values, IIR_HISTORY of each
-	pos:   int,
+	x, y: collections.Array(f64), // per channel: the last values, IIR_HISTORY of each
+	pos:  int,
 }
 
 // More than the longest filter there can be (20 coefficients), a power of two.
@@ -967,37 +1053,47 @@ iir_set :: proc(g: ^Graph, id: i32, feedforward, feedback: []f64) {
 	memory.free(d.feedforward, context.allocator)
 	memory.free(d.feedback, context.allocator)
 	d.feedforward, _ = memory.make_slice(f64, len(feedforward), context.allocator)
-	d.feedback, _ = memory.make_slice(f64, len(feedback), context.allocator)
+	d.feedback, _    = memory.make_slice(f64, len(feedback), context.allocator)
+
 	for v, i in feedforward { d.feedforward[i] = v / feedback[0] }
+
 	for v, i in feedback { d.feedback[i] = v / feedback[0] }
 }
 
 iir_run :: proc(n: ^Node) {
-	d := n.data.(^IIR_Data)
-	in_mix := &n.inputs[0].mix
-	o := &n.outputs[0]
+	d        := n.data.(^IIR_Data)
+	in_mix   := &n.inputs[0].mix
+	o        := &n.outputs[0]
 	channels := in_mix.channels
+
 	for d.x.count < channels * IIR_HISTORY {
 		collections.append(&d.x, 0)
 		collections.append(&d.y, 0)
 	}
+
 	bus_prepare(o, channels)
 	o.silent = false
-	mask := IIR_HISTORY - 1
-	start := d.pos
-	for c in 0 ..< channels {
-		s, t := bus_ch(in_mix, c), bus_ch(o, c)
+	mask    := IIR_HISTORY - 1
+	start   := d.pos
+
+	for c in 0..<channels {
+		s, t   := bus_ch(in_mix, c), bus_ch(o, c)
 		xs, ys := collections.to_slice(&d.x)[c * IIR_HISTORY:][:IIR_HISTORY], collections.to_slice(&d.y)[c * IIR_HISTORY:][:IIR_HISTORY]
-		at := start
-		for i in 0 ..< RENDER_QUANTUM {
+		at     := start
+
+		for i in 0..<RENDER_QUANTUM {
 			xs[at] = f64(s[i])
-			y := 0.0
+			y     := 0.0
+
 			for b, k in d.feedforward { y += b * xs[(at - k) & mask] }
+
 			for a, k in d.feedback { if k > 0 { y -= a * ys[(at - k) & mask] } }
+
 			ys[at] = y
-			t[i] = f32(y)
-			at = (at + 1) & mask
+			t[i]   = f32(y)
+			at     = (at + 1) & mask
 		}
+
 		d.pos = at
 	}
 }
@@ -1014,17 +1110,19 @@ iir_frequency_response :: proc(g: ^Graph, id: i32, frequencies: []f32, mag, phas
 			re += v * math.cos(f64(k) * w)
 			im -= v * math.sin(f64(k) * w)
 		}
+
 		return
 	}
+
 	for hz, i in frequencies {
 		if hz < 0 || f64(hz) > nyquist || math.is_nan(hz) {
 			mag[i], phase[i] = math.nan_f32(), math.nan_f32()
 			continue
 		}
-		w := 3.14159265358979323846 * f64(hz) / nyquist
+		w      := 3.14159265358979323846 * f64(hz) / nyquist
 		nr, ni := eval(d.feedforward, w)
 		dr, di := eval(d.feedback, w)
-		den := dr * dr + di * di
+		den    := dr * dr + di * di
 		hr, hi := (nr * dr + ni * di) / den, (ni * dr - nr * di) / den
 		mag[i], phase[i] = f32(math.sqrt(hr * hr + hi * hi)), f32(math.atan2(hi, hr))
 	}

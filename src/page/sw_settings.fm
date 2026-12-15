@@ -5,21 +5,21 @@ config :: #import "trame:config"
 // Service workers, shared workers, the Cache API and the origin private file system (preferences `service_workers.*`,
 // `shared_workers.*`, `caches.*`, `opfs.*`).
 Sw_Settings :: struct {
-	enabled:          bool,
+	enabled: bool,
 	fetch_timeout_ms: int,
-	idle_ms:          int,      // an idle service worker stops after this (0: never)
-	update_hours:     int,      // a navigation checks the worker's script when the last check is older
-	cache_max_bytes:  i64,
-	opfs_max_bytes:   i64,
-	shared_enabled:   bool,
-	shared_linger_ms: int,      // extendedLifetime: how long a shared worker outlives its last document
-	window_activation_ms: int,  // clients.openWindow / WindowClient.focus: how recent a gesture in a window must be
-	fs_pickers:       bool,     // showOpenFilePicker & co.
-	fs_activation_ms: int,      // how recent a user gesture must be for a picker or a permission prompt
-	fs_permission:    string,   // "ask", "allow", "deny": what requestPermission does for a folder of the user's disk
+	idle_ms:         int, // an idle service worker stops after this (0: never)
+	update_hours:    int, // a navigation checks the worker's script when the last check is older
+	cache_max_bytes: i64,
+	opfs_max_bytes:  i64,
+	shared_enabled:  bool,
+	shared_linger_ms:     int, // extendedLifetime: how long a shared worker outlives its last document
+	window_activation_ms: int, // clients.openWindow / WindowClient.focus: how recent a gesture in a window must be
+	fs_pickers:       bool, // showOpenFilePicker & co.
+	fs_activation_ms: int, // how recent a user gesture must be for a picker or a permission prompt
+	fs_permission:    string, // "ask", "allow", "deny": what requestPermission does for a folder of the user's disk
 }
 
-SW_PREFS := [12]config.Def{
+SW_PREFS := [12]config.Def {
 	{name = "service_workers.enabled", kind = .Bool, default = {b = true},
 		description = "Let pages register service workers (navigator.serviceWorker): scripts that intercept the requests of the pages in their scope (offline pages, caches). Off: register() is refused and no request is intercepted; registrations already made stay on disk."},
 	{name = "service_workers.fetch_timeout_ms", kind = .Int, default = {i = 30_000}, bounded = true, min = 100, max = 600_000, value_kind = .Duration,
@@ -47,18 +47,18 @@ SW_PREFS := [12]config.Def{
 }
 
 sw_settings_from_prefs :: proc(p: ^config.Prefs) -> Sw_Settings {
-	return Sw_Settings{
+	return Sw_Settings {
 		enabled = config.bool_of(p, "service_workers.enabled"),
 		fetch_timeout_ms = int(config.int_of(p, "service_workers.fetch_timeout_ms")),
-		idle_ms = int(config.int_of(p, "service_workers.idle_ms")),
-		update_hours = int(config.int_of(p, "service_workers.update_check_hours")),
+		idle_ms        = int(config.int_of(p, "service_workers.idle_ms")),
+		update_hours   = int(config.int_of(p, "service_workers.update_check_hours")),
 		shared_enabled = config.bool_of(p, "shared_workers.enabled"),
-		shared_linger_ms = int(config.int_of(p, "shared_workers.extended_lifetime_ms")),
+		shared_linger_ms     = int(config.int_of(p, "shared_workers.extended_lifetime_ms")),
 		window_activation_ms = int(config.int_of(p, "service_workers.window_activation_ms")),
-		fs_pickers = config.bool_of(p, "file_system.pickers"),
+		fs_pickers       = config.bool_of(p, "file_system.pickers"),
 		fs_activation_ms = int(config.int_of(p, "file_system.user_activation_ms")),
-		fs_permission = config.string_of(p, "file_system.write_permission"),
-		cache_max_bytes = config.int_of(p, "caches.max_bytes_per_origin"),
-		opfs_max_bytes = config.int_of(p, "opfs.max_bytes_per_origin"),
+		fs_permission    = config.string_of(p, "file_system.write_permission"),
+		cache_max_bytes  = config.int_of(p, "caches.max_bytes_per_origin"),
+		opfs_max_bytes   = config.int_of(p, "opfs.max_bytes_per_origin"),
 	}
 }

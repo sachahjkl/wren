@@ -39,7 +39,7 @@ win :: #import "std:sys/windows"
 @(private = "file") TAB :: 1
 @(private = "file") ADS :: "http://127.0.0.1:8765/site/blocker/ads.html"
 @(private = "file") WATCH :: "http://127.0.0.1:8765/site/blocker/ytwatch.html"
-@(private = "file") BLOCKED_ON_THE_ADS_PAGE :: 3       // script, frame, fetch (no image is asked for without a layout)
+@(private = "file") BLOCKED_ON_THE_ADS_PAGE :: 3 // script, frame, fetch (no image is asked for without a layout)
 @(private = "file") MIN_JOURNAL_ENTRIES :: 4
 @(private = "file") CONF_HEAD :: "version\t1\n[lists]\n[sites]\n[rules]\n[my-filters]\n"
 @(private = "file") MY_FILTERS :: "||localhost^$third-party\n##.ad-banner\n127.0.0.1##+js(set-constant, adblockDetected, false)\n127.0.0.1##+js(replace-node-text, script, AAA-MARKER, BBB-MARKER)\n127.0.0.1##+js(remove-node-text, script, CCC-MARKER)\n127.0.0.1##+js(remove-attr, data-ad, #ra1)\n127.0.0.1##+js(remove-attr, data-late, #ra2, stay)\n127.0.0.1##+js(remove-class, adclass, #rc1)\n127.0.0.1##+js(set-attr, #sa, data-set, yes)\n127.0.0.1##+js(rmnt, p, /^SECRET/)\n127.0.0.1##+js(rpnt, p, /(\\d+) EUR/g, $1 USD)\n127.0.0.1##+js(rpnt, script, FLAG_ON, FLAG_OFF)\n127.0.0.1##+js(href-sanitizer, #lnk)\n127.0.0.1##+js(trusted-click-element, #clickme)\n127.0.0.1##+js(set-cookie, wb_test, 1)\n127.0.0.1##+js(set-local-storage-item, wb_ls, true)\n127.0.0.1##+js(json-prune-fetch-response, ads, , data.json)\n127.0.0.1##+js(json-prune-xhr-response, ads, , data.json)\n127.0.0.1##+js(trusted-replace-fetch-response, /\"price\":\\s*100/, '\"price\":101', url:data.json)\n127.0.0.1##+js(set-constant, ytInitialPlayerResponse.adPlacements, undefined)\n127.0.0.1##+js(set-constant, hookConst, 42)\n127.0.0.1##+js(set-constant, hookObj.flag, yes)\n127.0.0.1##+js(aopr, hookAopr)\n127.0.0.1##+js(aopw, hookAopw)\n127.0.0.1##+js(nostif, BLOCKME)\n127.0.0.1##+js(aeld, wbcustom, DEFUSEME)\n127.0.0.1##+js(jp, adsX)\n127.0.0.1##+js(nofetch, hookblock)\n127.0.0.1##+js(noxhr, hookblock)\n127.0.0.1##+js(noeval)\n127.0.0.1##+js(nowoif, popup.example)\n127.0.0.1##+js(nostif, NEVERMATCH-bench)\n127.0.0.1##+js(jp, neverKey)\n127.0.0.1##+js(set-constant, benchConst, 7)\n127.0.0.1##+js(set-constant, ytInitialPlayerResponse.adSlots, undefined)\n127.0.0.1##+js(set-constant, ytInitialPlayerResponse.playerAds, undefined)\n127.0.0.1##+js(trusted-replace-xhr-response, /\"adPlacements.*?([A-Z]\"\\}|\"\\}{2\\,4})\\}\\]\\,/, , /playlist\\?list=|\\/player(?:\\?.+)?$|watch\\?[tv]=/)\n127.0.0.1##+js(trusted-replace-xhr-response, /\"adPlacements.*?(\"adSlots\"|\"adBreakHeartbeatParams\")/gms, $1, /\\/player(?:\\?.+)?$/)\n127.0.0.1##+js(trusted-rpfr, '\"adPlacements\"', '\"no_ads\"', player?)\n||127.0.0.1/site/blocker/youtubei/v1/player?$xhr,1p,replace=/\"adPlacements\"/\"no_ads\"/\n*data2.json$replace=/\"w\":\"a+\"/\"w\":\"b\"/\n*replacedoc.html$replace=/RAWTEXT/REPLACED/\n"
@@ -65,7 +65,7 @@ setup :: proc(t: ^testing.T, w: ^Setup) {
 profile_make :: proc(conf: string) {
 	_ = os.remove_all(PROFILE)
 	_ = os.make_directory_all(PROFILE + "/blocker/lists")
-	_ = os.write_entire_file(PROFILE + "/blocker/blocker.conf", transmute([]byte)conf)
+	_ = os.write_entire_file(PROFILE + "/blocker/blocker.conf", transmute([]byte) conf)
 }
 
 // The blocker started on the profile as it is (a start of the browser), with the gate of its jobs when one is given.
@@ -73,8 +73,8 @@ profile_make :: proc(conf: string) {
 start_browser :: proc(t: ^testing.T, w: ^Setup, gate: ^Engine_Gate = nil) {
 	w.t = t
 	serve(t)
-	if gate != nil { w.b.job_gate = {wait = proc(user: rawptr) { sync.sema_wait(&(^Engine_Gate)(user).sema) }, user = gate} }
-	cache_settings := httpcache.settings_default()
+	if gate != nil { w.b.job_gate = { wait = proc(user: rawptr) { sync.sema_wait(&(^Engine_Gate)(user).sema) }, user = gate } }
+	cache_settings     := httpcache.settings_default()
 	world.profile.cache = httpcache.create(&world.loop, cache_settings, "")
 	httpcache.settings_destroy(&cache_settings)
 	w.prefs = config.prefs_make()
@@ -131,20 +131,20 @@ Doc :: struct {
 
 @(private = "file")
 open_doc :: proc(w: ^Setup, address: string) -> ^Doc {
-	d := (memory.new(Doc, context.temp_allocator) or_else nil)
-	d.w = w
+	d      := (memory.new(Doc, context.temp_allocator) or_else nil)
+	d.w     = w
 	d.scope = base.scope_make("navigation", w.tab)
 	base.on_close(d.scope, proc(data: rawptr) { (^Doc)(data).page = nil }, d)
 	fetch.start(&world.loader, {
-		request = {url = testenv.url(address), mode = .Navigate, credentials = .Include, redirect = .Follow, destination = .Document},
-		on_event = document_event, user = d, scope = d.scope, collect = true,
-	})
+			request = {url = testenv.url(address), mode = .Navigate, credentials = .Include, redirect = .Follow, destination = .Document},
+			on_event = document_event, user = d, scope = d.scope, collect = true,
+		})
 	return d
 }
 
 @(private = "file")
 document_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
-	d := (^Doc)(user)
+	d    := (^Doc)(user)
 	keep := base.process_context().temp_allocator
 	#partial switch ev.kind {
 	case .Response:
@@ -156,7 +156,7 @@ document_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
 		if d.page == nil { d.failed = "no response"; return }
 		page.parse_document(d.page, ev.data, d.charset, document_parsed, d, "")
 	case .Failed:
-		d.failed = (strings.clone(ev.detail != "" ? ev.detail : "the request failed", keep) or_else "")
+		d.failed = (strings.clone(ev.detail != "" ?ev.detail: "the request failed", keep) or_else "")
 	}
 }
 
@@ -173,13 +173,13 @@ document_parsed :: proc(p: ^page.Page, user: rawptr, pd: ^page.Parsed_Document) 
 // A document made of its text, as the shell makes its own pages: nothing of it asks the network.
 @(private = "file")
 doc_of_text :: proc(w: ^Setup, text: string) -> ^Doc {
-	d := (memory.new(Doc, context.temp_allocator) or_else nil)
-	d.w = w
+	d      := (memory.new(Doc, context.temp_allocator) or_else nil)
+	d.w     = w
 	d.scope = base.scope_make("navigation", w.tab)
 	base.on_close(d.scope, proc(data: rawptr) { (^Doc)(data).page = nil }, d)
 	d.page = page.page_create(&world.loop, &world.loader, &world.settings, d.scope, "about:blank", proc(user: rawptr, level: page.Log_Level, message: string) {}, d)
 	page.set_embedder(d.page, {user = d, tab_key = d.scope.name})
-	page.parse_document(d.page, transmute([]byte)text, "utf-8", document_parsed, d, "")
+	page.parse_document(d.page, transmute([]byte) text, "utf-8", document_parsed, d, "")
 	return d
 }
 
@@ -198,6 +198,7 @@ close_doc :: proc(d: ^Doc) { base.scope_close(d.scope) }
 @(private = "file")
 by_id :: proc(d: ^dom.Document, id: string) -> base.Handle {
 	for h in dom.ids_all(d, id) { return h }
+
 	return base.NIL_HANDLE
 }
 
@@ -205,22 +206,24 @@ by_id :: proc(d: ^dom.Document, id: string) -> base.Handle {
 log_text :: proc(d: ^Doc) -> string {
 	if d.page == nil { return "" }
 	h := by_id(d.page.doc, "log")
-	return h == base.NIL_HANDLE ? "" : dom.text_content(d.page.doc, h)
+	return h == base.NIL_HANDLE ?"": dom.text_content(d.page.doc, h)
 }
 
 // Where a load that never ended stands: the failure of blocker_a_dynamic_allow_rule, seen under a loaded machine only, said nothing of it.
 @(private = "file")
 load_stuck :: proc(w: ^Setup, d: ^Doc, loc := #caller_location) {
-	s := d.page != nil ? d.page.scripts : nil
+	s := d.page != nil ?d.page.scripts: nil
 	if s == nil {
 		testing.expectf(w.t, false, "the load stands at: loader held {}, a page {}, parsed {}", world.loader.hold, d.page != nil, d.parsed, loc = loc)
 		return
 	}
-	ps := &s.parser
-	timer := base.pool_get(&world.loop.timers, s.pump.resume)
+	ps     := &s.parser
+	timer  := base.pool_get(&world.loop.timers, s.pump.resume)
 	queued := 0
+
 	for e in collections.to_slice(&world.loop.queue) { if e.handle == s.pump.resume { queued += 1 } }
-	testing.expectf(w.t, false, "its pump: {}, timer alive {}, due in {} ns, {} entries of {} in the queue, virtual clock {}, slice {}, ran {}, turns {}", int(s.pump.state), timer != nil, timer != nil ? timer.deadline - host.now_ns(&world.loop) : 0, queued, world.loop.queue.count, world.loop.virtual != nil, world.settings.js_load.pump_slice_ms, s.pump.ran_ms, ps.paint_turns, loc = loc)
+
+	testing.expectf(w.t, false, "its pump: {}, timer alive {}, due in {} ns, {} entries of {} in the queue, virtual clock {}, slice {}, ran {}, turns {}", int(s.pump.state), timer != nil, timer != nil ?timer.deadline - host.now_ns(&world.loop): 0, queued, world.loop.queue.count, world.loop.virtual != nil, world.settings.js_load.pump_slice_ms, s.pump.ran_ms, ps.paint_turns, loc = loc)
 	testing.expectf(w.t, false, "the load stands at: loader held {}, phase {}, parser at {} of {}, a script pending {}, fetches {}, log {:q}", world.loader.hold, int(s.phase), ps.next, ps.queue.count, ps.pending != nil, s.fetches.count, log_text(d), loc = loc)
 }
 
@@ -237,9 +240,9 @@ Waiting_Log :: struct { d: ^Doc, text: string }
 // The page's log has this text.
 @(private = "file")
 wait_log :: proc(d: ^Doc, text: string, loc := #caller_location) -> bool {
-	ok := wait_until(d.w.t, fmt.temp("{:q} in the log", text), Waiting_Log{d, text}, proc(w: Waiting_Log) -> bool {
-		return strings.contains(log_text(w.d), w.text)
-	}, loc = loc)
+	ok := wait_until(d.w.t, fmt.temp("{:q} in the log", text), Waiting_Log { d, text }, proc(w: Waiting_Log) -> bool {
+			return strings.contains(log_text(w.d), w.text)
+		}, loc = loc)
 	if !ok { testing.expectf(d.w.t, false, "the log so far: {:q}", log_text(d), loc = loc) }
 	return ok
 }
@@ -283,9 +286,9 @@ blocker_filters_a_page :: proc(t: ^testing.T) {
 	ads_settled(d)
 	wait_log(d, "removed node text length:")
 	text := log_text(d)
-	ts := blocker.tab_state(&w.b, TAB)
+	ts   := blocker.tab_state(&w.b, TAB)
 	testing.expect(t, d.failed == "", "the page loads")
-	testing.expectf(t, ts != nil && ts.blocked == BLOCKED_ON_THE_ADS_PAGE, "script, frame and fetch are blocked ({} blocked)", ts != nil ? ts.blocked : -1)
+	testing.expectf(t, ts != nil && ts.blocked == BLOCKED_ON_THE_ADS_PAGE, "script, frame and fetch are blocked ({} blocked)", ts != nil ?ts.blocked: -1)
 	testing.expect(t, strings.contains(text, "ad.js ran: false"), "the blocked script did not run")
 	testing.expect(t, strings.contains(text, "adblockDetected: false"), "the scriptlet set-constant ran before the page's script")
 	testing.expect(t, strings.contains(text, "tracker fetch: failed"), "the blocked fetch failed")
@@ -320,9 +323,9 @@ blocker_scriptlets_change_the_document :: proc(t: ^testing.T) {
 	index_ready(&w)
 	d := load(&w, "http://127.0.0.1:8765/site/blocker/domops.html")
 	defer close_doc(d)
-	wait_log(d, "dyn=")        // the nodes that arrive after the parse
+	wait_log(d, "dyn=") // the nodes that arrive after the parse
 	wait_log(d, "clicked;")
-	p := d.page
+	p      := d.page
 	_, has := attr(p, "ra1", "data-ad")
 	testing.expect(t, !has, "remove-attr: the attribute is gone")
 	_, has = attr(p, "ra2", "data-late")
@@ -496,7 +499,9 @@ blocker_the_journal :: proc(t: ^testing.T) {
 	ads_settled(d)
 	testing.expect(t, blocker.journal_len(&w.b.journal) > MIN_JOURNAL_ENTRIES, "the journal recorded the requests")
 	blocked_entries := 0
-	for i in 0 ..< blocker.journal_len(&w.b.journal) { if blocker.journal_get(&w.b.journal, i).outcome == .Blocked { blocked_entries += 1 } }
+
+	for i in 0..<blocker.journal_len(&w.b.journal) { if blocker.journal_get(&w.b.journal, i).outcome == .Blocked { blocked_entries += 1 } }
+
 	testing.expect_value(t, blocked_entries, BLOCKED_ON_THE_ADS_PAGE)
 }
 
@@ -520,7 +525,7 @@ blocker_the_index_of_the_lists_loads_off_the_window_thread :: proc(t: ^testing.T
 	defer end()
 	profile_make(CONF_WITH_A_LIST)
 	defer os.remove_all(PROFILE)
-	_ = os.write_entire_file(FAKE_LIST_PATH, transmute([]byte)string(FAKE_LIST))
+	_ = os.write_entire_file(FAKE_LIST_PATH, transmute([]byte) string(FAKE_LIST))
 	; {
 		first: Setup
 		start_browser(t, &first)
@@ -530,25 +535,25 @@ blocker_the_index_of_the_lists_loads_off_the_window_thread :: proc(t: ^testing.T
 	}
 	copied := time.instant_from_unix_nanoseconds(i128(LIST_TIME_OF_A_COPY) * 1_000_000_000)
 	testing.expect(t, (proc(_p: string, _a: time.Instant, _m: time.Instant) -> os.Error {
-		w := tkbase.utf8_to_wstring(_p, context.temp_allocator)
-		h := win.CreateFileW(w, win.FILE_WRITE_ATTRIBUTES, win.FILE_SHARE_READ | win.FILE_SHARE_WRITE | win.FILE_SHARE_DELETE, nil, win.OPEN_EXISTING, win.FILE_ATTRIBUTE_NORMAL, nil)
-		if h == win.INVALID_HANDLE_VALUE { return .IO_Error }
-		defer win.CloseHandle(h)
-		to_ft :: proc(ns: i64) -> win.FILETIME {
-			ticks := u64(ns / 100) + 116444736000000000
-			return win.FILETIME{dwLowDateTime = u32(ticks), dwHighDateTime = u32(ticks >> 32)}
-		}
-		aft := to_ft(i64(time.instant_to_unix_nanoseconds(_a)))
-		mft := to_ft(i64(time.instant_to_unix_nanoseconds(_m)))
-		return .None if SetFileTime(h, nil, &aft, &mft) else .IO_Error
-	})(FAKE_LIST_PATH, copied, copied) == .None, "the list's file takes the time of a copy")
+				w := tkbase.utf8_to_wstring(_p, context.temp_allocator)
+				h := win.CreateFileW(w, win.FILE_WRITE_ATTRIBUTES, win.FILE_SHARE_READ | win.FILE_SHARE_WRITE | win.FILE_SHARE_DELETE, nil, win.OPEN_EXISTING, win.FILE_ATTRIBUTE_NORMAL, nil)
+				if h == win.INVALID_HANDLE_VALUE { return .IO_Error }
+				defer win.CloseHandle(h)
+				to_ft :: proc(ns: i64) -> win.FILETIME {
+					ticks := u64(ns / 100) + 116444736000000000
+					return win.FILETIME {dwLowDateTime = u32(ticks), dwHighDateTime = u32(ticks >> 32)}
+				}
+				aft := to_ft(i64(time.instant_to_unix_nanoseconds(_a)))
+				mft := to_ft(i64(time.instant_to_unix_nanoseconds(_m)))
+				return .None if SetFileTime(h, nil, &aft, &mft) else .IO_Error
+			})(FAKE_LIST_PATH, copied, copied) == .None, "the list's file takes the time of a copy")
 
 	gate: Engine_Gate
 	w: Setup
 	start_browser(t, &w, &gate)
 	defer stop_browser(&w)
 	opened := false
-	defer if !opened { gate_open(&gate) }   // (before the stop above: a failing check must not leave the job's thread held, shutdown joins it)
+	defer if !opened { gate_open(&gate) } // (before the stop above: a failing check must not leave the job's thread held, shutdown joins it)
 	testing.expect(t, w.b.upd.job != nil, "start returned with the job of the engine still to run")
 	testing.expect(t, world.loader.hold, "the requests to the network wait for the engine")
 
@@ -581,14 +586,14 @@ blocker_a_changed_list_is_compiled_again :: proc(t: ^testing.T) {
 	defer end()
 	profile_make(CONF_WITH_A_LIST)
 	defer os.remove_all(PROFILE)
-	_ = os.write_entire_file(FAKE_LIST_PATH, transmute([]byte)string(FAKE_LIST))
+	_ = os.write_entire_file(FAKE_LIST_PATH, transmute([]byte) string(FAKE_LIST))
 	; {
 		first: Setup
 		start_browser(t, &first)
 		index_ready(&first)
 		stop_browser(&first)
 	}
-	_ = os.write_entire_file(FAKE_LIST_PATH, transmute([]byte)string(FAKE_LIST_CHANGED))
+	_ = os.write_entire_file(FAKE_LIST_PATH, transmute([]byte) string(FAKE_LIST_CHANGED))
 	w: Setup
 	start_browser(t, &w)
 	defer stop_browser(&w)

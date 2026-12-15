@@ -20,10 +20,10 @@ Ext_Case_Want :: enum u8 { Decodes, Refused, Allowed, Denied }
 Ext_Case :: struct {
 	table:      Ext_Case_Table,
 	name:       string,
-	args:       string,          // a JSON list
+	args:       string, // a JSON list
 	kind:       Ext_Kind,
-	permission: string,          // the manifest's only permission ("" : none)
-	action:     bool,            // the manifest has an action
+	permission: string, // the manifest's only permission ("" : none)
+	action:     bool, // the manifest has an action
 	want:       Ext_Case_Want,
 	what:       string,
 }
@@ -44,27 +44,28 @@ ext_gate_of :: proc(table: Ext_Case_Table, name: string) -> (contexts: Ext_Conte
 @(test)
 ext_api_conformance_cases :: proc(t: ^testing.T) {
 	testing.expect(t, len(EXT_CASES) > 0, "the description makes cases")
+
 	for c in EXT_CASES {
 		defer memory.free_all(context.temp_allocator)
 		switch c.want {
 		case .Decodes, .Refused:
 			m := ext_method_find(c.name)
 			if m == nil { testing.expectf(t, false, "{} is not in EXT_METHODS", c.name); continue }
-			v, err := json.parse(transmute([]u8)(c.args), {}, context.temp_allocator)
+			v, err   := json.parse(transmute([]u8)(c.args), {}, context.temp_allocator)
 			args, ok := v.(json.Array)
 			if err.kind != .None || !ok { testing.expectf(t, false, "{}: the case's arguments {} are not a JSON list", c.name, c.args); continue }
 			message := m.check(args)
-			got := message == "" ? Ext_Case_Want.Decodes : Ext_Case_Want.Refused
+			got     := message == "" ?Ext_Case_Want.Decodes: Ext_Case_Want.Refused
 			testing.expectf(t, got == c.want, "{} {} ({}): {}, {:q}", c.name, c.args, c.what, (proc "contextless" (_v: Ext_Case_Want) -> string { #partial switch _v { case .Decodes: return "Decodes"; case .Refused: return "Refused"; case .Allowed: return "Allowed"; case .Denied: return "Denied"; }; return "" })(got), message)
 			if got == .Refused { testing.expectf(t, strings.has_prefix(message, "Error in invocation of "), "{} ({}): the error names the call: {:q}", c.name, c.what, message) }
 		case .Allowed, .Denied:
 			contexts, permission, action, found := ext_gate_of(c.table, c.name)
 			if !found { testing.expectf(t, false, "{} is not in its table ({})", c.name, (proc "contextless" (_v: Ext_Case_Table) -> string { #partial switch _v { case .Method: return "Method"; case .Event: return "Event"; case .Local: return "Local"; }; return "" })(c.table)); continue }
 			im: extensions.Image
-			perms := [1]string{c.permission}
+			perms := [1]string {c.permission}
 			if c.permission != "" { im.manifest.permissions = perms[:] }
 			im.manifest.has_action = c.action
-			got := ext_allowed(&im, c.kind, contexts, permission, action) ? Ext_Case_Want.Allowed : Ext_Case_Want.Denied
+			got := ext_allowed(&im, c.kind, contexts, permission, action) ?Ext_Case_Want.Allowed: Ext_Case_Want.Denied
 			testing.expectf(t, got == c.want, "{} ({}): {}", c.name, c.what, (proc "contextless" (_v: Ext_Case_Want) -> string { #partial switch _v { case .Decodes: return "Decodes"; case .Refused: return "Refused"; case .Allowed: return "Allowed"; case .Denied: return "Denied"; }; return "" })(got))
 		}
 	}
@@ -76,65 +77,78 @@ ext_api_conformance_cases :: proc(t: ^testing.T) {
 ext_api_info_lists_what_a_context_may_use :: proc(t: ^testing.T) {
 	defer memory.free_all(context.temp_allocator)
 	im: extensions.Image
-	perms := [4]string{"storage", "alarms", "idle", "offscreen"}
+	perms := [4]string {"storage", "alarms", "idle", "offscreen"}
 	im.manifest.permissions = perms[:]
-	im.manifest.has_action = true
+	im.manifest.has_action  = true
 	parse :: proc(text: string) -> json.Object {
 		v, _ := json.parse(transmute([]u8)(text), {}, context.temp_allocator)
 		o, _ := v.(json.Object)
 		return o
 	}
+
 	names :: proc(o: json.Object) -> collections.Map(string, bool) {
-		out := collections.map_make(string, bool, 0, context.temp_allocator)
-		keys := [3]string{"methods", "events", "local"}
+		out  := collections.map_make(string, bool, 0, context.temp_allocator)
+		keys := [3]string {"methods", "events", "local"}
+
 		for key in keys {
 			list, _ := (json.object_get(&o, key) or_else nil).(json.Array)
+
 			for v in json.array_slice(&list) { if s, ok := v.(json.String); ok { collections.map_set(&out, s, true) } }
 		}
+
 		return out
 	}
 
-	content := names(parse(ext_info_json(&im, .Content)))
-	content_has := [11]string{"runtime.sendMessage", "runtime.onMessage", "runtime.onConnect", "runtime.connect", "runtime.getURL", "runtime.id", "storage.local.get", "storage.sync.set", "storage.managed.get", "storage.onChanged", "i18n.getMessage"}
+	content     := names(parse(ext_info_json(&im, .Content)))
+	content_has := [11]string {"runtime.sendMessage", "runtime.onMessage", "runtime.onConnect", "runtime.connect", "runtime.getURL", "runtime.id", "storage.local.get", "storage.sync.set", "storage.managed.get", "storage.onChanged", "i18n.getMessage"}
+
 	for want in content_has {
 		testing.expectf(t, (collections.map_get(&content, want) or_else {}), "a content script has {}", want)
 	}
-	content_lacks := [6]string{"storage.session.get", "tabs.query", "runtime.getPlatformInfo", "extension.getViews", "alarms.create", "action.setTitle"}
+
+	content_lacks := [6]string {"storage.session.get", "tabs.query", "runtime.getPlatformInfo", "extension.getViews", "alarms.create", "action.setTitle"}
+
 	for not_want in content_lacks {
 		testing.expectf(t, !(collections.map_get(&content, not_want) or_else {}), "a content script has no {}", not_want)
 	}
 
 	offscreen := names(parse(ext_info_json(&im, .Offscreen)))
+
 	for _me0 in offscreen.entries { if _me0.state != .Occupied do continue; n := _me0.key; testing.expectf(t, strings.has_prefix(n, "runtime."), "an offscreen document has runtime only, not {}", n) }
+
 	testing.expect(t, (collections.map_get(&offscreen, "runtime.sendMessage") or_else {}) && (collections.map_get(&offscreen, "runtime.onInstalled") or_else {}), "an offscreen document has runtime")
 
 	bg_info := parse(ext_info_json(&im, .Background))
-	bg := names(bg_info)
-	bg_has := [12]string{"tabs.query", "windows.create", "storage.session.get", "alarms.create", "idle.queryState", "offscreen.createDocument", "action.setBadgeText", "action.onClicked", "permissions.contains", "management.getSelf", "extension.getViews", "runtime.reload"}
+	bg      := names(bg_info)
+	bg_has  := [12]string {"tabs.query", "windows.create", "storage.session.get", "alarms.create", "idle.queryState", "offscreen.createDocument", "action.setBadgeText", "action.onClicked", "permissions.contains", "management.getSelf", "extension.getViews", "runtime.reload"}
+
 	for want in bg_has {
 		testing.expectf(t, (collections.map_get(&bg, want) or_else {}), "the background has {}", want)
 	}
+
 	constants, _ := (json.object_get(&bg_info, "constants") or_else nil).(json.Object)
-	tabs, _ := (json.object_get(&constants, "tabs") or_else nil).(json.Object)
-	status, _ := (json.object_get(&tabs, "TabStatus") or_else nil).(json.Object)
-	complete, _ := (json.object_get(&status, "COMPLETE") or_else nil).(json.String)
+	tabs, _      := (json.object_get(&constants, "tabs") or_else nil).(json.Object)
+	status, _    := (json.object_get(&tabs, "TabStatus") or_else nil).(json.Object)
+	complete, _  := (json.object_get(&status, "COMPLETE") or_else nil).(json.String)
 	testing.expect(t, complete == "complete", "chrome.tabs.TabStatus.COMPLETE")
-	sync, _ := (json.object_get(&constants, "storage.sync") or_else nil).(json.Object)
+	sync, _   := (json.object_get(&constants, "storage.sync") or_else nil).(json.Object)
 	quota_val := json.object_get(&sync, "QUOTA_BYTES") or_else nil
-	quota_ok := false
+	quota_ok  := false
 	#partial switch qv in quota_val {
 	case json.Integer: quota_ok = qv == 102400
-	case json.Float:   quota_ok = qv == 102400
+	case json.Float: quota_ok = qv == 102400
 	}
 	testing.expect(t, quota_ok, "chrome.storage.sync.QUOTA_BYTES")
 
 	// a permission or an action the manifest lacks takes the namespace away
 	bare: extensions.Image
-	none := names(parse(ext_info_json(&bare, .Background)))
-	bare_lacks := [6]string{"storage.local.get", "alarms.create", "idle.queryState", "offscreen.hasDocument", "action.setTitle", "action.onClicked"}
+	none       := names(parse(ext_info_json(&bare, .Background)))
+	bare_lacks := [6]string {"storage.local.get", "alarms.create", "idle.queryState", "offscreen.hasDocument", "action.setTitle", "action.onClicked"}
+
 	for not_want in bare_lacks {
 		testing.expectf(t, !(collections.map_get(&none, not_want) or_else {}), "without its permission or an action, no {}", not_want)
 	}
+
 	testing.expect(t, (collections.map_get(&none, "tabs.query") or_else {}) && (collections.map_get(&none, "runtime.sendMessage") or_else {}), "what needs no permission stays")
 }
 
@@ -144,9 +158,9 @@ ext_api_info_lists_what_a_context_may_use :: proc(t: ^testing.T) {
 ext_api_arguments_match_their_signature :: proc(t: ^testing.T) {
 	defer memory.free_all(context.temp_allocator)
 	decode :: proc(name, args: string) -> string {
-		v, _ := json.parse(transmute([]u8)(args), {}, context.temp_allocator)
+		v, _    := json.parse(transmute([]u8)(args), {}, context.temp_allocator)
 		list, _ := v.(json.Array)
-		m := ext_method_find(name)
+		m       := ext_method_find(name)
 		if m == nil { return "absent" }
 		return m.check(list)
 	}
@@ -154,9 +168,9 @@ ext_api_arguments_match_their_signature :: proc(t: ^testing.T) {
 		a: Ext_Alarms_Create_Args
 		v, _ := json.parse(transmute([]u8)(`[{"delayInMinutes":1}]`), {}, context.temp_allocator)
 		testing.expect_value(t, ext_decode_alarms_create(v.(json.Array), &a), "")
-		_, has_name := a.name.?
+		_, has_name    := a.name.?
 		info, has_info := a.alarm_info.?
-		delay, _ := info.delay_in_minutes.?
+		delay, _       := info.delay_in_minutes.?
 		testing.expect(t, !has_name && has_info && delay == 1, "alarms.create(info): the name is left out")
 	}
 	; {
@@ -170,7 +184,7 @@ ext_api_arguments_match_their_signature :: proc(t: ^testing.T) {
 		a: Ext_Runtime_Send_Message_Args
 		v, _ := json.parse(transmute([]u8)(`["hello"]`), {}, context.temp_allocator)
 		testing.expect_value(t, ext_decode_runtime_send_message(v.(json.Array), &a), "")
-		_, has_id := a.extension_id.?
+		_, has_id  := a.extension_id.?
 		message, _ := a.message.(json.String)
 		testing.expect(t, !has_id && message == "hello", "sendMessage(text): the text is the message, not an extension id")
 	}

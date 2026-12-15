@@ -50,7 +50,7 @@ CHECK_LEFT_ALLOCATED :: 3
 FRAMES_AFTER_LOAD :: 3
 FRAMES_AFTER_CLOSE :: 10
 WAIT_AFTER_CLOSE_MS :: 200
-PAGES := []string{"js.html", "images.html", "forms.html", "js-dom.html", "animations.html", "mutation.html", "shadow-dom.html", "layout.html", "media.html", "style.html", "text.html", "grid.html", "effects.html", "modern-css.html", "transforms.html", "interaction.html"}
+PAGES := []string {"js.html", "images.html", "forms.html", "js-dom.html", "animations.html", "mutation.html", "shadow-dom.html", "layout.html", "media.html", "style.html", "text.html", "grid.html", "effects.html", "modern-css.html", "transforms.html", "interaction.html"}
 // The third and second page of a tab, further on the list.
 SECOND_PAGE_AFTER :: 5
 THIRD_PAGE_AFTER :: 11
@@ -62,7 +62,7 @@ SVG_PAD_RIGHT :: 10
 SVG_PAD_TOP :: 30
 SVG_RANGE_MIN_SHARE :: 0.05
 
-usage :: proc() -> ! {
+usage :: proc() -> !{
 	_ = os.write_standard_error("usage: endurance [-cycles n] [-tabs n] [-warmup n] [-no-native] [-out dir] [-exe program] [-idle-ms n] [-timeout s] [--pref name=value]...\n")
 	os.exit(2)
 }
@@ -72,23 +72,27 @@ session_script :: proc(o: ^Options, origin: string) -> string {
 	b := strings.builder_make(0, context.allocator)
 	fmt.write(&b, "{}\n", "load\nstats start")
 	k := 0
-	for c in 1 ..= o.cycles {
-		for _ in 0 ..< o.tabs {
-			first := PAGES[k % len(PAGES)]
+
+	for c in 1..=o.cycles {
+		for _ in 0..<o.tabs {
+			first  := PAGES[k % len(PAGES)]
 			second := PAGES[(k + SECOND_PAGE_AFTER) % len(PAGES)]
-			third := PAGES[(k + THIRD_PAGE_AFTER) % len(PAGES)]
-			k += 1
+			third  := PAGES[(k + THIRD_PAGE_AFTER) % len(PAGES)]
+			k      += 1
 			fmt.write(&b, "open {}/site/{}\nload\n", origin, first)
 			fmt.write(&b, "go {}/site/{}\nload\n", origin, second)
 			fmt.write(&b, "go {}/site/{}\nload\nframes {}\n", origin, third, FRAMES_AFTER_LOAD)
-			fmt.write(&b, "{}\n", "command nav.back\nload")   // the back/forward cache
+			fmt.write(&b, "{}\n", "command nav.back\nload") // the back/forward cache
 			fmt.write(&b, "command nav.forward\nload\nframes {}\n", FRAMES_AFTER_LOAD)
 		}
-		for _ in 0 ..< o.tabs { fmt.write(&b, "{}\n", "command tab.close") }
+
+		for _ in 0..<o.tabs { fmt.write(&b, "{}\n", "command tab.close") }
+
 		fmt.write(&b, "frames {}\nwait {}\nstats cycle{}\n", FRAMES_AFTER_CLOSE, WAIT_AFTER_CLOSE_MS, c)
 		if c == o.warmup || c == o.cycles { fmt.write(&b, "snapshot {}/snapshot_{}.txt\n", o.out, c) }
-		if c == 1 || c == o.cycles { fmt.write(&b, "vmmap {}/vmmap_{}.txt\n", o.out, c) }   // the biggest private allocations (memory_map_report)
+		if c == 1 || c == o.cycles { fmt.write(&b, "vmmap {}/vmmap_{}.txt\n", o.out, c) } // the biggest private allocations (memory_map_report)
 	}
+
 	// left alone: the browser gives memory back (browser.memory.trim_idle_ms, memory_trim.odin); the row "idle" is what stays
 	if o.idle_ms > 0 { fmt.write(&b, "idle {}\nframes 2\nstats idle\n", o.idle_ms) }
 	fmt.write(&b, "{}\n", "quit")
@@ -98,10 +102,10 @@ session_script :: proc(o: ^Options, origin: string) -> string {
 // Runs the check build on the script with a fresh profile: its exit code.
 run_session :: proc(o: ^Options, stats: string) -> int {
 	NAME :: "endurance"
-	dir := fmt.temp("{}/{}", o.out, NAME)
+	dir     := fmt.temp("{}/{}", o.out, NAME)
 	profile := fmt.temp("{}/profile", dir)
-	_ = os.remove_all(profile)
-	_ = os.make_directory_all(profile)
+	_        = os.remove_all(profile)
+	_        = os.make_directory_all(profile)
 	base, why := testserver.start()
 	if base == 0 { _ = os.write_standard_output(fmt.to_string("FAIL the test server: {}\n", why)); return 1 }
 	origin := fmt.temp("http://127.0.0.1:{}", base)
@@ -110,8 +114,10 @@ run_session :: proc(o: ^Options, stats: string) -> int {
 	command := collections.array_make(string, 0, context.temp_allocator)
 	// (no download of the blocker's lists in a session of the check build: one still in flight when the browser exits, or an engine being built from it, is memory left allocated at the exit test, which then depends on
 	// how fast the network of the day is. The browsing history is the user's data, kept up to history.global.max_visits: at its least here, so that it is full before the warm-up ends and its growth is not taken for a leak.)
-	collections.append_slice(&command, []string{o.exe, "--profile", profile, "--pref", "blocker.update.enabled=false", "--pref", "blocker.welcome_toast=false", "--pref", "history.global.max_visits=10"})
-	for p in collections.to_slice(&o.prefs) { collections.append_slice(&command, []string{"--pref", p}) }
+	collections.append_slice(&command, []string {o.exe, "--profile", profile, "--pref", "blocker.update.enabled=false", "--pref", "blocker.welcome_toast=false", "--pref", "history.global.max_visits=10"})
+
+	for p in collections.to_slice(&o.prefs) { collections.append_slice(&command, []string { "--pref", p }) }
+
 	collections.append(&command, fmt.temp("{}/site/index.html", origin))
 	p, spawn_why := tooling.spawn({command = collections.to_slice(&command), env = {fmt.temp("WREN_MEMCHECK_SCRIPT={}", script), "WREN_MEMTRACK_FAIL=1", fmt.temp("WREN_MEMCHECK_STATS={}", stats)}})
 	if spawn_why != "" { _ = os.write_standard_output(fmt.to_string("FAIL {} cannot start: {}\n", o.exe, spawn_why)); return 1 }
@@ -121,6 +127,7 @@ run_session :: proc(o: ^Options, stats: string) -> int {
 	report := fmt.temp("{}/memtrack.txt", profile)
 	if data, err := os.read_entire_file(report, context.temp_allocator); err == .None {
 		lines := (strings.split_lines(string(data), context.temp_allocator) or_else nil)
+
 		for l in lines[:min(REPORT_LINES, len(lines))] { _ = os.write_standard_output(fmt.to_string("{}\n", l)) }
 	}
 	switch code {
@@ -140,13 +147,17 @@ read_csv :: proc(path: string) -> (rows: []Row, ok: bool) {
 	if len(lines) == 0 { return nil, false }
 	header := (strings.split(strings.trim_right(lines[0], "\r"), ",", context.allocator) or_else nil)
 	out: collections.Array(Row)
+
 	for raw in lines[1:] {
 		line := strings.trim_right(raw, "\r")
 		if line == "" { continue }
 		r := collections.map_make(string, string, 0, context.allocator)
+
 		for v, i in (strings.split(line, ",", context.allocator) or_else nil) { if i < len(header) { collections.set(&r, header[i], v) } }
+
 		collections.append(&out, r)
 	}
+
 	return collections.to_slice(&out), true
 }
 
@@ -157,13 +168,17 @@ value :: proc(r: Row, column: string) -> f64 {
 
 median :: proc(rows: []Row, column: string) -> f64 {
 	v := (memory.make_slice(f64, len(rows), context.temp_allocator) or_else nil)
+
 	for r, i in rows { v[i] = value(r, column) }
+
 	return tooling.median(v)
 }
 
 highest :: proc(rows: []Row, column: string) -> f64 {
 	most := 0.0
+
 	for r in rows { most = max(most, value(r, column)) }
+
 	return most
 }
 
@@ -182,11 +197,12 @@ print_snapshot_growth :: proc(o: ^Options) {
 		return (strings.split_lines(string(data), context.temp_allocator) or_else nil)
 	}
 	before := read_snapshot(fmt.temp("{}/snapshot_{}.txt", o.out, o.warmup))
-	after := read_snapshot(fmt.temp("{}/snapshot_{}.txt", o.out, o.cycles))
+	after  := read_snapshot(fmt.temp("{}/snapshot_{}.txt", o.out, o.cycles))
 	if before == nil || after == nil { return }
 	Count :: struct { blocks, bytes: i64 }
 	Grew :: struct { blocks, bytes: i64, place: string }
 	old := collections.map_make(string, Count, 256, context.temp_allocator)
+
 	for l in before {
 		f := (strings.split_n(strings.trim_right(l, "\r"), "\t", 3, context.temp_allocator) or_else nil)
 		if len(f) < 3 { continue }
@@ -194,18 +210,22 @@ print_snapshot_growth :: proc(o: ^Options) {
 		b, _ := strconv.parse_i64(f[1])
 		collections.set(&old, f[2], {a, b})
 	}
+
 	grew := collections.array_make(Grew, 0, context.temp_allocator)
+
 	for l in after {
 		f := (strings.split_n(strings.trim_right(l, "\r"), "\t", 3, context.temp_allocator) or_else nil)
 		if len(f) < 3 { continue }
 		a, _ := strconv.parse_i64(f[0])
 		b, _ := strconv.parse_i64(f[1])
-		was := (collections.get(&old, f[2]) or_else {})
-		if a - was.blocks > 0 || b - was.bytes > GREW_MIN_BYTES { collections.append(&grew, Grew{a - was.blocks, b - was.bytes, f[2]}) }
+		was  := (collections.get(&old, f[2]) or_else {})
+		if a - was.blocks > 0 || b - was.bytes > GREW_MIN_BYTES { collections.append(&grew, Grew { a - was.blocks, b - was.bytes, f[2] }) }
 	}
+
 	if grew.count == 0 { return }
 	slice.sort_by(collections.to_slice(&grew), proc(x, y: Grew) -> bool { return x.bytes > y.bytes })
 	_ = os.write_standard_output("grew after the warm-up (blocks, bytes, place):\n")
+
 	for g, i in collections.to_slice(&grew) {
 		if i >= GREW_SHOWN { break }
 		_ = os.write_standard_output(fmt.to_string("  {} {} {}\n", g.blocks, g.bytes, g.place))
@@ -215,26 +235,31 @@ print_snapshot_growth :: proc(o: ^Options) {
 // The curves: every series scaled to its own range, one line each.
 write_svg :: proc(o: ^Options, rows: []Row) {
 	Series :: struct { column, color, name: string, bytes: bool }
-	SERIES := []Series{{"live_bytes", "#d33", "tracked live bytes", true}, {"private_bytes", "#36c", "private bytes", true}, {"working_set", "#9a3", "working set", true}, {"handles", "#a5c", "handles", false}, {"gdi", "#e90", "GDI", false}}
-	W, H := f64(SVG_WIDTH), f64(SVG_HEIGHT)
+	SERIES       := []Series {{"live_bytes", "#d33", "tracked live bytes", true}, {"private_bytes", "#36c", "private bytes", true}, {"working_set", "#9a3", "working set", true}, {"handles", "#a5c", "handles", false}, {"gdi", "#e90", "GDI", false}}
+	W, H         := f64(SVG_WIDTH), f64(SVG_HEIGHT)
 	left, bottom := f64(SVG_PAD_LEFT), f64(SVG_PAD_BOTTOM)
-	plot := W - left - SVG_PAD_RIGHT
+	plot         := W - left - SVG_PAD_RIGHT
 	b := strings.builder_make(0, context.allocator)
 	fmt.write(&b, "<svg xmlns='http://www.w3.org/2000/svg' width='{}' height='{}' font-family='Segoe UI' font-size='12'><rect width='100%' height='100%' fill='white'/>", SVG_WIDTH, SVG_HEIGHT)
 	fmt.write(&b, "<line x1='{}' y1='{}' x2='{}' y2='{}' stroke='#888'/><text x='{}' y='{}'>cycle 1</text><text x='{}' y='{}'>cycle {}</text>", SVG_PAD_LEFT, SVG_HEIGHT - SVG_PAD_BOTTOM, SVG_WIDTH - SVG_PAD_RIGHT, SVG_HEIGHT - SVG_PAD_BOTTOM, SVG_PAD_LEFT, SVG_HEIGHT - 8, SVG_WIDTH - 70, SVG_HEIGHT - 8, len(rows))
 	x_warm := left + plot * f64(o.warmup) / f64(max(1, len(rows) - 1))
 	fmt.write(&b, "<line x1='{:.1f}' y1='10' x2='{:.1f}' y2='{}' stroke='#bbb' stroke-dasharray='4'/><text x='{:.1f}' y='22' fill='#888'>warm-up</text>", x_warm, x_warm, SVG_HEIGHT - SVG_PAD_BOTTOM, x_warm + 4)
 	label_y := 40
+
 	for s in SERIES {
 		lowest, most := max(f64), 0.0
+
 		for r in rows { v := value(r, s.column); lowest = min(lowest, v); most = max(most, v) }
+
 		span := max(most - lowest, max(1, most * SVG_RANGE_MIN_SHARE))
 		fmt.write(&b, "<polyline fill='none' stroke='{}' stroke-width='2' points='", s.color)
+
 		for r, i in rows {
 			x := left + plot * f64(i) / f64(max(1, len(rows) - 1))
 			y := (H - bottom - 10) - (H - bottom - SVG_PAD_TOP) * (value(r, s.column) - lowest) / span
 			fmt.write(&b, "{:.1f},{:.1f} ", x, y)
 		}
+
 		strings.builder_write_string(&b, "'/>")
 		if s.bytes {
 			fmt.write(&b, "<text x='{}' y='{}' fill='{}'>{}: {:.1f} - {:.1f} MB</text>", SVG_WIDTH - 300, label_y, s.color, s.name, lowest / BYTES_PER_MB, most / BYTES_PER_MB)
@@ -243,15 +268,18 @@ write_svg :: proc(o: ^Options, rows: []Row) {
 		}
 		label_y += 16
 	}
+
 	strings.builder_write_string(&b, "</svg>")
 	_ = os.write_entire_file(fmt.temp("{}/endurance.svg", o.out), transmute([]u8)(strings.to_string(&b)))
 }
 
 main :: proc() {
-	o := Options{cycles = CYCLES_DEFAULT, tabs = TABS_DEFAULT, warmup = WARMUP_DEFAULT, idle_ms = IDLE_MS_DEFAULT, timeout_seconds = TIMEOUT_DEFAULT}
+	o    := Options {cycles = CYCLES_DEFAULT, tabs = TABS_DEFAULT, warmup = WARMUP_DEFAULT, idle_ms = IDLE_MS_DEFAULT, timeout_seconds = TIMEOUT_DEFAULT}
 	args := os.args[1:]
+
 	for i := 0; i < len(args); i += 1 {
 		need :: proc(args: []string, i: ^int) -> string { i^ += 1; if i^ >= len(args) { usage() }; return args[i^] }
+
 		number :: proc(s: string) -> int { v, ok := strconv.parse_int(s); if !ok { usage() }; return v }
 		switch args[i] {
 		case "-cycles": o.cycles = number(need(args, &i))
@@ -266,6 +294,7 @@ main :: proc() {
 		case: usage()
 		}
 	}
+
 	root := tooling.repo_root()
 	if os.change_directory(root) != .None { _ = os.write_standard_error(fmt.to_string("endurance: cannot work in {}\n", root)); os.exit(2) }
 	if o.out == "" { o.out = fmt.to_string("{}/build/endurance", root) }
@@ -273,38 +302,43 @@ main :: proc() {
 	_ = os.make_directory_all(fmt.temp("{}/endurance", o.out))
 	if !tooling.ensure_testserver() { _ = os.write_standard_output("FAIL building the test server\n"); os.exit(1) }
 	stats := fmt.to_string("{}/stats.csv", o.out)
-	_ = os.remove(stats)
-	code := run_session(&o, stats)
+	_      = os.remove(stats)
+	code  := run_session(&o, stats)
 	all, read_ok := read_csv(stats)
 	if !read_ok { _ = os.write_standard_output("FAIL no statistics written\n"); os.exit(1) }
 	rows_list: collections.Array(Row)
+
 	for r in all {
 		if strings.has_prefix((collections.get(&r, "label") or_else {}), "cycle") { collections.append(&rows_list, r) }
 		if (collections.get(&r, "label") or_else {}) == "idle" {
 			_ = os.write_standard_output(fmt.to_string("after {} ms left alone: private {:.1f} MB, working set {:.1f} MB (heap used {:.1f} MB)\n", o.idle_ms, value(r, "private_bytes") / BYTES_PER_MB, value(r, "working_set") / BYTES_PER_MB, value(r, "heap_allocated") / BYTES_PER_MB))
 		}
 	}
+
 	rows := collections.to_slice(&rows_list)
-	_ = os.write_standard_output(fmt.to_string("cycles measured: {}\n", len(rows)))
-	_ = os.write_standard_output("label\tlive MB\tblocks\tprivate MB\tWS MB\thandles\tgdi\tuser\ttabs\theap used\theap committed\tvm rw\tvm exec\twasm modules\tjs bytecode\timages\tfonts\n")
+	_     = os.write_standard_output(fmt.to_string("cycles measured: {}\n", len(rows)))
+	_     = os.write_standard_output("label\tlive MB\tblocks\tprivate MB\tWS MB\thandles\tgdi\tuser\ttabs\theap used\theap committed\tvm rw\tvm exec\twasm modules\tjs bytecode\timages\tfonts\n")
+
 	for r in rows {
 		_ = os.write_standard_output(fmt.to_string("{}\t{:.2f}\t{}\t{:.1f}\t{:.1f}\t{}\t{}\t{}\t{}\t{:.1f}\t{:.1f}\t{:.1f}\t{:.1f}\t{}\t{}\t{}\t{}\n", (collections.get(&r, "label") or_else {}), value(r, "live_bytes") / BYTES_PER_MB, (collections.get(&r, "live_blocks") or_else {}), value(r, "private_bytes") / BYTES_PER_MB, value(r, "working_set") / BYTES_PER_MB, (collections.get(&r, "handles") or_else {}), (collections.get(&r, "gdi") or_else {}), (collections.get(&r, "user") or_else {}), (collections.get(&r, "tabs") or_else {}), value(r, "heap_allocated") / BYTES_PER_MB, value(r, "heap_committed") / BYTES_PER_MB, value(r, "vm_rw") / BYTES_PER_MB, value(r, "vm_exec") / BYTES_PER_MB, (collections.get(&r, "wasm_modules") or_else {}), (collections.get(&r, "js_entries") or_else {}), (collections.get(&r, "img_entries") or_else {}), (collections.get(&r, "font_entries") or_else {})))
 	}
+
 	failed := code != 0
 	if len(rows) < o.warmup + CYCLES_AFTER_WARMUP { _ = os.write_standard_output(fmt.to_string("FAIL too few cycles after the warm-up ({})\n", len(rows))); os.exit(1) }
 	window := clamp((len(rows) - o.warmup) / 2, 1, WINDOW_MOST)
-	base := rows[o.warmup:o.warmup + window]
-	last := rows[len(rows) - window:]
-	checks := []Growth_Check{
+	base   := rows[o.warmup:o.warmup + window]
+	last   := rows[len(rows) - window:]
+	checks := []Growth_Check {
 		{"tracked live bytes", "live_bytes", GROWTH_LIVE_MB * BYTES_PER_MB, BYTES_PER_MB, "MB", true, false},
 		{"private bytes", "private_bytes", GROWTH_PRIVATE_MB * BYTES_PER_MB, BYTES_PER_MB, "MB", false, true},
 		{"kernel handles", "handles", GROWTH_HANDLES, 1, "", false, false},
 		{"GDI objects", "gdi", GROWTH_GDI, 1, "", false, false},
 		{"USER objects", "user", GROWTH_USER, 1, "", false, false},
 	}
+
 	for c in checks {
-		b0 := c.use_median ? median(base, c.column) : highest(base, c.column)
-		b1 := c.use_median ? median(last, c.column) : highest(last, c.column)
+		b0     := c.use_median ?median(base, c.column): highest(base, c.column)
+		b1     := c.use_median ?median(last, c.column): highest(last, c.column)
 		growth := b1 - b0
 		if c.native && o.no_native {
 			_ = os.write_standard_output(fmt.to_string("INFO {}: {:.1f} MB after the warm-up, {:.1f} MB at the end (not checked: -no-native)\n", c.name, b0 / BYTES_PER_MB, b1 / BYTES_PER_MB))
@@ -312,11 +346,12 @@ main :: proc() {
 		}
 		good := growth <= c.most
 		if !good { failed = true }
-		_ = os.write_standard_output(fmt.to_string("{} {}: {:.2f}{} after the warm-up, {:.2f}{} at the end (growth {:.2f}{}, at most {:.2f}{})\n", good ? "PASS" : "FAIL", c.name, b0 / c.unit, c.suffix, b1 / c.unit, c.suffix, growth / c.unit, c.suffix, c.most / c.unit, c.suffix))
+		_ = os.write_standard_output(fmt.to_string("{} {}: {:.2f}{} after the warm-up, {:.2f}{} at the end (growth {:.2f}{}, at most {:.2f}{})\n", good ?"PASS": "FAIL", c.name, b0 / c.unit, c.suffix, b1 / c.unit, c.suffix, growth / c.unit, c.suffix, c.most / c.unit, c.suffix))
 	}
+
 	print_snapshot_growth(&o)
 	write_svg(&o, rows)
 	_ = os.write_standard_output(fmt.to_string("curves: {}/endurance.svg, statistics: {}\n", o.out, stats))
-	_ = os.write_standard_output(fmt.to_string("{}\n", failed ? "FAIL endurance" : "PASS endurance"))
-	os.exit(failed ? 1 : 0)
+	_ = os.write_standard_output(fmt.to_string("{}\n", failed ?"FAIL endurance": "PASS endurance"))
+	os.exit(failed ?1: 0)
 }

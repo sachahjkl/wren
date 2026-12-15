@@ -7,5 +7,5 @@ filepath :: #import "std:path"
 // The full path of `p` (relative to the current folder, `.` and `..` resolved), or `p` itself.
 full_path :: proc(p: string) -> string {
 	abs, err := os.absolute_path(p, context.temp_allocator)
-	return err == .None ? abs : p
+	return err == .None ?abs: p
 }

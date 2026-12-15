@@ -27,9 +27,9 @@ fmt :: #import "std:format"
 @(private = "file") NEXT_FRAME_MS :: 16
 @(private = "file") STORAGE_QUOTA :: 2000
 @(private = "file") BACKGROUND_GRID_MS :: 200
-@(private = "file") BIG_DIGEST_BYTES :: 1 << 20         // of the guest's zeros: above crypto.digest_offload_bytes
+@(private = "file") BIG_DIGEST_BYTES :: 1 << 20 // of the guest's zeros: above crypto.digest_offload_bytes
 @(private = "file") SHA256_BYTES :: 32
-@(private = "file") STORED_VALUE_BYTES :: 15            // of "persisted value"
+@(private = "file") STORED_VALUE_BYTES :: 15 // of "persisted value"
 @(private = "file") TRAPPED :: min(i32)
 
 // storage_probe's modes (examples/webapitest)
@@ -55,7 +55,7 @@ navigate_hook :: proc(user: rawptr, p: ^page.Page, req: page.Navigate_Request) {
 @(private = "file")
 open :: proc(t: ^testing.T, address, tab_key: string, storage: ^page.Storage_Manager = nil, e: ^Embedding = nil) -> (pr: ^Probe, inst: ^wasm.Instance, ok: bool) {
 	pr = page_make(t, tab_key, address)
-	page.set_embedder(pr.p, {navigate = e != nil ? navigate_hook : nil, user = e, session = e != nil ? &e.session : nil, tab_key = tab_key, storage = storage})
+	page.set_embedder(pr.p, {navigate = e != nil ?navigate_hook: nil, user = e, session = e != nil ? & e.session: nil, tab_key = tab_key, storage = storage})
 	image, err := os.read_entire_file(GUEST, context.temp_allocator)
 	testing.expect(t, err == .None, "cannot read the guest")
 	loaded: bool
@@ -84,16 +84,19 @@ Wait_Attrs :: struct { p: ^page.Page, names: []string }
 // Until the result element has all these attributes.
 @(private = "file")
 wait_attrs :: proc(pr: ^Probe, names: ..string) -> bool {
-	return wait_until(pr.t, strings.join(names, ", ", context.temp_allocator) or_else "", Wait_Attrs{pr.p, names}, proc(w: Wait_Attrs) -> bool {
-		for n in w.names { if !has(w.p, n) { return false } }
-		return true
-	})
+	return wait_until(pr.t, strings.join(names, ", ", context.temp_allocator) or_else "", Wait_Attrs { pr.p, names }, proc(w: Wait_Attrs) -> bool {
+			for n in w.names { if !has(w.p, n) { return false } }
+
+			return true
+		})
 }
 
 @(private = "file")
 call :: proc(pr: ^Probe, inst: ^wasm.Instance, name: cstring, args: ..i32) -> i32 {
 	argv: [4]u32
+
 	for a, i in args { argv[i] = u32(a) }
+
 	res := page.call_export(pr.p, inst, name, argv[:max(len(args), 1)])
 	if res != .Ok { return TRAPPED }
 	return i32(argv[0])
@@ -188,11 +191,11 @@ webapi_promise_fetch_streams_buffer_bodies :: proc(t: ^testing.T) {
 	p := pr.p
 	call(pr, inst, "fetch_probe")
 	wait_attrs(pr, "data-stream", "data-echo", "data-split", "data-neterr")
-	stream := attr(p, "data-stream")
+	stream    := attr(p, "data-stream")
 	joined, _ := strings.remove_all(stream, "|", context.temp_allocator)
 	check(pr, joined == "chunk-0\nchunk-1\nchunk-2\n" && strings.count(stream, "|") >= 2, fmt.temp("the body arrives as a stream, chunk by chunk ({:q})", stream))
 	check(pr, attr(p, "data-echo") == "bytes", "request body from a buffer, response as a buffer")
-	split := attr(p, "data-split")
+	split    := attr(p, "data-split")
 	joined, _ = strings.remove_all(split, "|", context.temp_allocator)
 	check(pr, joined == "€uro" && strings.has_prefix(split, "|"), fmt.temp("TextDecoder stream across network chunks cut inside a character ({:q})", split))
 	check(pr, attr(p, "data-neterr") == "rejected", "a network error rejects the fetch promise with a TypeError code")
@@ -207,7 +210,7 @@ webapi_encoding_crypto_url_performance :: proc(t: ^testing.T) {
 	serve(t)
 	pr, inst, ok := open(t, testenv.url(ADDRESS), "tab-1")
 	if !ok { return }
-	p := pr.p
+	p  := pr.p
 	rc := call(pr, inst, "encoding_probe")
 	check(pr, rc == 1, fmt.temp("TextEncoder / TextDecoder ({})", rc))
 	check(pr, call(pr, inst, "crypto_probe") == 1, "getRandomValues, its quota, randomUUID")
@@ -217,7 +220,9 @@ webapi_encoding_crypto_url_performance :: proc(t: ^testing.T) {
 	d: [64]u8
 	page.digest(.SHA256, zeros, d[:])
 	hex := strings.builder_make(0, context.temp_allocator)
+
 	for v in d[:SHA256_BYTES] { fmt.write(&hex, "{:02x}", v) }
+
 	check(pr, attr(p, "data-sha256-big") == strings.to_string(&hex), "SHA-256 of 1 MiB computed on a worker thread")
 	check(pr, attr(p, "data-badalg") == "rejected", "an unknown digest algorithm is rejected with NotSupportedError")
 	rc = call(pr, inst, "url_probe")
@@ -235,7 +240,7 @@ webapi_stale_handles_and_bad_arguments :: proc(t: ^testing.T) {
 	serve(t)
 	pr, inst, ok := open(t, testenv.url(ADDRESS), "tab-1")
 	if !ok { return }
-	p := pr.p
+	p  := pr.p
 	rc := call(pr, inst, "stale_probe")
 	check(pr, rc == 1, fmt.temp("stale handles and bad arguments are refused cleanly ({})", rc))
 	check(pr, call(pr, inst, "stale_getter_probe") == TRAPPED && strings.contains(inst.last_error, "not a live URL"), fmt.temp("a getter on a released object traps ({:q})", inst.last_error))
@@ -253,10 +258,10 @@ webapi_web_storage :: proc(t: ^testing.T) {
 	defer end()
 	serve(t)
 	world.settings.web.storage_quota = STORAGE_QUOTA
-	storage := storage_world()
+	storage      := storage_world()
 	pr, inst, ok := open(t, testenv.url(ADDRESS), "tab-1", storage)
 	if !ok { return }
-	call(pr, inst, "storage_probe", STORAGE_CLEAR)   // the profile's, shared with what ran before
+	call(pr, inst, "storage_probe", STORAGE_CLEAR) // the profile's, shared with what ran before
 	other, other_inst, other_ok := open(t, testenv.url(OTHER_ADDRESS), "tab-2", storage)
 	if !other_ok { close_page(pr); return }
 	call(other, other_inst, "storage_listen")
@@ -288,7 +293,7 @@ webapi_location_and_history :: proc(t: ^testing.T) {
 	defer page.session_destroy(&e.session)
 	pr, inst, ok := open(t, testenv.url(ADDRESS), "tab-1", nil, &e)
 	if !ok { return }
-	p := pr.p
+	p  := pr.p
 	rc := call(pr, inst, "history_probe")
 	check(pr, rc == 1, fmt.temp("pushState / replaceState / state / length ({})", rc))
 	wait_until(t, "popstate", p, proc(p: ^page.Page) -> bool { return strings.contains(attr(p, "data-history"), "hash:") })
@@ -309,7 +314,7 @@ webapi_closing_and_restart :: proc(t: ^testing.T) {
 	begin(t)
 	defer end()
 	serve(t)
-	storage := storage_world()
+	storage      := storage_world()
 	pr, inst, ok := open(t, testenv.url(ADDRESS), "tab-1", storage)
 	if !ok { return }
 	check(pr, call(pr, inst, "storage_probe", STORAGE_CLEAR) == 1, "the profile's area is cleared")

@@ -12,18 +12,18 @@
 fmt :: #import "std:format"
 
 @(private = "file") PAGE :: "/site/remote/video-layers.htm"
-@(private = "file") WINDOW := [2]int{1000, 500}
+@(private = "file") WINDOW := [2]int {1000, 500}
 @(private = "file") CAPTURES :: 30
 // Each sampled, not every pixel: a third of each way.
 @(private = "file") SAMPLE_STEP :: 3
 // The places (x, y, w, h) that are not the video: the dialog, the bar, the corners.
-@(private = "file") STILL_REGIONS := [6][4]int{{236, 96, 250, 108}, {60, 242, 360, 26}, {41, 41, 14, 14}, {425, 41, 14, 14}, {41, 265, 14, 14}, {425, 265, 14, 14}}
-@(private = "file") CORNER := [2]int{45, 45}
-@(private = "file") DIALOG := [2]int{300, 150}
-@(private = "file") BAR := [2]int{200, 255}
+@(private = "file") STILL_REGIONS := [6][4]int {{236, 96, 250, 108}, {60, 242, 360, 26}, {41, 41, 14, 14}, {425, 41, 14, 14}, {41, 265, 14, 14}, {425, 265, 14, 14}}
+@(private = "file") CORNER := [2]int {45, 45}
+@(private = "file") DIALOG := [2]int {300, 150}
+@(private = "file") BAR := [2]int {200, 255}
 // Two places of the video.
-@(private = "file") VIDEO_A := [2]int{120, 120}
-@(private = "file") VIDEO_B := [2]int{330, 220}
+@(private = "file") VIDEO_A := [2]int {120, 120}
+@(private = "file") VIDEO_B := [2]int {330, 220}
 // The grey of the box's corner, the same on all three channels within this.
 @(private = "file") CORNER_GREY_MIN :: 200
 @(private = "file") CORNER_GREY_MAX :: 240
@@ -43,12 +43,14 @@ a_playing_video_is_a_plane_of_the_pages_paint_order :: proc(t: ^testing.T) {
 	s := e2e.start(t, {pixels = true, size = WINDOW, dpi = e2e.DPI_ONE, url = e2e.url(e2e.test_server(t), PAGE)})
 	e2e.wait_idle(s)
 	e2e.wait_js(s, `document.getElementById("v1").currentTime > 1 && document.getElementById("v2").currentTime > 1`)
-	n := CAPTURES
+	n     := CAPTURES
 	shots := (memory.make_slice(e2e.Image, int(n), context.temp_allocator) or_else nil)
-	for i in 0 ..< n { shots[i] = e2e.capture(s, {target = .Page, has_settle = true, settle = 0}) }
+
+	for i in 0..<n { shots[i] = e2e.capture(s, { target = .Page, has_settle = true, settle = 0 }) }
 
 	at :: proc(i: e2e.Image, p: [2]int) -> e2e.Color { return e2e.pixel(i, p.x, p.y) }
 	moved := 0
+
 	for shot, i in shots {
 		c, d, b := at(shot, CORNER), at(shot, DIALOG), at(shot, BAR)
 		testing.expectf(t, c.r > CORNER_GREY_MIN && c.r < CORNER_GREY_MAX && abs(int(c.r) - int(c.g)) < GREY_WITHIN && abs(int(c.r) - int(c.b)) < GREY_WITHIN, "capture {}: the box's corner is rounded: ({},{},{},{})", i, c[0], c[1], c[2], c[3])
@@ -56,16 +58,21 @@ a_playing_video_is_a_plane_of_the_pages_paint_order :: proc(t: ^testing.T) {
 		testing.expectf(t, b.b > BAR_BLUE_MIN && b.r < BAR_RED_MAX && b.g < BAR_GREEN_MAX, "capture {}: the bar is above the video: ({},{},{},{})", i, b[0], b[1], b[2], b[3])
 		if i == 0 { continue }
 		before := shots[i - 1]
+
 		for r in STILL_REGIONS {
 			same := true
+
 			for y := r[1]; y < r[1] + r[3] && same; y += SAMPLE_STEP {
 				for x := r[0]; x < r[0] + r[2]; x += SAMPLE_STEP {
 					if e2e.pixel(before, x, y) != e2e.pixel(shot, x, y) { same = false; break }
 				}
 			}
+
 			testing.expectf(t, same, "capture {}: nothing but the video changes: the region {} did", i, fmt.temp("[{}, {}, {}, {}]", r[0], r[1], r[2], r[3]))
 		}
+
 		if at(before, VIDEO_A) != at(shot, VIDEO_A) || at(before, VIDEO_B) != at(shot, VIDEO_B) { moved += 1 }
 	}
+
 	testing.expectf(t, moved > min(MOVING_AT_LEAST, (n - 1) / MOVING_PART), "the video plays: {} of {} captures differ in it", moved, n - 1)
 }

@@ -15,13 +15,13 @@
 #import "std:os"
 
 Thread :: struct {
-	native: Native_Thread,
-	fn:     Task_Proc,
-	data:   rawptr,
-	ctx:    Context,
-	done:   Atomic(bool),   // atomic: the procedure has returned
+	native:   Native_Thread,
+	fn:       Task_Proc,
+	data:     rawptr,
+	ctx:      Context,
+	done:     Atomic(bool), // atomic: the procedure has returned
 	priority: Thread_Priority,
-	name:   [48]u8,
+	name:     [48]u8,
 	name_len: int,
 }
 
@@ -37,10 +37,12 @@ thread_name :: proc(t: ^Thread) -> string { return string(t.name[:t.name_len]) }
 threads_running :: proc(allocator: Allocator = context.allocator) -> []string {
 	out := collections.array_make(string, 0, allocator)
 	sync.mutex_lock(&live_mu)
+
 	for t in collections.to_slice(&live) {
 		n := thread_name(t)
-		if !t.done.load(.Acquire) && !strings.has_prefix(n, "wren-shutdown") { collections.append(&out, (strings.clone(n == "" ? "(unnamed)" : n, allocator) or_else "")) }
+		if !t.done.load(.Acquire) && !strings.has_prefix(n, "wren-shutdown") { collections.append(&out, (strings.clone(n == "" ?"(unnamed)": n, allocator) or_else "")) }
 	}
+
 	sync.mutex_unlock(&live_mu)
 	return collections.to_slice(&out)
 }
@@ -56,9 +58,9 @@ Thread_Priority :: enum i32 { Lowest = -2, Below_Normal = -1, Normal = 0 }
 thread_start :: proc(fn: Task_Proc, data: rawptr, stack_bytes: int = 0, priority: Thread_Priority = Thread_Priority.Normal, name: string = "") -> ^Thread {
 	t := (memory.new(Thread, context.allocator) or_else nil)
 	t.fn, t.data = fn, data
-	t.ctx = context
-	t.priority = priority
-	t.name_len = min(len(name), len(t.name))
+	t.ctx        = context
+	t.priority   = priority
+	t.name_len   = min(len(name), len(t.name))
 	copy(t.name[:t.name_len], name[:t.name_len])
 	// listed before it runs: the system may run it to its end before the creating call returns
 	sync.mutex_lock(&live_mu)
@@ -89,8 +91,10 @@ thread_run :: proc(t: ^Thread) {
 @(private)
 forget_thread :: proc(t: ^Thread) {
 	sync.mutex_lock(&live_mu)
+
 	for l, i in collections.to_slice(&live) { if l == t { collections.unordered_remove(&live, i); break } }
-	if live.count == 0 { collections.destroy(&live); live = nil }   // (nothing kept while no thread lives: the leak check of the tools)
+
+	if live.count == 0 { collections.destroy(&live); live = nil } // (nothing kept while no thread lives: the leak check of the tools)
 	sync.mutex_unlock(&live_mu)
 }
 
@@ -113,7 +117,7 @@ thread_finished :: proc(t: ^Thread) -> bool { return t == nil || t.done.load(.Ac
 // Waits for the thread to end and frees it.
 thread_join :: proc(t: ^Thread) {
 	if t == nil { return }
-	shutdown_joining(thread_name(t) == "" ? "(unnamed)" : thread_name(t))
+	shutdown_joining(thread_name(t) == "" ?"(unnamed)": thread_name(t))
 	// What the caller waits for runs at least as urgently as the caller: a background thread (below normal) starves while every
 	// core is busy (Windows lifts a starved thread for two time slices every few seconds), so joining the disk cache's writer
 	// took ten seconds on a loaded machine. The caller sleeps meanwhile: the boost takes nothing from it.

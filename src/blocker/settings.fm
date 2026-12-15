@@ -8,40 +8,40 @@ i18n :: #import "trame:i18n"
 // native dashboard (about:blocker) edits and can export and import as one file.
 
 Settings :: struct {
-	enabled:          bool,
-	cosmetic:         bool,
-	scriptlets:       bool,
-	html_filters:     bool,    // `##^` HTML filters: elements removed from the document's markup before parsing
-	html_max_body:    int,     // largest HTML body the `##^` filters scan (bytes); a bigger one streams through
-	popup:            bool,    // `$popup`: stop popup windows / tabs the lists name
-	collapse:         bool,
-	redirects:        bool,
-	removeparam:      bool,
-	update:           bool,
-	update_hours:     int,
-	update_delay_s:   int,
-	max_list_bytes:   int,
-	max_list_redirects: int,   // redirects a list download follows (to https URLs only)
-	log_capacity:     int,
-	log_always:       bool,
-	large_media_kb:   int,
-	hard_mode:        bool,
-	remote_fonts:     bool,    // block remote fonts everywhere
-	debounce_ms:      int,
-	max_selectors:    int,
-	engine_cache:     bool,
-	badge:            bool,
-	welcome_toast:    bool,    // the notice of a new profile ("Content blocker is on")
-	native_hooks:     bool,    // the API-changing scriptlets are engine hooks (else the JavaScript fallback)
-	badge_inside:     bool,    // the count goes inside the shield, in place of the state's glyph
+	enabled:       bool,
+	cosmetic:      bool,
+	scriptlets:    bool,
+	html_filters:  bool, // `##^` HTML filters: elements removed from the document's markup before parsing
+	html_max_body: int, // largest HTML body the `##^` filters scan (bytes); a bigger one streams through
+	popup:         bool, // `$popup`: stop popup windows / tabs the lists name
+	collapse:      bool,
+	redirects:     bool,
+	removeparam:   bool,
+	update:        bool,
+	update_hours:  int,
+	update_delay_s:     int,
+	max_list_bytes:     int,
+	max_list_redirects: int, // redirects a list download follows (to https URLs only)
+	log_capacity:       int,
+	log_always:         bool,
+	large_media_kb:     int,
+	hard_mode:     bool,
+	remote_fonts:  bool, // block remote fonts everywhere
+	debounce_ms:   int,
+	max_selectors: int,
+	engine_cache:  bool,
+	badge:         bool,
+	welcome_toast: bool, // the notice of a new profile ("Content blocker is on")
+	native_hooks:  bool, // the API-changing scriptlets are engine hooks (else the JavaScript fallback)
+	badge_inside:  bool, // the count goes inside the shield, in place of the state's glyph
 	max_hosts_per_tab: int,
-	graph_points:     int,
-	console:          bool,
+	graph_points:      int,
+	console: bool,
 }
 
 // Split into two tables so each stays below Odin's large non-constant initializer threshold while keeping i18n.later calls.
 @(private = "file")
-PREFS_CORE := [15]config.Def{
+PREFS_CORE := [15]config.Def {
 	{name = "blocker.enabled", kind = .Bool, default = {b = true},
 		description = i18n.later("The content blocker: requests to advertising, tracking and malware servers are stopped before they leave the machine, and the page elements they leave behind are hidden. Off: no request is looked at (no cost at all).")},
 	{name = "blocker.cosmetic.enabled", kind = .Bool, default = {b = true},
@@ -75,7 +75,7 @@ PREFS_CORE := [15]config.Def{
 }
 
 @(private = "file")
-PREFS_EXTRA := [14]config.Def{
+PREFS_EXTRA := [14]config.Def {
 	{name = "blocker.log.always", kind = .Bool, default = {b = false},
 		description = i18n.later("Record requests in the log even when no dashboard shows it (the log costs a few allocations per request).")},
 	{name = "blocker.large_media_kb", kind = .Int, default = {i = 2048}, bounded = true, min = 1, max = 1 << 24, value_kind = .Size, unit = .Kibibyte,
@@ -112,35 +112,35 @@ register_prefs :: proc(p: ^config.Prefs) {
 }
 
 settings_from_prefs :: proc(p: ^config.Prefs) -> Settings {
-	return Settings{
-		enabled = config.bool_of(p, "blocker.enabled"),
-		cosmetic = config.bool_of(p, "blocker.cosmetic.enabled"),
-		scriptlets = config.bool_of(p, "blocker.scriptlets.enabled"),
-		html_filters = config.bool_of(p, "blocker.html_filters.enabled"),
+	return Settings {
+		enabled       = config.bool_of(p, "blocker.enabled"),
+		cosmetic      = config.bool_of(p, "blocker.cosmetic.enabled"),
+		scriptlets    = config.bool_of(p, "blocker.scriptlets.enabled"),
+		html_filters  = config.bool_of(p, "blocker.html_filters.enabled"),
 		html_max_body = int(config.int_of(p, "blocker.html_filters.max_body")),
-		popup = config.bool_of(p, "blocker.popup.enabled"),
-		collapse = config.bool_of(p, "blocker.collapse.enabled"),
-		redirects = config.bool_of(p, "blocker.redirects.enabled"),
-		removeparam = config.bool_of(p, "blocker.removeparam.enabled"),
-		update = config.bool_of(p, "blocker.update.enabled"),
-		update_hours = int(config.int_of(p, "blocker.update.interval_hours")),
-		update_delay_s = int(config.int_of(p, "blocker.update.start_delay_s")),
-		max_list_bytes = int(config.int_of(p, "blocker.update.max_list_bytes")),
+		popup         = config.bool_of(p, "blocker.popup.enabled"),
+		collapse      = config.bool_of(p, "blocker.collapse.enabled"),
+		redirects     = config.bool_of(p, "blocker.redirects.enabled"),
+		removeparam   = config.bool_of(p, "blocker.removeparam.enabled"),
+		update        = config.bool_of(p, "blocker.update.enabled"),
+		update_hours  = int(config.int_of(p, "blocker.update.interval_hours")),
+		update_delay_s     = int(config.int_of(p, "blocker.update.start_delay_s")),
+		max_list_bytes     = int(config.int_of(p, "blocker.update.max_list_bytes")),
 		max_list_redirects = int(config.int_of(p, "blocker.update.max_redirects")),
-		log_capacity = int(config.int_of(p, "blocker.log.capacity")),
-		log_always = config.bool_of(p, "blocker.log.always"),
-		large_media_kb = int(config.int_of(p, "blocker.large_media_kb")),
-		hard_mode = config.bool_of(p, "blocker.hard_mode"),
-		remote_fonts = config.bool_of(p, "blocker.remote_fonts"),
-		debounce_ms = int(config.int_of(p, "blocker.cosmetic.debounce_ms")),
+		log_capacity       = int(config.int_of(p, "blocker.log.capacity")),
+		log_always         = config.bool_of(p, "blocker.log.always"),
+		large_media_kb     = int(config.int_of(p, "blocker.large_media_kb")),
+		hard_mode     = config.bool_of(p, "blocker.hard_mode"),
+		remote_fonts  = config.bool_of(p, "blocker.remote_fonts"),
+		debounce_ms   = int(config.int_of(p, "blocker.cosmetic.debounce_ms")),
 		max_selectors = int(config.int_of(p, "blocker.cosmetic.max_selectors")),
-		engine_cache = config.bool_of(p, "blocker.engine.cache"),
-		badge = config.bool_of(p, "blocker.badge.enabled"),
+		engine_cache  = config.bool_of(p, "blocker.engine.cache"),
+		badge         = config.bool_of(p, "blocker.badge.enabled"),
 		welcome_toast = config.bool_of(p, "blocker.welcome_toast"),
-		native_hooks = config.bool_of(p, "blocker.hooks.native"),
-		badge_inside = config.string_of(p, "blocker.badge.style") == "inside",
+		native_hooks  = config.bool_of(p, "blocker.hooks.native"),
+		badge_inside  = config.string_of(p, "blocker.badge.style") == "inside",
 		max_hosts_per_tab = int(config.int_of(p, "blocker.matrix.max_hosts")),
-		graph_points = int(config.int_of(p, "blocker.graph.points")),
+		graph_points      = int(config.int_of(p, "blocker.graph.points")),
 		console = config.bool_of(p, "blocker.console.enabled"),
 	}
 }

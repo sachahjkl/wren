@@ -13,7 +13,7 @@ config :: #import "trame:config"
 @(test)
 search_engine_urls :: proc(t: ^testing.T) {
 	testing.expect_value(t, engine_url({url = "https://s.test/?q=%s&x=1"}, "caf\u00e9 & tea"), "https://s.test/?q=caf%C3%A9+%26+tea&x=1")
-	testing.expect_value(t, engine_url({url = "https://s.test/find/"}, "a b"), "https://s.test/find/a+b")   // no %s: at the end
+	testing.expect_value(t, engine_url({url = "https://s.test/find/"}, "a b"), "https://s.test/find/a+b") // no %s: at the end
 	testing.expect_value(t, engine_url({url = "https://s.test/?a=%s&b=%s"}, "x"), "https://s.test/?a=x&b=x")
 	testing.expect_value(t, engine_initial({name = "duckDuckGo"}), "D")
 	testing.expect_value(t, engine_initial({name = "  \u00e9cole"}), "\u00c9")
@@ -25,11 +25,11 @@ search_engines_builtin_and_default :: proc(t: ^testing.T) {
 	se: Search_Engines
 	defer engines_destroy(&se)
 	testing.expect_value(t, engines_default(&se, "google"), -1)
-	testing.expect_value(t, engine_at(&se, -1).id, "duckduckgo")   // an empty list still searches
+	testing.expect_value(t, engine_at(&se, -1).id, "duckduckgo") // an empty list still searches
 	engines_builtin(&se)
 	testing.expect_value(t, se.list.count, len(BUILTIN_ENGINES))
 	testing.expect_value(t, se.list.data[engines_default(&se, "google")].name, "Google")
-	testing.expect_value(t, engines_default(&se, "gone"), 0)   // an id the list lacks: its first engine
+	testing.expect_value(t, engines_default(&se, "gone"), 0) // an id the list lacks: its first engine
 	testing.expect_value(t, engines_missing_builtins(&se), 0)
 	engines_remove(&se, engines_find(&se, "bing"))
 	engines_remove(&se, engines_find(&se, "qwant"))
@@ -69,7 +69,7 @@ search_engine_editing :: proc(t: ^testing.T) {
 	testing.expect_value(t, engine_validate(&se, -1, "google", "", "https://a.test/?q=%s"), Engine_Error.Name_Taken)
 	testing.expect_value(t, engine_validate(&se, -1, "A", "@a", "HTTPS://a.test/?q=%s"), Engine_Error.None)
 	g := engines_find(&se, "google")
-	testing.expect_value(t, engine_validate(&se, g, "Google", "@g", "https://www.google.fr/search?q=%s"), Engine_Error.None)   // itself
+	testing.expect_value(t, engine_validate(&se, g, "Google", "@g", "https://www.google.fr/search?q=%s"), Engine_Error.None) // itself
 
 	// ids: from the name, unique; an edit keeps it
 	a := engines_add(&se, "  My Wiki! ", " @m ", " https://w.test/?s=%s ")
@@ -86,11 +86,11 @@ search_engine_editing :: proc(t: ^testing.T) {
 	testing.expect_value(t, se.list.data[g].name, "Google FR")
 	testing.expect(t, se.serial != serial, "a change bumps the serial")
 	// order
-	engines_move(&se, 0, -1)   // (already first: nothing)
+	engines_move(&se, 0, -1) // (already first: nothing)
 	testing.expect_value(t, se.list.data[0].id, "duckduckgo")
 	engines_move(&se, 0, 1)
 	testing.expect_value(t, se.list.data[1].id, "duckduckgo")
-	engines_move(&se, se.list.count - 1, 1)   // (already last)
+	engines_move(&se, se.list.count - 1, 1) // (already last)
 }
 
 @(test)
@@ -99,16 +99,18 @@ search_engines_file_round_trip :: proc(t: ^testing.T) {
 	defer engines_destroy(&se)
 	engines_builtin(&se)
 	engines_remove(&se, engines_find(&se, "bing"))
-	_ = engines_add(&se, "Tab\there", "@t", "https://t.test/?q=%s&a=\\b")
-	_ = os.make_directory_all("build/tmp")
-	path := (strings.concatenate([]string{"build/tmp/search_engines_", base.unique_name(context.temp_allocator), ".txt"}, context.temp_allocator) or_else "")
+	_     = engines_add(&se, "Tab\there", "@t", "https://t.test/?q=%s&a=\\b")
+	_     = os.make_directory_all("build/tmp")
+	path := (strings.concatenate([]string {"build/tmp/search_engines_", base.unique_name(context.temp_allocator), ".txt"}, context.temp_allocator) or_else "")
 	defer os.remove(path)
-	testing.expect(t, os.write_entire_file(path, transmute([]byte)engines_serialize(&se)) == .None)   // (what the profile's writer does with the text)
+	testing.expect(t, os.write_entire_file(path, transmute([]byte) engines_serialize(&se)) == .None) // (what the profile's writer does with the text)
 	back: Search_Engines
 	defer engines_destroy(&back)
 	testing.expect(t, engines_load_file(&back, path))
 	testing.expect_value(t, back.list.count, se.list.count)
+
 	for e, i in collections.array_to_slice(&se.list) { testing.expect(t, back.list.data[i] == e, e.id) }
+
 	testing.expect_value(t, engines_find(&back, "bing"), -1)
 
 	// not such a file, another version: the list stays
@@ -136,22 +138,22 @@ search_engines_migration_and_store :: proc(t: ^testing.T) {
 	testing.expect_value(t, se.list.data[i].url, "https://c.test/?q=%s")
 	testing.expect_value(t, se.list.count, len(BUILTIN_ENGINES) + 1)
 	testing.expect(t, engines_migrate(&se, "custom", "", false))
-	testing.expect_value(t, se.list.data[engines_default(&se, "custom")].url, FALLBACK_ENGINE.url)   // its former default
+	testing.expect_value(t, se.list.data[engines_default(&se, "custom")].url, FALLBACK_ENGINE.url) // its former default
 
 	// Store lifecycle with Store_Host + prefs migration.
-	dir := (strings.concatenate([]string{"build/tmp/profile_se_", base.unique_name(context.temp_allocator)}, context.temp_allocator) or_else "")
-	_ = os.make_directory_all(dir)
+	dir := (strings.concatenate([]string {"build/tmp/profile_se_", base.unique_name(context.temp_allocator)}, context.temp_allocator) or_else "")
+	_    = os.make_directory_all(dir)
 	defer base.remove_tree(dir)
 
 	p := config.prefs_make()
 	defer config.prefs_destroy(&p)
 	config.set_from_string(&p, "browser.search.custom_url", "https://old.test/s?k=%s", .User)
 	notified := 0
-	h := Store_Host{
-		dir = dir,
-		persist = true,
+	h := Store_Host {
+		dir       = dir,
+		persist   = true,
 		on_change = proc(user: rawptr) { (^int)(user)^ += 1 },
-		user = &notified,
+		user      = &notified,
 	}
 	store: Search_Engines
 	defer engines_destroy(&store)

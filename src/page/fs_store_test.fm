@@ -15,16 +15,21 @@ fmt :: #import "std:format"
 @(test)
 fs_names_are_checked_and_encoded :: proc(t: ^testing.T) {
 	test_pages(t)
-	for bad in ([]string{"", ".", "..", "a/b", "a\\b", "x\x00"}) { testing.expect(t, !fs_name_valid(bad)) }
+
+	for bad in ([]string { "", ".", "..", "a/b", "a\\b", "x\x00" }) { testing.expect(t, !fs_name_valid(bad)) }
+
 	testing.expect(t, fs_name_valid("Notes.txt") && fs_name_valid("con") && fs_name_valid("a:b") && fs_name_valid(".hidden"))
+
 	// a folder of the user's disk takes only what the disk can hold
-	for bad in ([]string{"a:b", "x?", "trailing.", "trailing ", "CON", "com1.txt", "lpt9"}) { testing.expect(t, !fs_disk_name_valid(bad)) }
+	for bad in ([]string { "a:b", "x?", "trailing.", "trailing ", "CON", "com1.txt", "lpt9" }) { testing.expect(t, !fs_disk_name_valid(bad)) }
+
 	testing.expect(t, fs_disk_name_valid("Notes.txt"))
 	// distinct names stay distinct on a disk that ignores case; no device name, no trailing dot, no leading dot
-	cases := []string{"Notes.txt", "notes.txt", "con", "a.", ".tmp", "a:b", "été", "x y"}
-	seen := collections.map_make(string, bool, 0, context.temp_allocator)
+	cases := []string {"Notes.txt", "notes.txt", "con", "a.", ".tmp", "a:b", "été", "x y"}
+	seen  := collections.map_make(string, bool, 0, context.temp_allocator)
+
 	for n in cases {
-		e := fs_encode_name(n, context.temp_allocator)
+		e     := fs_encode_name(n, context.temp_allocator)
 		lower := base.ascii_lower(e)
 		testing.expect(t, !(collections.map_get(&seen, lower) or_else {}))
 		collections.map_set(&seen, lower, true)
@@ -32,14 +37,15 @@ fs_names_are_checked_and_encoded :: proc(t: ^testing.T) {
 		back, ok := fs_decode_name(e, context.temp_allocator)
 		testing.expect(t, ok && back == n)
 	}
+
 	_, hidden := fs_decode_name(".tmp", context.temp_allocator)
-	testing.expect(t, !hidden)   // the writables' folder is not an entry
+	testing.expect(t, !hidden) // the writables' folder is not an entry
 }
 
 @(test)
 fs_entries_writables_locks_and_quota :: proc(t: ^testing.T) {
 	test_pages(t)
-	dir := (strings.concatenate([]string{"build/tmp/fs_store_test_", base.unique_name(context.temp_allocator)}, context.temp_allocator) or_else "")
+	dir := (strings.concatenate([]string {"build/tmp/fs_store_test_", base.unique_name(context.temp_allocator)}, context.temp_allocator) or_else "")
 	defer { fs_store_shutdown(); _ = base.remove_tree(dir) }
 	root, e := fs_opfs_root(dir, "https://a.example")
 	testing.expect_value(t, e, Fs_Error.None)
@@ -47,8 +53,8 @@ fs_entries_writables_locks_and_quota :: proc(t: ^testing.T) {
 	testing.expect(t, e1 == .None && f == "Data.bin")
 	_, e2 := fs_get_entry(root, "", "Data.bin", true, false)
 	testing.expect_value(t, e2, Fs_Error.Type_Mismatch)
-	d, _ := fs_get_entry(root, "", "sub", true, true)
-	g, _ := fs_get_entry(root, d, "g", false, true)
+	d, _    := fs_get_entry(root, "", "sub", true, true)
+	g, _    := fs_get_entry(root, d, "g", false, true)
 	rel, ok := fsh_resolve(root, "", root, g)
 	testing.expect(t, ok && rel == "sub/g")
 	testing.expect(t, fs_same(root, g, root, "sub/g"))
@@ -57,9 +63,9 @@ fs_entries_writables_locks_and_quota :: proc(t: ^testing.T) {
 	// a writable: invisible until close, then the file is replaced whole
 	w, ew := fs_open(root, f, false, false)
 	testing.expect_value(t, ew, Fs_Error.None)
-	_, _ = fs_write(w, -1, transmute([]byte)string("abcdef"), 1 << 20)
-	r, _ := fs_root(root)
-	disk, _ := fs_disk_path(r, f)
+	_, _       = fs_write(w, -1, transmute([]byte) string("abcdef"), 1 << 20)
+	r, _      := fs_root(root)
+	disk, _   := fs_disk_path(r, f)
 	before, _ := os.read_entire_file(disk, context.temp_allocator)
 	testing.expect_value(t, len(before), 0)
 	// a sync access handle is refused while a writable is open (and removing the entry too)
@@ -82,7 +88,7 @@ fs_entries_writables_locks_and_quota :: proc(t: ^testing.T) {
 	// a sync access handle writes in place, and its usage counts at once
 	s, es := fs_open(root, f, false, true)
 	testing.expect_value(t, es, Fs_Error.None)
-	_, _ = fs_write(s, 10, transmute([]byte)string("Z"), 1 << 20)
+	_, _     = fs_write(s, 10, transmute([]byte) string("Z"), 1 << 20)
 	size, _ := fs_size(s)
 	testing.expect_value(t, size, i64(11))
 	testing.expect_value(t, opfs_usage(dir, "https://a.example"), i64(11))
@@ -105,12 +111,12 @@ fs_entries_writables_locks_and_quota :: proc(t: ^testing.T) {
 @(test)
 fs_local_symlink_escape_and_case_sensitivity :: proc(t: ^testing.T) {
 	test_pages(t)
-	root_dir := (strings.concatenate([]string{"build/tmp/fs_local_test_", base.unique_name(context.temp_allocator)}, context.temp_allocator) or_else "")
+	root_dir := (strings.concatenate([]string {"build/tmp/fs_local_test_", base.unique_name(context.temp_allocator)}, context.temp_allocator) or_else "")
 	defer { fs_store_shutdown(); _ = base.remove_tree(root_dir) }
 
 	// Case-sensitivity of local roots and handle comparisons.
-	dir_upper := (strings.concatenate([]string{root_dir, "/Dir"}, context.temp_allocator) or_else "")
-	dir_lower := (strings.concatenate([]string{root_dir, "/dir"}, context.temp_allocator) or_else "")
+	dir_upper := (strings.concatenate([]string {root_dir, "/Dir"}, context.temp_allocator) or_else "")
+	dir_lower := (strings.concatenate([]string {root_dir, "/dir"}, context.temp_allocator) or_else "")
 	testing.expect(t, os.make_directory_all(dir_upper) == .None)
 	testing.expect(t, os.make_directory_all(dir_lower) == .None)
 	r_upper := fs_local_root("https://a.example", dir_upper, .Granted, .Prompt)
@@ -129,27 +135,27 @@ fs_local_symlink_escape_and_case_sensitivity :: proc(t: ^testing.T) {
 
 	// Symlink escape checks (run on non-Windows where symlink creation requires no elevated privileges).
 	#if target.OS != .Windows {
-		outside := (strings.concatenate([]string{root_dir, "/outside"}, context.temp_allocator) or_else "")
-		granted := (strings.concatenate([]string{root_dir, "/granted"}, context.temp_allocator) or_else "")
-		sub := (strings.concatenate([]string{granted, "/sub"}, context.temp_allocator) or_else "")
+		outside := (strings.concatenate([]string {root_dir, "/outside"}, context.temp_allocator) or_else "")
+		granted := (strings.concatenate([]string {root_dir, "/granted"}, context.temp_allocator) or_else "")
+		sub     := (strings.concatenate([]string {granted, "/sub"}, context.temp_allocator) or_else "")
 		testing.expect(t, os.make_directory_all(outside) == .None)
 		testing.expect(t, os.make_directory_all(sub) == .None)
-		secret := (strings.concatenate([]string{outside, "/secret.txt"}, context.temp_allocator) or_else "")
-		testing.expect(t, os.write_entire_file(secret, transmute([]byte)string("TOP_SECRET")) == .None)
-		ok_file := (strings.concatenate([]string{sub, "/ok.txt"}, context.temp_allocator) or_else "")
-		testing.expect(t, os.write_entire_file(ok_file, transmute([]byte)string("inside")) == .None)
-		victim := (strings.concatenate([]string{granted, "/victim.txt"}, context.temp_allocator) or_else "")
-		testing.expect(t, os.write_entire_file(victim, transmute([]byte)string("orig")) == .None)
-		swap_target := (strings.concatenate([]string{granted, "/swap.txt"}, context.temp_allocator) or_else "")
-		testing.expect(t, os.write_entire_file(swap_target, transmute([]byte)string("swap")) == .None)
+		secret := (strings.concatenate([]string {outside, "/secret.txt"}, context.temp_allocator) or_else "")
+		testing.expect(t, os.write_entire_file(secret, transmute([]byte) string("TOP_SECRET")) == .None)
+		ok_file := (strings.concatenate([]string {sub, "/ok.txt"}, context.temp_allocator) or_else "")
+		testing.expect(t, os.write_entire_file(ok_file, transmute([]byte) string("inside")) == .None)
+		victim := (strings.concatenate([]string {granted, "/victim.txt"}, context.temp_allocator) or_else "")
+		testing.expect(t, os.write_entire_file(victim, transmute([]byte) string("orig")) == .None)
+		swap_target := (strings.concatenate([]string {granted, "/swap.txt"}, context.temp_allocator) or_else "")
+		testing.expect(t, os.write_entire_file(swap_target, transmute([]byte) string("swap")) == .None)
 
 		abs_outside, _ := os.absolute_path(outside, context.temp_allocator)
-		abs_secret, _ := os.absolute_path(secret, context.temp_allocator)
-		testing.expect(t, os.symlink(abs_secret, (strings.concatenate([]string{granted, "/escape_file"}, context.temp_allocator) or_else "")) == .None)
-		testing.expect(t, os.symlink(abs_outside, (strings.concatenate([]string{granted, "/escape_dir"}, context.temp_allocator) or_else "")) == .None)
-		testing.expect(t, os.symlink(abs_secret, (strings.concatenate([]string{sub, "/deep_escape"}, context.temp_allocator) or_else "")) == .None)
-		testing.expect(t, os.symlink((strings.concatenate([]string{abs_outside, "/dangling_new.txt"}, context.temp_allocator) or_else ""), (strings.concatenate([]string{granted, "/dangling"}, context.temp_allocator) or_else "")) == .None)
-		testing.expect(t, os.symlink(abs_secret, (strings.concatenate([]string{granted, "/victim.txt.crswap"}, context.temp_allocator) or_else "")) == .None)
+		abs_secret, _  := os.absolute_path(secret, context.temp_allocator)
+		testing.expect(t, os.symlink(abs_secret, (strings.concatenate([]string {granted, "/escape_file"}, context.temp_allocator) or_else "")) == .None)
+		testing.expect(t, os.symlink(abs_outside, (strings.concatenate([]string {granted, "/escape_dir"}, context.temp_allocator) or_else "")) == .None)
+		testing.expect(t, os.symlink(abs_secret, (strings.concatenate([]string {sub, "/deep_escape"}, context.temp_allocator) or_else "")) == .None)
+		testing.expect(t, os.symlink((strings.concatenate([]string {abs_outside, "/dangling_new.txt"}, context.temp_allocator) or_else ""), (strings.concatenate([]string {granted, "/dangling"}, context.temp_allocator) or_else "")) == .None)
+		testing.expect(t, os.symlink(abs_secret, (strings.concatenate([]string {granted, "/victim.txt.crswap"}, context.temp_allocator) or_else "")) == .None)
 
 		root := fs_local_root("https://a.example", granted, .Granted, .Granted)
 
@@ -189,7 +195,7 @@ fs_local_symlink_escape_and_case_sensitivity :: proc(t: ^testing.T) {
 		// TOCTOU commit guard: replacing target with a symlink after fs_open is caught by fs_close.
 		w, ew := fs_open(root, "swap.txt", false, false)
 		testing.expect_value(t, ew, Fs_Error.None)
-		_, _ = fs_write(w, -1, transmute([]byte)string("OVERWRITTEN"), 1 << 20)
+		_, _ = fs_write(w, -1, transmute([]byte) string("OVERWRITTEN"), 1 << 20)
 		testing.expect(t, os.remove(swap_target) == .None)
 		testing.expect(t, os.symlink(abs_secret, swap_target) == .None)
 		testing.expect_value(t, fs_close(w, true, 1 << 20), Fs_Error.Security)
@@ -199,15 +205,15 @@ fs_local_symlink_escape_and_case_sensitivity :: proc(t: ^testing.T) {
 		testing.expect(t, e_ok == .None && child == "sub/ok.txt")
 		secret_after, serr := os.read_entire_file(secret, context.temp_allocator)
 		testing.expect(t, serr == .None && string(secret_after) == "TOP_SECRET", "outside secret must remain untouched")
-		testing.expect(t, !os.exists((strings.concatenate([]string{outside, "/pwned.txt"}, context.temp_allocator) or_else "")))
-		testing.expect(t, !os.exists((strings.concatenate([]string{outside, "/dangling_new.txt"}, context.temp_allocator) or_else "")))
+		testing.expect(t, !os.exists((strings.concatenate([]string {outside, "/pwned.txt"}, context.temp_allocator) or_else "")))
+		testing.expect(t, !os.exists((strings.concatenate([]string {outside, "/dangling_new.txt"}, context.temp_allocator) or_else "")))
 
 		// A user-granted root that is itself a symlink (e.g. ~/Work -> /mnt/data/Work) still works on root operations,
 		// while symlinks inside it continue to fail with .Security.
 		abs_granted, _ := os.absolute_path(granted, context.temp_allocator)
-		granted_link := (strings.concatenate([]string{root_dir, "/granted_link"}, context.temp_allocator) or_else "")
+		granted_link   := (strings.concatenate([]string {root_dir, "/granted_link"}, context.temp_allocator) or_else "")
 		testing.expect(t, os.symlink(abs_granted, granted_link) == .None)
-		link_root := fs_local_root("https://a.example", granted_link, .Granted, .Granted)
+		link_root    := fs_local_root("https://a.example", granted_link, .Granted, .Granted)
 		is_dir, e_rk := fs_kind(link_root, "")
 		testing.expect(t, e_rk == .None && is_dir, "symlinked granted root is still recognized as a directory")
 		link_list, e_rl := fs_list(link_root, "")
@@ -225,10 +231,12 @@ fs_local_symlink_escape_and_case_sensitivity :: proc(t: ^testing.T) {
 @(private = "file")
 fs_test_await :: proc(t: ^testing.T, loop: ^host.Loop, p: ^Page, pr: u64) -> ^Promise {
 	start := time.monotonic_now()
+
 	for time.duration_seconds(time.monotonic_since(start)) < 5.0 {
 		if x := promise_get(p, pr); x != nil && x.state != .Pending { return x }
 		host.loop_wait(loop, 5)
 	}
+
 	testing.expect(t, false, "timed out waiting for async fs promise")
 	return promise_get(p, pr)
 }
@@ -238,7 +246,7 @@ fs_test_await :: proc(t: ^testing.T, loop: ^host.Loop, p: ^Page, pr: u64) -> ^Pr
 @(test)
 fs_async_api_roundtrip_and_symlink_security :: proc(t: ^testing.T) {
 	test_pages(t)
-	dir := (strings.concatenate([]string{"build/tmp/fs_async_test_", base.unique_name(context.temp_allocator)}, context.temp_allocator) or_else "")
+	dir := (strings.concatenate([]string {"build/tmp/fs_async_test_", base.unique_name(context.temp_allocator)}, context.temp_allocator) or_else "")
 	defer { fs_store_shutdown(); _ = base.remove_tree(dir) }
 
 	loop: host.Loop
@@ -247,7 +255,7 @@ fs_async_api_roundtrip_and_symlink_security :: proc(t: ^testing.T) {
 	pool: host.Blocking_Pool
 	host.blocking_init(&pool, &loop, 2)
 	defer host.blocking_destroy(&pool)
-	loader := fetch.Loader{loop = &loop, blocking = &pool}
+	loader := fetch.Loader {loop = &loop, blocking = &pool}
 	sm: Storage_Manager
 	storage_manager_init(&sm, &loop, &pool, dir)
 	defer storage_manager_destroy(&sm)
@@ -257,8 +265,8 @@ fs_async_api_roundtrip_and_symlink_security :: proc(t: ^testing.T) {
 	defer base.scope_close(scope)
 
 	p := page_create(&loop, &loader, &settings, scope, "https://fs-async.example/")
-	set_embedder(p, Embedder{storage = &sm})
-	c := Call{page = p, owner = 0}
+	set_embedder(p, Embedder {storage = &sm})
+	c := Call {page = p, owner = 0}
 
 	// OPFS root resolves asynchronously off the UI thread.
 	pr_root, err_root := Fs_opfsRoot(&c, "")
@@ -270,44 +278,44 @@ fs_async_api_roundtrip_and_symlink_security :: proc(t: ^testing.T) {
 
 	// Create file and directory asynchronously, and verify TypeMismatchError rejection.
 	pr_file, _ := Fs_getEntry(&c, root, "", "hello.txt", false, true)
-	r_file := fs_test_await(t, &loop, p, pr_file)
+	r_file     := fs_test_await(t, &loop, p, pr_file)
 	testing.expect(t, r_file != nil && r_file.state == .Fulfilled && r_file.text == "hello.txt")
 	object_release(p, pr_file)
 
 	pr_mm, _ := Fs_getEntry(&c, root, "", "hello.txt", true, false)
-	r_mm := fs_test_await(t, &loop, p, pr_mm)
+	r_mm     := fs_test_await(t, &loop, p, pr_mm)
 	testing.expect(t, r_mm != nil && r_mm.state == .Rejected && strings.has_prefix(r_mm.text, "TypeMismatchError: "))
 	object_release(p, pr_mm)
 
 	pr_sub, _ := Fs_getEntry(&c, root, "", "sub", true, true)
-	r_sub := fs_test_await(t, &loop, p, pr_sub)
+	r_sub     := fs_test_await(t, &loop, p, pr_sub)
 	testing.expect(t, r_sub != nil && r_sub.state == .Fulfilled && r_sub.text == "sub")
 	object_release(p, pr_sub)
 
 	// Writable stream roundtrip: open -> write -> truncate -> commit close -> getFile -> list -> remove.
 	pr_open, _ := Fs_open(&c, root, "hello.txt", false, false)
-	r_open := fs_test_await(t, &loop, p, pr_open)
+	r_open     := fs_test_await(t, &loop, p, pr_open)
 	testing.expect(t, r_open != nil && r_open.state == .Fulfilled && r_open.value > 0)
 	open_id := u64(r_open.value)
 	object_release(p, pr_open)
 
-	pr_wr, _ := Fs_writeAsync(&c, open_id, -1, transmute([]u8)string("async-ok-extra"))
-	r_wr := fs_test_await(t, &loop, p, pr_wr)
+	pr_wr, _ := Fs_writeAsync(&c, open_id, -1, transmute([]u8) string("async-ok-extra"))
+	r_wr     := fs_test_await(t, &loop, p, pr_wr)
 	testing.expect(t, r_wr != nil && r_wr.state == .Fulfilled && r_wr.value == 14)
 	object_release(p, pr_wr)
 
 	pr_tr, _ := Fs_truncateAsync(&c, open_id, 8)
-	r_tr := fs_test_await(t, &loop, p, pr_tr)
+	r_tr     := fs_test_await(t, &loop, p, pr_tr)
 	testing.expect(t, r_tr != nil && r_tr.state == .Fulfilled)
 	object_release(p, pr_tr)
 
 	pr_cl, _ := Fs_closeAsync(&c, open_id, true)
-	r_cl := fs_test_await(t, &loop, p, pr_cl)
+	r_cl     := fs_test_await(t, &loop, p, pr_cl)
 	testing.expect(t, r_cl != nil && r_cl.state == .Fulfilled)
 	object_release(p, pr_cl)
 
 	pr_gf, _ := Fs_getFile(&c, root, "hello.txt")
-	r_gf := fs_test_await(t, &loop, p, pr_gf)
+	r_gf     := fs_test_await(t, &loop, p, pr_gf)
 	testing.expect(t, r_gf != nil && r_gf.state == .Fulfilled && r_gf.value != 0)
 	lf := (^Local_File)(object_data(p, u64(r_gf.value), &local_file_vt))
 	testing.expect(t, lf != nil && lf.file.name == "hello.txt" && lf.file.size == 8)
@@ -315,7 +323,7 @@ fs_async_api_roundtrip_and_symlink_security :: proc(t: ^testing.T) {
 	object_release(p, pr_gf)
 
 	pr_list, _ := Fs_list(&c, root, "")
-	r_list := fs_test_await(t, &loop, p, pr_list)
+	r_list     := fs_test_await(t, &loop, p, pr_list)
 	testing.expect(t, r_list != nil && r_list.state == .Fulfilled && strings.contains(r_list.text, "f\thello.txt") && strings.contains(r_list.text, "d\tsub"))
 	object_release(p, pr_list)
 
@@ -324,21 +332,21 @@ fs_async_api_roundtrip_and_symlink_security :: proc(t: ^testing.T) {
 	testing.expect(t, err_rest == .None && restored == root)
 
 	pr_rm, _ := Fs_removeEntry(&c, root, "", "sub", false)
-	r_rm := fs_test_await(t, &loop, p, pr_rm)
+	r_rm     := fs_test_await(t, &loop, p, pr_rm)
 	testing.expect(t, r_rm != nil && r_rm.state == .Fulfilled)
 	object_release(p, pr_rm)
 
 	// Local symlink security is preserved through async FS calls.
 	#if target.OS != .Windows {
-		outside := (strings.concatenate([]string{dir, "/outside"}, context.temp_allocator) or_else "")
-		granted := (strings.concatenate([]string{dir, "/granted"}, context.temp_allocator) or_else "")
+		outside := (strings.concatenate([]string {dir, "/outside"}, context.temp_allocator) or_else "")
+		granted := (strings.concatenate([]string {dir, "/granted"}, context.temp_allocator) or_else "")
 		testing.expect(t, os.make_directory_all(outside) == .None && os.make_directory_all(granted) == .None)
-		secret := (strings.concatenate([]string{outside, "/secret.txt"}, context.temp_allocator) or_else "")
-		testing.expect(t, os.write_entire_file(secret, transmute([]byte)string("SECRET")) == .None)
-		abs_secret, _ := os.absolute_path(secret, context.temp_allocator)
+		secret := (strings.concatenate([]string {outside, "/secret.txt"}, context.temp_allocator) or_else "")
+		testing.expect(t, os.write_entire_file(secret, transmute([]byte) string("SECRET")) == .None)
+		abs_secret, _  := os.absolute_path(secret, context.temp_allocator)
 		abs_outside, _ := os.absolute_path(outside, context.temp_allocator)
-		testing.expect(t, os.symlink(abs_secret, (strings.concatenate([]string{granted, "/esc_f"}, context.temp_allocator) or_else "")) == .None)
-		testing.expect(t, os.symlink(abs_outside, (strings.concatenate([]string{granted, "/esc_d"}, context.temp_allocator) or_else "")) == .None)
+		testing.expect(t, os.symlink(abs_secret, (strings.concatenate([]string {granted, "/esc_f"}, context.temp_allocator) or_else "")) == .None)
+		testing.expect(t, os.symlink(abs_outside, (strings.concatenate([]string {granted, "/esc_d"}, context.temp_allocator) or_else "")) == .None)
 
 		lroot := fs_local_root("https://fs-async.example", granted, .Granted, .Granted)
 		p1, _ := Fs_getEntry(&c, lroot, "", "esc_f", false, false)
@@ -346,7 +354,8 @@ fs_async_api_roundtrip_and_symlink_security :: proc(t: ^testing.T) {
 		p3, _ := Fs_getFile(&c, lroot, "esc_f")
 		p4, _ := Fs_open(&c, lroot, "esc_f", false, false)
 		p5, _ := Fs_removeEntry(&c, lroot, "", "esc_f", false)
-		for pr_sec in ([5]u64{p1, p2, p3, p4, p5}) {
+
+		for pr_sec in ([5]u64 { p1, p2, p3, p4, p5 }) {
 			res := fs_test_await(t, &loop, p, pr_sec)
 			testing.expect(t, res != nil && res.state == .Rejected && res.value == i64(Api_Error.Security))
 			object_release(p, pr_sec)
@@ -361,7 +370,7 @@ fs_async_api_roundtrip_and_symlink_security :: proc(t: ^testing.T) {
 @(test)
 fs_async_page_close_cancels_inflight_without_leaks :: proc(t: ^testing.T) {
 	test_pages(t)
-	dir := (strings.concatenate([]string{"build/tmp/fs_cancel_test_", base.unique_name(context.temp_allocator)}, context.temp_allocator) or_else "")
+	dir := (strings.concatenate([]string {"build/tmp/fs_cancel_test_", base.unique_name(context.temp_allocator)}, context.temp_allocator) or_else "")
 	defer { fs_store_shutdown(); _ = base.remove_tree(dir) }
 
 	loop: host.Loop
@@ -370,7 +379,7 @@ fs_async_page_close_cancels_inflight_without_leaks :: proc(t: ^testing.T) {
 	pool: host.Blocking_Pool
 	host.blocking_init(&pool, &loop, 2)
 	defer host.blocking_destroy(&pool)
-	loader := fetch.Loader{loop = &loop, blocking = &pool}
+	loader := fetch.Loader {loop = &loop, blocking = &pool}
 	sm: Storage_Manager
 	storage_manager_init(&sm, &loop, &pool, dir)
 	defer storage_manager_destroy(&sm)
@@ -385,16 +394,17 @@ fs_async_page_close_cancels_inflight_without_leaks :: proc(t: ^testing.T) {
 	testing.expect_value(t, e1, Fs_Error.None)
 
 	p := page_create(&loop, &loader, &settings, scope, "https://fs-cancel.example/")
-	set_embedder(p, Embedder{storage = &sm})
-	c := Call{page = p, owner = 0}
+	set_embedder(p, Embedder {storage = &sm})
+	c := Call {page = p, owner = 0}
 
 	// Queue several async disk ops and immediately close the page while they are in flight.
-	for _ in 0 ..< 8 {
+	for _ in 0..<8 {
 		_, _ = Fs_getEntry(&c, root, "", "target.txt", false, false)
 		_, _ = Fs_list(&c, root, "")
 		_, _ = Fs_getFile(&c, root, "target.txt")
 		_, _ = Fs_open(&c, root, "target.txt", false, false)
 	}
+
 	page_close(p)
 	host.blocking_settle(&pool)
 
@@ -411,7 +421,7 @@ fs_js_async_roundtrip :: proc(t: ^testing.T) {
 	test_pages(t)
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
 	register_imports()
-	dir := (strings.concatenate([]string{"build/tmp/fs_js_test_", base.unique_name(context.temp_allocator)}, context.temp_allocator) or_else "")
+	dir := (strings.concatenate([]string {"build/tmp/fs_js_test_", base.unique_name(context.temp_allocator)}, context.temp_allocator) or_else "")
 	defer { fs_store_shutdown(); _ = base.remove_tree(dir) }
 
 	loop: host.Loop
@@ -420,7 +430,7 @@ fs_js_async_roundtrip :: proc(t: ^testing.T) {
 	pool: host.Blocking_Pool
 	host.blocking_init(&pool, &loop, 2)
 	defer host.blocking_destroy(&pool)
-	loader := fetch.Loader{loop = &loop, blocking = &pool}
+	loader := fetch.Loader {loop = &loop, blocking = &pool}
 	sm: Storage_Manager
 	storage_manager_init(&sm, &loop, &pool, dir)
 	defer storage_manager_destroy(&sm)
@@ -446,10 +456,10 @@ fs_js_async_roundtrip :: proc(t: ^testing.T) {
 	}
 
 	p := page_create(&loop, &loader, &settings, scope, "https://fs-js.example/", on_log, &res)
-	set_embedder(p, Embedder{storage = &sm})
-	load_html(p, transmute([]byte)string(`<!doctype html><body></body>`))
+	set_embedder(p, Embedder {storage = &sm})
+	load_html(p, transmute([]byte) string(`<!doctype html><body></body>`))
 
-	st := js_run(p, transmute([]byte)string(`(async () => {
+	st := js_run(p, transmute([]byte) string(`(async () => {
 		const errName = async (p) => { try { await p; return "ok"; } catch (e) { return e.name; } };
 		const r = await navigator.storage.getDirectory();
 		const f = await r.getFileHandle("notes.txt", { create: true });
@@ -476,9 +486,11 @@ fs_js_async_roundtrip :: proc(t: ^testing.T) {
 	testing.expectf(t, st == .Ok, "js_run failed: status={} log={:q}", int(st), res.last_log)
 
 	start := time.monotonic_now()
+
 	for !res.done && time.duration_seconds(time.monotonic_since(start)) < 10.0 {
 		host.loop_wait(&loop, 5)
 	}
+
 	testing.expect(t, res.done, "async JS FS script finished")
 	testing.expect_value(t, res.text, "hello world|notes.txt:file,sub:directory|TypeMismatchError|InvalidModificationError|NoModificationAllowedError")
 	page_close(p)

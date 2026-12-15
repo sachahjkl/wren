@@ -77,20 +77,20 @@ ext_link :: proc(sb: ^strings.Builder, query, label, class: string) {
 ext_permission_words :: proc(p: string) -> string {
 	switch p {
 	case "storage", "unlimitedStorage": return "Store data on this computer"
-	case "tabs":                        return "Read the addresses and titles of your tabs"
-	case "activeTab":                   return "Act on the page you are on when you click its button"
-	case "alarms":                      return "Run on a schedule"
-	case "scripting":                   return "Insert scripts into pages"
-	case "webRequest":                  return "See your browsing requests"
-	case "webRequestAuthProvider":      return "Answer sign-in requests of sites"
-	case "clipboardRead":               return "Read what you copy"
-	case "clipboardWrite":              return "Write to the clipboard"
-	case "contextMenus":                return "Add entries to the context menu"
-	case "notifications":               return "Show notifications"
-	case "idle":                        return "Know when the computer is idle"
-	case "webNavigation":               return "See the pages you open"
-	case "offscreen":                   return "Run hidden pages"
-	case "nativeMessaging":             return "Talk to programs of this computer"
+	case "tabs": return "Read the addresses and titles of your tabs"
+	case "activeTab": return "Act on the page you are on when you click its button"
+	case "alarms": return "Run on a schedule"
+	case "scripting": return "Insert scripts into pages"
+	case "webRequest": return "See your browsing requests"
+	case "webRequestAuthProvider": return "Answer sign-in requests of sites"
+	case "clipboardRead": return "Read what you copy"
+	case "clipboardWrite": return "Write to the clipboard"
+	case "contextMenus": return "Add entries to the context menu"
+	case "notifications": return "Show notifications"
+	case "idle": return "Know when the computer is idle"
+	case "webNavigation": return "See the pages you open"
+	case "offscreen": return "Run hidden pages"
+	case "nativeMessaging": return "Talk to programs of this computer"
 	}
 	return p
 }
@@ -104,7 +104,7 @@ ext_hosts_words :: proc(p: extensions.Pattern) -> string {
 
 ext_page_html :: proc(app: ^App) -> string {
 	reg := ext_reg(app)
-	sb := strings.builder_make(0, context.temp_allocator)
+	sb  := strings.builder_make(0, context.temp_allocator)
 	fmt.write(&sb, "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>Extensions</title>\n<style>{}</style>\n</head>\n<body>\n<div class=\"main\">\n<h1>Extensions</h1>\n", EXT_PAGE_STYLE)
 	strings.builder_write_string(&sb, "<p class=\"intro\">Browser extensions (Manifest V3, Chrome builds). Load an unpacked extension from its folder (the one that holds its <code>manifest.json</code>), or install a <code>.zip</code> or <code>.crx</code> package.</p>\n")
 	if !reg.settings.enabled { strings.builder_write_string(&sb, "<p class=\"notice\">Extensions are off (<code>extensions.enabled</code> in about:config).</p>\n") }
@@ -118,20 +118,26 @@ ext_page_html :: proc(app: ^App) -> string {
 	// the install prompts: what the extension may do, in plain words
 	for p in collections.to_slice(&app.ext.pending) {
 		im := p.image
-		m := &im.manifest
+		m  := &im.manifest
 		fmt.write(&sb, "<div class=\"card prompt\"><h3>Add {}?<span class=\"v\">{}</span></h3>", escape_html(m.name), escape_html(m.version))
 		strings.builder_write_string(&sb, "<p class=\"meta\">It will be able to:</p><ul>")
+
 		for h in m.host_permissions { fmt.write(&sb, "<li>{}</li>", escape_html(ext_hosts_words(h))) }
+
 		seen := collections.map_make(string, bool, 8, context.temp_allocator)
+
 		for perm in m.permissions {
 			w := ext_permission_words(perm)
 			if (collections.get(&seen, w) or_else {}) { continue }
 			collections.set(&seen, w, true)
 			fmt.write(&sb, "<li>{}</li>", escape_html(w))
 		}
+
 		strings.builder_write_string(&sb, "</ul>")
 		fmt.write(&sb, "<p class=\"meta\">From {}</p>", escape_html(p.path))
+
 		for pr in collections.to_slice(&im.problems) { if !pr.error { fmt.write(&sb, "<p class=\"warn\">{}</p>", escape_html(pr.text)) } }
+
 		strings.builder_write_string(&sb, "<div class=\"acts\">")
 		ext_link(&sb, fmt.temp("accept={}", im.id), "Add extension", "good")
 		ext_link(&sb, fmt.temp("cancel={}", im.id), "Cancel", "")
@@ -139,38 +145,46 @@ ext_page_html :: proc(app: ^App) -> string {
 	}
 
 	if reg.list.count == 0 && app.ext.pending.count == 0 { strings.builder_write_string(&sb, "<p class=\"meta\">No extension is installed.</p>\n") }
+
 	for e in collections.to_slice(&reg.list) {
-		im := e.image
-		name := im != nil ? im.manifest.name : e.id
-		version := im != nil ? im.manifest.version : ""
-		fmt.write(&sb, "<div class=\"card{}\"><h3>{}<span class=\"v\">{}</span></h3>", e.enabled ? "" : " off", escape_html(name), escape_html(version))
+		im      := e.image
+		name    := im != nil ?im.manifest.name: e.id
+		version := im != nil ?im.manifest.version: ""
+		fmt.write(&sb, "<div class=\"card{}\"><h3>{}<span class=\"v\">{}</span></h3>", e.enabled ?"": " off", escape_html(name), escape_html(version))
 		if im != nil && im.manifest.description != "" { fmt.write(&sb, "<p class=\"meta\">{}</p>", escape_html(im.manifest.description)) }
-		fmt.write(&sb, "<p class=\"meta\">ID <code>{}</code> · {} · {} · <code>{}</code></p>", e.id, im != nil ? extensions.FLAVOUR_NAMES[im.manifest.flavour] : "chrome", extensions.SOURCE_NAMES[e.source], escape_html(e.path))
-		state := !e.enabled ? "Disabled" : (e.loading ? "Loading" : "Enabled")
+		fmt.write(&sb, "<p class=\"meta\">ID <code>{}</code> · {} · {} · <code>{}</code></p>", e.id, im != nil ?extensions.FLAVOUR_NAMES[im.manifest.flavour]: "chrome", extensions.SOURCE_NAMES[e.source], escape_html(e.path))
+		state   := !e.enabled ?"Disabled": (e.loading ?"Loading": "Enabled")
 		bg_text := ""
 		if exists, running, starts := page.ext_bg_state(e.id); exists {
-			bg_text = fmt.temp(" · background: {}, started {} time(s)", running ? "running" : "stopped", starts)
+			bg_text = fmt.temp(" · background: {}, started {} time(s)", running ?"running": "stopped", starts)
 		}
 		fmt.write(&sb, "<p class=\"meta\">{}{}</p>", state, bg_text)
 		if e.error != "" { fmt.write(&sb, "<p class=\"err\">{}</p>", escape_html(e.error)) }
-		if im != nil { for pr in collections.to_slice(&im.problems) { fmt.write(&sb, "<p class=\"{}\">{}</p>", pr.error ? "err" : "warn", escape_html(pr.text)) } }
+		if im != nil { for pr in collections.to_slice(&im.problems) { fmt.write(&sb, "<p class=\"{}\">{}</p>", pr.error ?"err": "warn", escape_html(pr.text)) } }
 		if e.unknown_calls.count > 0 {
 			names := collections.array_make(string, e.unknown_calls.count, context.temp_allocator)
+
 			for _me in e.unknown_calls.entries { if _me.state != .Occupied do continue; collections.append(&names, _me.key) }
+
 			fmt.write(&sb, "<p class=\"warn\">It called methods Wren does not have yet: {}</p>", escape_html((strings.join(collections.to_slice(&names), ", ", context.temp_allocator) or_else "")))
 		}
 		// host permissions: granted ones can be withdrawn, the manifest's others granted again
 		if im != nil && (e.granted.count > 0 || len(im.manifest.host_permissions) > 0) {
 			strings.builder_write_string(&sb, "<p class=\"meta\">Site access:</p><ul>")
+
 			for g in collections.to_slice(&e.granted) {
 				fmt.write(&sb, "<li><code>{}</code><a href=\"{}?revoke={}&amp;host={}\">withdraw</a></li>", escape_html(g), EXTENSIONS_URL, e.id, url.percent_encoded(g, EXT_KEEP))
 			}
+
 			for h in im.manifest.host_permissions {
 				granted := false
+
 				for g in collections.to_slice(&e.granted) { if g == h.source { granted = true } }
+
 				if granted { continue }
 				fmt.write(&sb, "<li class=\"off\"><code>{}</code><a href=\"{}?grant={}&amp;host={}\">grant</a></li>", escape_html(h.source), EXTENSIONS_URL, e.id, url.percent_encoded(h.source, EXT_KEEP))
 			}
+
 			strings.builder_write_string(&sb, "</ul>")
 		}
 		strings.builder_write_string(&sb, "<div class=\"acts\">")
@@ -179,6 +193,7 @@ ext_page_html :: proc(app: ^App) -> string {
 		ext_link(&sb, fmt.temp("remove={}", e.id), "Remove", "bad")
 		strings.builder_write_string(&sb, "</div></div>\n")
 	}
+
 	strings.builder_write_string(&sb, "<p class=\"meta\">Limits are preferences in about:config: <code>extensions.*</code>.</p>\n</div>\n</body>\n</html>\n")
 	return strings.to_string(&sb)
 }
@@ -189,17 +204,17 @@ show_extensions_page :: proc(app: ^App, t: ^Tab, target: string, acts: bool) {
 	if i := strings.index_byte(target, '?'); i >= 0 { query = target[i + 1:] }
 	if query != "" && acts && app.ext.started {
 		switch {
-		case ext_param(query, "load") == "pick":   ext_pick_folder(app)
-		case ext_param(query, "load") == "file":   ext_pick_folder(app, archive = true)
-		case ext_param(query, "path") != "":       ext_notice(app, ""); ext_load(app, strings.trim_space(ext_param(query, "path")), .Install)
-		case ext_param(query, "accept") != "":     ext_accept(app, ext_param(query, "accept"))
-		case ext_param(query, "cancel") != "":     ext_cancel(app, ext_param(query, "cancel"))
-		case ext_param(query, "enable") != "":     ext_set_enabled(app, ext_param(query, "enable"), true)
-		case ext_param(query, "disable") != "":    ext_set_enabled(app, ext_param(query, "disable"), false)
-		case ext_param(query, "reload") != "":     ext_reload(app, ext_param(query, "reload"))
-		case ext_param(query, "remove") != "":     ext_remove(app, ext_param(query, "remove"))
-		case ext_param(query, "grant") != "":      ext_grant(app, ext_param(query, "grant"), ext_param(query, "host"), true)
-		case ext_param(query, "revoke") != "":     ext_grant(app, ext_param(query, "revoke"), ext_param(query, "host"), false)
+		case ext_param(query, "load") == "pick": ext_pick_folder(app)
+		case ext_param(query, "load") == "file": ext_pick_folder(app, archive = true)
+		case ext_param(query, "path") != "": ext_notice(app, ""); ext_load(app, strings.trim_space(ext_param(query, "path")), .Install)
+		case ext_param(query, "accept") != "": ext_accept(app, ext_param(query, "accept"))
+		case ext_param(query, "cancel") != "": ext_cancel(app, ext_param(query, "cancel"))
+		case ext_param(query, "enable") != "": ext_set_enabled(app, ext_param(query, "enable"), true)
+		case ext_param(query, "disable") != "": ext_set_enabled(app, ext_param(query, "disable"), false)
+		case ext_param(query, "reload") != "": ext_reload(app, ext_param(query, "reload"))
+		case ext_param(query, "remove") != "": ext_remove(app, ext_param(query, "remove"))
+		case ext_param(query, "grant") != "": ext_grant(app, ext_param(query, "grant"), ext_param(query, "host"), true)
+		case ext_param(query, "revoke") != "": ext_grant(app, ext_param(query, "revoke"), ext_param(query, "host"), false)
 		}
 		// the entry is about:extensions again: going back here must not act once more
 		page.session_replace(&t.session, EXTENSIONS_URL)
@@ -213,10 +228,12 @@ ext_page_show :: proc(app: ^App, t: ^Tab) {
 	nav_show_page(app, t, EXTENSIONS_URL)
 	layout_reset(&t.layout)
 	t.scroll_target = base.NIL_HANDLE
-	t.scroll = 0
+	t.scroll        = 0
+
 	for l in collections.to_slice(&t.console) { memory.free(l, context.allocator) }
+
 	collections.clear(&t.console)
-	page.load_html(t.page, transmute([]byte)ext_page_html(app))
+	page.load_html(t.page, transmute([]byte) ext_page_html(app))
 	memory.free(t.url, context.allocator); t.url = (strings.clone(EXTENSIONS_URL, context.allocator) or_else "")
 	memory.free(t.title, context.allocator); t.title = (strings.clone("Extensions", context.allocator) or_else "")
 	set_status(t, EXTENSIONS_URL)
@@ -226,7 +243,9 @@ ext_page_show :: proc(app: ^App, t: ^Tab) {
 // never inside another one (it is called from tasks of the loop only).
 ext_page_refresh :: proc(app: ^App) {
 	ids := collections.array_make(u64, 2, context.temp_allocator)
+
 	for t in tabs_all(app) { if is_extensions_address(t.url) { collections.append(&ids, t.id) } }
+
 	for id in collections.to_slice(&ids) { if t := tab_find(app, id); t != nil { navigate(app, t, EXTENSIONS_URL, record = false, origin = .User) } }
 }
 
@@ -236,36 +255,36 @@ ext_page_refresh :: proc(app: ^App) {
 Ext_Pick_Job :: struct { app: ^App, owner: ^platform.Window, chosen: string, archive: bool }
 
 @(private = "file")
-EXT_PACKAGE_PATTERNS := [2]string{"*.zip", "*.crx"}
+EXT_PACKAGE_PATTERNS := [2]string {"*.zip", "*.crx"}
 
 ext_pick_folder :: proc(app: ^App, archive: bool = false) {
 	if app.ext.picking { return }
-	job := (memory.new(Ext_Pick_Job, context.allocator) or_else nil)
-	job.app = app
-	job.owner = active_window(app).win
+	job        := (memory.new(Ext_Pick_Job, context.allocator) or_else nil)
+	job.app     = app
+	job.owner   = active_window(app).win
 	job.archive = archive
 	started := host.run_dialog(&app.dialogs, proc(data: rawptr) {
-		j := (^Ext_Pick_Job)(data)
-		res: platform.Dialog_Result
-		if j.archive {
-			filters := [1]platform.File_Filter{{name = "Extension packages (.zip, .crx)", patterns = EXT_PACKAGE_PATTERNS[:]}}
-			dlg := platform.File_Dialog{owner = j.owner, title = "Extension package", filters = filters[:], all_files = true, remember_id = "extension_file"}
-			res = platform.open_file_dialog(dlg, context.allocator)
-		} else {
-			dlg := platform.File_Dialog{owner = j.owner, title = "Folder of an unpacked extension", remember_id = "extension_dir"}
-			res = platform.pick_folder_dialog(dlg, context.allocator)
-		}
-		defer platform.dialog_result_destroy(&res, context.allocator)
-		if res.status == .Chosen && len(res.paths) > 0 { j.chosen = (strings.clone(res.paths[0], context.allocator) or_else "") }
-	}, proc(data: rawptr) {
-		j := (^Ext_Pick_Job)(data)
-		j.app.ext.picking = false
-		if j.chosen != "" && j.app.ext.started { ext_load(j.app, j.chosen, .Install); ext_page_refresh(j.app) }   // ("Loading…" until the load ends)
-		memory.free(j.chosen, context.allocator); memory.free(j, context.allocator)
-	}, job, proc(data: rawptr) {
-		j := (^Ext_Pick_Job)(data)
-		memory.free(j.chosen, context.allocator); memory.free(j, context.allocator)
-	})
+			j := (^Ext_Pick_Job)(data)
+			res: platform.Dialog_Result
+			if j.archive {
+				filters := [1]platform.File_Filter {{name = "Extension packages (.zip, .crx)", patterns = EXT_PACKAGE_PATTERNS[:]}}
+				dlg     := platform.File_Dialog {owner = j.owner, title = "Extension package", filters = filters[:], all_files = true, remember_id = "extension_file"}
+				res      = platform.open_file_dialog(dlg, context.allocator)
+			} else {
+				dlg := platform.File_Dialog {owner = j.owner, title = "Folder of an unpacked extension", remember_id = "extension_dir"}
+				res  = platform.pick_folder_dialog(dlg, context.allocator)
+			}
+			defer platform.dialog_result_destroy(&res, context.allocator)
+			if res.status == .Chosen && len(res.paths) > 0 { j.chosen = (strings.clone(res.paths[0], context.allocator) or_else "") }
+		}, proc(data: rawptr) {
+			j := (^Ext_Pick_Job)(data)
+			j.app.ext.picking = false
+			if j.chosen != "" && j.app.ext.started { ext_load(j.app, j.chosen, .Install); ext_page_refresh(j.app) } // ("Loading…" until the load ends)
+			memory.free(j.chosen, context.allocator); memory.free(j, context.allocator)
+		}, job, proc(data: rawptr) {
+			j := (^Ext_Pick_Job)(data)
+			memory.free(j.chosen, context.allocator); memory.free(j, context.allocator)
+		})
 	if !started {
 		announce(app, .Bad, "The folder dialog could not be opened")
 		memory.free(job, context.allocator)

@@ -9,7 +9,7 @@ a_rule_of_a_sheet_that_went_is_left_alone :: proc(t: ^testing.T) {
 	defer settings_destroy(&ss)
 	e := engine_make(ss)
 	defer engine_destroy(e)
-	s := engine_add_sheet(e, "@media all { p { color: red } }", 0, "", "about:test")
+	s    := engine_add_sheet(e, "@media all { p { color: red } }", 0, "", "about:test")
 	rule := s.sheet.rules[0].rules[0]
 	testing.expect(t, dev_rule_stands(e, s, rule))
 	engine_remove_sheet(e, s)

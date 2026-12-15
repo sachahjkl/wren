@@ -27,23 +27,23 @@ attach_js_layout :: proc(app: ^App, t: ^Tab, p: ^page.Page) {
 @(private = "file")
 page_area :: proc(app: ^App) -> draw.Vec2 {
 	wnd := active_window(app)
-	r := draw.rect_size(wnd.page_rect)
-	if (r.x <= 0 || r.y <= 0) && wnd.win != nil { return {f32(wnd.win.size.x), f32(wnd.win.size.y)} }
+	r   := draw.rect_size(wnd.page_rect)
+	if (r.x <= 0 || r.y <= 0) && wnd.win != nil { return { f32(wnd.win.size.x), f32(wnd.win.size.y) } }
 	return r
 }
 
 @(private = "file")
 js_layout_update :: proc(user: rawptr, p: ^page.Page) -> ^lay.Layout {
 	app := the_app
-	t := (^Tab)(user)
+	t   := (^Tab)(user)
 	if t.page != p { return nil }
 	size := page_area(app)
 	if size.x <= 0 || size.y <= 0 { return nil }
 	scale := page_scale(app)
-	ls := &app.page_render.settings
-	page.set_layout_journal(p, ls.incremental ? ls.inc_journal : 0)
-	t_read := time.monotonic_now()
-	styled := page.styles(p, size.x / scale, size.y / scale, f64(scale))
+	ls    := &app.page_render.settings
+	page.set_layout_journal(p, ls.incremental ?ls.inc_journal: 0)
+	t_read     := time.monotonic_now()
+	styled     := page.styles(p, size.x / scale, size.y / scale, f64(scale))
 	style_took := time.monotonic_since(t_read)
 	// natural sizes of images, canvases, videos and inline SVG come from the page being laid out. A layout asked for by a
 	// script before any frame of this page made it the shell's page (the first read of a layout in a page just navigated to)
@@ -55,7 +55,7 @@ js_layout_update :: proc(user: rawptr, p: ^page.Page) -> ^lay.Layout {
 	// lay out again what the first read of a new page just laid out)
 	t.image_sizes = page.images_sizes_generation(p)
 	if layout_stale(&t.layout, p.doc, styled, size, scale, t.image_sizes, fonts_gen) {
-		page_layout(app, t, styled, size, scale, fonts_gen)   // page_thread.odin: a long one on the page thread, the chrome drawing meanwhile
+		page_layout(app, t, styled, size, scale, fonts_gen) // page_thread.odin: a long one on the page thread, the chrome drawing meanwhile
 		prof_layout(&t.layout)
 		layout_trace("read", &t.layout, time.duration_milliseconds(style_took), time.duration_milliseconds(time.monotonic_since(t_read) - style_took))
 	}
@@ -68,29 +68,29 @@ js_layout_update :: proc(user: rawptr, p: ^page.Page) -> ^lay.Layout {
 // (WREN_RESTYLE_TRACE) one line per layout pass, as a script's reading (`read`) or a frame (`frame`) asked for it.
 layout_trace :: proc(who: string, l: ^lay.Layout, style_ms, layout_ms: f64) {
 	if !style.trace_restyle() { return }
-	app := the_app   // (the loop's or the page thread's: the App whose layout this is)
+	app := the_app // (the loop's or the page thread's: the App whose layout this is)
 	if app != nil && l.inc.verify_failures != app.layout_verify_seen { app.layout_verify_seen = l.inc.verify_failures; _ = os.write_standard_error(fmt.temp("layout.incremental.verify: {}\n", l.inc.verify_report)) }
 	_ = os.write_standard_error(fmt.temp("layout pass: {} {} style {:.1f} layout {:.1f} ms, steps {:.1f} {:.1f} {:.1f} {:.1f} {:.1f}, {} boxes, rebuilt {}, laid {}, verify failures {}: {}\n", who, enum_name(l.last_pass), style_ms, layout_ms, l.stats[0], l.stats[1], l.stats[2], l.stats[3], l.stats[4], l.boxes.count, l.inc.last_rebuilt, l.inc.last_laid, l.inc.verify_failures, l.inc.fallback))
 }
 
 @(private = "file")
 js_layout_viewport :: proc(user: rawptr, p: ^page.Page) -> page.Viewport {
-	app := the_app
-	t := (^Tab)(user)
+	app   := the_app
+	t     := (^Tab)(user)
 	scale := f64(page_scale(app))
 	if scale <= 0 { scale = 1 }
 	size := page_area(app)
-	return page.Viewport{width = f64(size.x) / scale, height = f64(size.y) / scale, scale = scale, scroll_x = f64(doc_scroll_vec(t).x) / scale, scroll_y = f64(t.scroll) / scale}
+	return page.Viewport {width = f64(size.x) / scale, height = f64(size.y) / scale, scale = scale, scroll_x = f64(doc_scroll_vec(t).x) / scale, scroll_y = f64(t.scroll) / scale}
 }
 
 @(private = "file")
 js_layout_scroll :: proc(user: rawptr, p: ^page.Page, x, y: f64, smooth: bool) {
 	app := the_app
-	t := (^Tab)(user)
+	t   := (^Tab)(user)
 	if t.page != p { return }
-	scale := f64(page_scale(app))
-	size := page_area(app)
-	lo, hi := lay.doc_scroll_x_range(&t.layout, size.x)
+	scale      := f64(page_scale(app))
+	size       := page_area(app)
+	lo, hi     := lay.doc_scroll_x_range(&t.layout, size.x)
 	lo_y, hi_y := lay.doc_scroll_y_range(&t.layout, size.y)
 	scroll_document_to(app, t, {clamp(f32(x * scale), lo, hi), clamp(f32(y * scale), lo_y, hi_y)}, smooth)
 	request_frames(app, 2)

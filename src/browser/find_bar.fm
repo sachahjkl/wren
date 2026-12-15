@@ -26,24 +26,24 @@ lay :: #import "wb:layout"
 FIND_RESEARCH_MIN_MS :: 250
 
 Find_Match :: struct { start, end: lay.Text_Pos }
-Find_Span :: struct { lo, hi: int, match: int }   // a match's part in one text node
+Find_Span :: struct { lo, hi: int, match: int } // a match's part in one text node
 
 Find_State :: struct {
-	said_closed: bool,                   // find_paint_item logged its matches painted with the bar closed (once)
-	open:       bool,
-	focus:      bool,                    // give the field the focus at the next build
-	field:      ui.Line_Edit,
-	query:      string,                  // what the matches are for (owned)
-	page:       ^page.Page,
-	mutations:  u64,
-	styled:     u64,
+	said_closed: bool, // find_paint_item logged its matches painted with the bar closed (once)
+	open:        bool,
+	focus:       bool, // give the field the focus at the next build
+	field:       ui.Line_Edit,
+	query:       string, // what the matches are for (owned)
+	page:        ^page.Page,
+	mutations:   u64,
+	styled:      u64,
 	searched_ms: f64,
 	case_sensitive: bool,
-	matches:    collections.Array(Find_Match),
-	spans:      collections.Map(base.Handle, collections.Array(Find_Span)),
-	active:     int,
-	truncated:  bool,
-	reveal:     bool,                    // scroll the active match into view at the next paint
+	matches:        collections.Array(Find_Match),
+	spans:     collections.Map(base.Handle, collections.Array(Find_Span)),
+	active:    int,
+	truncated: bool,
+	reveal:    bool, // scroll the active match into view at the next paint
 }
 
 // The find bar of the window being framed (each window has its own: Window_Own.find).
@@ -53,7 +53,9 @@ find_destroy :: proc(fs: ^Find_State) {
 	ui.line_edit_destroy(&fs.field)
 	memory.free(fs.query, context.allocator)
 	collections.destroy(&fs.matches)
+
 	for _me0 in fs.spans.entries { if _me0.state != .Occupied do continue; v := _me0.value; collections.destroy(&v) }
+
 	collections.destroy(&fs.spans)
 	fs^ = {}
 }
@@ -61,9 +63,11 @@ find_destroy :: proc(fs: ^Find_State) {
 @(private = "file")
 find_clear_matches :: proc(fs: ^Find_State) {
 	collections.clear(&fs.matches)
+
 	for _me0 in fs.spans.entries { if _me0.state != .Occupied do continue; v := _me0.value; collections.destroy(&v) }
+
 	collections.clear(&fs.spans)
-	fs.active = -1
+	fs.active    = -1
 	fs.truncated = false
 }
 
@@ -82,7 +86,7 @@ find_close :: proc(app: ^App) {
 	fs := find_state(app)
 	if !fs.open { return }
 	fs.open = false
-	t := current_tab(app)
+	t      := current_tab(app)
 	if t != nil && t.page != nil && t.page == fs.page && fs.active >= 0 && fs.active < fs.matches.count {
 		m := fs.matches.data[fs.active]
 		page.selection_set(t.page, m.start, m.end)
@@ -90,7 +94,7 @@ find_close :: proc(app: ^App) {
 	find_clear_matches(fs)
 	memory.free(fs.query, context.allocator)
 	fs.query = ""
-	fs.page = nil
+	fs.page  = nil
 	request_frames(app, 2)
 }
 
@@ -99,16 +103,21 @@ find_close :: proc(app: ^App) {
 fold :: proc(s: string, exact: bool) -> (out: string, back: []i32) {
 	if exact {
 		b := (memory.make_slice(i32, len(s) + 1, context.temp_allocator) or_else nil)
-		for i in 0 ..= len(s) { b[i] = i32(i) }
+
+		for i in 0..=len(s) { b[i] = i32(i) }
+
 		return s, b
 	}
 	sb := strings.builder_make(len(s), context.temp_allocator)
-	m := collections.array_make(i32, len(s) + 1, context.temp_allocator)
+	m  := collections.array_make(i32, len(s) + 1, context.temp_allocator)
+
 	for r, i in s {
 		buf, n := utf8.encode_rune(unicode.to_lower(r))
 		strings.builder_write_bytes(&sb, buf[:n])
-		for _ in 0 ..< n { collections.append(&m, i32(i)) }
+
+		for _ in 0..<n { collections.append(&m, i32(i)) }
 	}
+
 	collections.append(&m, i32(len(s)))
 	return strings.to_string(&sb), collections.to_slice(&m)
 }
@@ -116,18 +125,18 @@ fold :: proc(s: string, exact: bool) -> (out: string, back: []i32) {
 // (Re)computes the matches when the text searched, the page or its content changed.
 @(private = "file")
 find_update :: proc(app: ^App, t: ^Tab) {
-	if shell_nested() { return }   // a chrome frame (shell_frames.odin): the page may be mid-pass; searched afterwards
+	if shell_nested() { return } // a chrome frame (shell_frames.odin): the page may be mid-pass; searched afterwards
 	fs := find_state(app)
 	if t == nil || t.page == nil || t.kind != .Web { find_clear_matches(fs); fs.page = nil; return }
 	p := t.page
 	q := ui.line_edit_string(&fs.field)
-	styled_serial := p.styled != nil ? p.styled.serial : 0
-	same_query := q == fs.query && fs.case_sensitive == app.ix.find_case_sensitive
+	styled_serial := p.styled != nil ?p.styled.serial: 0
+	same_query    := q == fs.query && fs.case_sensitive == app.ix.find_case_sensitive
 	if same_query && fs.page == p && fs.mutations == p.doc.mutations && fs.styled == styled_serial { return }
 	// content that keeps changing is searched again at most a few times a second
 	now := ui.now_ms()
 	if same_query && fs.page == p && now - fs.searched_ms < FIND_RESEARCH_MIN_MS { request_frames(app, 2); return }
-	keep := same_query && fs.page == p ? fs.active : -1
+	keep := same_query && fs.page == p ?fs.active: -1
 	find_clear_matches(fs)
 	memory.free(fs.query, context.allocator)
 	fs.query = (strings.clone(q, context.allocator) or_else "")
@@ -136,24 +145,26 @@ find_update :: proc(app: ^App, t: ^Tab) {
 	if q == "" || p.styled == nil { return }
 	body := p.body
 	if dom.get(p.doc, body) == nil { body = p.doc.root }
-	ft := lay.range_text(p.doc, p.styled, {body, 0}, {body, lay.child_count(p.doc, body)}, body)
+	ft        := lay.range_text(p.doc, p.styled, {body, 0}, {body, lay.child_count(p.doc, body)}, body)
 	hay, back := fold(ft.text, fs.case_sensitive)
 	needle, _ := fold(q, fs.case_sensitive)
 	if needle == "" { return }
 	from := 0
+
 	for from <= len(hay) - len(needle) {
 		i := strings.index_string(hay[from:], needle)
 		if i < 0 { break }
-		fa := from + i
-		fb := fa + len(needle)
+		fa   := from + i
+		fb   := fa + len(needle)
 		a, b := int(back[fa]), int(back[fb])
-		from = fb
+		from  = fb
 		if fs.matches.count >= app.ix.find_max_matches { fs.truncated = true; break }
 		s, sok := lay.flat_to_pos(ft, a)
 		e, eok := lay.flat_to_pos(ft, b, end = true)
 		if !sok || !eok { continue }
 		idx := fs.matches.count
-		collections.append(&fs.matches, Find_Match{s, e})
+		collections.append(&fs.matches, Find_Match {s, e})
+
 		// its parts per text node, for the painter
 		for r in ft.runs {
 			if r.out >= b { break }
@@ -165,27 +176,30 @@ find_update :: proc(app: ^App, t: ^Tab) {
 			}
 			list := collections.get_ptr(&fs.spans, r.node)
 			if list == nil { collections.set(&fs.spans, r.node, collections.array_make(Find_Span, 0, context.allocator)); list = collections.get_ptr(&fs.spans, r.node) }
-			collections.append(list, Find_Span{lo, hi, idx})
+			collections.append(list, Find_Span {lo, hi, idx})
 		}
 	}
+
 	if fs.matches.count == 0 { return }
 	if keep >= 0 { fs.active = min(keep, fs.matches.count - 1); return }
 	// the first match at or below the top of the view
 	fs.active = 0
+
 	for m, i in collections.to_slice(&fs.matches) {
 		n := dom.get(p.doc, m.start.node)
 		if n == nil { continue }
-		el := n.kind == .Text ? n.parent : m.start.node
+		el := n.kind == .Text ?n.parent: m.start.node
 		if r, ok := lay.box_of(&t.layout, el, draw.rect_size(active_window(app).page_rect), t.scroll); ok && r.border.max.y >= t.scroll { fs.active = i; break }
 	}
+
 	fs.reveal = true
 }
 
 find_step :: proc(app: ^App, dir: int) {
 	fs := find_state(app)
-	n := fs.matches.count
+	n  := fs.matches.count
 	if n == 0 { return }
-	fs.active = ((fs.active < 0 ? (dir > 0 ? -1 : 0) : fs.active) + dir + n) % n
+	fs.active = ((fs.active < 0 ? (dir > 0 ? - 1: 0): fs.active) + dir + n) % n
 	fs.reveal = true
 	request_frames(app, 2)
 }
@@ -197,7 +211,7 @@ find_bar :: proc(app: ^App, t: ^Tab) {
 	em := ui.font_size()
 	find_update(app, t)
 	ui.next({width = ui.fill(), height = ui.px(ui.dense(em * 2.6))})
-	if ui.row(.Center, {.Draw_Background, .Draw_Side_Bottom}, "###find_bar") {
+	if ui.row(.Center, { .Draw_Background, .Draw_Side_Bottom }, "###find_bar") {
 		ui.spacer(ui.px(em * 0.6))
 		ui.next({width = ui.text_size(0), height = ui.px(ui.dense(em * 2))})
 		if ui.tags("weak") { ui.label("Find in page###find_lbl") }
@@ -209,17 +223,17 @@ find_bar :: proc(app: ^App, t: ^Tab) {
 			if b := ui.prev_box("###find_field"); b != nil { ui.set_focus(b.key) }
 		}
 		if res.focused {
-			if ui.key_press(.Return, {.Shift}) || ui.key_press(.F3, {.Shift}) { find_step(app, -1) }
+			if ui.key_press(.Return, { .Shift }) || ui.key_press(.F3, { .Shift }) { find_step(app, -1) }
 			if ui.key_press(.F3) { find_step(app, 1) }
 		}
 		if res.committed { find_step(app, 1) }
 		ui.space(ui.CONTROL_GAP)
 		count := "No results"
 		if ui.line_edit_string(&fs.field) == "" { count = "" } else if fs.matches.count > 0 {
-			count = fmt.temp("{}/{}{}", fs.active + 1, fs.matches.count, fs.truncated ? "+" : "")
+			count = fmt.temp("{}/{}{}", fs.active + 1, fs.matches.count, fs.truncated ?"+": "")
 		}
 		ui.next({width = ui.px(em * 7), height = ui.px(ui.dense(em * 2))})
-		if ui.tags(fs.matches.count == 0 && count != "" ? "bad" : "weak") { ui.label(fmt.temp("{}###find_count", count)) }
+		if ui.tags(fs.matches.count == 0 && count != "" ?"bad": "weak") { ui.label(fmt.temp("{}###find_count", count)) }
 		if nav_button("###find_prev", "^", "Previous match (Shift+Enter)", fs.matches.count > 0) { find_step(app, -1) }
 		if nav_button("###find_next", "v", "Next match (Enter)", fs.matches.count > 0) { find_step(app, 1) }
 		ui.spacer(ui.fill())
@@ -248,9 +262,10 @@ find_paint_item :: proc(fs: ^Find_State, l: ^Layout, dc: ^draw.Context, it: ^lay
 	if !ok { return }
 	spans, has := collections.get(&fs.spans, node)
 	if !has { return }
-	bg, _ := parse_pref_color(the_app.ix.find_bg)
+	bg, _  := parse_pref_color(the_app.ix.find_bg)
 	act, _ := parse_pref_color(the_app.ix.find_active_bg)
-	api := page_text_api(&the_app.page_render.fonts, &the_app.measure, &the_app.page_settings.style)
+	api    := page_text_api(&the_app.page_render.fonts, &the_app.measure, &the_app.page_settings.style)
+
 	for s in collections.to_slice(&spans) {
 		if s.hi <= lo || s.lo >= hi { continue }
 		a, b, rok := lay.item_range(l, d, idx, {node, s.lo}, {node, s.hi})
@@ -258,8 +273,8 @@ find_paint_item :: proc(fs: ^Find_State, l: ^Layout, dc: ^draw.Context, it: ^lay
 		// through the shaped clusters: in a right-to-left item the match runs from its end's caret to its start's
 		ca, cb := lay.item_caret_x(l, it, a, api), lay.item_caret_x(l, it, b, api)
 		x0, x1 := min(ca, cb), max(ca, cb)
-		span := .Vertical in it.flags ? draw.Rect{{r.min.x, r.min.y + x0}, {r.max.x, r.min.y + x1}} : draw.Rect{{r.min.x + x0, r.min.y}, {r.min.x + x1, r.max.y}}
-		draw.rect(dc, span, s.match == fs.active ? act : bg, 2 * active_window(the_app).ui.scale)
+		span   := .Vertical in it.flags ?draw.Rect {{r.min.x, r.min.y + x0}, {r.max.x, r.min.y + x1}}: draw.Rect {{r.min.x + x0, r.min.y}, {r.min.x + x1, r.max.y}}
+		draw.rect(dc, span, s.match == fs.active ?act: bg, 2 * active_window(the_app).ui.scale)
 	}
 }
 
@@ -273,24 +288,25 @@ find_reveal :: proc(app: ^App, fs: ^Find_State, t: ^Tab) {
 	if n == nil || n.kind != .Text { return }
 	items := lay.items_of_text(l, t.page.doc, m.start.node, m.start.offset, m.start.offset + 1)
 	if len(items) == 0 { return }
-	it := &l.items.data[items[0]]
-	view := draw.rect_size(active_window(app).page_rect)
+	it     := &l.items.data[items[0]]
+	view   := draw.rect_size(active_window(app).page_rect)
 	margin := view.y * 0.25
-	rect := it.rect
+	rect   := it.rect
+
 	for s := it.space; s != lay.NONE; s = l.spaces.data[s].parent {
 		sp := &l.spaces.data[s]
 		#partial switch sp.kind {
 		case .Scroll:
-			node := l.boxes.data[sp.box].node
+			node   := l.boxes.data[sp.box].node
 			cur, _ := lay.scroll_of(l, node)
-			want := cur
-			sport := sp.data.scroll.port
-			ph := sport.max.y - sport.min.y
-			pw := sport.max.x - sport.min.x
+			want   := cur
+			sport  := sp.data.scroll.port
+			ph     := sport.max.y - sport.min.y
+			pw     := sport.max.x - sport.min.x
 			if rect.min.y < sport.min.y + want.y || rect.max.y > sport.max.y + want.y { want.y = rect.min.y - sport.min.y - ph * 0.3 }
 			if rect.min.x < sport.min.x + want.x || rect.max.x > sport.max.x + want.x { want.x = rect.min.x - sport.min.x - pw * 0.3 }
 			got, _ := lay.set_scroll(l, node, want)
-			rect = {rect.min - got, rect.max - got}
+			rect    = {rect.min - got, rect.max - got}
 		case .Document:
 			if rect.min.y < t.scroll || rect.max.y > t.scroll + view.y { t.scroll = max(rect.min.y - margin, t.layout.doc_min_y) }
 			doc_scroll_x_set(t, scroll_nearest(rect.min.x, rect.max.x, view.x, t.layout.doc_scroll_x), view.x)

@@ -30,8 +30,8 @@ fmt :: #import "std:format"
 @(private = "file")
 side_by_side :: proc(t: ^testing.T, root: string) -> (com: string, env: []string) {
 	app := fmt.temp("{}/app", root)
-	_ = os.make_directory_all(app)
-	com = fmt.temp("{}/wren.com", app)
+	_    = os.make_directory_all(app)
+	com  = fmt.temp("{}/wren.com", app)
 	testing.expect_value(t, os.copy_file(e2e.wren_exe(), fmt.temp("{}/wren.exe", app)), .None)
 	testing.expect_value(t, os.copy_file(e2e.build_path("wren", ".com"), com), .None)
 	return com, desktop_scratch(t, root).env
@@ -39,9 +39,9 @@ side_by_side :: proc(t: ^testing.T, root: string) -> (com: string, env: []string
 
 @(test)
 a_console_command_gives_its_output_and_its_exit_code :: proc(t: ^testing.T) {
-	root := e2e.temp_folder(t)
+	root     := e2e.temp_folder(t)
 	com, env := side_by_side(t, root)
-	start := api.Start_Options{env = env}
+	start    := api.Start_Options {env = env}
 
 	help := e2e.run(t, {com, "ctl", "help"}, start)
 	testing.expect_value(t, help.code, 0)
@@ -57,7 +57,7 @@ a_console_command_gives_its_output_and_its_exit_code :: proc(t: ^testing.T) {
 	to_file := fmt.temp("{}/out.txt", root)
 	e2e.run(t, {com, "ctl", "help"}, {env = env, stdout = {file = to_file}, stderr = {file = fmt.temp("{}/none.txt", root)}})
 	testing.expect_value(t, e2e.read_text(to_file), help.out)
-	o, e := fmt.temp("{}/o.txt", root), fmt.temp("{}/e.txt", root)
+	o, e     := fmt.temp("{}/o.txt", root), fmt.temp("{}/e.txt", root)
 	in_files := e2e.run(t, {com, "ctl", "nosuchcommand"}, {env = env, stdout = {file = o}, stderr = {file = e}})
 	testing.expect_value(t, in_files.code, EXIT_USAGE)
 	testing.expectf(t, e2e.read_text(o) == "" && strings.contains(e2e.read_text(e), UNKNOWN_WORDS), "the error output goes to its own file, the standard output stays empty")
@@ -77,12 +77,12 @@ a_console_command_gives_its_output_and_its_exit_code :: proc(t: ^testing.T) {
 setup_writes_the_launcher_with_the_path_entry_and_takes_it_away :: proc(t: ^testing.T) {
 	root := e2e.temp_folder(t)
 	bare := fmt.temp("{}/bare", root)
-	_ = os.make_directory_all(bare)
-	exe := fmt.temp("{}/wren.exe", bare)
+	_     = os.make_directory_all(bare)
+	exe  := fmt.temp("{}/wren.exe", bare)
 	testing.expect_value(t, os.copy_file(e2e.wren_exe(), exe), .None)
 	profile := fmt.temp("{}/profile", root)
 	scratch := desktop_scratch(t, root)
-	start := api.Start_Options{env = scratch.env}
+	start   := api.Start_Options {env = scratch.env}
 	// (--install copies this program into the scratch install folder: wren.com goes beside that copy)
 	com := fmt.temp("{}/wren.com", scratch.install)
 	command :: proc(t: ^testing.T, exe, profile, command: string, with_path: bool, start: api.Start_Options) -> e2e.Run {
@@ -129,12 +129,12 @@ the_launcher_alone_says_what_is_wrong :: proc(t: ^testing.T) {
 // A window's options: it returns at once with code 0, before the Wren it started has any window (the Wren then answers, and its channel closes it).
 @(test)
 an_interface_start_lets_go_at_once :: proc(t: ^testing.T) {
-	root := e2e.temp_folder(t)
+	root     := e2e.temp_folder(t)
 	com, env := side_by_side(t, root)
-	name := fmt.temp("wrencom-{}", e2e.unique())
-	started := e2e.run(t, {com, "--headless", "--no-single-instance", "--profile", fmt.temp("{}/profile_gui", root), fmt.temp("--remote={}", name), "about:blank"}, {env = env})
+	name     := fmt.temp("wrencom-{}", e2e.unique())
+	started  := e2e.run(t, {com, "--headless", "--no-single-instance", "--profile", fmt.temp("{}/profile_gui", root), fmt.temp("--remote={}", name), "about:blank"}, {env = env})
 	testing.expect_value(t, started.code, 0)
-	s := api.Session{name = name, connect_wait_ms = e2e.PROCESS_WAIT_MS}
+	s      := api.Session {name = name, connect_wait_ms = e2e.PROCESS_WAIT_MS}
 	who, e := api.ping(&s)
 	testing.expectf(t, e == .None, "the Wren it started answers: {}", int(e))
 	process, opened := api.process_open(who.pid)
@@ -149,12 +149,12 @@ an_interface_start_lets_go_at_once :: proc(t: ^testing.T) {
 // from the list, which a process killed with its graphics device leaves to the system (7 to 18 s with every core busy, the code having been set at once).
 @(test)
 the_launcher_dies_with_its_child :: proc(t: ^testing.T) {
-	root := e2e.temp_folder(t)
+	root     := e2e.temp_folder(t)
 	com, env := side_by_side(t, root)
-	name := fmt.temp("wrencom-{}", e2e.unique())
+	name     := fmt.temp("wrencom-{}", e2e.unique())
 	launcher := e2e.program(t, {com, "--cli", "--headless", "--no-single-instance", "--profile", fmt.temp("{}/profile_job", root), fmt.temp("--remote={}", name), "about:blank"}, {env = env})
-	s := api.Session{name = name, connect_wait_ms = e2e.PROCESS_WAIT_MS}
-	who, e := api.ping(&s)
+	s        := api.Session {name = name, connect_wait_ms = e2e.PROCESS_WAIT_MS}
+	who, e   := api.ping(&s)
 	testing.expectf(t, e == .None, "the Wren it started answers: {}", int(e))
 	api.close_session(&s)
 	testing.expect(t, api.process_alive(&launcher.process), "--cli: the launcher waits while the Wren it started runs")

@@ -41,7 +41,7 @@ STACK_SEGMENT_KEPT :: STACK_SEGMENT_RESERVE + STACK_SEGMENT_NATIVE_ROOM
 stack_bounds_at :: proc(rt: ^Runtime, limit: uintptr) {
 	rt.stack_bound = limit
 	rt.stack_limit = limit
-	rt.stack_floor = rt.config.stack_move_hook != nil && limit > STACK_SEGMENT_NATIVE_ROOM ? limit - STACK_SEGMENT_NATIVE_ROOM : limit
+	rt.stack_floor = rt.config.stack_move_hook != nil && limit > STACK_SEGMENT_NATIVE_ROOM ?limit - STACK_SEGMENT_NATIVE_ROOM: limit
 }
 
 // Too deep for a native that recurses without calling anything (the stack does not move for it).
@@ -53,29 +53,29 @@ stack_out :: #force_inline proc "contextless" (rt: ^Runtime) -> bool {
 // An entry of the host into the running engine: its frames are on the machine's stack. Too little left: the next call
 // finds out (call_on_more_stack), and an error is thrown there, at a point that can throw one.
 stack_host_entered :: proc "contextless" (rt: ^Runtime) {
-	if rt.host_depth > 0 && rt.config.native_stack_low_hook != nil && rt.config.native_stack_low_hook() {rt.stack_limit = max(uintptr)}
+	if rt.host_depth > 0 && rt.config.native_stack_low_hook != nil && rt.config.native_stack_low_hook() { rt.stack_limit = max(uintptr) }
 }
 
 Stack_Segments :: struct {
-	blocks: [STACK_SEGMENTS_MAX]rawptr,   // those taken so far, in order
-	used:   int,                          // those running
+	blocks: [STACK_SEGMENTS_MAX]rawptr, // those taken so far, in order
+	used:   int, // those running
 }
 
 // The next segment taken, for the caller to move to: stack_move_hook(top) where it makes the call, as a procedure leaving
 // puts the stack pointer back where its own frame began. bound: for stack_segment_leave. False: there is none to take, for
 // a RangeError.
 stack_segment_enter :: proc(rt: ^Runtime) -> (top: uintptr, bound: uintptr, ok: bool) {
-	if rt.config.stack_move_hook == nil || rt.config.native_stack_low_hook() {return}
+	if rt.config.stack_move_hook == nil || rt.config.native_stack_low_hook() { return }
 	s := &rt.stack_segments
-	if s.used == len(s.blocks) {return}
+	if s.used == len(s.blocks) { return }
 	if s.blocks[s.used] == nil {
 		block, err := memory.allocate_bytes_non_zeroed(STACK_SEGMENT_BYTES, STACK_SEGMENT_ALIGN, rt.allocator)
-		if err != .None {return}
+		if err != .None { return }
 		s.blocks[s.used] = raw_data(block)
 	}
-	low := uintptr(s.blocks[s.used])
+	low    := uintptr(s.blocks[s.used])
 	s.used += 1
-	bound = rt.stack_bound
+	bound   = rt.stack_bound
 	stack_bounds_at(rt, low + STACK_SEGMENT_KEPT)
 	return low + STACK_SEGMENT_BYTES, bound, true
 }
@@ -90,12 +90,12 @@ stack_segment_leave :: proc(rt: ^Runtime, bound: uintptr) {
 call_on_more_stack :: #force_no_inline proc(ctx: ^_Pkg_Context, f: Value, this: Value, new_target: Value, args: []Value, is_construct: bool) -> Value {
 	rt := ctx.rt
 	if rt.stack_limit != rt.stack_bound {
-		if rt.config.native_stack_low_hook() {return stack_overflow(ctx)}
+		if rt.config.native_stack_low_hook() { return stack_overflow(ctx) }
 		rt.stack_limit = rt.stack_bound
-		if !stack_exhausted(rt) {return call_internal(ctx, f, this, new_target, args, is_construct)}
+		if !stack_exhausted(rt) { return call_internal(ctx, f, this, new_target, args, is_construct) }
 	}
 	top, bound, ok := stack_segment_enter(rt)
-	if !ok {return stack_overflow(ctx)}
+	if !ok { return stack_overflow(ctx) }
 	sp := rt.config.stack_move_hook(top)
 	if sp == 0 {
 		stack_segment_leave(rt, bound)
@@ -110,9 +110,10 @@ call_on_more_stack :: #force_no_inline proc(ctx: ^_Pkg_Context, f: Value, this: 
 // The segments go when nothing runs on them.
 stack_segments_free :: proc(rt: ^Runtime) {
 	s := &rt.stack_segments
-	if s.used > 0 {return}
+	if s.used > 0 { return }
+
 	for &block in s.blocks {
-		if block == nil {break}
+		if block == nil { break }
 		memory.free(([^]u8)(block)[:STACK_SEGMENT_BYTES], rt.allocator)
 		block = nil
 	}

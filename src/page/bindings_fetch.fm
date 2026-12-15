@@ -23,31 +23,31 @@ Body_Kind :: enum u8 { None, Text, Buffer }
 
 Fetch_Ext :: struct {
 	promise_mode: bool,
-	response:     u64,          // promise for the response (promise mode)
+	response:     u64, // promise for the response (promise mode)
 	signal:       u64,
-	algo:         int,          // our abort algorithm on `signal`
+	algo:         int, // our abort algorithm on `signal`
 	body_used:    bool,
 	body_kind:    Body_Kind,
-	body_promise: u64,          // Response_text / Response_arrayBuffer waiting for the end of the body
+	body_promise: u64, // Response_text / Response_arrayBuffer waiting for the end of the body
 	body_owner:   u32,
-	stream:       u64,          // Response_body
-	received:     bool,         // Data events came (Done then carries no body)
-	integrity:    string,       // owned: SRI metadata the body must match before `response` settles ("" none)
+	stream:       u64, // Response_body
+	received:     bool, // Data events came (Done then carries no body)
+	integrity:    string, // owned: SRI metadata the body must match before `response` settles ("" none)
 }
 
 Body_Stream :: struct {
 	page:    ^Page,
 	fetch:   base.Handle,
-	pending: collections.Array(byte),     // counted in p.held
-	reads:   collections.Array(u64),      // promises waiting for data
+	pending: collections.Array(byte), // counted in p.held
+	reads:   collections.Array(u64), // promises waiting for data
 	ended:   bool,
 	failed:  bool,
 	code:    i64,
-	error:   string,            // owned
+	error:   string, // owned
 	owner:   u32,
 }
 
-body_stream_vt := Object_VTable{
+body_stream_vt := Object_VTable {
 	name = "ReadableStream",
 	destroy = proc(p: ^Page, data: rawptr) {
 		s := (^Body_Stream)(data)
@@ -57,7 +57,7 @@ body_stream_vt := Object_VTable{
 			if f := base.pool_get(&p.fetches, s.fetch); f != nil {
 				if f.ext != nil { f.ext.stream = 0 }
 				if f.state < 2 {
-					fetch_abort(p, f)   // in a worker the request is the page's: a message cancels it
+					fetch_abort(p, f) // in a worker the request is the page's: a message cancels it
 					f.state = 2
 					if f.ext != nil { fetch_ext_finished(p, f) }
 				}
@@ -76,7 +76,7 @@ stream_get :: proc(p: ^Page, h: u64) -> ^Body_Stream { return (^Body_Stream)(obj
 // A buffer object taking ownership of bytes already counted in p.held.
 @(private)
 buffer_adopt_counted :: proc(p: ^Page, bytes: collections.Array(byte), owner: u32) -> u64 {
-	b := (memory.new(Buffer, context.allocator) or_else nil)
+	b      := (memory.new(Buffer, context.allocator) or_else nil)
 	b.bytes = bytes
 	return object_create(p, &buffer_vt, b, owner)
 }
@@ -100,7 +100,7 @@ fetch_abort_algorithm :: proc(p: ^Page, data: u64, signal: u64) {
 	f := base.pool_get(&p.fetches, base.Handle(data))
 	if f == nil || f.state >= 2 { return }
 	if f.ext != nil { f.ext.algo = 0 }
-	fetch_abort(p, f)   // in a worker the request is the page's: a message cancels it
+	fetch_abort(p, f) // in a worker the request is the page's: a message cancels it
 	_, code, reason := signal_aborted(p, signal)
 	memory.free_string(f.error, context.allocator)
 	f.state, f.error_kind, f.error = 3, .Aborted, (strings.clone(reason, context.allocator) or_else "")
@@ -117,20 +117,20 @@ queue_fetch_failure :: proc(p: ^Page, f: ^Fetch, code: i64) {
 	t := (memory.new(Fetch_Fail_Task, context.allocator) or_else nil)
 	t^ = {f.self, code}
 	post_page_task(p, proc(pg: ^Page, data: rawptr) {
-		t := (^Fetch_Fail_Task)(data)
-		defer memory.free_ptr(t, context.allocator)
-		if pg == nil { return }
-		f := base.pool_get(&pg.fetches, t.fetch)
-		if f == nil { return }
-		fetch_settle_failure(pg, f, t.code)
-	}, t)
+			t := (^Fetch_Fail_Task)(data)
+			defer memory.free_ptr(t, context.allocator)
+			if pg == nil { return }
+			f := base.pool_get(&pg.fetches, t.fetch)
+			if f == nil { return }
+			fetch_settle_failure(pg, f, t.code)
+		}, t)
 }
 
 // Every consumer of a failed fetch learns it: the callback, the response promise, the body promise, the stream.
 @(private)
 fetch_settle_failure :: proc(p: ^Page, fp: ^Fetch, code: i64) {
-	f := fp
-	e := f.ext
+	f   := fp
+	e   := f.ext
 	msg := (strings.clone(f.error, context.temp_allocator) or_else "")
 	if e == nil || !e.promise_mode {
 		fetch_call_guest(p, f)
@@ -139,7 +139,7 @@ fetch_settle_failure :: proc(p: ^Page, fp: ^Fetch, code: i64) {
 	self := f.self
 	if e.response != 0 && promise_get(p, e.response) != nil && promise_get(p, e.response).state == .Pending {
 		promise_reject(p, e.response, code, msg)
-		release_fetch(p, self)   // rejected before a response: the guest never got the handle
+		release_fetch(p, self) // rejected before a response: the guest never got the handle
 		return
 	}
 	if f = base.pool_get(&p.fetches, self); f == nil { return }
@@ -157,8 +157,8 @@ fetch_settle_failure :: proc(p: ^Page, fp: ^Fetch, code: i64) {
 fetch_call_guest :: proc(p: ^Page, f: ^Fetch) {
 	inst := instance_by_index(p, f.instance)
 	if inst == nil { return }
-	h := f.self
-	argv := [4]u32{f.user, u32(u64(h)), u32(u64(h) >> 32), u32(f.state)}
+	h    := f.self
+	argv := [4]u32 {f.user, u32(u64(h)), u32(u64(h) >> 32), u32(f.state)}
 	call_guest(p, inst, f.callback, argv[:])
 }
 
@@ -166,7 +166,7 @@ fetch_call_guest :: proc(p: ^Page, f: ^Fetch) {
 release_fetch :: proc(p: ^Page, h: base.Handle) {
 	f, ok := base.pool_remove(&p.fetches, h)
 	if !ok { return }
-	fetch_abort(p, &f)   // in a worker the request is the page's: a message cancels it
+	fetch_abort(p, &f) // in a worker the request is the page's: a message cancels it
 	p.held -= f.body.count
 	free_fetch(&f)
 }
@@ -174,17 +174,17 @@ release_fetch :: proc(p: ^Page, h: base.Handle) {
 // Network events of a fetch that has an ext (fetch_event hands them over, and worker_fetch_event in a worker).
 @(private)
 fetch_ext_event :: proc(fp: ^Fetch, ev: Fetch_Update) {
-	f := fp
-	p := f.page
-	e := f.ext
+	f    := fp
+	p    := f.page
+	e    := f.ext
 	self := f.self
-	if f.state >= 2 { return }   // aborted meanwhile: late events are ignored
+	if f.state >= 2 { return } // aborted meanwhile: late events are ignored
 	switch ev.kind {
 	case .Response:
 		f.state, f.status, f.type, f.redirected, f.usable = 1, ev.status, ev.type, ev.redirected, ev.usable
-		f.final_url = (strings.clone(ev.url, context.allocator) or_else "")
+		f.final_url   = (strings.clone(ev.url, context.allocator) or_else "")
 		f.status_text = (strings.clone(ev.status_text, context.allocator) or_else "")
-		f.headers = (strings.clone(ev.headers, context.allocator) or_else "")
+		f.headers     = (strings.clone(ev.headers, context.allocator) or_else "")
 		if e.promise_mode {
 			// (with integrity metadata, once the body is there and matches: Done)
 			if e.integrity == "" { promise_resolve(p, e.response, i64(u64(self))) }
@@ -194,13 +194,13 @@ fetch_ext_event :: proc(fp: ^Fetch, ev: Fetch_Update) {
 		data := ev.data
 		if ev.kind == .Done {
 			f.state, f.task = 2, base.NIL_HANDLE
-			if e.received { data = nil }   // Done carries a body only when no Data event did
+			if e.received { data = nil } // Done carries a body only when no Data event did
 		} else {
 			e.received = true
 		}
 		if f.usable && len(data) > 0 {
 			if p.held + len(data) > p.settings.max_fetch_bytes {
-				fetch_abort(p, f)   // in a worker the request is the page's: a message cancels it
+				fetch_abort(p, f) // in a worker the request is the page's: a message cancels it
 				memory.free_string(f.error, context.allocator)
 				f.state, f.error, f.error_kind = 3, (strings.clone("page fetch memory limit reached", context.allocator) or_else ""), .Body_Too_Large
 				fetch_ext_finished(p, f)
@@ -216,7 +216,7 @@ fetch_ext_event :: proc(fp: ^Fetch, ev: Fetch_Update) {
 			}
 		}
 		if ev.kind == .Data {
-			if !e.promise_mode { fetch_tell_body(p, f) }   // the callback API (XMLHttpRequest): its LOADING state and progress events
+			if !e.promise_mode { fetch_tell_body(p, f) } // the callback API (XMLHttpRequest): its LOADING state and progress events
 			return
 		}
 		if f = base.pool_get(&p.fetches, self); f == nil { return }
@@ -241,11 +241,11 @@ fetch_ext_event :: proc(fp: ^Fetch, ev: Fetch_Update) {
 	case .Failed:
 		f.state, f.task = 3, base.NIL_HANDLE
 		memory.free_string(f.error, context.allocator)
-		f.error = (strings.clone(ev.detail, context.allocator) or_else "")
+		f.error      = (strings.clone(ev.detail, context.allocator) or_else "")
 		f.error_kind = ev.error
 		if ev.error != .Transport { log(p, .Error, ev.detail) }
 		fetch_ext_finished(p, f)
-		fetch_settle_failure(p, f, ev.error == .Aborted ? WEB_ERR_ABORT : WEB_ERR_NETWORK)
+		fetch_settle_failure(p, f, ev.error == .Aborted ?WEB_ERR_ABORT: WEB_ERR_NETWORK)
 		return
 	}
 	fetch_call_guest(p, f)
@@ -270,7 +270,7 @@ fetch_settle_body :: proc(p: ^Page, f: ^Fetch) {
 		text := url.utf8_decode(collections.array_to_slice(&f.body), context.temp_allocator)
 		promise_resolve(p, bp, i64(len(text)), text)
 	case .Buffer:
-		body := f.body
+		body  := f.body
 		f.body = {}
 		promise_resolve_object(p, bp, buffer_adopt_counted(p, body, e.body_owner))
 	}
@@ -282,7 +282,7 @@ fetch_ext_free :: proc(f: ^Fetch) {
 	e := f.ext
 	if e == nil { return }
 	f.ext = nil
-	p := f.page
+	p    := f.page
 	if !p.closed {
 		if e.algo != 0 { signal_remove_algorithm(p, e.signal, e.algo) }
 		if e.response != 0 { promise_reject(p, e.response, WEB_ERR_ABORT, "AbortError: the request was released") }
@@ -306,7 +306,7 @@ stream_pump :: proc(p: ^Page, s: ^Body_Stream) {
 		if s.pending.count > 0 {
 			r := s.reads.data[0]
 			collections.ordered_remove(&s.reads, 0)
-			chunk := s.pending
+			chunk    := s.pending
 			s.pending = {}
 			promise_resolve_object(p, r, buffer_adopt_counted(p, chunk, s.owner))
 			continue
@@ -349,10 +349,10 @@ request_body :: proc(body: Maybe([]u8), body_buffer: Api_Buffer) -> []byte {
 }
 
 Fetch_promise :: proc(c: ^Call, url: string, method: string, headers: string, body: Maybe([]u8), body_buffer: Api_Buffer, signal: Api_AbortSignal, options: Api_FetchOptions, integrity: string) -> (u64, Api_Error) {
-	p := c.page
+	p  := c.page
 	pr := promise_create(p, c.owner)
-	e := (memory.new(Fetch_Ext, context.allocator) or_else nil)
-	e^ = Fetch_Ext{promise_mode = true, response = pr, signal = signal.handle, integrity = (strings.clone(integrity, context.allocator) or_else "")}
+	e  := (memory.new(Fetch_Ext, context.allocator) or_else nil)
+	e^  = Fetch_Ext {promise_mode = true, response = pr, signal = signal.handle, integrity = (strings.clone(integrity, context.allocator) or_else "")}
 	fetch_begin(p, c.owner, url, method, headers, request_body(body, body_buffer), fetch_options_pack(options), 0, 0, e)
 	return pr, .None
 }
@@ -360,16 +360,16 @@ Fetch_promise :: proc(c: ^Call, url: string, method: string, headers: string, bo
 // The callback API with an abort signal and an optional buffer body.
 Fetch_startWithSignal :: proc(c: ^Call, url: string, callback: u32, user: i32, method: string, headers: string, body: Maybe([]u8), body_buffer: Api_Buffer, signal: Api_AbortSignal, options: Api_FetchOptions) -> (u64, Api_Error) {
 	e := (memory.new(Fetch_Ext, context.allocator) or_else nil)
-	e^ = Fetch_Ext{signal = signal.handle}
+	e^ = Fetch_Ext {signal = signal.handle}
 	return fetch_begin(c.page, c.owner, url, method, headers, request_body(body, body_buffer), fetch_options_pack(options), callback, u32(user), e), .None
 }
 
 // Starts consuming the body. Plain callback fetches can be consumed once they are done.
 @(private)
 consume_body :: proc(c: ^Call, r: Api_Fetch, kind: Body_Kind) -> u64 {
-	p := c.page
+	p  := c.page
 	pr := promise_create(p, c.owner)
-	f := r.data
+	f  := r.data
 	if f.ext == nil {
 		if f.state < 2 { promise_reject(p, pr, WEB_ERR_INVALID_STATE, "InvalidStateError: the body is still loading (use Fetch_promise)"); return pr }
 		f.ext = (memory.new(Fetch_Ext, context.allocator) or_else nil)
@@ -378,14 +378,16 @@ consume_body :: proc(c: ^Call, r: Api_Fetch, kind: Body_Kind) -> u64 {
 	e := f.ext
 	if e.body_used || e.body_promise != 0 { promise_reject(p, pr, WEB_ERR_TYPE, "TypeError: body already used"); return pr }
 	e.body_used = true
-	if f.state == 3 { promise_reject(p, pr, f.error_kind == .Aborted ? WEB_ERR_ABORT : WEB_ERR_NETWORK, f.error); return pr }
+	if f.state == 3 { promise_reject(p, pr, f.error_kind == .Aborted ?WEB_ERR_ABORT: WEB_ERR_NETWORK, f.error); return pr }
 	e.body_kind, e.body_promise, e.body_owner = kind, pr, c.owner
 	fetch_settle_body(p, f)
 	return pr
 }
 
 Response_text :: proc(c: ^Call, response: Api_Fetch) -> u64 { return consume_body(c, response, .Text) }
+
 Response_arrayBuffer :: proc(c: ^Call, response: Api_Fetch) -> u64 { return consume_body(c, response, .Buffer) }
+
 Response_bytes :: proc(c: ^Call, response: Api_Fetch) -> u64 { return consume_body(c, response, .Buffer) }
 
 Response_bodyUsed :: proc(c: ^Call, response: Api_Fetch) -> bool {
@@ -406,16 +408,16 @@ Response_body :: proc(c: ^Call, response: Api_Fetch) -> (u64, Api_Error) {
 	e.body_used = true
 	s := (memory.new(Body_Stream, context.allocator) or_else nil)
 	s.page, s.fetch, s.owner = p, f.self, c.owner
-	s.pending = f.body       // what arrived already is the first chunk
-	f.body = {}
-	s.ended = f.state == 2
-	if f.state == 3 { s.failed, s.code, s.error = true, f.error_kind == .Aborted ? WEB_ERR_ABORT : WEB_ERR_NETWORK, (strings.clone(f.error, context.allocator) or_else "") }
+	s.pending = f.body // what arrived already is the first chunk
+	f.body    = {}
+	s.ended   = f.state == 2
+	if f.state == 3 { s.failed, s.code, s.error = true, f.error_kind == .Aborted ?WEB_ERR_ABORT: WEB_ERR_NETWORK, (strings.clone(f.error, context.allocator) or_else "") }
 	e.stream = object_create(p, &body_stream_vt, s, s.owner)
 	return e.stream, .None
 }
 
 Stream_read :: proc(c: ^Call, stream: Api_ReadableStream) -> u64 {
-	p := c.page
+	p  := c.page
 	pr := promise_create(p, c.owner)
 	collections.array_append(&stream.data.reads, pr)
 	stream_pump(p, stream.data)
@@ -427,13 +429,13 @@ Stream_cancel :: proc(c: ^Call, stream: Api_ReadableStream) {
 	p := c.page
 	s := stream.data
 	if f := base.pool_get(&p.fetches, s.fetch); f != nil && f.state < 2 {
-		fetch_abort(p, f)   // in a worker the request is the page's: a message cancels it
+		fetch_abort(p, f) // in a worker the request is the page's: a message cancels it
 		f.state = 2
 		fetch_ext_finished(p, f)
 	}
 	p.held -= s.pending.count
 	collections.array_destroy(&s.pending)
 	s.pending = {}
-	s.ended = true
+	s.ended   = true
 	stream_pump(p, s)
 }

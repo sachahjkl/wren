@@ -14,55 +14,65 @@ fmt :: #import "std:format"
 linux_table :: proc(cfg: ^Config) -> []Step {
 	t: collections.Array(Step)
 	// (js/image is out until the JS engine's wasm can be built on Linux.)
-	CHECK := []string{"base", "host", "css", "http", "xml", "adblock", "canvas2d", "license", "dom", "url", "urlpattern", "html", "cookies", "csp", "extensions", "forms", "vault", "vault/pin", "tools/wrentool", "style", "layout", "webfont", "wasm", "js", "idb", "httpcache", "images",
+	CHECK := []string {"base", "host", "css", "http", "xml", "adblock", "canvas2d", "license", "dom", "url", "urlpattern", "html", "cookies", "csp", "extensions", "forms", "vault", "vault/pin", "tools/wrentool", "style", "layout", "webfont", "wasm", "js", "idb", "httpcache", "images",
 		"webauthn", "desktop", "update", "remote", "testenv", "net", "fetch", "media", "page", "profile", "embed", "blocker", "remote/api", "remote/client", "tools/wpt/reftest", "tools/wpt", "tools/test_all", "tools/fuzz", "tools/endurance", "browser", "e2e", "tools/e2e",
 		"jscapi"}
-	UNITS := []string{"base", "host", "css", "http", "xml", "adblock", "canvas2d", "dom", "url", "urlpattern", "html", "cookies", "csp", "extensions", "forms", "vault", "vault/pin", "tools/wrentool/deps", "tools/wrentool/vaulttool", "style", "layout", "webfont", "js", "idb", "httpcache", "webauthn", "desktop", "update", "net", "fetch", "media", "blocker", "page", "profile", "embed", "tools/wpt/reftest"}
-	ONE_AT_A_TIME := []string{"wasm", "remote", "remote/api", "remote/client"}   // (one channel per process, as on Windows)
-	POISONED := []string{"base", "style", "layout"}
-	js_stub := linux_prepare_stubs()
+	UNITS         := []string {"base", "host", "css", "http", "xml", "adblock", "canvas2d", "dom", "url", "urlpattern", "html", "cookies", "csp", "extensions", "forms", "vault", "vault/pin", "tools/wrentool/deps", "tools/wrentool/vaulttool", "style", "layout", "webfont", "js", "idb", "httpcache", "webauthn", "desktop", "update", "net", "fetch", "media", "blocker", "page", "profile", "embed", "tools/wpt/reftest"}
+	ONE_AT_A_TIME := []string {"wasm", "remote", "remote/api", "remote/client"} // (one channel per process, as on Windows)
+	POISONED      := []string {"base", "style", "layout"}
+	js_stub       := linux_prepare_stubs()
 	// what Windows compiles, type-checked here: an error only Windows sees fails here, not twenty minutes into the CI
-	if !os.exists("build/wren.com") { _ = os.write_entire_file("build/wren.com", transmute([]u8)("")) }   // (package browser #loads the console launcher a Windows build makes)
-	for p in ([]string{"browser", "desktop", "e2e", "tools/e2e"}) {
-		collections.append(&t, Step{name = fmt.to_string("check (Windows): src/{}", p), actions = slice_of(Command{
-			argv = check_command(fmt.temp("src/{}", p), "windows"),
-			pkg = fmt.to_string("src/{}", p)})})
+	if !os.exists("build/wren.com") { _ = os.write_entire_file("build/wren.com", transmute([]u8)("")) } // (package browser #loads the console launcher a Windows build makes)
+
+	for p in ([]string { "browser", "desktop", "e2e", "tools/e2e" }) {
+		collections.append(&t, Step {name = fmt.to_string("check (Windows): src/{}", p), actions = slice_of(Command {
+						argv = check_command(fmt.temp("src/{}", p), "windows"),
+						pkg = fmt.to_string("src/{}", p)})})
 	}
-	lint_steps(&t)   // steps module: the lints of the sources
+
+	lint_steps(&t) // steps module: the lints of the sources
+
 	for p in CHECK {
-		collections.append(&t, Step{name = fmt.to_string("check: src/{}", p), actions = slice_of(Command{argv = check_command(fmt.temp("src/{}", p), "linux"), pkg = fmt.to_string("src/{}", p)})})
+		collections.append(&t, Step {name = fmt.to_string("check: src/{}", p), actions = slice_of(Command {argv = check_command(fmt.temp("src/{}", p), "linux"), pkg = fmt.to_string("src/{}", p)})})
 	}
+
 	linux_unit :: proc(t: ^collections.Array(Step), p: string, defines: []string, label: string = "unit tests", suffix: string = "_test") {
-		name, _ := strings.replace_all(p, "/", "_", context.allocator)
-		pkg := fmt.to_string("src/{}", p)
-		out := fmt.to_string("build/linux/{}{}", name, suffix)
+		name, _  := strings.replace_all(p, "/", "_", context.allocator)
+		pkg      := fmt.to_string("src/{}", p)
+		out      := fmt.to_string("build/linux/{}{}", name, suffix)
 		all_defs := collections.array_make(string, len(defines) + 2, context.allocator)
 		collections.append(&all_defs, "ODIN_TEST_FAIL_ON_BAD_MEMORY=true")
 		collections.append(&all_defs, "ODIN_TEST_LOG_STATE_CHANGES=true")
+
 		for d in defines { collections.append(&all_defs, d) }
+
 		plan := tooling.formula_build_plan({
-			pkg         = pkg,
-			out         = out,
-			test        = true,
-			link_native = true,
-			link_lexbor = true,
-			defines     = collections.to_slice(&all_defs),
-		}, context.allocator)
+				pkg         = pkg,
+				out         = out,
+				test        = true,
+				link_native = true,
+				link_lexbor = true,
+				defines     = collections.to_slice(&all_defs),
+			}, context.allocator)
 		actions := collections.array_make(Action, 3, context.allocator)
-		collections.append(&actions, Command{argv = plan.compile_cmd, pkg = pkg})
-		if len(plan.link_cmd) > 0 { collections.append(&actions, Command{argv = plan.link_cmd}) }
-		collections.append(&actions, Command{argv = strs(out), rule = .Says_Successful})
-		collections.append(t, Step{name = fmt.to_string("{}: {}", label, p), actions = collections.to_slice(&actions)})
+		collections.append(&actions, Command {argv = plan.compile_cmd, pkg = pkg})
+		if len(plan.link_cmd) > 0 { collections.append(&actions, Command { argv = plan.link_cmd }) }
+		collections.append(&actions, Command {argv = strs(out), rule = .Says_Successful})
+		collections.append(t, Step {name = fmt.to_string("{}: {}", label, p), actions = collections.to_slice(&actions)})
 	}
+
 	for p in UNITS {
 		if js_stub && (p == "page" || p == "blocker" || p == "embed") { _ = os.write_standard_output(fmt.to_string("test skip  src/{} (needs the JS engine's wasm)\n", p)); continue }
 		linux_unit(&t, p, nil)
 	}
-	for p in ONE_AT_A_TIME { linux_unit(&t, p, {"ODIN_TEST_THREADS=1"}) }
+
+	for p in ONE_AT_A_TIME { linux_unit(&t, p, { "ODIN_TEST_THREADS=1" }) }
+
 	// freed memory poisoned (free and realloc of the whole program)
 	for p in POISONED {
 		linux_unit(&t, p, {"WREN_POISON_MEMORY=true"}, "unit tests on poisoned memory", "_poison_test")
 	}
+
 	// browser: every portable test of src/browser on Linux, with the text backend Wren has there (build/native-linux built with -Features text)
 	linux_unit(&t, "browser", {"FONT_BACKEND=native", "FONT_NATIVE_LINK=false"})
 	// (the native libraries are made by hand on Linux, as the header says: no step to wait for)

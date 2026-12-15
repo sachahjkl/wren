@@ -15,177 +15,177 @@ win :: #import "std:sys/windows"
 // lacks degrades as the API version says (structure versions follow WebAuthNGetApiVersionNumber; an extension the API
 // does not know is not passed, and its output is simply absent).
 
-@(private="file") DWORD :: u32
-@(private="file") BOOL :: i32
-@(private="file") LPCWSTR :: win.LPCWSTR
-@(private="file") HRESULT :: i32
+@(private = "file") DWORD :: u32
+@(private = "file") BOOL :: i32
+@(private = "file") LPCWSTR :: win.LPCWSTR
+@(private = "file") HRESULT :: i32
 
-@(private="file") WEBAUTHN_RP_ENTITY_INFORMATION :: struct { dwVersion: DWORD, pwszId, pwszName, pwszIcon: LPCWSTR }
-@(private="file") WEBAUTHN_USER_ENTITY_INFORMATION :: struct { dwVersion, cbId: DWORD, pbId: [^]u8, pwszName, pwszIcon, pwszDisplayName: LPCWSTR }
-@(private="file") WEBAUTHN_CLIENT_DATA :: struct { dwVersion, cbClientDataJSON: DWORD, pbClientDataJSON: [^]u8, pwszHashAlgId: LPCWSTR }
-@(private="file") WEBAUTHN_COSE_CREDENTIAL_PARAMETER :: struct { dwVersion: DWORD, pwszCredentialType: LPCWSTR, lAlg: i32 }
-@(private="file") WEBAUTHN_COSE_CREDENTIAL_PARAMETERS :: struct { cCredentialParameters: DWORD, pCredentialParameters: [^]WEBAUTHN_COSE_CREDENTIAL_PARAMETER }
-@(private="file") WEBAUTHN_CREDENTIAL :: struct { dwVersion, cbId: DWORD, pbId: [^]u8, pwszCredentialType: LPCWSTR }
-@(private="file") WEBAUTHN_CREDENTIALS :: struct { cCredentials: DWORD, pCredentials: [^]WEBAUTHN_CREDENTIAL }
-@(private="file") WEBAUTHN_CREDENTIAL_EX :: struct { dwVersion, cbId: DWORD, pbId: [^]u8, pwszCredentialType: LPCWSTR, dwTransports: DWORD }
-@(private="file") WEBAUTHN_CREDENTIAL_LIST :: struct { cCredentials: DWORD, ppCredentials: [^]^WEBAUTHN_CREDENTIAL_EX }
-@(private="file") WEBAUTHN_EXTENSION :: struct { pwszExtensionIdentifier: LPCWSTR, cbExtension: DWORD, pvExtension: rawptr }
-@(private="file") WEBAUTHN_EXTENSIONS :: struct { cExtensions: DWORD, pExtensions: [^]WEBAUTHN_EXTENSION }
-@(private="file") WEBAUTHN_HMAC_SECRET_SALT :: struct { cbFirst: DWORD, pbFirst: [^]u8, cbSecond: DWORD, pbSecond: [^]u8 }
-@(private="file") WEBAUTHN_CRED_WITH_HMAC_SECRET_SALT :: struct { cbCredID: DWORD, pbCredID: [^]u8, pHmacSecretSalt: ^WEBAUTHN_HMAC_SECRET_SALT }
-@(private="file") WEBAUTHN_HMAC_SECRET_SALT_VALUES :: struct { pGlobalHmacSalt: ^WEBAUTHN_HMAC_SECRET_SALT, cCredWithHmacSecretSaltList: DWORD, pCredWithHmacSecretSaltList: [^]WEBAUTHN_CRED_WITH_HMAC_SECRET_SALT }
-@(private="file") WEBAUTHN_CRED_PROTECT_EXTENSION_IN :: struct { dwCredProtect: DWORD, bRequireCredProtect: BOOL }
-@(private="file") WEBAUTHN_CRED_BLOB_EXTENSION :: struct { cbCredBlob: DWORD, pbCredBlob: [^]u8 }
+@(private = "file") WEBAUTHN_RP_ENTITY_INFORMATION :: struct { dwVersion: DWORD, pwszId, pwszName, pwszIcon: LPCWSTR }
+@(private = "file") WEBAUTHN_USER_ENTITY_INFORMATION :: struct { dwVersion, cbId: DWORD, pbId: [^]u8, pwszName, pwszIcon, pwszDisplayName: LPCWSTR }
+@(private = "file") WEBAUTHN_CLIENT_DATA :: struct { dwVersion, cbClientDataJSON: DWORD, pbClientDataJSON: [^]u8, pwszHashAlgId: LPCWSTR }
+@(private = "file") WEBAUTHN_COSE_CREDENTIAL_PARAMETER :: struct { dwVersion: DWORD, pwszCredentialType: LPCWSTR, lAlg: i32 }
+@(private = "file") WEBAUTHN_COSE_CREDENTIAL_PARAMETERS :: struct { cCredentialParameters: DWORD, pCredentialParameters: [^]WEBAUTHN_COSE_CREDENTIAL_PARAMETER }
+@(private = "file") WEBAUTHN_CREDENTIAL :: struct { dwVersion, cbId: DWORD, pbId: [^]u8, pwszCredentialType: LPCWSTR }
+@(private = "file") WEBAUTHN_CREDENTIALS :: struct { cCredentials: DWORD, pCredentials: [^]WEBAUTHN_CREDENTIAL }
+@(private = "file") WEBAUTHN_CREDENTIAL_EX :: struct { dwVersion, cbId: DWORD, pbId: [^]u8, pwszCredentialType: LPCWSTR, dwTransports: DWORD }
+@(private = "file") WEBAUTHN_CREDENTIAL_LIST :: struct { cCredentials: DWORD, ppCredentials: [^]^WEBAUTHN_CREDENTIAL_EX }
+@(private = "file") WEBAUTHN_EXTENSION :: struct { pwszExtensionIdentifier: LPCWSTR, cbExtension: DWORD, pvExtension: rawptr }
+@(private = "file") WEBAUTHN_EXTENSIONS :: struct { cExtensions: DWORD, pExtensions: [^]WEBAUTHN_EXTENSION }
+@(private = "file") WEBAUTHN_HMAC_SECRET_SALT :: struct { cbFirst: DWORD, pbFirst: [^]u8, cbSecond: DWORD, pbSecond: [^]u8 }
+@(private = "file") WEBAUTHN_CRED_WITH_HMAC_SECRET_SALT :: struct { cbCredID: DWORD, pbCredID: [^]u8, pHmacSecretSalt: ^WEBAUTHN_HMAC_SECRET_SALT }
+@(private = "file") WEBAUTHN_HMAC_SECRET_SALT_VALUES :: struct { pGlobalHmacSalt: ^WEBAUTHN_HMAC_SECRET_SALT, cCredWithHmacSecretSaltList: DWORD, pCredWithHmacSecretSaltList: [^]WEBAUTHN_CRED_WITH_HMAC_SECRET_SALT }
+@(private = "file") WEBAUTHN_CRED_PROTECT_EXTENSION_IN :: struct { dwCredProtect: DWORD, bRequireCredProtect: BOOL }
+@(private = "file") WEBAUTHN_CRED_BLOB_EXTENSION :: struct { cbCredBlob: DWORD, pbCredBlob: [^]u8 }
 
-@(private="file")
+@(private = "file")
 WEBAUTHN_AUTHENTICATOR_MAKE_CREDENTIAL_OPTIONS :: struct {
 	dwVersion, dwTimeoutMilliseconds: DWORD,
 	CredentialList: WEBAUTHN_CREDENTIALS,
-	Extensions: WEBAUTHN_EXTENSIONS,
+	Extensions:     WEBAUTHN_EXTENSIONS,
 	dwAuthenticatorAttachment: DWORD,
-	bRequireResidentKey: BOOL,
+	bRequireResidentKey:       BOOL,
 	dwUserVerificationRequirement, dwAttestationConveyancePreference, dwFlags: DWORD,
-	pCancellationId: ^win.GUID,                         // v2
-	pExcludeCredentialList: ^WEBAUTHN_CREDENTIAL_LIST,   // v3
-	dwEnterpriseAttestation, dwLargeBlobSupport: DWORD,  // v4
-	bPreferResidentKey: BOOL,
-	bBrowserInPrivateMode: BOOL,                         // v5
-	bEnablePrf: BOOL,                                    // v6
-	pLinkedDevice: rawptr,                               // v7
-	cbJsonExt: DWORD,
-	pbJsonExt: [^]u8,
-	pPRFGlobalEval: ^WEBAUTHN_HMAC_SECRET_SALT,          // v8
+	pCancellationId:        ^win.GUID, // v2
+	pExcludeCredentialList: ^WEBAUTHN_CREDENTIAL_LIST, // v3
+	dwEnterpriseAttestation, dwLargeBlobSupport: DWORD, // v4
+	bPreferResidentKey:    BOOL,
+	bBrowserInPrivateMode: BOOL, // v5
+	bEnablePrf:       BOOL, // v6
+	pLinkedDevice:    rawptr, // v7
+	cbJsonExt:        DWORD,
+	pbJsonExt:        [^]u8,
+	pPRFGlobalEval:   ^WEBAUTHN_HMAC_SECRET_SALT, // v8
 	cCredentialHints: DWORD,
 	ppwszCredentialHints: [^]LPCWSTR,
-	bThirdPartyPayment: BOOL,
-	pwszRemoteWebOrigin: LPCWSTR,                        // v9
+	bThirdPartyPayment:   BOOL,
+	pwszRemoteWebOrigin:  LPCWSTR, // v9
 	cbPublicKeyCredentialCreationOptionsJSON: DWORD,
 	pbPublicKeyCredentialCreationOptionsJSON: [^]u8,
 	cbAuthenticatorId: DWORD,
 	pbAuthenticatorId: [^]u8,
 }
 
-@(private="file")
+@(private = "file")
 WEBAUTHN_AUTHENTICATOR_GET_ASSERTION_OPTIONS :: struct {
 	dwVersion, dwTimeoutMilliseconds: DWORD,
 	CredentialList: WEBAUTHN_CREDENTIALS,
-	Extensions: WEBAUTHN_EXTENSIONS,
+	Extensions:     WEBAUTHN_EXTENSIONS,
 	dwAuthenticatorAttachment, dwUserVerificationRequirement, dwFlags: DWORD,
-	pwszU2fAppId: LPCWSTR,                               // v2
-	pbU2fAppId: ^BOOL,
-	pCancellationId: ^win.GUID,                          // v3
-	pAllowCredentialList: ^WEBAUTHN_CREDENTIAL_LIST,     // v4
-	dwCredLargeBlobOperation, cbCredLargeBlob: DWORD,    // v5
-	pbCredLargeBlob: [^]u8,
-	pHmacSecretSaltValues: ^WEBAUTHN_HMAC_SECRET_SALT_VALUES,   // v6
+	pwszU2fAppId:    LPCWSTR, // v2
+	pbU2fAppId:      ^BOOL,
+	pCancellationId: ^win.GUID, // v3
+	pAllowCredentialList: ^WEBAUTHN_CREDENTIAL_LIST, // v4
+	dwCredLargeBlobOperation, cbCredLargeBlob: DWORD, // v5
+	pbCredLargeBlob:       [^]u8,
+	pHmacSecretSaltValues: ^WEBAUTHN_HMAC_SECRET_SALT_VALUES, // v6
 	bBrowserInPrivateMode: BOOL,
-	pLinkedDevice: rawptr,                               // v7
-	bAutoFill: BOOL,
-	cbJsonExt: DWORD,
-	pbJsonExt: [^]u8,
-	cCredentialHints: DWORD,                             // v8
+	pLinkedDevice:         rawptr, // v7
+	bAutoFill:        BOOL,
+	cbJsonExt:        DWORD,
+	pbJsonExt:        [^]u8,
+	cCredentialHints: DWORD, // v8
 	ppwszCredentialHints: [^]LPCWSTR,
-	pwszRemoteWebOrigin: LPCWSTR,                        // v9
+	pwszRemoteWebOrigin:  LPCWSTR, // v9
 	cbPublicKeyCredentialRequestOptionsJSON: DWORD,
 	pbPublicKeyCredentialRequestOptionsJSON: [^]u8,
 	cbAuthenticatorId: DWORD,
 	pbAuthenticatorId: [^]u8,
 }
 
-@(private="file")
+@(private = "file")
 WEBAUTHN_CREDENTIAL_ATTESTATION :: struct {
-	dwVersion: DWORD,
+	dwVersion:      DWORD,
 	pwszFormatType: LPCWSTR,
 	cbAuthenticatorData: DWORD,
 	pbAuthenticatorData: [^]u8,
-	cbAttestation: DWORD,
-	pbAttestation: [^]u8,
+	cbAttestation:       DWORD,
+	pbAttestation:       [^]u8,
 	dwAttestationDecodeType: DWORD,
-	pvAttestationDecode: rawptr,
-	cbAttestationObject: DWORD,
-	pbAttestationObject: [^]u8,
-	cbCredentialId: DWORD,
-	pbCredentialId: [^]u8,
-	Extensions: WEBAUTHN_EXTENSIONS,                     // v2
-	dwUsedTransport: DWORD,                              // v3
-	bEpAtt, bLargeBlobSupported, bResidentKey: BOOL,     // v4
-	bPrfEnabled: BOOL,                                   // v5
-	cbUnsignedExtensionOutputs: DWORD,                   // v6
+	pvAttestationDecode:     rawptr,
+	cbAttestationObject:     DWORD,
+	pbAttestationObject:     [^]u8,
+	cbCredentialId:  DWORD,
+	pbCredentialId:  [^]u8,
+	Extensions:      WEBAUTHN_EXTENSIONS, // v2
+	dwUsedTransport: DWORD, // v3
+	bEpAtt, bLargeBlobSupported, bResidentKey: BOOL, // v4
+	bPrfEnabled: BOOL, // v5
+	cbUnsignedExtensionOutputs: DWORD, // v6
 	pbUnsignedExtensionOutputs: [^]u8,
-	pHmacSecret: ^WEBAUTHN_HMAC_SECRET_SALT,             // v7
+	pHmacSecret:        ^WEBAUTHN_HMAC_SECRET_SALT, // v7
 	bThirdPartyPayment: BOOL,
-	dwTransports: DWORD,                                 // v8
-	cbClientDataJSON: DWORD,
-	pbClientDataJSON: [^]u8,
+	dwTransports:       DWORD, // v8
+	cbClientDataJSON:   DWORD,
+	pbClientDataJSON:   [^]u8,
 	cbRegistrationResponseJSON: DWORD,
 	pbRegistrationResponseJSON: [^]u8,
 }
 
-@(private="file")
+@(private = "file")
 WEBAUTHN_ASSERTION :: struct {
 	dwVersion, cbAuthenticatorData: DWORD,
 	pbAuthenticatorData: [^]u8,
-	cbSignature: DWORD,
-	pbSignature: [^]u8,
-	Credential: WEBAUTHN_CREDENTIAL,
-	cbUserId: DWORD,
-	pbUserId: [^]u8,
-	Extensions: WEBAUTHN_EXTENSIONS,                     // v2
+	cbSignature:         DWORD,
+	pbSignature:         [^]u8,
+	Credential:      WEBAUTHN_CREDENTIAL,
+	cbUserId:        DWORD,
+	pbUserId:        [^]u8,
+	Extensions:      WEBAUTHN_EXTENSIONS, // v2
 	cbCredLargeBlob: DWORD,
 	pbCredLargeBlob: [^]u8,
 	dwCredLargeBlobStatus: DWORD,
-	pHmacSecret: ^WEBAUTHN_HMAC_SECRET_SALT,             // v3
-	dwUsedTransport: DWORD,                              // v4
-	cbUnsignedExtensionOutputs: DWORD,                   // v5
+	pHmacSecret:     ^WEBAUTHN_HMAC_SECRET_SALT, // v3
+	dwUsedTransport: DWORD, // v4
+	cbUnsignedExtensionOutputs: DWORD, // v5
 	pbUnsignedExtensionOutputs: [^]u8,
-	cbClientDataJSON: DWORD,                             // v6
+	cbClientDataJSON: DWORD, // v6
 	pbClientDataJSON: [^]u8,
 	cbAuthenticationResponseJSON: DWORD,
 	pbAuthenticationResponseJSON: [^]u8,
 }
 
-@(private="file") TRANSPORT_USB :: 0x01
-@(private="file") TRANSPORT_NFC :: 0x02
-@(private="file") TRANSPORT_BLE :: 0x04
-@(private="file") TRANSPORT_INTERNAL :: 0x10
-@(private="file") TRANSPORT_HYBRID :: 0x20
-@(private="file") TRANSPORT_SMART_CARD :: 0x40
+@(private = "file") TRANSPORT_USB :: 0x01
+@(private = "file") TRANSPORT_NFC :: 0x02
+@(private = "file") TRANSPORT_BLE :: 0x04
+@(private = "file") TRANSPORT_INTERNAL :: 0x10
+@(private = "file") TRANSPORT_HYBRID :: 0x20
+@(private = "file") TRANSPORT_SMART_CARD :: 0x40
 
-@(private="file") LARGE_BLOB_STATUS_SUCCESS :: 1
-@(private="file") LARGE_BLOB_OPERATION_GET :: 1
-@(private="file") LARGE_BLOB_OPERATION_SET :: 2
+@(private = "file") LARGE_BLOB_STATUS_SUCCESS :: 1
+@(private = "file") LARGE_BLOB_OPERATION_GET :: 1
+@(private = "file") LARGE_BLOB_OPERATION_SET :: 2
 
-@(private="file")
+@(private = "file")
 Api :: struct {
-	module:            win.HMODULE,
-	version:           int,
+	module:  win.HMODULE,
+	version: int,
 	GetApiVersionNumber: proc "system" () -> DWORD,
-	IsUVPAA:           proc "system" (available: ^BOOL) -> HRESULT,
-	MakeCredential:    proc "system" (hwnd: win.HWND, rp: ^WEBAUTHN_RP_ENTITY_INFORMATION, user: ^WEBAUTHN_USER_ENTITY_INFORMATION, params: ^WEBAUTHN_COSE_CREDENTIAL_PARAMETERS, client_data: ^WEBAUTHN_CLIENT_DATA, options: ^WEBAUTHN_AUTHENTICATOR_MAKE_CREDENTIAL_OPTIONS, out: ^^WEBAUTHN_CREDENTIAL_ATTESTATION) -> HRESULT,
-	GetAssertion:      proc "system" (hwnd: win.HWND, rp_id: LPCWSTR, client_data: ^WEBAUTHN_CLIENT_DATA, options: ^WEBAUTHN_AUTHENTICATOR_GET_ASSERTION_OPTIONS, out: ^^WEBAUTHN_ASSERTION) -> HRESULT,
-	FreeAttestation:   proc "system" (a: ^WEBAUTHN_CREDENTIAL_ATTESTATION),
-	FreeAssertion:     proc "system" (a: ^WEBAUTHN_ASSERTION),
-	GetCancellationId: proc "system" (id: ^win.GUID) -> HRESULT,
+	IsUVPAA:         proc "system" (available: ^BOOL) -> HRESULT,
+	MakeCredential:  proc "system" (hwnd: win.HWND, rp: ^WEBAUTHN_RP_ENTITY_INFORMATION, user: ^WEBAUTHN_USER_ENTITY_INFORMATION, params: ^WEBAUTHN_COSE_CREDENTIAL_PARAMETERS, client_data: ^WEBAUTHN_CLIENT_DATA, options: ^WEBAUTHN_AUTHENTICATOR_MAKE_CREDENTIAL_OPTIONS, out: ^^WEBAUTHN_CREDENTIAL_ATTESTATION) -> HRESULT,
+	GetAssertion:    proc "system" (hwnd: win.HWND, rp_id: LPCWSTR, client_data: ^WEBAUTHN_CLIENT_DATA, options: ^WEBAUTHN_AUTHENTICATOR_GET_ASSERTION_OPTIONS, out: ^^WEBAUTHN_ASSERTION) -> HRESULT,
+	FreeAttestation: proc "system" (a: ^WEBAUTHN_CREDENTIAL_ATTESTATION),
+	FreeAssertion:   proc "system" (a: ^WEBAUTHN_ASSERTION),
+	GetCancellationId:      proc "system" (id: ^win.GUID) -> HRESULT,
 	CancelCurrentOperation: proc "system" (id: ^win.GUID) -> HRESULT,
-	GetErrorName:      proc "system" (hr: HRESULT) -> LPCWSTR,
+	GetErrorName: proc "system" (hr: HRESULT) -> LPCWSTR,
 }
 
-@(private="file") api: Api
-@(private="file") api_once: sync.Once
-@(private="file") windows_platform: Platform
+@(private = "file") api: Api
+@(private = "file") api_once: sync.Once
+@(private = "file") windows_platform: Platform
 
-@(private="file")
+@(private = "file")
 api_load :: proc() {
 	m := win.LoadLibraryExW(tkbase.utf8_to_wstring("webauthn.dll"), nil, {.LOAD_LIBRARY_SEARCH_SYSTEM32})
 	if m == nil { return }
 	sym :: proc(m: win.HMODULE, name: cstring) -> rawptr { return win.GetProcAddress(m, name) }
 	api.GetApiVersionNumber = transmute(proc "system" () -> DWORD)(sym(m, "WebAuthNGetApiVersionNumber"))
-	api.IsUVPAA = transmute(proc "system" (available: ^BOOL) -> HRESULT)(sym(m, "WebAuthNIsUserVerifyingPlatformAuthenticatorAvailable"))
-	api.MakeCredential = transmute(proc "system" (hwnd: win.HWND, rp: ^WEBAUTHN_RP_ENTITY_INFORMATION, user: ^WEBAUTHN_USER_ENTITY_INFORMATION, params: ^WEBAUTHN_COSE_CREDENTIAL_PARAMETERS, client_data: ^WEBAUTHN_CLIENT_DATA, options: ^WEBAUTHN_AUTHENTICATOR_MAKE_CREDENTIAL_OPTIONS, out: ^^WEBAUTHN_CREDENTIAL_ATTESTATION) -> HRESULT)(sym(m, "WebAuthNAuthenticatorMakeCredential"))
-	api.GetAssertion = transmute(proc "system" (hwnd: win.HWND, rp_id: LPCWSTR, client_data: ^WEBAUTHN_CLIENT_DATA, options: ^WEBAUTHN_AUTHENTICATOR_GET_ASSERTION_OPTIONS, out: ^^WEBAUTHN_ASSERTION) -> HRESULT)(sym(m, "WebAuthNAuthenticatorGetAssertion"))
+	api.IsUVPAA         = transmute(proc "system" (available: ^BOOL) -> HRESULT)(sym(m, "WebAuthNIsUserVerifyingPlatformAuthenticatorAvailable"))
+	api.MakeCredential  = transmute(proc "system" (hwnd: win.HWND, rp: ^WEBAUTHN_RP_ENTITY_INFORMATION, user: ^WEBAUTHN_USER_ENTITY_INFORMATION, params: ^WEBAUTHN_COSE_CREDENTIAL_PARAMETERS, client_data: ^WEBAUTHN_CLIENT_DATA, options: ^WEBAUTHN_AUTHENTICATOR_MAKE_CREDENTIAL_OPTIONS, out: ^^WEBAUTHN_CREDENTIAL_ATTESTATION) -> HRESULT)(sym(m, "WebAuthNAuthenticatorMakeCredential"))
+	api.GetAssertion    = transmute(proc "system" (hwnd: win.HWND, rp_id: LPCWSTR, client_data: ^WEBAUTHN_CLIENT_DATA, options: ^WEBAUTHN_AUTHENTICATOR_GET_ASSERTION_OPTIONS, out: ^^WEBAUTHN_ASSERTION) -> HRESULT)(sym(m, "WebAuthNAuthenticatorGetAssertion"))
 	api.FreeAttestation = transmute(proc "system" (a: ^WEBAUTHN_CREDENTIAL_ATTESTATION))(sym(m, "WebAuthNFreeCredentialAttestation"))
-	api.FreeAssertion = transmute(proc "system" (a: ^WEBAUTHN_ASSERTION))(sym(m, "WebAuthNFreeAssertion"))
-	api.GetCancellationId = transmute(proc "system" (id: ^win.GUID) -> HRESULT)(sym(m, "WebAuthNGetCancellationId"))
+	api.FreeAssertion   = transmute(proc "system" (a: ^WEBAUTHN_ASSERTION))(sym(m, "WebAuthNFreeAssertion"))
+	api.GetCancellationId      = transmute(proc "system" (id: ^win.GUID) -> HRESULT)(sym(m, "WebAuthNGetCancellationId"))
 	api.CancelCurrentOperation = transmute(proc "system" (id: ^win.GUID) -> HRESULT)(sym(m, "WebAuthNCancelCurrentOperation"))
 	api.GetErrorName = transmute(proc "system" (hr: HRESULT) -> LPCWSTR)(sym(m, "WebAuthNGetErrorName"))
 	if api.GetApiVersionNumber == nil || api.MakeCredential == nil || api.GetAssertion == nil || api.FreeAttestation == nil || api.FreeAssertion == nil {
@@ -193,9 +193,9 @@ api_load :: proc() {
 		win.FreeLibrary(m)
 		return
 	}
-	api.module = m
+	api.module  = m
 	api.version = int(api.GetApiVersionNumber())
-	windows_platform = Platform{
+	windows_platform = Platform {
 		name = "Windows", version = api.version,
 		capabilities = win_capabilities, make_credential = win_make_credential, get_assertion = win_get_assertion,
 		cancel = win_cancel, prepare_cancel = win_prepare_cancel,
@@ -208,10 +208,10 @@ NO_PLATFORM_REASON :: "this computer has no Web Authentication platform (Windows
 // The operating system's platform: nil when webauthn.dll is missing (Windows before 10 1903) or incomplete.
 system_platform :: proc() -> ^Platform {
 	sync.once_do(&api_once, api_load)
-	return api.module != nil ? &windows_platform : nil
+	return api.module != nil ? & windows_platform: nil
 }
 
-@(private="file")
+@(private = "file")
 win_capabilities :: proc(pl: ^Platform) -> Capabilities {
 	c: Capabilities
 	if api.IsUVPAA != nil {
@@ -219,17 +219,17 @@ win_capabilities :: proc(pl: ^Platform) -> Capabilities {
 		if api.IsUVPAA(&b) == 0 { c.user_verifying_platform = b != 0 }
 	}
 	v := api.version
-	c.passkey_platform = c.user_verifying_platform && v >= 4   // Windows Hello keeps discoverable credentials it can list
-	c.hybrid = v >= 6
+	c.passkey_platform = c.user_verifying_platform && v >= 4 // Windows Hello keeps discoverable credentials it can list
+	c.hybrid     = v >= 6
 	c.extensions = {.Appid, .Hmac_Secret}
-	if v >= 2 { c.extensions += {.Cred_Protect} }
-	if v >= 3 { c.extensions += {.Cred_Props, .Cred_Blob, .Min_Pin_Length} }
-	if v >= 5 { c.extensions += {.Large_Blob} }
-	if v >= 6 { c.extensions += {.Prf} }
+	if v >= 2 { c.extensions += { .Cred_Protect } }
+	if v >= 3 { c.extensions += { .Cred_Props, .Cred_Blob, .Min_Pin_Length } }
+	if v >= 5 { c.extensions += { .Large_Blob } }
+	if v >= 6 { c.extensions += { .Prf } }
 	return c
 }
 
-@(private="file")
+@(private = "file")
 win_prepare_cancel :: proc(pl: ^Platform, token: ^Cancel_Token) {
 	if api.GetCancellationId == nil { return }
 	g: win.GUID
@@ -240,12 +240,12 @@ win_prepare_cancel :: proc(pl: ^Platform, token: ^Cancel_Token) {
 	sync.mutex_unlock(&token.mu)
 }
 
-@(private="file")
+@(private = "file")
 win_cancel :: proc(pl: ^Platform, token: ^Cancel_Token) {
 	if api.CancelCurrentOperation == nil { return }
 	sync.mutex_lock(&token.mu)
 	has := token.has_platform
-	g := (^win.GUID)(&token.platform[0])^
+	g   := (^win.GUID)(&token.platform[0])^
 	sync.mutex_unlock(&token.mu)
 	if has { api.CancelCurrentOperation(&g) }
 }
@@ -253,10 +253,10 @@ win_cancel :: proc(pl: ^Platform, token: ^Cancel_Token) {
 // WebAuthNGetErrorName's names to the client's errors. Windows reports what the user did (cancel, timeout, no
 // authenticator) as NotAllowedError; the rest of its failures are NotAllowedError too, as §5.1.3 asks for anything that
 // would otherwise tell the page about the user's devices.
-@(private="file")
+@(private = "file")
 win_status :: proc(hr: HRESULT, token: ^Cancel_Token) -> Status {
 	if c, reason := cancelled(token); c {
-		return reason == .Abort ? fail(.Abort, "AbortError: the operation was aborted") : fail(.Not_Allowed, "NotAllowedError: the operation either timed out or was not allowed")
+		return reason == .Abort ?fail(.Abort, "AbortError: the operation was aborted"): fail(.Not_Allowed, "NotAllowedError: the operation either timed out or was not allowed")
 	}
 	name := ""
 	if api.GetErrorName != nil {
@@ -269,7 +269,7 @@ win_status :: proc(hr: HRESULT, token: ^Cancel_Token) -> Status {
 	return fail(.Not_Allowed, "NotAllowedError: the operation either timed out or was not allowed")
 }
 
-@(private="file")
+@(private = "file")
 transports_flags :: proc(t: Transports) -> DWORD {
 	f: DWORD
 	if .USB in t { f |= TRANSPORT_USB }
@@ -281,19 +281,19 @@ transports_flags :: proc(t: Transports) -> DWORD {
 	return f
 }
 
-@(private="file")
+@(private = "file")
 transports_of :: proc(f: DWORD) -> Transports {
 	t: Transports
-	if f & TRANSPORT_USB != 0 { t += {.USB} }
-	if f & TRANSPORT_NFC != 0 { t += {.NFC} }
-	if f & TRANSPORT_BLE != 0 { t += {.BLE} }
-	if f & TRANSPORT_INTERNAL != 0 { t += {.Internal} }
-	if f & TRANSPORT_HYBRID != 0 { t += {.Hybrid} }
-	if f & TRANSPORT_SMART_CARD != 0 { t += {.Smart_Card} }
+	if f & TRANSPORT_USB != 0 { t += { .USB } }
+	if f & TRANSPORT_NFC != 0 { t += { .NFC } }
+	if f & TRANSPORT_BLE != 0 { t += { .BLE } }
+	if f & TRANSPORT_INTERNAL != 0 { t += { .Internal } }
+	if f & TRANSPORT_HYBRID != 0 { t += { .Hybrid } }
+	if f & TRANSPORT_SMART_CARD != 0 { t += { .Smart_Card } }
 	return t
 }
 
-@(private="file")
+@(private = "file")
 attachment_flag :: proc(a: Attachment) -> DWORD {
 	switch a {
 	case .Any: return 0
@@ -303,7 +303,7 @@ attachment_flag :: proc(a: Attachment) -> DWORD {
 	return 0
 }
 
-@(private="file")
+@(private = "file")
 uv_flag :: proc(r: Requirement) -> DWORD {
 	switch r {
 	case .Required: return 1
@@ -313,30 +313,33 @@ uv_flag :: proc(r: Requirement) -> DWORD {
 	return 0
 }
 
-@(private="file")
+@(private = "file")
 used_attachment :: proc(used: DWORD) -> Attachment {
 	if used == 0 { return .Any }
-	return used & TRANSPORT_INTERNAL != 0 ? .Platform : .Cross_Platform
+	return used & TRANSPORT_INTERNAL != 0 ? .Platform: .Cross_Platform
 }
 
-@(private="file")
+@(private = "file")
 credential_list :: proc(ds: []Descriptor, allocator: Allocator) -> (^WEBAUTHN_CREDENTIAL_LIST, WEBAUTHN_CREDENTIALS) {
-	list, _ := memory.new(WEBAUTHN_CREDENTIAL_LIST, allocator)
-	ptrs, _ := memory.make_slice(^WEBAUTHN_CREDENTIAL_EX, len(ds), allocator)
+	list, _  := memory.new(WEBAUTHN_CREDENTIAL_LIST, allocator)
+	ptrs, _  := memory.make_slice(^WEBAUTHN_CREDENTIAL_EX, len(ds), allocator)
 	plain, _ := memory.make_slice(WEBAUTHN_CREDENTIAL, len(ds), allocator)
+
 	for d, i in ds {
-		ex, _ := memory.new(WEBAUTHN_CREDENTIAL_EX, allocator)
-		ex^ = {dwVersion = 1, cbId = DWORD(len(d.id)), pbId = raw_data(d.id), pwszCredentialType = tkbase.utf8_to_wstring("public-key"), dwTransports = transports_flags(d.transports)}
-		ptrs[i] = ex
+		ex, _   := memory.new(WEBAUTHN_CREDENTIAL_EX, allocator)
+		ex^      = {dwVersion = 1, cbId = DWORD(len(d.id)), pbId = raw_data(d.id), pwszCredentialType = tkbase.utf8_to_wstring("public-key"), dwTransports = transports_flags(d.transports)}
+		ptrs[i]  = ex
 		plain[i] = {dwVersion = 1, cbId = DWORD(len(d.id)), pbId = raw_data(d.id), pwszCredentialType = tkbase.utf8_to_wstring("public-key")}
 	}
+
 	list^ = {cCredentials = DWORD(len(ds)), ppCredentials = raw_data(ptrs)}
-	return list, WEBAUTHN_CREDENTIALS{cCredentials = DWORD(len(ds)), pCredentials = raw_data(plain)}
+	return list, WEBAUTHN_CREDENTIALS {cCredentials = DWORD(len(ds)), pCredentials = raw_data(plain)}
 }
 
-@(private="file")
+@(private = "file")
 hints_list :: proc(hints: []Hint, allocator: Allocator) -> []LPCWSTR {
 	out, _ := memory.make_slice(LPCWSTR, len(hints), allocator)
+
 	for h, i in hints {
 		switch h {
 		case .Security_Key: out[i] = tkbase.utf8_to_wstring("security-key")
@@ -344,31 +347,32 @@ hints_list :: proc(hints: []Hint, allocator: Allocator) -> []LPCWSTR {
 		case .Hybrid: out[i] = tkbase.utf8_to_wstring("hybrid")
 		}
 	}
+
 	return out
 }
 
-@(private="file")
+@(private = "file")
 salt_of :: proc(v: Prf_Values, allocator: Allocator) -> ^WEBAUTHN_HMAC_SECRET_SALT {
 	s, _ := memory.new(WEBAUTHN_HMAC_SECRET_SALT, allocator)
-	s^ = {cbFirst = DWORD(len(v.first)), pbFirst = raw_data(v.first)}
+	s^    = {cbFirst = DWORD(len(v.first)), pbFirst = raw_data(v.first)}
 	if v.has_second { s.cbSecond, s.pbSecond = DWORD(len(v.second)), raw_data(v.second) }
 	return s
 }
 
-@(private="file")
+@(private = "file")
 clone_bytes :: proc(p: [^]u8, n: DWORD, allocator: Allocator) -> []byte {
 	out, _ := memory.make_slice(byte, int(n), allocator)
 	if n > 0 && p != nil { copy(out, p[:n]) }
 	return out
 }
 
-@(private="file")
+@(private = "file")
 window_of :: proc(w: rawptr) -> win.HWND {
 	if w != nil { return win.HWND(w) }
 	return win.GetForegroundWindow()
 }
 
-@(private="file")
+@(private = "file")
 mc_version :: proc(v: int) -> DWORD {
 	switch {
 	case v >= 9: return 9
@@ -381,7 +385,7 @@ mc_version :: proc(v: int) -> DWORD {
 	return 3
 }
 
-@(private="file")
+@(private = "file")
 ga_version :: proc(v: int) -> DWORD {
 	switch {
 	case v >= 9: return 9
@@ -393,28 +397,30 @@ ga_version :: proc(v: int) -> DWORD {
 	return 4
 }
 
-@(private="file")
+@(private = "file")
 win_make_credential :: proc(pl: ^Platform, rq: ^Make_Request, out: ^Credential, allocator: Allocator = context.allocator) -> Status {
-	o := rq.options
-	a := allocator
-	v := api.version
-	rp := WEBAUTHN_RP_ENTITY_INFORMATION{dwVersion = 1, pwszId = tkbase.utf8_to_wstring(rq.rp_id, a), pwszName = tkbase.utf8_to_wstring(o.rp_name, a)}
-	user := WEBAUTHN_USER_ENTITY_INFORMATION{
+	o  := rq.options
+	a  := allocator
+	v  := api.version
+	rp := WEBAUTHN_RP_ENTITY_INFORMATION {dwVersion = 1, pwszId = tkbase.utf8_to_wstring(rq.rp_id, a), pwszName = tkbase.utf8_to_wstring(o.rp_name, a)}
+	user := WEBAUTHN_USER_ENTITY_INFORMATION {
 		dwVersion = 1, cbId = DWORD(len(o.user_id)), pbId = raw_data(o.user_id),
 		pwszName = tkbase.utf8_to_wstring(o.user_name, a), pwszDisplayName = tkbase.utf8_to_wstring(o.user_display_name, a),
 	}
 	params, _ := memory.make_slice(WEBAUTHN_COSE_CREDENTIAL_PARAMETER, o.algorithms.count, a)
-	for alg, i in collections.to_slice(&o.algorithms) { params[i] = {dwVersion = 1, pwszCredentialType = tkbase.utf8_to_wstring("public-key"), lAlg = alg} }
-	cose := WEBAUTHN_COSE_CREDENTIAL_PARAMETERS{DWORD(len(params)), raw_data(params)}
-	cd := WEBAUTHN_CLIENT_DATA{dwVersion = 1, cbClientDataJSON = DWORD(len(rq.client_data_json)), pbClientDataJSON = raw_data(rq.client_data_json), pwszHashAlgId = tkbase.utf8_to_wstring("SHA-256")}
 
-	opt := WEBAUTHN_AUTHENTICATOR_MAKE_CREDENTIAL_OPTIONS{dwVersion = mc_version(v), dwTimeoutMilliseconds = rq.timeout_ms}
-	excl_list, excl_plain := credential_list(collections.to_slice(&o.exclude), a)
-	opt.CredentialList = excl_plain
+	for alg, i in collections.to_slice(&o.algorithms) { params[i] = { dwVersion = 1, pwszCredentialType = tkbase.utf8_to_wstring("public-key"), lAlg = alg } }
+
+	cose := WEBAUTHN_COSE_CREDENTIAL_PARAMETERS {DWORD(len(params)), raw_data(params)}
+	cd   := WEBAUTHN_CLIENT_DATA {dwVersion = 1, cbClientDataJSON = DWORD(len(rq.client_data_json)), pbClientDataJSON = raw_data(rq.client_data_json), pwszHashAlgId = tkbase.utf8_to_wstring("SHA-256")}
+
+	opt := WEBAUTHN_AUTHENTICATOR_MAKE_CREDENTIAL_OPTIONS {dwVersion = mc_version(v), dwTimeoutMilliseconds = rq.timeout_ms}
+	excl_list, excl_plain     := credential_list(collections.to_slice(&o.exclude), a)
+	opt.CredentialList         = excl_plain
 	opt.pExcludeCredentialList = excl_list
 	opt.dwAuthenticatorAttachment = attachment_flag(rq.attachment)
-	opt.bRequireResidentKey = o.resident_key == .Required ? 1 : 0
-	opt.bPreferResidentKey = o.resident_key == .Preferred ? 1 : 0
+	opt.bRequireResidentKey       = o.resident_key == .Required ?1: 0
+	opt.bPreferResidentKey        = o.resident_key == .Preferred ?1: 0
 	opt.dwUserVerificationRequirement = uv_flag(o.user_verification)
 	switch rq.conveyance {
 	case .None: opt.dwAttestationConveyancePreference = 1
@@ -422,29 +428,29 @@ win_make_credential :: proc(pl: ^Platform, rq: ^Make_Request, out: ^Credential, 
 	case .Direct: opt.dwAttestationConveyancePreference = 3
 	case .Enterprise:
 		opt.dwAttestationConveyancePreference = 3
-		opt.dwEnterpriseAttestation = 1   // vendor facilitated
+		opt.dwEnterpriseAttestation = 1 // vendor facilitated
 	}
 	g: win.GUID
 	if c, has := token_guid(rq.cancel); has { g = c; opt.pCancellationId = &g }
 
 	exts := collections.array_make(WEBAUTHN_EXTENSION, 0, a)
 	t, _ := memory.new(BOOL, a)
-	t^ = 1
-	if o.ext.hmac_create_secret { collections.append(&exts, WEBAUTHN_EXTENSION{tkbase.utf8_to_wstring("hmac-secret"), size_of(BOOL), t}) }
+	t^    = 1
+	if o.ext.hmac_create_secret { collections.append(&exts, WEBAUTHN_EXTENSION { tkbase.utf8_to_wstring("hmac-secret"), size_of(BOOL), t }) }
 	if o.ext.cred_protect != .None && v >= 2 {
 		cp, _ := memory.new(WEBAUTHN_CRED_PROTECT_EXTENSION_IN, a)
-		cp^ = {dwCredProtect = DWORD(o.ext.cred_protect), bRequireCredProtect = o.ext.enforce_cred_protect ? 1 : 0}
-		collections.append(&exts, WEBAUTHN_EXTENSION{tkbase.utf8_to_wstring("credProtect"), size_of(WEBAUTHN_CRED_PROTECT_EXTENSION_IN), cp})
+		cp^    = {dwCredProtect = DWORD(o.ext.cred_protect), bRequireCredProtect = o.ext.enforce_cred_protect ?1: 0}
+		collections.append(&exts, WEBAUTHN_EXTENSION {tkbase.utf8_to_wstring("credProtect"), size_of(WEBAUTHN_CRED_PROTECT_EXTENSION_IN), cp})
 	}
 	if o.ext.has_cred_blob && v >= 3 {
 		cb, _ := memory.new(WEBAUTHN_CRED_BLOB_EXTENSION, a)
-		cb^ = {DWORD(len(o.ext.cred_blob)), raw_data(o.ext.cred_blob)}
-		collections.append(&exts, WEBAUTHN_EXTENSION{tkbase.utf8_to_wstring("credBlob"), size_of(WEBAUTHN_CRED_BLOB_EXTENSION), cb})
+		cb^    = {DWORD(len(o.ext.cred_blob)), raw_data(o.ext.cred_blob)}
+		collections.append(&exts, WEBAUTHN_EXTENSION {tkbase.utf8_to_wstring("credBlob"), size_of(WEBAUTHN_CRED_BLOB_EXTENSION), cb})
 	}
-	if o.ext.min_pin_length && v >= 3 { collections.append(&exts, WEBAUTHN_EXTENSION{tkbase.utf8_to_wstring("minPinLength"), size_of(BOOL), t}) }
+	if o.ext.min_pin_length && v >= 3 { collections.append(&exts, WEBAUTHN_EXTENSION { tkbase.utf8_to_wstring("minPinLength"), size_of(BOOL), t }) }
 	opt.Extensions = {DWORD(exts.count), exts.data}
 	if o.ext.has_large_blob && v >= 5 && o.resident_key != .Discouraged {
-		opt.dwLargeBlobSupport = o.ext.large_blob_support == .Required ? 1 : 2
+		opt.dwLargeBlobSupport = o.ext.large_blob_support == .Required ?1: 2
 	}
 	if o.ext.prf && v >= 6 {
 		opt.bEnablePrf = 1
@@ -464,7 +470,7 @@ win_make_credential :: proc(pl: ^Platform, rq: ^Make_Request, out: ^Credential, 
 	}
 	defer api.FreeAttestation(res)
 
-	out.kind = .Create
+	out.kind   = .Create
 	out.raw_id = clone_bytes(res.pbCredentialId, res.cbCredentialId, a)
 	out.authenticator_data = clone_bytes(res.pbAuthenticatorData, res.cbAuthenticatorData, a)
 	out.attestation_object = clone_bytes(res.pbAttestationObject, res.cbAttestationObject, a)
@@ -478,14 +484,14 @@ win_make_credential :: proc(pl: ^Platform, rq: ^Make_Request, out: ^Credential, 
 		e.has_prf = true
 		if rv >= 5 { e.has_prf_enabled, e.prf_enabled = true, res.bPrfEnabled != 0 }
 		if rv >= 7 && res.pHmacSecret != nil && res.pHmacSecret.cbFirst > 0 {
-			e.has_prf_results = true
+			e.has_prf_results   = true
 			e.prf_results.first = clone_bytes(res.pHmacSecret.pbFirst, res.pHmacSecret.cbFirst, a)
 			if res.pHmacSecret.cbSecond > 0 { e.prf_results.second, e.prf_results.has_second = clone_bytes(res.pHmacSecret.pbSecond, res.pHmacSecret.cbSecond, a), true }
 		}
 	}
 	if rv >= 2 {
-		for i in 0 ..< int(res.Extensions.cExtensions) {
-			x := res.Extensions.pExtensions[i]
+		for i in 0..<int(res.Extensions.cExtensions) {
+			x     := res.Extensions.pExtensions[i]
 			id, _ := tkbase.wstring_to_utf8(x.pwszExtensionIdentifier, -1, context.temp_allocator)
 			switch id {
 			case "hmac-secret":
@@ -499,7 +505,7 @@ win_make_credential :: proc(pl: ^Platform, rq: ^Make_Request, out: ^Credential, 
 	return OK
 }
 
-@(private="file")
+@(private = "file")
 token_guid :: proc(token: ^Cancel_Token) -> (win.GUID, bool) {
 	if token == nil { return {}, false }
 	sync.mutex_lock(&token.mu)
@@ -508,29 +514,29 @@ token_guid :: proc(token: ^Cancel_Token) -> (win.GUID, bool) {
 	return (^win.GUID)(&token.platform[0])^, true
 }
 
-@(private="file")
+@(private = "file")
 win_get_assertion :: proc(pl: ^Platform, rq: ^Get_Request, out: ^Credential, allocator: Allocator = context.allocator) -> Status {
-	o := rq.options
-	a := allocator
-	v := api.version
-	cd := WEBAUTHN_CLIENT_DATA{dwVersion = 1, cbClientDataJSON = DWORD(len(rq.client_data_json)), pbClientDataJSON = raw_data(rq.client_data_json), pwszHashAlgId = tkbase.utf8_to_wstring("SHA-256")}
-	opt := WEBAUTHN_AUTHENTICATOR_GET_ASSERTION_OPTIONS{dwVersion = ga_version(v), dwTimeoutMilliseconds = rq.timeout_ms}
+	o   := rq.options
+	a   := allocator
+	v   := api.version
+	cd  := WEBAUTHN_CLIENT_DATA {dwVersion = 1, cbClientDataJSON = DWORD(len(rq.client_data_json)), pbClientDataJSON = raw_data(rq.client_data_json), pwszHashAlgId = tkbase.utf8_to_wstring("SHA-256")}
+	opt := WEBAUTHN_AUTHENTICATOR_GET_ASSERTION_OPTIONS {dwVersion = ga_version(v), dwTimeoutMilliseconds = rq.timeout_ms}
 	allow_list, allow_plain := credential_list(collections.to_slice(&o.allow), a)
-	opt.CredentialList = allow_plain
+	opt.CredentialList       = allow_plain
 	opt.pAllowCredentialList = allow_list
-	opt.dwAuthenticatorAttachment = attachment_flag(rq.attachment)
+	opt.dwAuthenticatorAttachment     = attachment_flag(rq.attachment)
 	opt.dwUserVerificationRequirement = uv_flag(o.user_verification)
 	used_appid, _ := memory.new(BOOL, a)
 	if rq.has_appid {
 		opt.pwszU2fAppId = tkbase.utf8_to_wstring(rq.appid, a)
-		opt.pbU2fAppId = used_appid
+		opt.pbU2fAppId   = used_appid
 	}
 	g: win.GUID
 	if c, has := token_guid(rq.cancel); has { g = c; opt.pCancellationId = &g }
 	exts := collections.array_make(WEBAUTHN_EXTENSION, 0, a)
 	t, _ := memory.new(BOOL, a)
-	t^ = 1
-	if o.ext.get_cred_blob && v >= 3 { collections.append(&exts, WEBAUTHN_EXTENSION{tkbase.utf8_to_wstring("credBlob"), size_of(BOOL), t}) }
+	t^    = 1
+	if o.ext.get_cred_blob && v >= 3 { collections.append(&exts, WEBAUTHN_EXTENSION { tkbase.utf8_to_wstring("credBlob"), size_of(BOOL), t }) }
 	opt.Extensions = {DWORD(exts.count), exts.data}
 	if o.ext.has_large_blob && v >= 5 {
 		if o.ext.large_blob_read { opt.dwCredLargeBlobOperation = LARGE_BLOB_OPERATION_GET }
@@ -543,7 +549,9 @@ win_get_assertion :: proc(pl: ^Platform, rq: ^Get_Request, out: ^Credential, all
 		sv, _ := memory.new(WEBAUTHN_HMAC_SECRET_SALT_VALUES, a)
 		if o.ext.has_prf_eval { sv.pGlobalHmacSalt = salt_of(o.ext.prf_eval, a) }
 		by, _ := memory.make_slice(WEBAUTHN_CRED_WITH_HMAC_SECRET_SALT, o.ext.prf_by_credential.count, a)
-		for pc, i in collections.to_slice(&o.ext.prf_by_credential) { by[i] = {DWORD(len(pc.credential)), raw_data(pc.credential), salt_of(pc.values, a)} }
+
+		for pc, i in collections.to_slice(&o.ext.prf_by_credential) { by[i] = { DWORD(len(pc.credential)), raw_data(pc.credential), salt_of(pc.values, a) } }
+
 		sv.cCredWithHmacSecretSaltList, sv.pCredWithHmacSecretSaltList = DWORD(len(by)), raw_data(by)
 		opt.pHmacSecretSaltValues = sv
 	}
@@ -561,7 +569,7 @@ win_get_assertion :: proc(pl: ^Platform, rq: ^Get_Request, out: ^Credential, all
 	}
 	defer api.FreeAssertion(res)
 
-	out.kind = .Get
+	out.kind   = .Get
 	out.raw_id = clone_bytes(res.Credential.pbId, res.Credential.cbId, a)
 	out.authenticator_data = clone_bytes(res.pbAuthenticatorData, res.cbAuthenticatorData, a)
 	out.signature = clone_bytes(res.pbSignature, res.cbSignature, a)
@@ -571,14 +579,15 @@ win_get_assertion :: proc(pl: ^Platform, rq: ^Get_Request, out: ^Credential, all
 	e := &out.ext
 	if rq.has_appid { e.has_appid, e.appid = true, used_appid^ != 0 }
 	if rv >= 2 {
-		for i in 0 ..< int(res.Extensions.cExtensions) {
-			x := res.Extensions.pExtensions[i]
+		for i in 0..<int(res.Extensions.cExtensions) {
+			x     := res.Extensions.pExtensions[i]
 			id, _ := tkbase.wstring_to_utf8(x.pwszExtensionIdentifier, -1, context.temp_allocator)
 			if id == "credBlob" && o.ext.get_cred_blob && x.cbExtension >= size_of(WEBAUTHN_CRED_BLOB_EXTENSION) {
 				cb := (^WEBAUTHN_CRED_BLOB_EXTENSION)(x.pvExtension)
 				e.has_get_cred_blob, e.get_cred_blob = true, clone_bytes(cb.pbCredBlob, cb.cbCredBlob, a)
 			}
 		}
+
 		if o.ext.has_large_blob && v >= 5 {
 			e.has_large_blob = true
 			if o.ext.large_blob_read && res.dwCredLargeBlobStatus == LARGE_BLOB_STATUS_SUCCESS {
@@ -590,7 +599,7 @@ win_get_assertion :: proc(pl: ^Platform, rq: ^Get_Request, out: ^Credential, all
 	if o.ext.prf && v >= 6 {
 		e.has_prf = true
 		if rv >= 3 && res.pHmacSecret != nil && res.pHmacSecret.cbFirst > 0 {
-			e.has_prf_results = true
+			e.has_prf_results   = true
 			e.prf_results.first = clone_bytes(res.pHmacSecret.pbFirst, res.pHmacSecret.cbFirst, a)
 			if res.pHmacSecret.cbSecond > 0 { e.prf_results.second, e.prf_results.has_second = clone_bytes(res.pHmacSecret.pbSecond, res.pHmacSecret.cbSecond, a), true }
 		}

@@ -48,13 +48,13 @@ Event_Class :: enum u8 {
 Event_Type_Info :: struct {
 	name:     string,
 	class:    Event_Class,
-	composed: bool,   // the browser dispatches it composed (UI Events, Pointer Events, Input Events, HTML focus)
-	pointer:  bool,   // it has a position (MouseEvent and its kinds): pageX, offsetX...
-	legacy:   Event_Atom,   // DOM "invoke": the prefixed type its listeners may be registered under
+	composed: bool, // the browser dispatches it composed (UI Events, Pointer Events, Input Events, HTML focus)
+	pointer:  bool, // it has a position (MouseEvent and its kinds): pageX, offsetX...
+	legacy:   Event_Atom, // DOM "invoke": the prefixed type its listeners may be registered under
 }
 
 @(rodata)
-EVENT_TYPES := #partial [Event_Atom]Event_Type_Info{
+EVENT_TYPES := #partial[Event_Atom]Event_Type_Info {
 	.click = {"click", .Mouse, true, true, .None}, .dblclick = {"dblclick", .Mouse, true, true, .None},
 	.auxclick = {"auxclick", .Mouse, true, true, .None}, .mousedown = {"mousedown", .Mouse, true, true, .None},
 	.mouseup = {"mouseup", .Mouse, true, true, .None}, .mousemove = {"mousemove", .Mouse, true, true, .None},
@@ -125,9 +125,11 @@ EVENT_TYPES := #partial [Event_Atom]Event_Type_Info{
 // never per listener compared.
 event_atom :: proc "contextless" (type: string) -> Event_Atom {
 	if len(type) == 0 { return .None }
+
 	for info, atom in EVENT_TYPES {
 		if len(info.name) == len(type) && info.name[0] == type[0] && info.name == type { return atom }
 	}
+
 	return .None
 }
 

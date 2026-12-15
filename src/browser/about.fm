@@ -11,8 +11,8 @@ fmt :: #import "std:format"
 #import "std:os"
 
 // Identity of the program. One place, so a rename touches nothing else.
-APP_NAME        :: "Wren"
-APP_VERSION     :: "0.17.2"
+APP_NAME :: "Wren"
+APP_VERSION :: "0.17.2"
 APP_DESCRIPTION :: "Web browser"
 
 // A label for a build that is not the release of this version, set when it is built (build.bat: `set WREN_VERSION_LABEL=experimental-2026-10-24`,
@@ -33,7 +33,7 @@ APP_COMMIT_DATE :: #config(WREN_COMMIT_DATE, "")
 
 app_commit :: proc() -> string {
 	s := COMMIT_DEFINE
-	return len(s) > 1 && s[0] == 'g' ? s[1:] : s   // build.bat writes g<hash>
+	return len(s) > 1 && s[0] == 'g' ?s[1:]: s // build.bat writes g<hash>
 }
 
 // The channel: every build is a development one but `build.bat release` (-define:WREN_CHANNEL=release), the one the
@@ -42,26 +42,26 @@ app_commit :: proc() -> string {
 App_Channel :: enum u8 { Release, Dev }
 
 @(private = "file") CHANNEL_DEFINE :: #config(WREN_CHANNEL, "dev")
-APP_CHANNEL  :: App_Channel.Release #if CHANNEL_DEFINE == "release" else App_Channel.Dev
+APP_CHANNEL :: App_Channel.Release #if CHANNEL_DEFINE == "release" else App_Channel.Dev
 IS_DEV_BUILD :: APP_CHANNEL == .Dev
 
 // The logo of the channel, 256 px (shown at 112 CSS px by the start page and about:about: sharp up to 2x).
-@(private = "file") APP_LOGO_PNG_STR    :: #load("../../assets/dev/icons/256.png", string) #if IS_DEV_BUILD else #load("../../assets/icons/256.png", string)
-@(private = "file") APP_LOGO_64_PNG_STR :: #load("../../assets/dev/icons/64.png", string)  #if IS_DEV_BUILD else #load("../../assets/icons/64.png", string)
-@(private = "file") APP_LOGO_32_PNG_STR :: #load("../../assets/dev/icons/32.png", string)  #if IS_DEV_BUILD else #load("../../assets/icons/32.png", string)
-APP_LOGO_PNG    := transmute([]u8)string(APP_LOGO_PNG_STR)
-APP_LOGO_64_PNG := transmute([]u8)string(APP_LOGO_64_PNG_STR)
-APP_LOGO_32_PNG := transmute([]u8)string(APP_LOGO_32_PNG_STR)
+@(private = "file") APP_LOGO_PNG_STR :: #load("../../assets/dev/icons/256.png", string) #if IS_DEV_BUILD else #load("../../assets/icons/256.png", string)
+@(private = "file") APP_LOGO_64_PNG_STR :: #load("../../assets/dev/icons/64.png", string) #if IS_DEV_BUILD else #load("../../assets/icons/64.png", string)
+@(private = "file") APP_LOGO_32_PNG_STR :: #load("../../assets/dev/icons/32.png", string) #if IS_DEV_BUILD else #load("../../assets/icons/32.png", string)
+APP_LOGO_PNG    := transmute([]u8) string(APP_LOGO_PNG_STR)
+APP_LOGO_64_PNG := transmute([]u8) string(APP_LOGO_64_PNG_STR)
+APP_LOGO_32_PNG := transmute([]u8) string(APP_LOGO_32_PNG_STR)
 
 // The logo as a data: URL for the built-in pages (in the temporary allocator, like the pages' HTML).
 app_logo_url :: proc() -> string {
 	enc, _ := base64.base64_encode(APP_LOGO_PNG, true, context.temp_allocator)
-	return (strings.concatenate([]string{"data:image/png;base64,", enc}, context.temp_allocator) or_else "")
+	return (strings.concatenate([]string {"data:image/png;base64,", enc}, context.temp_allocator) or_else "")
 }
 
 // "Wren 0.2.1 (1a2b3c4)", "Wren 0.2.1 dev (1a2b3c4)" (the menu's last line).
 app_identity :: proc(allocator: Allocator = context.temp_allocator) -> string {
-	return fmt.to_string("{} {}{} ({})", APP_NAME, APP_VERSION_SHOWN, IS_DEV_BUILD ? " dev" : "", app_commit(), allocator = allocator)
+	return fmt.to_string("{} {}{} ({})", APP_NAME, APP_VERSION_SHOWN, IS_DEV_BUILD ?" dev": "", app_commit(), allocator = allocator)
 }
 
 Build_Kind :: enum u8 { Release, Debug, Profile }
@@ -73,7 +73,7 @@ BUILD_KIND :: Build_Kind.Profile #if PROFILE else (Build_Kind.Debug #if #config(
 build_kind_name :: proc(k: Build_Kind) -> string {
 	switch k {
 	case .Release: return "release"
-	case .Debug:   return "debug"
+	case .Debug: return "debug"
 	case .Profile: return "profile"
 	}
 	return ""
@@ -84,8 +84,8 @@ build_kind_name :: proc(k: Build_Kind) -> string {
 // first, and only "dev" for the optimized one (it is not the release).
 describe_build :: proc(k: Build_Kind, gpu_timing_define: bool, dev: bool = false) -> string {
 	s := build_kind_name(k)
-	if dev { s = k == .Release ? "dev" : fmt.temp("dev {}", s) }
-	return gpu_timing_define ? fmt.temp("{} +gpu-timing", s) : s
+	if dev { s = k == .Release ?"dev": fmt.temp("dev {}", s) }
+	return gpu_timing_define ?fmt.temp("{} +gpu-timing", s): s
 }
 
 build_description :: proc() -> string { return describe_build(BUILD_KIND, render.GPU_TIMING, IS_DEV_BUILD) }
@@ -191,14 +191,14 @@ HOME_TEMPLATE :: `<!doctype html>
 
 home_html :: proc(app: ^App) -> string {
 	s, _ := strings.replace_all(HOME_TEMPLATE, "$NAME$", APP_NAME, context.temp_allocator)
-	s, _ = strings.replace_all(s, "$VERSION$", APP_VERSION, context.temp_allocator)
-	s, _ = strings.replace_all(s, "$ACCENT$", IS_DEV_BUILD ? "#7fb2ff" : "#ffb84d", context.temp_allocator)
-	s, _ = strings.replace_all(s, "$ACCENT_LIGHT$", IS_DEV_BUILD ? "#1d5aa8" : "#d98200", context.temp_allocator)
-	s, _ = strings.replace_all(s, "$DEV$", dev_badge_html(), context.temp_allocator)
-	s, _ = strings.replace_all(s, "$SEARCH$", escape_html(fmt.temp("Search with {} or type an address", search_engine_name(app))), context.temp_allocator)
-	s, _ = strings.replace_all(s, "$FROMENT_URL$", FROMENT_URL, context.temp_allocator)
-	s, _ = strings.replace_all(s, "$FROMENT_LOGO$", png_url(FROMENT_LOGO_PNG), context.temp_allocator)
-	s, _ = strings.replace_all(s, "$LOGO$", app_logo_url(), context.temp_allocator)   // last: the longest
+	s, _  = strings.replace_all(s, "$VERSION$", APP_VERSION, context.temp_allocator)
+	s, _  = strings.replace_all(s, "$ACCENT$", IS_DEV_BUILD ?"#7fb2ff": "#ffb84d", context.temp_allocator)
+	s, _  = strings.replace_all(s, "$ACCENT_LIGHT$", IS_DEV_BUILD ?"#1d5aa8": "#d98200", context.temp_allocator)
+	s, _  = strings.replace_all(s, "$DEV$", dev_badge_html(), context.temp_allocator)
+	s, _  = strings.replace_all(s, "$SEARCH$", escape_html(fmt.temp("Search with {} or type an address", search_engine_name(app))), context.temp_allocator)
+	s, _  = strings.replace_all(s, "$FROMENT_URL$", FROMENT_URL, context.temp_allocator)
+	s, _  = strings.replace_all(s, "$FROMENT_LOGO$", png_url(FROMENT_LOGO_PNG), context.temp_allocator)
+	s, _  = strings.replace_all(s, "$LOGO$", app_logo_url(), context.temp_allocator) // last: the longest
 	return s
 }
 
@@ -217,7 +217,7 @@ home_search_words :: proc(target: string) -> (words: string, ok: bool) {
 dev_badge_html :: proc(with_commit: bool = true) -> string {
 	if !IS_DEV_BUILD { return "" }
 	if !with_commit { return "<p class=\"dev\"><b>DEV</b>Development build: not a release</p>" }
-	date := APP_COMMIT_DATE != "" ? fmt.temp(", {}", APP_COMMIT_DATE) : ""
+	date := APP_COMMIT_DATE != "" ?fmt.temp(", {}", APP_COMMIT_DATE): ""
 	return fmt.temp("<p class=\"dev\"><b>DEV</b>Development build &middot; commit {}{}</p>", app_commit(), date)
 }
 
@@ -228,9 +228,9 @@ show_home :: proc(app: ^App, t: ^Tab, want_next: bool = false) {
 	nav_show_page(app, t, HOME_URL)
 	layout_reset(&t.layout)
 	t.scroll_target = base.NIL_HANDLE
-	t.scroll = 0
+	t.scroll        = 0
 	console_reset(t)
-	page.load_html(t.page, transmute([]byte)home_html(app))
+	page.load_html(t.page, transmute([]byte) home_html(app))
 	memory.free(t.url, context.allocator); t.url = (strings.clone(HOME_URL, context.allocator) or_else "")
 	memory.free(t.title, context.allocator); t.title = (strings.clone("New tab", context.allocator) or_else "")
 	set_status(t, fmt.temp("{} {}", APP_NAME, APP_VERSION))

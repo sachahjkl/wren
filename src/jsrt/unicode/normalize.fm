@@ -18,16 +18,18 @@ Normal_Form :: enum u8 { NFC, NFD, NFKC, NFKD }
 @(private) HANGUL_VCOUNT :: 21
 @(private) HANGUL_TCOUNT :: 28
 @(private) HANGUL_NCOUNT :: HANGUL_VCOUNT * HANGUL_TCOUNT // 588
-@(private) HANGUL_SCOUNT :: HANGUL_LCOUNT * HANGUL_NCOUNT  // 11172
+@(private) HANGUL_SCOUNT :: HANGUL_LCOUNT * HANGUL_NCOUNT // 11172
 
 normalize :: proc(src: []u32, form: Normal_Form, allocator: Allocator = context.allocator) -> []u32 {
-	is_compat := form == .NFKC || form == .NFKD
+	is_compat  := form == .NFKC || form == .NFKD
 	do_compose := form == .NFC || form == .NFKC
 
 	buf := collections.array_make(u32, len(src) * 2, allocator)
+
 	for c in src {
 		decompose_rec(&buf, c, is_compat)
 	}
+
 	canonical_order(collections.to_slice(&buf))
 
 	if !do_compose {
@@ -53,9 +55,11 @@ decompose_rec :: proc(buf: ^collections.Array(u32), c: u32, is_compat: bool) {
 			collections.append(buf, c)
 			return
 		}
+
 		for m in mapped {
 			decompose_rec(buf, m, is_compat)
 		}
+
 		return
 	}
 	collections.append(buf, c)
@@ -64,6 +68,7 @@ decompose_rec :: proc(buf: ^collections.Array(u32), c: u32, is_compat: bool) {
 @(private)
 decomp_lookup :: proc(c: u32) -> (mapped: []u32, compat: bool, ok: bool) {
 	lo, hi := 0, len(decomp_table)
+
 	for lo < hi {
 		mid := (lo + hi) / 2
 		if c < decomp_table[mid].code {
@@ -74,6 +79,7 @@ decomp_lookup :: proc(c: u32) -> (mapped: []u32, compat: bool, ok: bool) {
 			return decomp_table[mid].mapped, decomp_table[mid].compat, true
 		}
 	}
+
 	return nil, false, false
 }
 
@@ -81,23 +87,27 @@ decomp_lookup :: proc(c: u32) -> (mapped: []u32, compat: bool, ok: bool) {
 @(private)
 canonical_order :: proc(buf: []u32) {
 	n := len(buf)
+
 	for i := 1; i < n; i += 1 {
 		cc := combining_class(buf[i])
 		if cc == 0 { continue }
 		c := buf[i]
 		j := i - 1
+
 		for j >= 0 {
 			cj := combining_class(buf[j])
 			if cj == 0 || cj <= cc { break }
 			buf[j + 1] = buf[j]
-			j -= 1
+			j         -= 1
 		}
+
 		buf[j + 1] = c
 	}
 }
 
 combining_class :: proc(c: u32) -> u8 {
 	lo, hi := 0, len(combining_class_table)
+
 	for lo < hi {
 		mid := (lo + hi) / 2
 		if c < combining_class_table[mid].lo {
@@ -108,6 +118,7 @@ combining_class :: proc(c: u32) -> u8 {
 			return combining_class_table[mid].cc
 		}
 	}
+
 	return 0
 }
 
@@ -118,9 +129,10 @@ compose :: proc(buf: ^collections.Array(u32)) {
 	out := 1
 	// starter_pos indexes into `buf` at the current starter being considered for composition.
 	starter_pos := 0
-	last_cc := i32(-1)
+	last_cc     := i32(-1)
+
 	for i := 1; i < n; i += 1 {
-		c := buf.data[i]
+		c  := buf.data[i]
 		cc := i32(combining_class(c))
 		if starter_pos >= 0 && last_cc < cc {
 			if p, ok := compose_pair(buf.data[starter_pos], c); ok {
@@ -130,13 +142,14 @@ compose :: proc(buf: ^collections.Array(u32)) {
 		}
 		if cc == 0 {
 			starter_pos = out
-			last_cc = -1
+			last_cc     = -1
 		} else {
 			last_cc = cc
 		}
 		buf.data[out] = c
 		out += 1
 	}
+
 	_ = collections.resize(buf, out)
 }
 
@@ -144,21 +157,22 @@ compose :: proc(buf: ^collections.Array(u32)) {
 compose_pair :: proc(a, b: u32) -> (u32, bool) {
 	// Hangul LV and LVT composition.
 	if a >= HANGUL_LBASE && a < HANGUL_LBASE + HANGUL_LCOUNT &&
-	   b >= HANGUL_VBASE && b < HANGUL_VBASE + HANGUL_VCOUNT {
+	b >= HANGUL_VBASE && b < HANGUL_VBASE + HANGUL_VCOUNT {
 		li := a - HANGUL_LBASE
 		vi := b - HANGUL_VBASE
 		return u32(HANGUL_SBASE + (li * HANGUL_VCOUNT + vi) * HANGUL_TCOUNT), true
 	}
 	if a >= HANGUL_SBASE && a < HANGUL_SBASE + HANGUL_SCOUNT &&
-	   (a - HANGUL_SBASE) % HANGUL_TCOUNT == 0 &&
-	   b > HANGUL_TBASE && b < HANGUL_TBASE + HANGUL_TCOUNT {
+	(a - HANGUL_SBASE) % HANGUL_TCOUNT == 0 &&
+	b > HANGUL_TBASE && b < HANGUL_TBASE + HANGUL_TCOUNT {
 		return a + (b - HANGUL_TBASE), true
 	}
 	// Table lookup, sorted by (a, b).
 	lo, hi := 0, len(compose_table)
+
 	for lo < hi {
 		mid := (lo + hi) / 2
-		e := compose_table[mid]
+		e   := compose_table[mid]
 		if a < e.a || (a == e.a && b < e.b) {
 			hi = mid
 		} else if a > e.a || (a == e.a && b > e.b) {
@@ -167,5 +181,6 @@ compose_pair :: proc(a, b: u32) -> (u32, bool) {
 			return e.result, true
 		}
 	}
+
 	return 0, false
 }

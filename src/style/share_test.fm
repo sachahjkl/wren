@@ -66,7 +66,7 @@ share_lang_apart :: proc(t: ^testing.T) {
 share_hover_apart :: proc(t: ^testing.T) {
 	f := fixture_load(`<style>p:hover { color: rgb(255, 0, 0) }</style><p id=a>1</p><p id=b>2</p><p id=c>3</p>`)
 	defer fixture_unload(f)
-	restyle(f, State{hover = el(f, "a")})
+	restyle(f, State {hover = el(f, "a")})
 	a, b, c := at(f, "a"), at(f, "b"), at(f, "c")
 	testing.expect(t, a != b && a.color.r == 1 && b.color.r != 1, "the hovered element: its own record")
 	testing.expect(t, b == c, "the others share one")

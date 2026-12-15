@@ -35,10 +35,10 @@ SETUP_CHOICES :: len(Setup_Choice) #if UPDATES_SELF else len(Setup_Choice) - 1
 
 // What Wren keeps around the toolkit's install (App.stp; the install itself is App.install).
 Setup_State :: struct {
-	choices:    [len(Setup_Choice)]setup.Choice,   // the boxes' first values, from the preferences (setup_follow_prefs)
-	file_types: string,     // browser.desktop_integration.file_types (owned): read by the dialog's thread, replaced only while it is closed
-	asked:      bool,       // setup_open: the next build of the window the person is in opens the modal
-	at_primary, at_uninstall, at_secondary: draw.Rect,   // where the last frame put its buttons (control_setup_state)
+	choices:    [len(Setup_Choice)]setup.Choice, // the boxes' first values, from the preferences (setup_follow_prefs)
+	file_types: string, // browser.desktop_integration.file_types (owned): read by the dialog's thread, replaced only while it is closed
+	asked:      bool, // setup_open: the next build of the window the person is in opens the modal
+	at_primary, at_uninstall, at_secondary: draw.Rect, // where the last frame put its buttons (control_setup_state)
 }
 
 setup_is_open :: proc(app: ^App) -> bool { return prefs_page.install_open_now(&app.install) || app.stp.asked }
@@ -47,10 +47,10 @@ setup_is_open :: proc(app: ^App) -> bool { return prefs_page.install_open_now(&a
 // dialog's thread and Install keep a copy that outlives the call.
 setup_config :: proc(app: ^App) -> setup.Setup_Options {
 	setup_follow_prefs(app)
-	return setup.Setup_Options{
+	return setup.Setup_Options {
 		identity = desktop_identity(), version = APP_VERSION, icons = desktop_icons(), choices = app.stp.choices[:SETUP_CHOICES],
 		prepare = setup_prepare, folder = true, square = true, user = app,
-		running = instance_running, quit = instance_quit,   // instance_shell.odin: the Wren that runs on this profile
+		running = instance_running, quit = instance_quit, // instance_shell.odin: the Wren that runs on this profile
 	}
 }
 
@@ -58,7 +58,7 @@ setup_config :: proc(app: ^App) -> setup.Setup_Options {
 // reads both). Before the modal opens and before the Installation page builds (its controller starts there).
 setup_follow_prefs :: proc(app: ^App) {
 	if app.install.dialog.open || app.install.dialog.job != nil { return }
-	app.stp.choices[Setup_Choice.Add_To_Path] = {label = "Add Wren to PATH", on = app.desktop_cfg.add_to_path}
+	app.stp.choices[Setup_Choice.Add_To_Path]      = {label = "Add Wren to PATH", on = app.desktop_cfg.add_to_path}
 	app.stp.choices[Setup_Choice.Register_Browser] = {label = "Register as a browser", on = app.desktop_cfg.register_browser}
 	#if UPDATES_SELF {
 		app.stp.choices[Setup_Choice.Update_By_Itself] = {label = "Update by itself", on = app.desktop_cfg.update_auto}
@@ -73,15 +73,15 @@ setup_follow_prefs :: proc(app: ^App) {
 // Wren's part of the options, on whatever thread the dialog works on: nothing of the App but what it set before.
 @(private = "file")
 setup_prepare :: proc(o: ^desktop.Integration_Options, choices: []bool, user: rawptr) {
-	app := (^App)(user)
+	app         := (^App)(user)
 	o.start_menu = true
 	if len(choices) >= 2 {
-		o.add_to_path = choices[Setup_Choice.Add_To_Path]
+		o.add_to_path      = choices[Setup_Choice.Add_To_Path]
 		o.register_browser = choices[Setup_Choice.Register_Browser]
 	}
 	o.file_types = wren_desktop.file_types_of(app.stp.file_types)
-	o.launcher = console_launcher()   // console_launcher_*.odin
-	desktop.roots_from_env(o, env_lookup)   // (WREN_DESKTOP_* of a test: every place is the test's)
+	o.launcher   = console_launcher() // console_launcher_*.odin
+	desktop.roots_from_env(o, env_lookup) // (WREN_DESKTOP_* of a test: every place is the test's)
 }
 
 ////////////////////////////////
@@ -103,18 +103,18 @@ setup_open :: proc(app: ^App) {
 // Each frame of each window, in its build: the modal opened when asked, its marks once the renderer exists, the work it
 // collects, what its events leave beyond install.choice (which the toolkit keeps).
 setup_build :: proc(app: ^App) {
-	if app.install.prefs == nil { return }   // (setup_startup did not run: a test's App)
+	if app.install.prefs == nil { return } // (setup_startup did not run: a test's App)
 	if .Renderer in app.made {
 		// (the 256 px picture: the window's icon, a title bar's 16 to 24 px drawn at 4 em, was blurred)
 		// (Install.logo is the program's to make and free: install_end frees the vendor's mark alone)
 		if app.install.logo == nil {
 			if l, ok := setup.logo_make(&app.r, APP_LOGO_PNG); ok { app.install.logo = l }
 		}
-		_ = prefs_page.install_vendor_mark(&app.install, &app.r, FROMENT_LOGO_PNG)   // (once: later calls do nothing)
+		_ = prefs_page.install_vendor_mark(&app.install, &app.r, FROMENT_LOGO_PNG) // (once: later calls do nothing)
 	}
 	if app.stp.asked && window_is_front(app) {
 		app.stp.asked = false
-		setup_follow_prefs(app)   // (the boxes start as the preferences say now: Install's options share their array)
+		setup_follow_prefs(app) // (the boxes start as the preferences say now: Install's options share their array)
 		prefs_page.install_open(&app.install)
 	}
 	d := &app.install.dialog
@@ -138,7 +138,7 @@ setup_build :: proc(app: ^App) {
 	}
 	// where its buttons are, for the remote channel (the tests click them)
 	app.stp.at_primary, app.stp.at_uninstall, app.stp.at_secondary = d.at[.Install], d.at[.Uninstall], d.at[.Secondary]
-	if d.open { request_frames(app, 1) }   // (the work it waits for comes back by a post; the frame after it reads it)
+	if d.open { request_frames(app, 1) } // (the work it waits for comes back by a post; the frame after it reads it)
 }
 
 // At the end of the process, before the windows' states and the renderer go: what an uninstall left because this process
@@ -169,17 +169,17 @@ portable_profile_dir :: proc() -> string {
 	exe := process.executable_path(context.temp_allocator)
 	dir := process.parent_dir(exe)
 	if dir == "" { return "" }
-	if !os.exists((strings.concatenate([]string{dir, ("\\" #if target.OS == .Windows else "/"), PORTABLE_MARKER}, context.temp_allocator) or_else "")) { return "" }
-	return (strings.concatenate([]string{dir, ("\\" #if target.OS == .Windows else "/"), "data"}, context.temp_allocator) or_else "")
+	if !os.exists((strings.concatenate([]string { dir, ("\\" #if target.OS == .Windows else "/"), PORTABLE_MARKER }, context.temp_allocator) or_else "")) { return "" }
+	return (strings.concatenate([]string { dir, ("\\" #if target.OS == .Windows else "/"), "data" }, context.temp_allocator) or_else "")
 }
 
 // Once the first window's interface exists (its State takes the reading's answer). `force`: --setup (the modal whatever
 // the build and the profile).
 setup_startup :: proc(app: ^App, profile_explicit: bool, force: bool) {
 	if !desktop.supported() { return }
-	prefs_page.install_init(&app.install, &app.prefs, setup_config(app), &app.announcer)   // (install_follow says there when the desktop refuses general.menu or general.autostart)
+	prefs_page.install_init(&app.install, &app.prefs, setup_config(app), &app.announcer) // (install_follow says there when the desktop refuses general.menu or general.autostart)
 	offer := app.desktop_cfg.on_first_run
-	if v, ok := os.lookup_env("WREN_DESKTOP_INTEGRATION", context.temp_allocator); ok && v == "off" { offer = false }   // src/e2e sets it for every test
+	if v, ok := os.lookup_env("WREN_DESKTOP_INTEGRATION", context.temp_allocator); ok && v == "off" { offer = false } // src/e2e sets it for every test
 	if desktop_profile_is_disposable(app, profile_explicit) || app.portable || force { offer = false }
 	// (always read: the installed copy deletes what an update replaced, and the updater learns which copy runs)
 	prefs_page.install_offer(&app.install, active_window(app).ui, offer)

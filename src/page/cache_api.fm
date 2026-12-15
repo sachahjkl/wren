@@ -58,31 +58,31 @@ Cache_Api_Job :: struct {
 	kind:        Cache_Api_Job_Kind,
 	cleanup:     base.Cleanup_Id,
 	has_cleanup: bool,
-	cancelled:   b32,             // atomic: set by base.on_close(p.scope) on UI thread
+	cancelled:   b32, // atomic: set by base.on_close(p.scope) on UI thread
 
 	// Inputs (owned with base.process_allocator())
-	dir:          string,
-	origin:       string,
-	cache:        string,
-	url:          string,
-	method:       string,
-	req_headers:  string,
-	query:        Cache_Query,
-	all_caches:   bool,
-	multiple:     bool,
-	status:       int,
-	status_text:  string,
+	dir:         string,
+	origin:      string,
+	cache:       string,
+	url:         string,
+	method:      string,
+	req_headers: string,
+	query:       Cache_Query,
+	all_caches:  bool,
+	multiple:    bool,
+	status:      int,
+	status_text: string,
 	response_url: string,
 	headers:      string,
 	body:         []byte,
 	max_bytes:    i64,
 
 	// Outputs (owned with base.process_allocator())
-	result_bool:  bool,
-	result_str:   string,
-	put_err:      Cache_Put_Error,
-	found:        bool,
-	packed:       collections.Array(byte),
+	result_bool: bool,
+	result_str:  string,
+	put_err:     Cache_Put_Error,
+	found:       bool,
+	packed:      collections.Array(byte),
 }
 
 @(private = "file")
@@ -113,9 +113,9 @@ cache_api_job_cancel :: proc(data: rawptr) {
 cache_api_job_work :: proc(data: rawptr) {
 	j := (^Cache_Api_Job)(data)
 	if intrinsics.atomic_load(&j.cancelled) { return }
-	pa := base.process_allocator()
+	pa         := base.process_allocator()
 	prev_pages := the_pages
-	the_pages = j.pages
+	the_pages   = j.pages
 	prev_alloc := context.allocator
 	_ctx_0 := context; _ctx_0.allocator = pa; context = _ctx_0
 	defer {
@@ -137,7 +137,7 @@ cache_api_job_work :: proc(data: rawptr) {
 	case .Keys:
 		j.packed, j.found, _ = cache_keys_pack(j.dir, j.origin, j.cache, j.url, j.method, j.query, j.req_headers, allow_disk = true, allocator = pa)
 	case .Put_Entry:
-		e := Cached_Response{
+		e := Cached_Response {
 			url = j.url, req_headers = j.req_headers, status = j.status,
 			status_text = j.status_text, response_url = j.response_url, headers = j.headers,
 		}
@@ -161,7 +161,7 @@ cache_api_job_settle :: proc(pg: ^Page, j: ^Cache_Api_Job) {
 	case .Open_Name:
 		promise_resolve(pg, j.promise, 0)
 	case .Has_Name, .Delete_Name, .Delete_Entries:
-		promise_resolve(pg, j.promise, j.result_bool ? 1 : 0)
+		promise_resolve(pg, j.promise, j.result_bool ?1: 0)
 	case .Names:
 		promise_resolve(pg, j.promise, 0, j.result_str)
 	case .Match, .Keys:
@@ -169,8 +169,8 @@ cache_api_job_settle :: proc(pg: ^Page, j: ^Cache_Api_Job) {
 			promise_resolve(pg, j.promise, 0)
 			return
 		}
-		buf := buffer_adopt(pg, j.packed, j.owner)
-		j.packed = nil   // ownership transferred to buffer_adopt (or freed by it on quota failure)
+		buf     := buffer_adopt(pg, j.packed, j.owner)
+		j.packed = nil // ownership transferred to buffer_adopt (or freed by it on quota failure)
 		if buf == 0 {
 			promise_reject(pg, j.promise, i64(Api_Error.Quota), "QuotaExceededError: page memory limit")
 			return
@@ -190,8 +190,8 @@ cache_api_job_settle :: proc(pg: ^Page, j: ^Cache_Api_Job) {
 
 @(private = "file")
 cache_api_job_done :: proc(data: rawptr) {
-	j := (^Cache_Api_Job)(data)
-	pg := intrinsics.atomic_load(&j.cancelled) ? nil : page_by_id(j.page)
+	j  := (^Cache_Api_Job)(data)
+	pg := intrinsics.atomic_load(&j.cancelled) ? nil: page_by_id(j.page)
 	cache_api_job_settle(pg, j)
 }
 
@@ -208,12 +208,12 @@ cache_api_job_discard :: proc(data: rawptr) {
 
 @(private = "file")
 cache_api_job_submit :: proc(c: ^Call, pool: ^host.Blocking_Pool, j: ^Cache_Api_Job) -> u64 {
-	p := c.page
-	pr := promise_create(p, c.owner)
-	j.pages = the_pages
-	j.page = page_id(p)
+	p        := c.page
+	pr       := promise_create(p, c.owner)
+	j.pages   = the_pages
+	j.page    = page_id(p)
 	j.promise = pr
-	j.owner = c.owner
+	j.owner   = c.owner
 	j.cleanup = base.on_close(p.scope, cache_api_job_cancel, j)
 	j.has_cleanup = true
 	host.run_blocking(pool, cache_api_job_work, cache_api_job_done, j, cache_api_job_discard)
@@ -240,8 +240,8 @@ CacheStorage_openName :: proc(c: ^Call, name: string) -> (u64, Api_Error) {
 	dir, origin, err := cache_realm(c)
 	if err != .None { return 0, err }
 	if pool := cache_need_offload(c.page, dir, origin); pool != nil {
-		pa := base.process_allocator()
-		j := (memory.new(Cache_Api_Job, pa) or_else nil)
+		pa    := base.process_allocator()
+		j     := (memory.new(Cache_Api_Job, pa) or_else nil)
 		j.kind = .Open_Name
 		j.dir, j.origin, j.cache = (strings.clone(dir, pa) or_else ""), (strings.clone(origin, pa) or_else ""), (strings.clone(name, pa) or_else "")
 		return cache_api_job_submit(c, pool, j), .None
@@ -256,15 +256,15 @@ CacheStorage_hasName :: proc(c: ^Call, name: string) -> (u64, Api_Error) {
 	dir, origin, err := cache_realm(c)
 	if err != .None { return 0, err }
 	if pool := cache_need_offload(c.page, dir, origin); pool != nil {
-		pa := base.process_allocator()
-		j := (memory.new(Cache_Api_Job, pa) or_else nil)
+		pa    := base.process_allocator()
+		j     := (memory.new(Cache_Api_Job, pa) or_else nil)
 		j.kind = .Has_Name
 		j.dir, j.origin, j.cache = (strings.clone(dir, pa) or_else ""), (strings.clone(origin, pa) or_else ""), (strings.clone(name, pa) or_else "")
 		return cache_api_job_submit(c, pool, j), .None
 	}
 	has := cache_has(dir, origin, name)
-	pr := promise_create(c.page, c.owner)
-	promise_resolve(c.page, pr, has ? 1 : 0)
+	pr  := promise_create(c.page, c.owner)
+	promise_resolve(c.page, pr, has ?1: 0)
 	return pr, .None
 }
 
@@ -272,15 +272,15 @@ CacheStorage_deleteName :: proc(c: ^Call, name: string) -> (u64, Api_Error) {
 	dir, origin, err := cache_realm(c)
 	if err != .None { return 0, err }
 	if pool := cache_need_offload(c.page, dir, origin); pool != nil {
-		pa := base.process_allocator()
-		j := (memory.new(Cache_Api_Job, pa) or_else nil)
+		pa    := base.process_allocator()
+		j     := (memory.new(Cache_Api_Job, pa) or_else nil)
 		j.kind = .Delete_Name
 		j.dir, j.origin, j.cache = (strings.clone(dir, pa) or_else ""), (strings.clone(origin, pa) or_else ""), (strings.clone(name, pa) or_else "")
 		return cache_api_job_submit(c, pool, j), .None
 	}
 	deleted := cache_delete_named(dir, origin, name)
-	pr := promise_create(c.page, c.owner)
-	promise_resolve(c.page, pr, deleted ? 1 : 0)
+	pr      := promise_create(c.page, c.owner)
+	promise_resolve(c.page, pr, deleted ?1: 0)
 	return pr, .None
 }
 
@@ -288,14 +288,14 @@ CacheStorage_names :: proc(c: ^Call) -> (u64, Api_Error) {
 	dir, origin, err := cache_realm(c)
 	if err != .None { return 0, err }
 	if pool := cache_need_offload(c.page, dir, origin); pool != nil {
-		pa := base.process_allocator()
-		j := (memory.new(Cache_Api_Job, pa) or_else nil)
+		pa    := base.process_allocator()
+		j     := (memory.new(Cache_Api_Job, pa) or_else nil)
 		j.kind = .Names
 		j.dir, j.origin = (strings.clone(dir, pa) or_else ""), (strings.clone(origin, pa) or_else "")
 		return cache_api_job_submit(c, pool, j), .None
 	}
 	names := cache_names(dir, origin)
-	pr := promise_create(c.page, c.owner)
+	pr    := promise_create(c.page, c.owner)
 	promise_resolve(c.page, pr, 0, names)
 	return pr, .None
 }
@@ -303,18 +303,18 @@ CacheStorage_names :: proc(c: ^Call) -> (u64, Api_Error) {
 Cache_match :: proc(c: ^Call, cache: string, all_caches: bool, u, method, request_headers: string, ignore_search, ignore_method, ignore_vary, multiple: bool) -> (u64, Api_Error) {
 	dir, origin, err := cache_realm(c)
 	if err != .None { return 0, err }
-	q := Cache_Query{ignore_search = ignore_search, ignore_method = ignore_method, ignore_vary = ignore_vary}
-	pa := base.process_allocator()
+	q    := Cache_Query {ignore_search = ignore_search, ignore_method = ignore_method, ignore_vary = ignore_vary}
+	pa   := base.process_allocator()
 	pool := page_blocking_pool(c.page)
 	can_offload := pool != nil && c.page.web != nil && c.page.web.id != 0
 
 	packed, found, need_disk := cache_match_pack(dir, origin, cache, all_caches, u, method, q, request_headers, multiple, allow_disk = !can_offload, allocator = pa)
 	if need_disk && can_offload {
-		j := (memory.new(Cache_Api_Job, pa) or_else nil)
+		j     := (memory.new(Cache_Api_Job, pa) or_else nil)
 		j.kind = .Match
 		j.dir, j.origin = (strings.clone(dir, pa) or_else ""), (strings.clone(origin, pa) or_else "")
-		j.cache = (strings.clone(cache, pa) or_else "")
-		j.all_caches, j.multiple = all_caches, multiple
+		j.cache         = (strings.clone(cache, pa) or_else "")
+		j.all_caches, j.multiple       = all_caches, multiple
 		j.url, j.method, j.req_headers = (strings.clone(u, pa) or_else ""), (strings.clone(method, pa) or_else ""), (strings.clone(request_headers, pa) or_else "")
 		j.query = q
 		return cache_api_job_submit(c, pool, j), .None
@@ -337,17 +337,17 @@ Cache_match :: proc(c: ^Call, cache: string, all_caches: bool, u, method, reques
 Cache_keys :: proc(c: ^Call, cache, u, method, request_headers: string, ignore_search, ignore_method, ignore_vary: bool) -> (u64, Api_Error) {
 	dir, origin, err := cache_realm(c)
 	if err != .None { return 0, err }
-	q := Cache_Query{ignore_search = ignore_search, ignore_method = ignore_method, ignore_vary = ignore_vary}
-	pa := base.process_allocator()
+	q    := Cache_Query {ignore_search = ignore_search, ignore_method = ignore_method, ignore_vary = ignore_vary}
+	pa   := base.process_allocator()
 	pool := page_blocking_pool(c.page)
 	can_offload := pool != nil && c.page.web != nil && c.page.web.id != 0
 
 	packed, found, need_disk := cache_keys_pack(dir, origin, cache, u, method, q, request_headers, allow_disk = !can_offload, allocator = pa)
 	if need_disk && can_offload {
-		j := (memory.new(Cache_Api_Job, pa) or_else nil)
+		j     := (memory.new(Cache_Api_Job, pa) or_else nil)
 		j.kind = .Keys
 		j.dir, j.origin = (strings.clone(dir, pa) or_else ""), (strings.clone(origin, pa) or_else "")
-		j.cache = (strings.clone(cache, pa) or_else "")
+		j.cache         = (strings.clone(cache, pa) or_else "")
 		j.url, j.method, j.req_headers = (strings.clone(u, pa) or_else ""), (strings.clone(method, pa) or_else ""), (strings.clone(request_headers, pa) or_else "")
 		j.query = q
 		return cache_api_job_submit(c, pool, j), .None
@@ -371,11 +371,11 @@ Cache_putEntry :: proc(c: ^Call, cache, u, request_headers: string, status: i32,
 	dir, origin, err := cache_realm(c)
 	if err != .None { return 0, err }
 	if pool := cache_need_offload(c.page, dir, origin); pool != nil {
-		pa := base.process_allocator()
-		j := (memory.new(Cache_Api_Job, pa) or_else nil)
+		pa    := base.process_allocator()
+		j     := (memory.new(Cache_Api_Job, pa) or_else nil)
 		j.kind = .Put_Entry
 		j.dir, j.origin = (strings.clone(dir, pa) or_else ""), (strings.clone(origin, pa) or_else "")
-		j.cache = (strings.clone(cache, pa) or_else "")
+		j.cache         = (strings.clone(cache, pa) or_else "")
 		j.url, j.req_headers = (strings.clone(u, pa) or_else ""), (strings.clone(request_headers, pa) or_else "")
 		j.status = int(status)
 		j.status_text, j.response_url, j.headers = (strings.clone(status_text, pa) or_else ""), (strings.clone(response_url, pa) or_else ""), (strings.clone(headers, pa) or_else "")
@@ -383,7 +383,7 @@ Cache_putEntry :: proc(c: ^Call, cache, u, request_headers: string, status: i32,
 		j.max_bytes = c.page.settings.sw.cache_max_bytes
 		return cache_api_job_submit(c, pool, j), .None
 	}
-	e := Cached_Response{url = u, req_headers = request_headers, status = int(status), status_text = status_text, response_url = response_url, headers = headers}
+	e  := Cached_Response {url = u, req_headers = request_headers, status = int(status), status_text = status_text, response_url = response_url, headers = headers}
 	pr := promise_create(c.page, c.owner)
 	switch cache_put(dir, origin, cache, e, body, c.page.settings.sw.cache_max_bytes) {
 	case .None:
@@ -399,19 +399,19 @@ Cache_putEntry :: proc(c: ^Call, cache, u, request_headers: string, status: i32,
 Cache_deleteEntries :: proc(c: ^Call, cache, u, method, request_headers: string, ignore_search, ignore_method, ignore_vary: bool) -> (u64, Api_Error) {
 	dir, origin, err := cache_realm(c)
 	if err != .None { return 0, err }
-	q := Cache_Query{ignore_search = ignore_search, ignore_method = ignore_method, ignore_vary = ignore_vary}
+	q := Cache_Query {ignore_search = ignore_search, ignore_method = ignore_method, ignore_vary = ignore_vary}
 	if pool := cache_need_offload(c.page, dir, origin); pool != nil {
-		pa := base.process_allocator()
-		j := (memory.new(Cache_Api_Job, pa) or_else nil)
+		pa    := base.process_allocator()
+		j     := (memory.new(Cache_Api_Job, pa) or_else nil)
 		j.kind = .Delete_Entries
 		j.dir, j.origin = (strings.clone(dir, pa) or_else ""), (strings.clone(origin, pa) or_else "")
-		j.cache = (strings.clone(cache, pa) or_else "")
+		j.cache         = (strings.clone(cache, pa) or_else "")
 		j.url, j.method, j.req_headers = (strings.clone(u, pa) or_else ""), (strings.clone(method, pa) or_else ""), (strings.clone(request_headers, pa) or_else "")
 		j.query = q
 		return cache_api_job_submit(c, pool, j), .None
 	}
 	deleted := cache_delete_entries(dir, origin, cache, u, method, q, request_headers)
-	pr := promise_create(c.page, c.owner)
-	promise_resolve(c.page, pr, deleted ? 1 : 0)
+	pr      := promise_create(c.page, c.owner)
+	promise_resolve(c.page, pr, deleted ?1: 0)
 	return pr, .None
 }

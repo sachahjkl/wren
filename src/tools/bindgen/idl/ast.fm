@@ -36,11 +36,11 @@ Type_Kind :: enum u8 {
 	Unresolved,
 	Void,
 	I32, U32, I64, U64, F32, F64, Bool,
-	String,       // UTF-8, checked: invalid input is an error
-	Usv_String,   // UTF-8, invalid sequences replaced by U+FFFD (Web IDL USVString)
+	String, // UTF-8, checked: invalid input is an error
+	Usv_String, // UTF-8, invalid sequences replaced by U+FFFD (Web IDL USVString)
 	Bytes,
 	Handle,
-	Promise,      // a promise handle; Promise<T> documents what it settles with
+	Promise, // a promise handle; Promise<T> documents what it settles with
 	Enum,
 	Flags,
 	Struct,
@@ -49,11 +49,11 @@ Type_Kind :: enum u8 {
 
 Type :: struct {
 	name: string,
-	arg:  ^Type,    // Promise<T>
-	seq:  bool,     // T[]: a sequence in guest memory
+	arg:  ^Type, // Promise<T>
+	seq:  bool, // T[]: a sequence in guest memory
 	pos:  Pos,
 	kind: Type_Kind,
-	decl: ^Decl,    // handle, enum, flags, struct, callback
+	decl: ^Decl, // handle, enum, flags, struct, callback
 }
 
 Attr :: struct {
@@ -63,13 +63,13 @@ Attr :: struct {
 }
 
 Param :: struct {
-	name:        string,
-	type:        Type,
-	optional:    bool,
-	out:         bool,
-	default:     string,   // literal as written, "" = none
-	pos:         Pos,
-	attrs:       []Attr,
+	name:     string,
+	type:     Type,
+	optional: bool,
+	out:      bool,
+	default:  string, // literal as written, "" = none
+	pos:      Pos,
+	attrs:    []Attr,
 }
 
 Member :: struct {
@@ -100,7 +100,7 @@ Decl :: struct {
 	// handle
 	parent:      string,
 	parent_decl: ^Decl,
-	host_type:   string,   // "" = not checked by the binding layer (the implementation gets the raw handle)
+	host_type:   string, // "" = not checked by the binding layer (the implementation gets the raw handle)
 	lookup:      string,
 
 	// enum, flags
@@ -111,15 +111,15 @@ Decl :: struct {
 	fields: []Field,
 
 	// function, callback, export
-	params:    []Param,
-	result:    Type,
-	raises:    bool,
+	params: []Param,
+	result: Type,
+	raises: bool,
 
 	// resolved (functions)
-	imports:   []string,   // import names: the declared one, or one per interface of [On=(...)]
-	host_name: string,     // the implementation the host must provide
+	imports:   []string, // import names: the declared one, or one per interface of [On=(...)]
+	host_name: string, // the implementation the host must provide
 	exposed:   Realms,
-	effects:   bool,       // calling it twice is not the same as once: no retrying wrappers, no capacity test
+	effects:   bool, // calling it twice is not the same as once: no retrying wrappers, no capacity test
 	abi:       Abi,
 }
 
@@ -131,7 +131,7 @@ Module :: struct {
 	exposed: Realms,
 	decls:   collections.Array(^Decl),
 	partial: bool,
-	file:    string,   // file of the (non-partial) declaration
+	file:    string, // file of the (non-partial) declaration
 }
 
 // The wasm-level shape of a function. `P` values are addresses: i32 for a module whose memory 0 is 32-bit, i64 for a
@@ -139,27 +139,28 @@ Module :: struct {
 Abi_Kind :: enum u8 { I32, I64, F32, F64, P }
 
 Abi :: struct {
-	params:      collections.Array(Abi_Kind),
-	results:     collections.Array(Abi_Kind),
-	ret_ptr:     bool,     // the result is written to guest memory at the last parameter
-	out_string:  bool,     // the result is a string or bytes copied to the (ptr, cap) pair before the return pointer
-	status:      bool,     // the wasm result is a status (0 or a negative Error)
+	params:     collections.Array(Abi_Kind),
+	results:    collections.Array(Abi_Kind),
+	ret_ptr:    bool, // the result is written to guest memory at the last parameter
+	out_string: bool, // the result is a string or bytes copied to the (ptr, cap) pair before the return pointer
+	status:     bool, // the wasm result is a status (0 or a negative Error)
 }
 
 Api :: struct {
-	modules:   collections.Array(^Module),
-	types:     collections.Map(string, ^Decl),
-	functions: collections.Array(^Decl),   // every function, in declaration order (files sorted by name)
-	exports:   collections.Array(^Decl),
-	callbacks: collections.Array(^Decl),
-	diags:     collections.Array(Diag),
-	error_enum: ^Decl,           // `enum Error`: the codes of `raises`
-	namespaces: collections.Array(^Ext_Namespace),   // extension namespaces (ext.odin), in declaration order (files sorted by name)
-	ext_types:  collections.Map(string, ^Ext_Item),      // their enums, structs and unions, shared by every namespace
-	arena:     memory.Growing_Arena,       // owns all of the above (load, destroy)
+	modules:    collections.Array(^Module),
+	types:      collections.Map(string, ^Decl),
+	functions:  collections.Array(^Decl), // every function, in declaration order (files sorted by name)
+	exports:    collections.Array(^Decl),
+	callbacks:  collections.Array(^Decl),
+	diags:      collections.Array(Diag),
+	error_enum: ^Decl, // `enum Error`: the codes of `raises`
+	namespaces: collections.Array(^Ext_Namespace), // extension namespaces (ext.odin), in declaration order (files sorted by name)
+	ext_types:  collections.Map(string, ^Ext_Item), // their enums, structs and unions, shared by every namespace
+	arena:      memory.Growing_Arena, // owns all of the above (load, destroy)
 }
 
 attr_find :: proc(attrs: []Attr, name: string) -> (Attr, bool) {
 	for a in attrs { if a.name == name { return a, true } }
+
 	return {}, false
 }

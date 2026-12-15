@@ -6,15 +6,15 @@ config :: #import "trame:config"
 // The accessibility tree of pages (about:config, `accessibility.page.*`). The chrome's own tree is the toolkit's.
 
 Settings :: struct {
-	enabled:     bool,   // false: pages show no tree to assistive technologies (the chrome's stays)
-	incremental: bool,   // false: every change makes a whole tree (then diffed): for comparisons
-	verify:      bool,   // every patch compared with a whole tree, a difference logged (slow: for debugging)
-	max_nodes:   int,    // nodes of one document's tree at most
-	frames:      bool,   // the documents of frames (iframes) grafted under their element
-	interval_ms: int,    // the trees are brought up to date this often at most
+	enabled:     bool, // false: pages show no tree to assistive technologies (the chrome's stays)
+	incremental: bool, // false: every change makes a whole tree (then diffed): for comparisons
+	verify:      bool, // every patch compared with a whole tree, a difference logged (slow: for debugging)
+	max_nodes:   int, // nodes of one document's tree at most
+	frames:      bool, // the documents of frames (iframes) grafted under their element
+	interval_ms: int, // the trees are brought up to date this often at most
 }
 
-PREFS := [6]config.Def{
+PREFS := [6]config.Def {
 	{name = "accessibility.page.enabled", kind = .Bool, default = {b = true},
 		description = "Show the content of pages to screen readers and other assistive technologies. Off, only the browser's own interface is read."},
 	{name = "accessibility.page.incremental", kind = .Bool, default = {b = true},
@@ -32,12 +32,12 @@ PREFS := [6]config.Def{
 register_prefs :: proc(p: ^config.Prefs) { config.register(p, PREFS[:]) }
 
 settings_from_prefs :: proc(p: ^config.Prefs) -> Settings {
-	return Settings{
-		enabled = config.bool_of(p, "accessibility.page.enabled"),
+	return Settings {
+		enabled     = config.bool_of(p, "accessibility.page.enabled"),
 		incremental = config.bool_of(p, "accessibility.page.incremental"),
-		verify = config.bool_of(p, "accessibility.page.verify"),
-		max_nodes = int(config.int_of(p, "accessibility.page.max_nodes")),
-		frames = config.bool_of(p, "accessibility.page.frames"),
+		verify      = config.bool_of(p, "accessibility.page.verify"),
+		max_nodes   = int(config.int_of(p, "accessibility.page.max_nodes")),
+		frames      = config.bool_of(p, "accessibility.page.frames"),
 		interval_ms = int(config.int_of(p, "accessibility.page.interval_ms")),
 	}
 }

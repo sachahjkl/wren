@@ -32,45 +32,45 @@ Effect_Phase :: enum u8 { Before, Active, After }
 // The timing of an effect (Web Animations 1 §4.5 "EffectTiming", the values already checked). Times in ms.
 Effect_Timing :: struct {
 	delay, end_delay: f64,
-	duration:         f64,   // the iteration duration (>= 0; "auto" is 0)
-	auto_duration:    bool,  // it is "auto"
-	iterations:       f64,   // >= 0, may be +Inf
-	iteration_start:  f64,   // >= 0
+	duration:         f64, // the iteration duration (>= 0; "auto" is 0)
+	auto_duration:    bool, // it is "auto"
+	iterations:       f64, // >= 0, may be +Inf
+	iteration_start:  f64, // >= 0
 	direction:        Anim_Direction,
-	fill:             Fill_Mode,   // "auto" is none for a keyframe effect
-	easing:           Easing,
+	fill:   Fill_Mode, // "auto" is none for a keyframe effect
+	easing: Easing,
 }
 
 // What the timing gives at a local time (Web Animations 1 §4.6-4.10). `has_*` false: the value is unresolved (null).
 Effect_State :: struct {
-	phase:         Effect_Phase,
-	has_local:     bool,
-	has_active:    bool,      // in effect: the effect gives values now
-	active_time:   f64,
-	progress:      f64,       // the transformed progress (the effect's easing applied)
-	iteration:     f64,       // the current iteration (may be +Inf)
-	before_flag:   bool,      // for step easings
+	phase:       Effect_Phase,
+	has_local:   bool,
+	has_active:  bool, // in effect: the effect gives values now
+	active_time: f64,
+	progress:    f64, // the transformed progress (the effect's easing applied)
+	iteration:   f64, // the current iteration (may be +Inf)
+	before_flag: bool, // for step easings
 }
 
 // The clock of an animation: its current time is the hold time when there is one, else (timeline time - start time) x rate.
 Script_Clock :: struct {
-	start, hold:          f64,
-	has_start, has_hold:  bool,
-	rate:                 f64,
-	timeline:             bool,   // associated with a timeline (false: a null timeline, never resolved)
-	progress:             u64,    // that timeline, a ScrollTimeline or ViewTimeline (timeline_progress_put); 0: the document's. Times are then percents of it
-	range:                [2]Anim_Range,   // its attachment range (rangeStart, rangeEnd)
+	start, hold:         f64,
+	has_start, has_hold: bool,
+	rate:     f64,
+	timeline: bool, // associated with a timeline (false: a null timeline, never resolved)
+	progress: u64, // that timeline, a ScrollTimeline or ViewTimeline (timeline_progress_put); 0: the document's. Times are then percents of it
+	range:    [2]Anim_Range, // its attachment range (rangeStart, rangeEnd)
 }
 
 @(private)
 Script_Run :: struct {
-	using run:   Anim_Run,      // frames, props, composition: what apply_run reads
-	id:          u64,
-	node:        base.Handle,   // NIL: an effect without a target
-	timing:      Effect_Timing,
-	clock:       Script_Clock,
-	set_arena:   base.Arena, // the compiled keyframes and the timing's easing
-	skey:        [3]f64,        // phase, progress, in effect at the last tick
+	using run: Anim_Run, // frames, props, composition: what apply_run reads
+	id:        u64,
+	node:      base.Handle, // NIL: an effect without a target
+	timing:    Effect_Timing,
+	clock:     Script_Clock,
+	set_arena: base.Arena, // the compiled keyframes and the timing's easing
+	skey:      [3]f64, // phase, progress, in effect at the last tick
 }
 
 effect_active_duration :: proc(t: Effect_Timing) -> f64 {
@@ -87,10 +87,10 @@ effect_end_time :: proc(t: Effect_Timing) -> f64 {
 effect_state :: proc(t: Effect_Timing, local: f64, has_local: bool, backwards: bool = false) -> (st: Effect_State) {
 	if !has_local { return }
 	st.has_local = true
-	active := effect_active_duration(t)
-	end := effect_end_time(t)
+	active      := effect_active_duration(t)
+	end         := effect_end_time(t)
 	before_active := max(min(t.delay, end), 0)
-	active_after := max(min(t.delay + active, end), 0)
+	active_after  := max(min(t.delay + active, end), 0)
 	switch {
 	case local < before_active || (backwards && local == before_active): st.phase = .Before
 	case local > active_after || (!backwards && local == active_after): st.phase = .After
@@ -109,7 +109,7 @@ effect_state :: proc(t: Effect_Timing, local: f64, has_local: bool, backwards: b
 	st.has_active = true
 	overall: f64
 	if t.duration == 0 {
-		overall = st.phase == .Before ? 0 : t.iterations
+		overall = st.phase == .Before ?0: t.iterations
 	} else {
 		overall = st.active_time / t.duration
 	}
@@ -131,9 +131,9 @@ effect_state :: proc(t: Effect_Timing, local: f64, has_local: bool, backwards: b
 		if t.direction == .Alternate_Reverse { d += 1 }
 		forwards = math.is_inf(d) || math.mod(d, 2) == 0
 	}
-	directed := forwards ? simple : 1 - simple
+	directed      := forwards ?simple: 1 - simple
 	st.before_flag = (st.phase == .Before && forwards) || (st.phase == .After && !forwards)
-	st.progress = easing_eval(t.easing, directed, st.before_flag)
+	st.progress    = easing_eval(t.easing, directed, st.before_flag)
 	return
 }
 
@@ -153,33 +153,35 @@ easing_valid :: proc(e: ^Engine, text: string) -> bool {
 @(private)
 parse_easing_text :: proc(e: ^Engine, text: string, a: Allocator) -> (Easing, bool) {
 	if strings.trim_space(text) == "" { return {}, false }
-	vs := css.parse_component_values(text, parse_options(&e.settings), a)
+	vs    := css.parse_component_values(text, parse_options(&e.settings), a)
 	probe := probe_context(e, a)
 	return parse_easing(&probe, vs)
 }
 
 // Compiles packed keyframes (see above) into `a`. ok false: a keyframe's easing does not parse.
 script_keyframes_compile :: proc(e: ^Engine, packed: string, a: Allocator) -> (set: ^Keyframes_Set, ok: bool) {
-	set = (memory.new(Keyframes_Set, a) or_else nil)
+	set     = (memory.new(Keyframes_Set, a) or_else nil)
 	blocks := collections.array_make(Keyframe_Block, 0, a)
-	opt := parse_options(&e.settings)
+	opt    := parse_options(&e.settings)
 	frames := packed
+
 	for frame in strings.split_iterator(&frames, "\x1e") {
 		if frame == "" { continue }
 		fields := (strings.split(frame, "\x1f", context.temp_allocator) or_else nil)
 		if len(fields) < 2 { continue }
 		offset, _ := strconv.parse_f64(fields[0])
-		b := Keyframe_Block{offset = f32(clamp(offset, 0, 1))}
+		b         := Keyframe_Block {offset = f32(clamp(offset, 0, 1))}
 		if fields[1] != "" && fields[1] != "linear" {
 			easing, good := parse_easing_text(e, fields[1], a)
 			if !good { return nil, false }
 			b.easing, b.has_easing = easing, true
 		}
 		decls := collections.array_make(css.Declaration, 0, context.temp_allocator)
+
 		for i := 2; i + 1 < len(fields); i += 2 {
 			name, value := fields[i], fields[i + 1]
 			if name == "" || strings.trim_space(value) == "" { continue }
-			if name == "composite" {   // (no CSS property has that name) the keyframe's composite operation
+			if name == "composite" { // (no CSS property has that name) the keyframe's composite operation
 				switch value {
 				case "replace": b.composition, b.has_composition = .Replace, true
 				case "add": b.composition, b.has_composition = .Add, true
@@ -192,21 +194,26 @@ script_keyframes_compile :: proc(e: ^Engine, packed: string, a: Allocator) -> (s
 				if !known || not_in_keyframes(p) || p == .Animation_Timing_Function { continue }
 			}
 			// one declaration of that property, nothing else
-			text := (strings.concatenate([]string{name, ":", value}, context.temp_allocator) or_else "")
+			text   := (strings.concatenate([]string {name, ":", value}, context.temp_allocator) or_else "")
 			parsed := css.parse_declarations(text, opt, a)
 			if len(parsed) != 1 || parsed[0].important || !base.ascii_equal_fold(parsed[0].name, name) { continue }
 			collections.array_append(&decls, parsed[0])
 		}
+
 		compiled, customs := compile_declarations(e, collections.array_to_slice(&decls), a)
-		b.decls = compiled
+		b.decls   = compiled
 		b.customs = customs
+
 		for d in compiled { ps_add(&b.props, d.prop); ps_add(&set.props, d.prop) }
+
 		collections.array_append(&blocks, b)
 	}
+
 	// stable: keyframes at the same offset keep their order
-	for i in 1 ..< blocks.count {
+	for i in 1..<blocks.count {
 		for k := i; k > 0 && blocks.data[k - 1].offset > blocks.data[k].offset; k -= 1 { blocks.data[k - 1], blocks.data[k] = blocks.data[k], blocks.data[k - 1] }
 	}
+
 	set.frames = collections.array_to_slice(&blocks)
 	return set, true
 }
@@ -222,10 +229,10 @@ script_run_free :: proc(sr: ^Script_Run) {
 script_element :: proc(tl: ^Timeline, h: base.Handle) -> ^Element_Anim {
 	ea := collections.map_get(&tl.elements, h) or_else nil
 	if ea == nil {
-		ea = (memory.new(Element_Anim, context.allocator) or_else nil)
+		ea      = (memory.new(Element_Anim, context.allocator) or_else nil)
 		ea.node = h
 		ea.transitions = collections.array_make(^Transition, 0, context.allocator)
-		ea.runs = collections.array_make(^Anim_Run, 0, context.allocator)
+		ea.runs        = collections.array_make(^Anim_Run, 0, context.allocator)
 		collections.map_set(&tl.elements, h, ea)
 		tl.order_dirty = true
 	}
@@ -235,11 +242,13 @@ script_element :: proc(tl: ^Timeline, h: base.Handle) -> ^Element_Anim {
 @(private)
 script_detach :: proc(tl: ^Timeline, sr: ^Script_Run) {
 	if sr.node == base.NIL_HANDLE { return }
-	node := sr.node
-	ea := collections.map_get(&tl.elements, node) or_else nil
+	node   := sr.node
+	ea     := collections.map_get(&tl.elements, node) or_else nil
 	sr.node = base.NIL_HANDLE
 	if ea == nil { return }
+
 	for x, i in collections.array_to_slice(&ea.scripts) { if x == sr { collections.ordered_remove(&ea.scripts, i); break } }
+
 	if ea.runs.count == 0 && ea.transitions.count == 0 && ea.scripts.count == 0 {
 		element_free(tl, ea)
 		collections.map_remove(&tl.elements, node)
@@ -254,7 +263,9 @@ script_attach :: proc(tl: ^Timeline, sr: ^Script_Run, h: base.Handle) {
 	ea := script_element(tl, h)
 	// composite order: by id
 	at := ea.scripts.count
+
 	for x, i in collections.array_to_slice(&ea.scripts) { if x.id > sr.id { at = i; break } }
+
 	collections.insert(&ea.scripts, at, sr)
 	sr.frames_ready = false
 }
@@ -263,10 +274,10 @@ script_attach :: proc(tl: ^Timeline, sr: ^Script_Run, h: base.Handle) {
 // (the easing as text) and composite operation. ok false (nothing changed): an easing does not parse.
 timeline_script_put :: proc(tl: ^Timeline, id: u64, node: base.Handle, packed: string, timing: Effect_Timing, easing: string, composite: Composition) -> bool {
 	arena: base.Arena
-	_ = base.arena_init_growing(&arena, 16 * 1024)
-	a := base.arena_allocator(&arena)
-	t := timing
-	t.easing = Easing{kind = .Linear}
+	_        = base.arena_init_growing(&arena, 16 * 1024)
+	a       := base.arena_allocator(&arena)
+	t       := timing
+	t.easing = Easing {kind = .Linear}
 	if easing != "" && easing != "linear" {
 		ez, ok := parse_easing_text(tl.engine, easing, a)
 		if !ok { base.arena_destroy(&arena); return false }
@@ -276,10 +287,10 @@ timeline_script_put :: proc(tl: ^Timeline, id: u64, node: base.Handle, packed: s
 	if !ok { base.arena_destroy(&arena); return false }
 	sr := collections.map_get(&tl.scripts, id) or_else nil
 	if sr == nil {
-		sr = (memory.new(Script_Run, context.allocator) or_else nil)
-		sr.id = id
+		sr      = (memory.new(Script_Run, context.allocator) or_else nil)
+		sr.id   = id
 		sr.name = ""
-		sr.key = {-1, -1, -1}
+		sr.key  = {-1, -1, -1}
 		sr.skey = {-1, -1, -1}
 		sr.clock.rate = 1
 		_ = base.arena_init_growing(&sr.frames_arena, 16 * 1024)
@@ -288,15 +299,15 @@ timeline_script_put :: proc(tl: ^Timeline, id: u64, node: base.Handle, packed: s
 		base.arena_destroy(&sr.set_arena)
 	}
 	sr.set_arena = arena
-	sr.set = set
-	sr.timing = t
-	sr.spec = Animation_Spec{easing = Easing{kind = .Linear}, iterations = 1, composition = composite}
+	sr.set       = set
+	sr.timing    = t
+	sr.spec      = Animation_Spec {easing = Easing {kind = .Linear}, iterations = 1, composition = composite}
 	sr.frames_ready = false
 	if sr.node != node {
 		script_detach(tl, sr)
 		script_attach(tl, sr, node)
 	}
-	tl.dirty = true
+	tl.dirty   = true
 	tl.next_ms = 0
 	return true
 }
@@ -305,8 +316,8 @@ timeline_script_put :: proc(tl: ^Timeline, id: u64, node: base.Handle, packed: s
 timeline_script_clock :: proc(tl: ^Timeline, id: u64, clock: Script_Clock) {
 	sr := collections.map_get(&tl.scripts, id) or_else nil
 	if sr == nil || sr.clock == clock { return }
-	sr.clock = clock
-	tl.dirty = true
+	sr.clock   = clock
+	tl.dirty   = true
 	tl.next_ms = 0
 }
 
@@ -317,19 +328,19 @@ timeline_script_remove :: proc(tl: ^Timeline, id: u64) {
 	script_detach(tl, sr)
 	collections.map_remove(&tl.scripts, id)
 	script_run_free(sr)
-	tl.dirty = true
+	tl.dirty   = true
 	tl.next_ms = 0
 }
 
 // The timing of the effect of animation `id` (nil: it has none).
 timeline_script_timing :: proc(tl: ^Timeline, id: u64) -> ^Effect_Timing {
 	sr := collections.map_get(&tl.scripts, id) or_else nil
-	return sr != nil ? &sr.timing : nil
+	return sr != nil ? & sr.timing: nil
 }
 
 timeline_script_target :: proc(tl: ^Timeline, id: u64) -> base.Handle {
 	sr := collections.map_get(&tl.scripts, id) or_else nil
-	return sr != nil ? sr.node : base.NIL_HANDLE
+	return sr != nil ?sr.node: base.NIL_HANDLE
 }
 
 // Every property the effect of `id` animates is animated by one of the effects of `later` on the same target (Web
@@ -338,12 +349,16 @@ timeline_script_covered :: proc(tl: ^Timeline, id: u64, later: []u64) -> bool {
 	sr := collections.map_get(&tl.scripts, id) or_else nil
 	if sr == nil || sr.set == nil || sr.node == base.NIL_HANDLE { return false }
 	left := sr.set.props
+
 	for lid in later {
 		o := collections.map_get(&tl.scripts, lid) or_else nil
 		if o == nil || o == sr || o.node != sr.node || o.set == nil { continue }
-		for i in 0 ..< len(left.bits) { left.bits[i] &~= o.set.props.bits[i] }
+
+		for i in 0..<len(left.bits) { left.bits[i] &~= o.set.props.bits[i] }
+
 		if ps_empty(left) { return true }
 	}
+
 	return ps_empty(left)
 }
 
@@ -363,15 +378,15 @@ script_state_of :: proc(tl: ^Timeline, sr: ^Script_Run, now: f64) -> Effect_Stat
 		return effect_state(sr.timing, local, has, sr.clock.rate < 0)
 	}
 	percent, active := timeline_progress_percent(tl, sr.clock.progress)
-	lo, hi := timeline_progress_range(tl, sr.clock.progress, sr.clock.range)
+	lo, hi     := timeline_progress_range(tl, sr.clock.progress, sr.clock.range)
 	local, has := script_clock_time(sr.clock, percent)
 	if !active { has = sr.clock.has_hold }
-	t := effect_timing_normalised(sr.timing, hi - lo)
+	t  := effect_timing_normalised(sr.timing, hi - lo)
 	st := effect_state(t, local, has, sr.clock.rate < 0)
 	// (a scroller at the very end of its range still shows the end of an effect that reaches it: the boundary is the active phase's)
 	if st.phase == .After && !st.has_active && active && percent >= PROGRESS_SPAN && local <= effect_end_time(t) {
 		t.fill = .Forwards
-		st = effect_state(t, local, has, sr.clock.rate < 0)
+		st     = effect_state(t, local, has, sr.clock.rate < 0)
 	}
 	return st
 }
@@ -381,7 +396,7 @@ effect_timing_normalised :: proc(t: Effect_Timing, span: f64) -> Effect_Timing {
 	n := t
 	if t.auto_duration {
 		n.delay, n.end_delay = 0, 0
-		n.duration = t.iterations > 0 && !math.is_inf(t.iterations) ? span / t.iterations : 0
+		n.duration = t.iterations > 0 && !math.is_inf(t.iterations) ?span / t.iterations: 0
 		return n
 	}
 	end := effect_end_time(t)
@@ -398,7 +413,7 @@ effect_timing_normalised :: proc(t: Effect_Timing, span: f64) -> Effect_Timing {
 @(private)
 Script_Timeline :: struct {
 	src:      Timeline_Source,
-	none:     bool,   // a null source: inactive for good
+	none:     bool, // a null source: inactive for good
 	progress: Progress_Timeline,
 }
 
@@ -422,7 +437,7 @@ timeline_progress_remove :: proc(tl: ^Timeline, id: u64) {
 // What timeline `id` scrolls with (NIL: the viewport), as last measured.
 timeline_progress_source :: proc(tl: ^Timeline, id: u64) -> base.Handle {
 	st := collections.map_get(&tl.progress_timelines, id) or_else nil
-	return st != nil ? st.src.source : base.NIL_HANDLE
+	return st != nil ?st.src.source: base.NIL_HANDLE
 }
 
 // Timeline `id`'s current time, in percents; active false: it has none.
@@ -449,15 +464,15 @@ timeline_progress_offsets :: proc(tl: ^Timeline, id: u64) -> (start, end: f64, o
 
 // A timeline's end of a range (`entry 10%`, `normal`) as a script wrote it; ok false: it is not one.
 parse_range_text :: proc(e: ^Engine, text: string) -> (r: Anim_Range, ok: bool) {
-	vs := css.parse_component_values(text, parse_options(&e.settings), context.temp_allocator)
+	vs    := css.parse_component_values(text, parse_options(&e.settings), context.temp_allocator)
 	probe := probe_context(e, context.temp_allocator)
-	r, ok = parse_range_end(&probe, vs)
-	return r, ok && r.offset.kind != .Calc   // (a calc() would point into memory that does not stay)
+	r, ok  = parse_range_end(&probe, vs)
+	return r, ok && r.offset.kind != .Calc // (a calc() would point into memory that does not stay)
 }
 
 // An inset as a script wrote it ("auto", "10px 20%").
 parse_inset_text :: proc(e: ^Engine, text: string) -> (i: View_Inset, ok: bool) {
-	vs := css.parse_component_values(text, parse_options(&e.settings), context.temp_allocator)
+	vs    := css.parse_component_values(text, parse_options(&e.settings), context.temp_allocator)
 	probe := probe_context(e, context.temp_allocator)
 	items := split_items(vs)
 	if len(items) < 1 || len(items) > 2 { return }
@@ -469,31 +484,32 @@ parse_inset_text :: proc(e: ^Engine, text: string) -> (i: View_Inset, ok: bool) 
 
 // What a CSS animation runs on, for its Animation object.
 Css_Timeline_Info :: struct {
-	kind:    Anim_Timeline_Kind,   // .Auto: the document's; .None; .Scroll, .View as resolved
+	kind:    Anim_Timeline_Kind, // .Auto: the document's; .None; .Scroll, .View as resolved
 	source:  base.Handle,
 	subject: base.Handle,
 	axis:    Timeline_Axis,
 	inset:   View_Inset,
-	range:   [2]f64,               // its attachment range, in percents of its timeline
+	range:   [2]f64, // its attachment range, in percents of its timeline
 }
 
 // The tick's part for the effects of scripts: did a value change, and when does one change next.
 @(private)
 script_tick :: proc(tl: ^Timeline, now: f64, next: ^f64) -> (changed: bool) {
 	want :: proc(next: ^f64, ms: f64) { if next^ < 0 || ms < next^ { next^ = max(ms, 0) } }
+
 	for _me0 in tl.scripts.entries { if _me0.state != .Occupied do continue; sr := _me0.value;
 		if sr.node == base.NIL_HANDLE { continue }
-		st := script_state_of(tl, sr, now)
-		key := [3]f64{f64(st.phase), st.progress, st.has_active ? 1 : 0}
-		if !st.has_local { key = {-2, 0, 0} }
+		st  := script_state_of(tl, sr, now)
+		key := [3]f64 {f64(st.phase), st.progress, st.has_active ?1: 0}
+		if !st.has_local { key = { -2, 0, 0 } }
 		if key != sr.skey { sr.skey = key; changed = true }
 		c := sr.clock
 		if !st.has_local || c.has_hold || !c.has_start || !c.timeline || c.rate == 0 || c.progress != 0 { continue }
 		local, _ := script_clock_time(c, now)
-		t := sr.timing
-		active := effect_active_duration(t)
-		end := effect_end_time(t)
-		rate := abs(c.rate)
+		t        := sr.timing
+		active   := effect_active_duration(t)
+		end      := effect_end_time(t)
+		rate     := abs(c.rate)
 		switch st.phase {
 		case .Before:
 			if c.rate > 0 { want(next, (max(min(t.delay, end), 0) - local) / rate) }
@@ -503,5 +519,6 @@ script_tick :: proc(tl: ^Timeline, now: f64, next: ^f64) -> (changed: bool) {
 			if c.rate < 0 { want(next, (local - max(min(t.delay + active, end), 0)) / rate) }
 		}
 	}
+
 	return
 }

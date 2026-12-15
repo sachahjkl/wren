@@ -8,7 +8,7 @@
 Case_Conv :: enum u8 {
 	To_Upper, // 0
 	To_Lower, // 1
-	Fold,     // 2: case folding (lower with the CaseFolding-specific tweaks)
+	Fold, // 2: case folding (lower with the CaseFolding-specific tweaks)
 }
 
 // Simple (1:1) case conversion of a single code point. Returns the mapped code point (== c if none).
@@ -41,11 +41,13 @@ full_case :: proc(res: ^[3]u32, c: u32, conv: Case_Conv) -> int {
 	switch conv {
 	case .To_Upper: table = special_upper_table
 	case .To_Lower: table = special_lower_table
-	case .Fold:     table = full_fold_table
+	case .Fold: table = full_fold_table
 	}
 	if mapped, ok := fullcase_lookup(table, c); ok {
 		n := min(len(mapped), 3)
-		for i in 0 ..< n { res[i] = mapped[i] }
+
+		for i in 0..<n { res[i] = mapped[i] }
+
 		return n
 	}
 	res[0] = simple_case(c, conv)
@@ -79,6 +81,7 @@ canonicalize :: proc(c: u32, is_unicode: bool) -> u32 {
 @(private)
 fold_lookup :: proc(table: []Fold_Entry, c: u32) -> (u32, bool) {
 	lo, hi := 0, len(table)
+
 	for lo < hi {
 		mid := (lo + hi) / 2
 		if c < table[mid].from {
@@ -89,12 +92,14 @@ fold_lookup :: proc(table: []Fold_Entry, c: u32) -> (u32, bool) {
 			return table[mid].to, true
 		}
 	}
+
 	return c, false
 }
 
 @(private)
 fullcase_lookup :: proc(table: []Full_Case, c: u32) -> ([]u32, bool) {
 	lo, hi := 0, len(table)
+
 	for lo < hi {
 		mid := (lo + hi) / 2
 		if c < table[mid].source {
@@ -105,6 +110,7 @@ fullcase_lookup :: proc(table: []Full_Case, c: u32) -> ([]u32, bool) {
 			return table[mid].mapped, true
 		}
 	}
+
 	return nil, false
 }
 
@@ -114,16 +120,19 @@ cr_canonicalize :: proc(cr: ^Char_Range, is_unicode: bool) {
 	extra: Char_Range
 	cr_init(&extra, cr.allocator)
 	defer cr_destroy(&extra)
+
 	// Walk the (small) runs. For large ranges this is bounded by the number of cased code points, which is why
 	// we only canonicalize code points that actually have a case mapping; everything else maps to itself.
 	for i := 0; i < cr.points.count; i += 2 {
 		lo := cr.points.data[i]
 		hi := cr.points.data[i + 1]
+
 		for c := lo; c < hi; c += 1 {
 			d := canonicalize(c, is_unicode)
 			if d != c { cr_add_interval(&extra, d, d + 1) }
 		}
 	}
+
 	cr_normalize(&extra)
 	cr_op_inplace(cr, &extra, .Union)
 }

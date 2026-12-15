@@ -31,10 +31,10 @@
 
 // What invoked a depth-0 script, so the PerformanceScriptTiming can name it (the ScriptInvokerType enum of the spec).
 Loaf_Invoker :: enum u8 {
-	Classic_Script,   // a module's top-level script running (the page's own code)
+	Classic_Script, // a module's top-level script running (the page's own code)
 	Module_Script,
-	Event_Listener,   // a DOM event listener (invoker = the event type, e.g. "window.onclick")
-	User_Callback,    // a timer, requestAnimationFrame, requestIdleCallback or similar callback
+	Event_Listener, // a DOM event listener (invoker = the event type, e.g. "window.onclick")
+	User_Callback, // a timer, requestAnimationFrame, requestIdleCallback or similar callback
 	Resolve_Promise,
 	Reject_Promise,
 }
@@ -42,12 +42,12 @@ Loaf_Invoker :: enum u8 {
 @(private)
 loaf_invoker_type :: proc(k: Loaf_Invoker) -> string {
 	switch k {
-	case .Classic_Script:  return "classic-script"
-	case .Module_Script:   return "module-script"
-	case .Event_Listener:  return "event-listener"
-	case .User_Callback:   return "user-callback"
+	case .Classic_Script: return "classic-script"
+	case .Module_Script: return "module-script"
+	case .Event_Listener: return "event-listener"
+	case .User_Callback: return "user-callback"
 	case .Resolve_Promise: return "resolve-promise"
-	case .Reject_Promise:  return "reject-promise"
+	case .Reject_Promise: return "reject-promise"
 	}
 	return "user-callback"
 }
@@ -57,12 +57,12 @@ loaf_invoker_type :: proc(k: Loaf_Invoker) -> string {
 @(private)
 Loaf_Script :: struct {
 	kind:        Loaf_Invoker,
-	invoker:     string,   // owned: the name of the invoker (event type, callback name) — "" when unknown
-	name:        string,   // owned: a human name, used when `invoker` is empty
-	source_url:  string,   // owned: the script's source URL (the realm's document URL for the page's own scripts)
-	start_ns:    i64,      // loop clock
-	exec_ns:     i64,      // when the script actually began executing (loop clock); 0 if same as start
-	duration_ms: f64,      // the measured length, filled by loaf_script_end
+	invoker:     string, // owned: the name of the invoker (event type, callback name) — "" when unknown
+	name:        string, // owned: a human name, used when `invoker` is empty
+	source_url:  string, // owned: the script's source URL (the realm's document URL for the page's own scripts)
+	start_ns:    i64, // loop clock
+	exec_ns:     i64, // when the script actually began executing (loop clock); 0 if same as start
+	duration_ms: f64, // the measured length, filled by loaf_script_end
 	forced_style_ms:  f64,
 	forced_layout_ms: f64,
 }
@@ -71,18 +71,18 @@ Loaf_Script :: struct {
 // finishes. Only one is open at a time (Wren's loop is single-threaded and one window per page).
 @(private)
 Loaf_Frame :: struct {
-	open:          bool,
-	start_ns:      i64,         // loop clock: when the task that opened the frame began
-	task_ms_sum:   f64,         // the frame's longest task durations are blocking; here the sum is informational
-	longest_task_ms: f64,       // the single longest script/task duration (for blockingDuration)
-	render_start_ns:  i64,      // loop clock: when the rendering update began (0: no render this frame)
-	style_layout_ns:  i64,      // loop clock: when style and layout began (0: none)
-	style_ms:      f64,
-	layout_ms:     f64,
-	first_ui_ns:   i64,         // loop clock: the first UI event of the frame (0: none)
-	scripts:       collections.Array(Loaf_Script),   // the scripts run in the frame that were long enough to report
-	depth:         int,         // open script-timing scopes (nesting of depth-0 is impossible, but guards re-entry)
-	cur:           Loaf_Script, // the script currently being timed (valid when depth > 0)
+	open:        bool,
+	start_ns:    i64, // loop clock: when the task that opened the frame began
+	task_ms_sum: f64, // the frame's longest task durations are blocking; here the sum is informational
+	longest_task_ms: f64, // the single longest script/task duration (for blockingDuration)
+	render_start_ns: i64, // loop clock: when the rendering update began (0: no render this frame)
+	style_layout_ns: i64, // loop clock: when style and layout began (0: none)
+	style_ms:        f64,
+	layout_ms:       f64,
+	first_ui_ns:     i64, // loop clock: the first UI event of the frame (0: none)
+	scripts:         collections.Array(Loaf_Script), // the scripts run in the frame that were long enough to report
+	depth: int, // open script-timing scopes (nesting of depth-0 is impossible, but guards re-entry)
+	cur:   Loaf_Script, // the script currently being timed (valid when depth > 0)
 }
 
 // Whether Long Animation Frames are measured for this page (a window, not a worker, and the pref is non-zero).
@@ -97,7 +97,7 @@ loaf_frame_begin :: proc(p: ^Page) -> bool {
 	if !loaf_enabled(p) { return false }
 	t := tl_of(p)
 	if t == nil || t.loaf.open { return false }
-	t.loaf = Loaf_Frame{open = true, start_ns = host.now_ns(p.loop)}
+	t.loaf = Loaf_Frame {open = true, start_ns = host.now_ns(p.loop)}
 	return true
 }
 
@@ -106,7 +106,7 @@ loaf_frame_begin :: proc(p: ^Page) -> bool {
 // event without listeners), the next call reads it, and a temporary string would be long gone (garbage in the entries' JSON, which
 // JSON.parse refused on reddit.com). Safe to call when no frame is open (it is simply ignored).
 loaf_set_invoker :: proc(p: ^Page, kind: Loaf_Invoker, invoker: string = "") {
-	p.objects.loaf_kind = kind
+	p.objects.loaf_kind        = kind
 	p.objects.loaf_invoker_len = copy(p.objects.loaf_invoker[:], invoker)
 }
 
@@ -114,10 +114,10 @@ loaf_set_invoker :: proc(p: ^Page, kind: Loaf_Invoker, invoker: string = "") {
 // pending invoker so the next call starts fresh. Returns the start clock (0 when no frame is open), passed to the end.
 @(private)
 loaf_script_in :: proc(p: ^Page) -> i64 {
-	kind := p.objects.loaf_kind
+	kind    := p.objects.loaf_kind
 	invoker := string(p.objects.loaf_invoker[:p.objects.loaf_invoker_len])
-	src := p.web != nil ? p.env.location.href : ""   // the realm's document URL for the page's own scripts
-	p.objects.loaf_kind = .User_Callback
+	src     := p.web != nil ?p.env.location.href: "" // the realm's document URL for the page's own scripts
+	p.objects.loaf_kind        = .User_Callback
 	p.objects.loaf_invoker_len = 0
 	return loaf_script_begin(p, kind, invoker, "", src)
 }
@@ -129,13 +129,13 @@ loaf_script_begin :: proc(p: ^Page, kind: Loaf_Invoker, invoker: string, name: s
 	if t == nil || !t.loaf.open || t.loaf.depth > 0 { return 0 }
 	now := host.now_ns(p.loop)
 	t.loaf.depth += 1
-	t.loaf.cur = Loaf_Script{
-		kind = kind,
-		invoker = (strings.clone(invoker, context.allocator) or_else ""),
-		name = (strings.clone(name, context.allocator) or_else ""),
+	t.loaf.cur = Loaf_Script {
+		kind       = kind,
+		invoker    = (strings.clone(invoker, context.allocator) or_else ""),
+		name       = (strings.clone(name, context.allocator) or_else ""),
 		source_url = (strings.clone(source_url, context.allocator) or_else ""),
-		start_ns = now,
-		exec_ns = now,
+		start_ns   = now,
+		exec_ns    = now,
 	}
 	return now
 }
@@ -151,9 +151,9 @@ loaf_script_end :: proc(p: ^Page, begin: i64) {
 	dur := f64(end - begin) / 1e6
 	t.loaf.task_ms_sum += dur
 	if dur > t.loaf.longest_task_ms { t.loaf.longest_task_ms = dur }
-	s := t.loaf.cur
+	s         := t.loaf.cur
 	t.loaf.cur = {}
-	min_ms := p.settings.timeline.loaf_script_min_ms
+	min_ms    := p.settings.timeline.loaf_script_min_ms
 	if dur < min_ms {
 		// too short to report on its own: drop its strings, keep only its duration in the frame totals
 		memory.free_string(s.invoker, context.allocator); memory.free_string(s.name, context.allocator); memory.free_string(s.source_url, context.allocator)
@@ -161,7 +161,7 @@ loaf_script_end :: proc(p: ^Page, begin: i64) {
 	}
 	// close the script timing: store the measured length; executionStart is the script start (Wren runs guest code as
 	// soon as it is invoked, so there is no compile-then-run gap to report).
-	s.exec_ns = begin
+	s.exec_ns     = begin
 	s.duration_ms = dur
 	collections.array_append(&t.loaf.scripts, s)
 }
@@ -174,8 +174,8 @@ loaf_render :: proc(p: ^Page, style_layout_now_ns: i64, style_ms: f64, layout_ms
 	if t == nil || !t.loaf.open { return }
 	if t.loaf.render_start_ns == 0 { t.loaf.render_start_ns = host.now_ns(p.loop) }
 	t.loaf.style_layout_ns = style_layout_now_ns
-	t.loaf.style_ms += style_ms
-	t.loaf.layout_ms += layout_ms
+	t.loaf.style_ms       += style_ms
+	t.loaf.layout_ms      += layout_ms
 }
 
 // The shell's wrapper for loaf_render: it measured the style and layout of the frame it is about to present (ms) but
@@ -201,47 +201,49 @@ loaf_note_ui_event :: proc(p: ^Page) {
 loaf_frame_end :: proc(p: ^Page) {
 	t := p.timeline
 	if t == nil || !t.loaf.open { return }
-	f := t.loaf
+	f     := t.loaf
 	t.loaf = {}
-	defer loaf_frame_discard(&f)   // free any script strings not moved into the entry
+	defer loaf_frame_discard(&f) // free any script strings not moved into the entry
 	if p.closed || p.web == nil { return }
 	end_ns := host.now_ns(p.loop)
 	dur_ms := f64(end_ns - f.start_ns) / 1e6
-	if dur_ms < LONG_TASK_MS { return }   // not a long animation frame
+	if dur_ms < LONG_TASK_MS { return } // not a long animation frame
 
 	w := p.web
-	to_ms :: proc(w: ^Web_State, clk: i64) -> f64 { return clk > 0 ? max(f64(clk - w.origin_ns) / 1e6, 0) : 0 }
+	to_ms :: proc(w: ^Web_State, clk: i64) -> f64 { return clk > 0 ?max(f64(clk - w.origin_ns) / 1e6, 0): 0 }
 
-	e := Tl_Entry{
-		name = (strings.clone("long-animation-frame", context.allocator) or_else ""),
-		start = to_ms(w, f.start_ns),
-		duration = dur_ms,
+	e := Tl_Entry {
+		name         = (strings.clone("long-animation-frame", context.allocator) or_else ""),
+		start        = to_ms(w, f.start_ns),
+		duration     = dur_ms,
 		render_start = to_ms(w, f.render_start_ns),
 		style_layout_start = to_ms(w, f.style_layout_ns),
-		style_duration = f.style_ms,
-		layout_duration = f.layout_ms,
-		blocking_duration = loaf_blocking_duration(&f, dur_ms),
-		first_ui_event = to_ms(w, f.first_ui_ns),
+		style_duration     = f.style_ms,
+		layout_duration    = f.layout_ms,
+		blocking_duration  = loaf_blocking_duration(&f, dur_ms),
+		first_ui_event     = to_ms(w, f.first_ui_ns),
 	}
 	if f.scripts.count > 0 {
 		scripts := (memory.make_slice(Tl_Script, f.scripts.count, context.allocator) or_else nil)
+
 		for s, i in collections.array_to_slice(&f.scripts) {
-			scripts[i] = Tl_Script{   // (window_attribution is always "self": Wren has one window per page)
+			scripts[i] = Tl_Script { // (window_attribution is always "self": Wren has one window per page)
 				invoker_type = (strings.clone(loaf_invoker_type(s.kind), context.allocator) or_else ""),
-				invoker = (strings.clone(loaf_script_invoker(s), context.allocator) or_else ""),
-				name = (strings.clone("script", context.allocator) or_else ""),
-				start = to_ms(w, s.start_ns),
-				duration = s.duration_ms,
-				execution_start = to_ms(w, s.exec_ns),
-				source_url = (strings.clone(s.source_url, context.allocator) or_else ""),
-				source_char = 0,
-				source_line = 0,
-				source_column = 0,
-				forced_style = s.forced_style_ms,
-				forced_layout = s.forced_layout_ms,
+				invoker      = (strings.clone(loaf_script_invoker(s), context.allocator) or_else ""),
+				name         = (strings.clone("script", context.allocator) or_else ""),
+				start        = to_ms(w, s.start_ns),
+				duration     = s.duration_ms,
+				execution_start    = to_ms(w, s.exec_ns),
+				source_url         = (strings.clone(s.source_url, context.allocator) or_else ""),
+				source_char        = 0,
+				source_line        = 0,
+				source_column      = 0,
+				forced_style       = s.forced_style_ms,
+				forced_layout      = s.forced_layout_ms,
 				window_attribution = (strings.clone("self", context.allocator) or_else ""),
 			}
 		}
+
 		e.scripts = scripts
 	}
 	timeline_add(p, .Long_Animation_Frame, e)
@@ -261,12 +263,14 @@ loaf_script_invoker :: proc(s: Loaf_Script) -> string {
 @(private)
 loaf_blocking_duration :: proc(f: ^Loaf_Frame, dur_ms: f64) -> f64 {
 	longest := max(f.longest_task_ms, dur_ms)
-	return longest > LONG_TASK_MS ? longest - LONG_TASK_MS : 0
+	return longest > LONG_TASK_MS ?longest - LONG_TASK_MS: 0
 }
 
 @(private)
 loaf_frame_discard :: proc(f: ^Loaf_Frame) {
 	memory.free_string(f.cur.invoker, context.allocator); memory.free_string(f.cur.name, context.allocator); memory.free_string(f.cur.source_url, context.allocator)
+
 	for &s in collections.array_to_slice(&f.scripts) { memory.free_string(s.invoker, context.allocator); memory.free_string(s.name, context.allocator); memory.free_string(s.source_url, context.allocator) }
+
 	collections.array_destroy(&f.scripts)
 }

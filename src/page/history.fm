@@ -28,49 +28,50 @@ SESSION_WINDOW_DEFAULT :: 50
 SESSION_MAX_NODES_DEFAULT :: 1000
 
 History_Entry :: struct {
-	id:        u64,      // unique in its tree, stable (serialized)
-	url:       string,   // owned
-	state:     string,   // owned; history.state when has_state
-	has_state: bool,
-	doc:       u64,      // id of the page that owns the entry (0 = none yet)
-	title:     string,   // owned: the document's title when it was last shown (the interface's)
-	icon:      string,   // owned: its icon's URL then ("": none)
-	created_ms: i64,     // Unix time the entry was made
-	visited_ms: i64,     // ... last made current
-	seq:       u64,      // order of the last visits within the tree: the child with the highest is the active branch
-	cut:       u64,      // a frame's step dropped the entries ahead: no child visited before this seq is its active branch (history_joint.odin)
+	id:         u64, // unique in its tree, stable (serialized)
+	url:        string, // owned
+	state:      string, // owned; history.state when has_state
+	has_state:  bool,
+	doc:        u64, // id of the page that owns the entry (0 = none yet)
+	title:      string, // owned: the document's title when it was last shown (the interface's)
+	icon:       string, // owned: its icon's URL then ("": none)
+	created_ms: i64, // Unix time the entry was made
+	visited_ms: i64, // ... last made current
+	seq:        u64, // order of the last visits within the tree: the child with the highest is the active branch
+	cut:        u64, // a frame's step dropped the entries ahead: no child visited before this seq is its active branch (history_joint.odin)
 	scroll_manual: bool, // history.scrollRestoration = "manual" for this entry
-	nav_id:    u64,      // Navigation API "id": new for every entry, and again when the entry is replaced (`id` is its "key")
-	nav_state: string,   // owned; the Navigation API state (navigation.navigate({state}), updateCurrentEntry) when has_nav_state
+	nav_id:        u64, // Navigation API "id": new for every entry, and again when the entry is replaced (`id` is its "key")
+	nav_state:     string, // owned; the Navigation API state (navigation.navigate({state}), updateCurrentEntry) when has_nav_state
 	has_nav_state: bool,
-	persisted: Persisted_State,   // what the document showed when it was left (history_state.odin)
-	parent:    ^History_Entry,    // nil for the tree's root (no URL: the top of the tab)
-	children:  collections.Array(^History_Entry),   // in the order they were made
+	persisted:     Persisted_State, // what the document showed when it was left (history_state.odin)
+	parent:        ^History_Entry, // nil for the tree's root (no URL: the top of the tab)
+	children:      collections.Array(^History_Entry), // in the order they were made
 }
 
 Session_History :: struct {
-	root:      ^History_Entry,           // made on first use
-	entries:   collections.Array(^History_Entry),  // the active path as the web sees it (views of tree nodes)
-	index:     int,                      // current entry in `entries`, -1 when empty
-	current:   ^History_Entry,
-	count:     int,                      // nodes, the root aside
-	next_id:   u64,
-	next_nav_id: u64,                    // Navigation API ids (History_Entry.nav_id)
-	seq:       u64,
-	window:    int,                      // most entries in `entries` (0: SESSION_WINDOW_DEFAULT)
-	max_nodes: int,                      // most nodes (0: SESSION_MAX_NODES_DEFAULT)
-	serial:    u64,                      // bumped at every change (the interface redraws its tree)
+	root:        ^History_Entry, // made on first use
+	entries:     collections.Array(^History_Entry), // the active path as the web sees it (views of tree nodes)
+	index:       int, // current entry in `entries`, -1 when empty
+	current:     ^History_Entry,
+	count:       int, // nodes, the root aside
+	next_id:     u64,
+	next_nav_id: u64, // Navigation API ids (History_Entry.nav_id)
+	seq:         u64,
+	window:      int, // most entries in `entries` (0: SESSION_WINDOW_DEFAULT)
+	max_nodes:   int, // most nodes (0: SESSION_MAX_NODES_DEFAULT)
+	serial:      u64, // bumped at every change (the interface redraws its tree)
 	// The joint session history (history_joint.odin): the steps of the nested navigables of a top-level one, in the order they
 	// were made, each after the entry that was current then; `frame_at` of the current entry's are applied.
-	steps:     /* #soa */ collections.Array(Joint_Step),
-	frame_at:  int,
-	arrive:    Joint_Arrive,                // a traversal to another document: how many of its entry's steps apply there (visit takes it)
-	kept:      collections.Array(Kept_Frame),         // frames of documents that left, for their steps and their documents' return
+	steps: /* #soa */ collections.Array(Joint_Step),
+	frame_at: int,
+	arrive:   Joint_Arrive, // a traversal to another document: how many of its entry's steps apply there (visit takes it)
+	kept:     collections.Array(Kept_Frame), // frames of documents that left, for their steps and their documents' return
 }
 
 @(private = "file")
 entry_free :: proc(e: ^History_Entry) {
 	for c in collections.array_to_slice(&e.children) { entry_free(c) }
+
 	collections.array_destroy(&e.children)
 	memory.free_string(e.url, context.allocator); memory.free_string(e.state, context.allocator); memory.free_string(e.title, context.allocator); memory.free_string(e.icon, context.allocator); memory.free_string(e.nav_state, context.allocator)
 	persisted_destroy(&e.persisted)
@@ -81,7 +82,9 @@ session_destroy :: proc(sh: ^Session_History) {
 	if sh.root != nil { entry_free(sh.root) }
 	collections.array_destroy(&sh.entries)
 	collections.array_destroy(&sh.steps)
+
 	for &k in collections.array_to_slice(&sh.kept) { kept_frame_destroy(&k) }
+
 	collections.array_destroy(&sh.kept)
 	sh^ = {}
 }
@@ -91,7 +94,7 @@ now_unix_ms :: proc() -> i64 { return i64(time.instant_to_unix_nanoseconds(time.
 
 session_root :: proc(sh: ^Session_History) -> ^History_Entry {
 	if sh.root == nil {
-		sh.root = (memory.new(History_Entry, context.allocator) or_else nil)
+		sh.root  = (memory.new(History_Entry, context.allocator) or_else nil)
 		sh.index = -1
 	}
 	return sh.root
@@ -102,14 +105,16 @@ session_current :: proc(sh: ^Session_History) -> ^History_Entry {
 	return sh.current
 }
 
-session_current_id :: proc(sh: ^Session_History) -> u64 { return sh != nil && sh.current != nil ? sh.current.id : 0 }
+session_current_id :: proc(sh: ^Session_History) -> u64 { return sh != nil && sh.current != nil ?sh.current.id: 0 }
 
 session_length :: proc(sh: ^Session_History) -> int { return sh.entries.count if sh != nil else 0 }
 
 // The child of `e` visited last (its active branch), nil for a leaf.
 session_active_child :: proc(e: ^History_Entry) -> ^History_Entry {
 	best: ^History_Entry
+
 	for c in collections.array_to_slice(&e.children) { if c.seq > e.cut && (best == nil || c.seq > best.seq) { best = c } }
+
 	return best
 }
 
@@ -118,11 +123,13 @@ session_find :: proc(sh: ^Session_History, id: u64) -> ^History_Entry {
 	if sh == nil || sh.root == nil { return nil }
 	stack := collections.array_make(^History_Entry, 64, context.temp_allocator)
 	collections.array_append(&stack, sh.root)
+
 	for stack.count > 0 {
 		e := (collections.array_pop(&stack) or_else {})
 		if e.id == id && e != sh.root { return e }
 		collections.append_slice(&stack, collections.array_to_slice(&e.children))
 	}
+
 	return nil
 }
 
@@ -130,8 +137,11 @@ session_find :: proc(sh: ^Session_History, id: u64) -> ^History_Entry {
 // window cuts it).
 session_on_active_path :: proc(sh: ^Session_History, e: ^History_Entry) -> bool {
 	if sh.current == nil { return false }
+
 	for a := sh.current; a != nil; a = a.parent { if a == e { return true } }
+
 	for d := session_active_child(sh.current); d != nil; d = session_active_child(d) { if d == e { return true } }
+
 	return false
 }
 
@@ -140,10 +150,11 @@ session_on_active_path :: proc(sh: ^Session_History, e: ^History_Entry) -> bool 
 visit :: proc(sh: ^Session_History, e: ^History_Entry) {
 	for a := e; a != nil && a != sh.root; a = a.parent {
 		sh.seq += 1
-		a.seq = sh.seq
+		a.seq   = sh.seq
 	}
+
 	e.visited_ms = now_unix_ms()
-	sh.current = e
+	sh.current   = e
 	// (its frames as they were left, or as at the position a traversal goes to)
 	sh.frame_at = joint_steps_of(sh, e.id)
 	if sh.arrive.entry == e.id { sh.frame_at = min(sh.arrive.steps, sh.frame_at) }
@@ -151,7 +162,7 @@ visit :: proc(sh: ^Session_History, e: ^History_Entry) {
 }
 
 // The most entries of the path the web sees (history.max_entries).
-session_window :: proc(sh: ^Session_History) -> int { return sh.window > 0 ? sh.window : SESSION_WINDOW_DEFAULT }
+session_window :: proc(sh: ^Session_History) -> int { return sh.window > 0 ?sh.window: SESSION_WINDOW_DEFAULT }
 
 // Recomputes the web's view: the current entry's ancestors, it, then its active descendants, at most `window` of them.
 @(private = "file")
@@ -160,12 +171,16 @@ rebuild :: proc(sh: ^Session_History) {
 	sh.serial += 1
 	if sh.current == nil { sh.index = -1; return }
 	chain := collections.array_make(^History_Entry, 64, context.temp_allocator)
+
 	for a := sh.current; a != nil && a != sh.root; a = a.parent { collections.array_append(&chain, a) }
+
 	slice.reverse(collections.array_to_slice(&chain))
 	ci := chain.count - 1
+
 	for d := session_active_child(sh.current); d != nil; d = session_active_child(d) { collections.array_append(&chain, d) }
+
 	window := session_window(sh)
-	start := 0
+	start  := 0
 	if chain.count > window { start = min(chain.count - window, ci) }
 	end := min(chain.count, start + window)
 	collections.append_slice(&sh.entries, collections.array_to_slice(&chain)[start:end])
@@ -176,18 +191,18 @@ rebuild :: proc(sh: ^Session_History) {
 // visiting the URL of the current entry again (a reload typed in the address bar) does not add one. `max_entries` is
 // the length of the path the web sees.
 session_push :: proc(sh: ^Session_History, url: string, doc: u64, state: string = "", has_state: bool = false, dedupe: bool = true, max_entries: int = 50) -> ^History_Entry {
-	root := session_root(sh)
+	root     := session_root(sh)
 	sh.window = max(max_entries, 1)
 	if dedupe {
 		if cur := sh.current; cur != nil && cur.url == url { return cur }
 	}
-	parent := sh.current != nil ? sh.current : root
+	parent := sh.current != nil ?sh.current: root
 	if parent != root { joint_drop_ahead(sh) }
 	sh.next_id += 1
 	e := (memory.new(History_Entry, context.allocator) or_else nil)
 	sh.next_nav_id += 1
-	e^ = History_Entry{id = sh.next_id, nav_id = sh.next_nav_id, url = (strings.clone(url, context.allocator) or_else ""), state = (strings.clone(state, context.allocator) or_else ""), has_state = has_state, doc = doc, parent = parent, created_ms = now_unix_ms()}
-	if sh.current != nil { e.scroll_manual = sh.current.scroll_manual && doc != 0 && doc == sh.current.doc }   // (same document: the mode carries over, as in HTML)
+	e^ = History_Entry {id = sh.next_id, nav_id = sh.next_nav_id, url = (strings.clone(url, context.allocator) or_else ""), state = (strings.clone(state, context.allocator) or_else ""), has_state = has_state, doc = doc, parent = parent, created_ms = now_unix_ms()}
+	if sh.current != nil { e.scroll_manual = sh.current.scroll_manual && doc != 0 && doc == sh.current.doc } // (same document: the mode carries over, as in HTML)
 	collections.array_append(&parent.children, e)
 	sh.count += 1
 	visit(sh, e)
@@ -203,7 +218,7 @@ session_replace :: proc(sh: ^Session_History, url: string, state: string = "", h
 	if cur.url != url { memory.free_string(cur.url, context.allocator); cur.url = (strings.clone(url, context.allocator) or_else "") }
 	// another entry in the same place for the Navigation API (same key, new id); its state starts empty
 	sh.next_nav_id += 1
-	cur.nav_id = sh.next_nav_id
+	cur.nav_id      = sh.next_nav_id
 	session_set_nav_state(sh, "", false)
 	if set_state {
 		memory.free_string(cur.state, context.allocator)
@@ -217,7 +232,7 @@ session_set_nav_state :: proc(sh: ^Session_History, state: string, has_state: bo
 	cur := session_current(sh)
 	if cur == nil { return }
 	memory.free_string(cur.nav_state, context.allocator)
-	cur.nav_state = (strings.clone(state, context.allocator) or_else "") if has_state else ""
+	cur.nav_state     = (strings.clone(state, context.allocator) or_else "") if has_state else ""
 	cur.has_nav_state = has_state
 }
 
@@ -247,6 +262,7 @@ session_goto :: proc(sh: ^Session_History, e: ^History_Entry) {
 // How many steps along the active path `e` is from the current entry (0, false when it is not on it).
 session_delta_of :: proc(sh: ^Session_History, e: ^History_Entry) -> (int, bool) {
 	for x, i in collections.array_to_slice(&sh.entries) { if x == e { return i - sh.index, true } }
+
 	return 0, false
 }
 
@@ -257,8 +273,8 @@ session_drop_current :: proc(sh: ^Session_History) {
 	if e == nil || e.children.count > 0 { return }
 	parent := e.parent
 	detach(sh, e)
-	sh.current = parent != sh.root ? parent : session_active_child(sh.root)
-	sh.frame_at = sh.current != nil ? joint_steps_of(sh, sh.current.id) : 0
+	sh.current  = parent != sh.root ?parent: session_active_child(sh.root)
+	sh.frame_at = sh.current != nil ?joint_steps_of(sh, sh.current.id): 0
 	rebuild(sh)
 }
 
@@ -277,17 +293,23 @@ session_cut_ahead :: proc(sh: ^Session_History) -> bool {
 // `allocator`) so that the caller can drop what it keeps for them (back/forward cache).
 session_forget :: proc(sh: ^Session_History, e: ^History_Entry, allocator: Allocator = context.temp_allocator) -> []u64 {
 	if sh == nil || e == nil || e == sh.root || e.parent == nil { return nil }
+
 	for a := sh.current; a != nil; a = a.parent { if a == e { return nil } }
-	ids := collections.array_make(u64, 16, allocator)
+
+	ids   := collections.array_make(u64, 16, allocator)
 	stack := collections.array_make(^History_Entry, 64, context.temp_allocator)
 	collections.array_append(&stack, e)
+
 	for stack.count > 0 {
 		x := (collections.array_pop(&stack) or_else {})
 		collections.array_append(&ids, x.id)
 		collections.append_slice(&stack, collections.array_to_slice(&x.children))
 	}
+
 	parent := e.parent
+
 	for c, i in collections.array_to_slice(&parent.children) { if c == e { collections.ordered_remove(&parent.children, i); break } }
+
 	entry_free(e)
 	sh.count -= ids.count
 	rebuild(sh)
@@ -298,14 +320,18 @@ session_forget :: proc(sh: ^Session_History, e: ^History_Entry, allocator: Alloc
 @(private = "file")
 detach :: proc(sh: ^Session_History, e: ^History_Entry) {
 	parent := e.parent
-	at := -1
+	at     := -1
+
 	for c, i in collections.array_to_slice(&parent.children) { if c == e { at = i; break } }
+
 	if at < 0 { return }
 	collections.ordered_remove(&parent.children, at)
+
 	for c, k in collections.array_to_slice(&e.children) {
 		c.parent = parent
 		collections.insert(&parent.children, at + k, c)
 	}
+
 	collections.array_clear(&e.children)
 	entry_free(e)
 	sh.count -= 1
@@ -315,17 +341,20 @@ detach :: proc(sh: ^Session_History, e: ^History_Entry) {
 // ancestors of the active path. The current entry always stays.
 @(private = "file")
 prune :: proc(sh: ^Session_History) {
-	limit := sh.max_nodes > 0 ? sh.max_nodes : SESSION_MAX_NODES_DEFAULT
+	limit := sh.max_nodes > 0 ?sh.max_nodes: SESSION_MAX_NODES_DEFAULT
+
 	for sh.count > limit {
 		victim: ^History_Entry
 		stack := collections.array_make(^History_Entry, 64, context.temp_allocator)
 		collections.array_append(&stack, sh.root)
+
 		for stack.count > 0 {
 			e := (collections.array_pop(&stack) or_else {})
 			collections.append_slice(&stack, collections.array_to_slice(&e.children))
 			if e == sh.root || e.children.count > 0 || e == sh.current || session_on_active_path(sh, e) { continue }
 			if victim == nil || e.seq < victim.seq { victim = e }
 		}
+
 		if victim == nil {
 			// a single chain: its oldest entry goes (never the current one)
 			oldest := sh.root.children.data[0] if sh.root.children.count > 0 else nil
@@ -338,7 +367,7 @@ prune :: proc(sh: ^Session_History) {
 
 // Sets the tree's size limits (preferences) and applies them.
 session_set_limits :: proc(sh: ^Session_History, window, max_nodes: int) {
-	sh.window = max(window, 1)
+	sh.window    = max(window, 1)
 	sh.max_nodes = max(max_nodes, 1)
 	if sh.root == nil { return }
 	prune(sh)
@@ -350,7 +379,7 @@ session_set_title :: proc(sh: ^Session_History, title: string) {
 	cur := session_current(sh)
 	if cur == nil || cur.title == title { return }
 	memory.free_string(cur.title, context.allocator)
-	cur.title = (strings.clone(title, context.allocator) or_else "")
+	cur.title  = (strings.clone(title, context.allocator) or_else "")
 	sh.serial += 1
 }
 
@@ -359,7 +388,7 @@ session_set_icon :: proc(sh: ^Session_History, icon: string) {
 	cur := session_current(sh)
 	if cur == nil || cur.icon == icon { return }
 	memory.free_string(cur.icon, context.allocator)
-	cur.icon = (strings.clone(icon, context.allocator) or_else "")
+	cur.icon   = (strings.clone(icon, context.allocator) or_else "")
 	sh.serial += 1
 }
 
@@ -367,14 +396,14 @@ session_set_icon :: proc(sh: ^Session_History, icon: string) {
 // Building a tree from saved entries (session restore)
 
 Saved_Entry :: struct {
-	id, parent: u64,      // parent 0: a top-level entry
+	id, parent: u64, // parent 0: a top-level entry
 	url, title, state, icon: string,
 	has_state: bool,
 	created_ms, visited_ms: i64,
-	seq:       u64,
+	seq: u64,
 	scroll_manual: bool,
-	scroll:    [2]f32,
-	zoom:      f32,
+	scroll:        [2]f32,
+	zoom: f32,
 }
 
 // Rebuilds `sh` from entries listed parents first (unknown parents make top-level entries; repeated ids are skipped).
@@ -385,25 +414,27 @@ session_load :: proc(sh: ^Session_History, saved: []Saved_Entry, current: u64, w
 	sh.window, sh.max_nodes = max(window, 1), max(max_nodes, 1)
 	by_id := collections.map_make(u64, ^History_Entry, len(saved), context.temp_allocator)
 	last: ^History_Entry
+
 	for s in saved {
 		if s.id == 0 || collections.map_has(&by_id, s.id) { continue }
 		parent := root
 		if p, ok := collections.map_get(&by_id, s.parent); ok { parent = p }
 		e := (memory.new(History_Entry, context.allocator) or_else nil)
-		e^ = History_Entry{id = s.id, url = (strings.clone(s.url, context.allocator) or_else ""), title = (strings.clone(s.title, context.allocator) or_else ""), icon = (strings.clone(s.icon, context.allocator) or_else ""), state = (strings.clone(s.state, context.allocator) or_else ""), has_state = s.has_state,
+		e^ = History_Entry {id = s.id, url = (strings.clone(s.url, context.allocator) or_else ""), title = (strings.clone(s.title, context.allocator) or_else ""), icon = (strings.clone(s.icon, context.allocator) or_else ""), state = (strings.clone(s.state, context.allocator) or_else ""), has_state = s.has_state,
 			created_ms = s.created_ms, visited_ms = s.visited_ms, seq = s.seq, scroll_manual = s.scroll_manual, parent = parent}
 		sh.next_nav_id += 1
-		e.nav_id = sh.next_nav_id
-		e.persisted.saved = s.scroll != {} || s.zoom != 0
+		e.nav_id        = sh.next_nav_id
+		e.persisted.saved  = s.scroll != {} || s.zoom != 0
 		e.persisted.scroll = s.scroll
-		e.persisted.zoom = s.zoom
+		e.persisted.zoom   = s.zoom
 		collections.array_append(&parent.children, e)
 		collections.map_set(&by_id, s.id, e)
-		sh.count += 1
+		sh.count  += 1
 		sh.next_id = max(sh.next_id, s.id)
-		sh.seq = max(sh.seq, s.seq)
-		last = e
+		sh.seq     = max(sh.seq, s.seq)
+		last       = e
 	}
+
 	cur := (collections.map_get(&by_id, current) or_else {}) if collections.map_has(&by_id, current) else last
 	if cur == nil { return }
 	// the current entry's path is the active one, whatever the saved orders said (its visit time stays the saved one)

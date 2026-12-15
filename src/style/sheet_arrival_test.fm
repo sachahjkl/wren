@@ -14,7 +14,7 @@ fmt :: #import "std:format"
 // flattened in document order, compared element by element and field by field (computed_equal).
 
 @(private = "file")
-SHEETS := [4]string{
+SHEETS := [4]string {
 	`.a { color: rgb(1, 0, 0) } div > .b { margin-top: 1px } #x ~ p { padding-top: 2px } [data-k=v] { font-size: 20px } p::before { content: "1" }
 	 .only-here { width: 1px } .deep { --v: 4px }`,
 	`.a { color: rgb(2, 0, 0); --v: 3px } .c { margin-left: var(--v) } em { font-style: normal } p::before { content: "2" } @font-face { font-family: f2; src: url(a.woff2) }`,
@@ -35,12 +35,16 @@ document_markup :: proc() -> string {
 	sb := strings.builder_make(0, context.temp_allocator)
 	strings.builder_write_string(&sb, `<!doctype html><head>`)
 	strings.builder_write_string(&sb, BASE_SHEET)
+
 	for _, i in SHEETS { fmt.write(&sb, `<link id=l{} rel=stylesheet href=s{}.css>`, i, i) }
+
 	strings.builder_write_string(&sb, `</head><body>`)
-	for i in 0 ..< ELEMENT_ROWS {
-		fmt.write(&sb, `<section class="{}"><div><p class="a {}" id="{}">t <em>e</em></p><p class=b>u</p><p data-k=v>w</p></div>`, i % 4 == 0 ? "outer" : "", i % 3 == 0 ? "b" : "", i == 7 ? "x" : "")
-		fmt.write(&sb, `<ul class={}><li>1<li class="c a">2<li class="c"><span class="b deep z">3</span></ul></section>`, i % 5 == 0 ? "c" : "d")
+
+	for i in 0..<ELEMENT_ROWS {
+		fmt.write(&sb, `<section class="{}"><div><p class="a {}" id="{}">t <em>e</em></p><p class=b>u</p><p data-k=v>w</p></div>`, i % 4 == 0 ?"outer": "", i % 3 == 0 ?"b": "", i == 7 ?"x": "")
+		fmt.write(&sb, `<ul class={}><li>1<li class="c a">2<li class="c"><span class="b deep z">3</span></ul></section>`, i % 5 == 0 ?"c": "d")
 	}
+
 	strings.builder_write_string(&sb, `<p class=only-here>the one</p></body>`)
 	return strings.to_string(&sb)
 }
@@ -58,21 +62,27 @@ differs_from_all_at_once :: proc(doc: ^dom.Document, s: ^Styled, arrived: []int,
 	ref := engine_make(settings)
 	defer engine_destroy(ref)
 	sync_document_sheets(ref, doc, "about:test")
+
 	for i in arrived { add_link_sheet(ref, doc, i, SHEETS[i]) }
+
 	if extra_at >= 0 { add_link_sheet(ref, doc, extra_at, extra) }
 	full := compute_styles(ref, doc, s.state)
 	defer styled_destroy(full)
+
 	for h := doc.root; h != base.NIL_HANDLE; h = dom.next_shadow_including(doc, h, doc.root) {
 		n := dom.get(doc, h)
 		if n.kind != .Element { continue }
 		a, b := base_style_of(s, h), style_of(full, h)
 		if !computed_equal(a, b) {
 			what := "a field no property owns"
+
 			for p in Prop { if a != nil && b != nil && !prop_equal(a, b, p) { what = prop_name(p); break } }
+
 			class, _ := dom.get_attribute(doc, h, "class")
 			return fmt.temp("<{} class={:q}>: {}", n.name, class, what)
 		}
 	}
+
 	return ""
 }
 
@@ -87,11 +97,11 @@ Fixture :: struct {
 fixture_make :: proc(whole_document: bool = false) -> Fixture {
 	f: Fixture
 	f.doc = dom.document_create(nil)
-	src := document_markup()
-	html.parse_into(f.doc, f.doc.root, transmute([]byte)src, 1_000_000)
+	src  := document_markup()
+	html.parse_into(f.doc, f.doc.root, transmute([]byte) src, 1_000_000)
 	settings := settings_default()
 	defer settings_destroy(&settings)
-	if whole_document { settings.inc_max_ratio = 1 }   // (the sheets of this document are about all it has)
+	if whole_document { settings.inc_max_ratio = 1 } // (the sheets of this document are about all it has)
 	f.e = engine_make(settings)
 	sync_document_sheets(f.e, f.doc, "about:test")
 	f.s = compute_styles(f.e, f.doc, {})
@@ -108,11 +118,13 @@ fixture_destroy :: proc(f: ^Fixture) {
 // A sheet comes, in document order or not: restyled in place, it is as if all had been there from the start.
 @(test)
 sheets_that_arrive_in_any_order_give_a_full_pass_s_styles :: proc(t: ^testing.T) {
-	orders := [][]int{{0, 1, 2, 3}, {3, 2, 1, 0}, {2, 0, 3, 1}, {1, 3, 0, 2}}
+	orders := [][]int {{0, 1, 2, 3}, {3, 2, 1, 0}, {2, 0, 3, 1}, {1, 3, 0, 2}}
+
 	for order, o in orders {
 		f := fixture_make(whole_document = true)
 		defer fixture_destroy(&f)
 		arrived := collections.array_make(int, 0, context.temp_allocator)
+
 		for i in order {
 			add_link_sheet(f.e, f.doc, i, SHEETS[i])
 			collections.array_append(&arrived, i)
@@ -146,7 +158,7 @@ a_sheet_that_arrives_restyles_what_it_matches :: proc(t: ^testing.T) {
 a_rule_inserted_at_the_end_of_a_sheet_arrives_like_a_sheet :: proc(t: ^testing.T) {
 	f := fixture_make()
 	defer fixture_destroy(&f)
-	add_link_sheet(f.e, f.doc, 1, `.only-here { color: rgb(7, 7, 7) }`)   // (after the sheet that gets the rule, which wins)
+	add_link_sheet(f.e, f.doc, 1, `.only-here { color: rgb(7, 7, 7) }`) // (after the sheet that gets the rule, which wins)
 	add_link_sheet(f.e, f.doc, 0, `.only-here { height: 1px }`)
 	testing.expect(t, engine_extend(f.e, f.doc, f.s), "the sheets joined the rules")
 	_, ok := restyle_arrivals(f.e, f.doc, f.s)
@@ -168,9 +180,9 @@ a_rule_inserted_at_the_end_of_a_sheet_arrives_like_a_sheet :: proc(t: ^testing.T
 a_sheet_whose_element_comes_back_where_it_was_needs_no_rebuild :: proc(t: ^testing.T) {
 	f := fixture_make()
 	defer fixture_destroy(&f)
-	l := dom.find_by_id(f.doc, "l3")
+	l      := dom.find_by_id(f.doc, "l3")
 	parent := dom.get(f.doc, l).parent
-	next := dom.get(f.doc, l).next
+	next   := dom.get(f.doc, l).next
 	add_link_sheet(f.e, f.doc, 2, `.only-here { color: rgb(1, 1, 1) }`)
 	add_link_sheet(f.e, f.doc, 3, `.only-here { color: rgb(2, 2, 2) }`)
 	dom.detach(f.doc, l)
@@ -185,7 +197,7 @@ a_sheet_whose_element_comes_back_where_it_was_needs_no_rebuild :: proc(t: ^testi
 // What is more than the elements a rule matches goes the long way, to the same result.
 @(test)
 sheets_that_reach_further_keep_the_rebuild :: proc(t: ^testing.T) {
-	cases := []string{
+	cases := []string {
 		`@layer one { .a { color: rgb(1, 1, 1) } }`,
 		`@layer one, two;`,
 		`@property --x { syntax: "<length>"; inherits: true; initial-value: 1px }`,
@@ -194,6 +206,7 @@ sheets_that_reach_further_keep_the_rebuild :: proc(t: ^testing.T) {
 		`:host { color: red }`,
 		`::slotted(p) { color: red }`,
 	}
+
 	for sheet, i in cases {
 		f := fixture_make()
 		defer fixture_destroy(&f)
@@ -225,7 +238,7 @@ keyframes_elements_use_keep_the_rebuild :: proc(t: ^testing.T) {
 // A sheet that matches most of the document, one that changes the root's font size: the partial pass gives way to a full one.
 @(test)
 sheets_that_reach_everything_make_a_full_pass :: proc(t: ^testing.T) {
-	for sheet, i in ([]string{`* { margin-right: 1px }`, `html { font-size: 20px }`}) {
+	for sheet, i in ([]string { `* { margin-right: 1px }`, `html { font-size: 20px }` }) {
 		f := fixture_make()
 		defer fixture_destroy(&f)
 		add_link_sheet(f.e, f.doc, 0, sheet)
@@ -245,9 +258,9 @@ a_sheet_that_goes_restyles_what_it_matched :: proc(t: ^testing.T) {
 	f := fixture_load(`<!doctype html><style>.a { color: rgb(9, 0, 0) } section { padding-left: 1px }</style><style id=gone>.a { color: rgb(1, 0, 0) } .k .b { margin-left: 3px } section > .c::before { content: "x" }</style>
 		<body><div id=k class=k><p id=b class=b>b</p></div><p id=a class=a>a</p><section><i class=c>c</i></section><section><i>d</i></section><section><i>e</i></section><section><i>f</i></section><section><i>g</i></section>`, {journal = 1 << 16, partial = true})
 	defer fixture_unload(f)
-	doc, e := f.doc, f.eng
+	doc, e   := f.doc, f.eng
 	rebuilds := e.rebuilds
-	testing.expect_value(t, style_of(f.st, dom.find_by_id(doc, "a")).color, css.Color{1.0 / 255, 0, 0, 1})
+	testing.expect_value(t, style_of(f.st, dom.find_by_id(doc, "a")).color, css.Color {1.0 / 255, 0, 0, 1})
 	gone := dom.find_by_id(doc, "gone")
 	dom.remove_child(doc, dom.get(doc, gone).parent, gone)
 	dom.set_attribute(doc, dom.find_by_id(doc, "k"), "class", "other")
@@ -260,7 +273,7 @@ a_sheet_that_goes_restyles_what_it_matched :: proc(t: ^testing.T) {
 	testing.expect_value(t, e.rebuilds, rebuilds)
 	testing.expect(t, e.last_restyle.marked <= 3, "what the sheet matched")
 	testing.expect_value(t, verify_styles(e, doc, f.st, context.temp_allocator), "")
-	testing.expect_value(t, style_of(f.st, dom.find_by_id(doc, "a")).color, css.Color{9.0 / 255, 0, 0, 1})
+	testing.expect_value(t, style_of(f.st, dom.find_by_id(doc, "a")).color, css.Color {9.0 / 255, 0, 0, 1})
 }
 
 // A sheet that goes while a full pass is due is simply not there.
@@ -275,14 +288,14 @@ a_sheet_that_goes_before_a_full_pass :: proc(t: ^testing.T) {
 	f.st = compute_styles(f.eng, f.doc, {})
 	styled_destroy(old)
 	testing.expect(t, !f.eng.departures_due && f.eng.departed.count == 0)
-	testing.expect(t, style_of(f.st, dom.find_by_id(f.doc, "a")).color != css.Color{1.0 / 255, 0, 0, 1})
+	testing.expect(t, style_of(f.st, dom.find_by_id(f.doc, "a")).color != css.Color {1.0 / 255, 0, 0, 1})
 }
 
 // @keyframes and @font-face go with their sheet; @keyframes that elements run are the full pass's.
 @(test)
 a_sheet_with_keyframes_that_goes :: proc(t: ^testing.T) {
 	SHEET :: `<!doctype html><style id=gone>@keyframes k { to { opacity: 0 } } @font-face { font-family: f; src: url(a.woff2) } .a { color: rgb(1, 0, 0) }</style>`
-	f := fixture_load((strings.concatenate([]string{SHEET, `<body><p class=a>a</p>`}, context.temp_allocator) or_else ""), {journal = 1 << 16, partial = true})
+	f := fixture_load((strings.concatenate([]string {SHEET, `<body><p class=a>a</p>`}, context.temp_allocator) or_else ""), {journal = 1 << 16, partial = true})
 	defer fixture_unload(f)
 	gone := dom.find_by_id(f.doc, "gone")
 	dom.remove_child(f.doc, dom.get(f.doc, gone).parent, gone)
@@ -295,7 +308,7 @@ a_sheet_with_keyframes_that_goes :: proc(t: ^testing.T) {
 	testing.expect(t, ok)
 	testing.expect(t, keyframes_lookup(f.eng, "k") == nil && f.eng.font_faces.count == 0)
 
-	running := fixture_load((strings.concatenate([]string{SHEET, `<body><p class=a style="animation: k 1s">a</p>`}, context.temp_allocator) or_else ""), {journal = 1 << 16, partial = true})
+	running := fixture_load((strings.concatenate([]string {SHEET, `<body><p class=a style="animation: k 1s">a</p>`}, context.temp_allocator) or_else ""), {journal = 1 << 16, partial = true})
 	defer fixture_unload(running)
 	gone = dom.find_by_id(running.doc, "gone")
 	dom.remove_child(running.doc, dom.get(running.doc, gone).parent, gone)
@@ -323,13 +336,14 @@ an_element_forced_hidden_restyles_itself :: proc(t: ^testing.T) {
 	testing.expect(t, ok && style_of(f.st, x).display != Display.None)
 	testing.expect_value(t, verify_styles(f.eng, f.doc, f.st, context.temp_allocator), "")
 }
+
 // An @import comes after its sheet, in its place: before the rest of its sheet, after what comes before. No rebuild, no full pass.
 @(test)
 an_import_arrives_in_its_place :: proc(t: ^testing.T) {
 	f := fixture_load(`<!doctype html><head><style>.a { color: rgb(1, 0, 0) } .b { color: rgb(1, 0, 0) }</style><link id=l rel=stylesheet href=s.css></head><body><p id=a class=a>a</p><p id=b class=b>b</p><p id=c>c</p>`, {journal = 1 << 16, partial = true})
 	defer fixture_unload(f)
 	doc, e := f.doc, f.eng
-	s := engine_add_sheet(e, `@import url(x.css); .b { color: rgb(2, 0, 0) }`, dom.find_by_id(doc, "l"), from_link = true)
+	s      := engine_add_sheet(e, `@import url(x.css); .b { color: rgb(2, 0, 0) }`, dom.find_by_id(doc, "l"), from_link = true)
 	testing.expect(t, engine_extend(e, doc, f.st), "the sheet joins the rules, its @import to come")
 	_, ok := restyle_arrivals(e, doc, f.st)
 	testing.expect(t, ok)
@@ -339,8 +353,8 @@ an_import_arrives_in_its_place :: proc(t: ^testing.T) {
 	_, ok = restyle_arrivals(e, doc, f.st)
 	testing.expect(t, ok)
 	testing.expect_value(t, e.last_restyle.marked, 2)
-	testing.expect_value(t, style_of(f.st, dom.find_by_id(doc, "a")).color, css.Color{3.0 / 255, 0, 0, 1})
-	testing.expect_value(t, style_of(f.st, dom.find_by_id(doc, "b")).color, css.Color{2.0 / 255, 0, 0, 1})
+	testing.expect_value(t, style_of(f.st, dom.find_by_id(doc, "a")).color, css.Color {3.0 / 255, 0, 0, 1})
+	testing.expect_value(t, style_of(f.st, dom.find_by_id(doc, "b")).color, css.Color {2.0 / 255, 0, 0, 1})
 	testing.expect_value(t, verify_styles(e, doc, f.st, context.temp_allocator), "")
 }
 
@@ -350,7 +364,7 @@ a_sheet_whose_media_comes_true_arrives :: proc(t: ^testing.T) {
 	f := fixture_load(`<!doctype html><head><link id=l rel=stylesheet href=s.css media=print></head><body><p id=a class=a>a</p><p>b</p><p>c</p>`, {journal = 1 << 16, partial = true})
 	defer fixture_unload(f)
 	doc, e := f.doc, f.eng
-	s := engine_add_sheet(e, `.a { color: rgb(3, 0, 0) }`, dom.find_by_id(doc, "l"), media = "print", from_link = true)
+	s      := engine_add_sheet(e, `.a { color: rgb(3, 0, 0) }`, dom.find_by_id(doc, "l"), media = "print", from_link = true)
 	testing.expect(t, engine_extend(e, doc, f.st))
 	_, ok := restyle_arrivals(e, doc, f.st)
 	testing.expect(t, ok)
@@ -380,5 +394,5 @@ a_style_element_rewritten_is_a_sheet_that_goes_and_one_that_comes :: proc(t: ^te
 	_, ok = restyle_departures(e, doc, f.st)
 	testing.expect(t, ok)
 	testing.expect_value(t, verify_styles(e, doc, f.st, context.temp_allocator), "")
-	testing.expect_value(t, style_of(f.st, dom.find_by_id(doc, "b")).color, css.Color{2.0 / 255, 0, 0, 1})
+	testing.expect_value(t, style_of(f.st, dom.find_by_id(doc, "b")).color, css.Color {2.0 / 255, 0, 0, 1})
 }

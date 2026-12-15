@@ -26,12 +26,12 @@ fmt :: #import "std:format"
 EXT_OFFSCREEN_LOAD_MS :: 30_000
 
 Ext_Offscreen :: struct {
-	serial:   u64,                    // what its timer names it by (a record that went is not found)
-	ext:      string,                 // owned
-	url:      string,                 // owned: the document's absolute URL
-	ready:    bool,                   // its load event fired
-	lifetime: f64,                    // ms once ready (0: until it is closed)
-	waiting:  collections.Array(Ext_Target),    // the createDocument calls to answer when it loads
+	serial:   u64, // what its timer names it by (a record that went is not found)
+	ext:      string, // owned
+	url:      string, // owned: the document's absolute URL
+	ready:    bool, // its load event fired
+	lifetime: f64, // ms once ready (0: until it is closed)
+	waiting:  collections.Array(Ext_Target), // the createDocument calls to answer when it loads
 	timer:    base.Handle,
 }
 
@@ -46,7 +46,9 @@ ext_offscreen_free :: proc(rec: ^Ext_Offscreen) {
 // The router ends (the App ends): the records go (the shell's tabs hold the pages and go with them).
 ext_offscreen_destroy_all :: proc() {
 	r := ext_router()
+
 	for _me0 in r.offscreen.entries { if _me0.state != .Occupied do continue; rec := _me0.value; ext_offscreen_free(rec) }
+
 	collections.map_destroy(&r.offscreen)
 	r.offscreen = nil
 }
@@ -69,36 +71,40 @@ ext_own_file_url :: proc(e: ^extensions.Extension, u: string) -> (string, bool) 
 // (the reasons are checked by the decoder: enum Reason of api/ext_offscreen.widl)
 ext_offscreen_create_document :: proc(x: ^Ext_Call, a: Ext_Offscreen_Create_Document_Args) {
 	params := a.parameters
-	u := params.url
+	u      := params.url
 	if len(params.reasons) == 0 { ext_fail(x, "Error in invocation of offscreen.createDocument: url, reasons and justification are required"); return }
 	clipboard_only := true
+
 	for reason in params.reasons { if reason != "CLIPBOARD" { clipboard_only = false } }
+
 	abs, fok := ext_own_file_url(x.e, u)
 	if !fok { ext_fail(x, fmt.temp("the offscreen document's URL {:q} is not a file of the extension", u)); return }
 	r := ext_router()
 	if collections.map_has(&r.offscreen, x.e.id) { ext_fail(x, "Only a single offscreen document may be created."); return }
 	if r.embedder.offscreen_open == nil || r.loop == nil { ext_fail(x, "offscreen documents are not available here"); return }
-	rec := (memory.new(Ext_Offscreen, context.allocator) or_else nil)
+	rec       := (memory.new(Ext_Offscreen, context.allocator) or_else nil)
 	rec.serial = ext_next_id()
 	rec.ext, rec.url = (strings.clone(x.e.id, context.allocator) or_else ""), (strings.clone(abs, context.allocator) or_else "")
-	rec.lifetime = clipboard_only ? f64(x.reg.settings.offscreen_max_ms) : 0
+	rec.lifetime     = clipboard_only ?f64(x.reg.settings.offscreen_max_ms): 0
 	collections.array_append(&rec.waiting, x.to)
 	if (r.offscreen.entries == nil) { r.offscreen = collections.map_make(string, ^Ext_Offscreen, 0, context.allocator) }
 	collections.map_set(&r.offscreen, rec.ext, rec)
-	rec.timer = host.set_timer(r.loop, EXT_OFFSCREEN_LOAD_MS, 0, ext_offscreen_timer, rawptr(uintptr(rec.serial)))
-	x.answered = true   // (once its document loaded: ext_page_loaded)
-	ext_task_post(.Offscreen_Open, x.e.id, rec.url)   // ext_tabs.odin: the shell makes the page from a task of its own
+	rec.timer  = host.set_timer(r.loop, EXT_OFFSCREEN_LOAD_MS, 0, ext_offscreen_timer, rawptr(uintptr(rec.serial)))
+	x.answered = true // (once its document loaded: ext_page_loaded)
+	ext_task_post(.Offscreen_Open, x.e.id, rec.url) // ext_tabs.odin: the shell makes the page from a task of its own
 }
 
 // Its timer: a document still loading missed its deadline (its callers fail); a ready one reached its lifetime.
 @(private = "file")
 ext_offscreen_timer :: proc(data: rawptr) {
 	serial := u64(uintptr(data))
+
 	for _me0 in ext_router().offscreen.entries { if _me0.state != .Occupied do continue; id := _me0.key; rec := _me0.value;
 		if rec.serial != serial { continue }
 		rec.timer = base.NIL_HANDLE
 		if !rec.ready {
 			for to in collections.array_to_slice(&rec.waiting) { ext_answer(to, "!the offscreen document did not load") }
+
 			collections.array_clear(&rec.waiting)
 		}
 		ext_offscreen_close(id)
@@ -110,9 +116,9 @@ ext_offscreen_timer :: proc(data: rawptr) {
 // never paints, so its load is the moment); an offscreen document answers the createDocument calls waiting for it.
 ext_page_loaded :: proc(p: ^Page) {
 	if (ext_registry().list).count == 0 { return }
-	ext_doc_loaded(p)   // ext_inject.odin: document_idle scripts, webNavigation.onCompleted
+	ext_doc_loaded(p) // ext_inject.odin: document_idle scripts, webNavigation.onCompleted
 	if p.closed { return }
-	ext_tab_loaded(p)   // ext_tabs.odin
+	ext_tab_loaded(p) // ext_tabs.odin
 	r := ext_router()
 	if r.offscreen.count == 0 { return }
 	o := p.env.origin
@@ -122,7 +128,9 @@ ext_page_loaded :: proc(p: ^Page) {
 	em := &r.embedder
 	if em.page_kind == nil || em.page_kind(em.user, p) != .Offscreen { return }
 	rec.ready = true
+
 	for to in collections.array_to_slice(&rec.waiting) { ext_answer(to, "") }
+
 	collections.array_clear(&rec.waiting)
 	if rec.timer != base.NIL_HANDLE && r.loop != nil { host.clear_timer(r.loop, rec.timer); rec.timer = base.NIL_HANDLE }
 	if rec.lifetime > 0 && r.loop != nil {
@@ -143,11 +151,13 @@ ext_offscreen_close_document :: proc(x: ^Ext_Call) {
 // The offscreen document of `ext` goes (closeDocument, its timer, the extension stops). The callers still waiting for
 // it get an error; the shell closes the page from a task of its own.
 ext_offscreen_close :: proc(ext: string) {
-	r := ext_router()
+	r       := ext_router()
 	rec, ok := collections.map_get(&r.offscreen, ext)
 	if !ok { return }
 	collections.map_remove(&r.offscreen, ext)
+
 	for to in collections.array_to_slice(&rec.waiting) { ext_answer(to, "!the offscreen document was closed") }
+
 	collections.array_clear(&rec.waiting)
 	ext_task_post(.Offscreen_Close, rec.ext, "")
 	ext_offscreen_free(rec)

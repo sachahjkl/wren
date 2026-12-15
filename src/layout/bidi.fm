@@ -21,8 +21,8 @@
 // moving its text and atomic fragments (each with the gap after it), inline box edges stay where they are.
 
 Bidi_Para :: struct {
-	levels:   []u8,     // per byte of the paragraph text
-	item_off: []i32,    // per item of the context (from its first): where its text starts in the paragraph
+	levels:   []u8, // per byte of the paragraph text
+	item_off: []i32, // per item of the context (from its first): where its text starts in the paragraph
 	item0:    i32,
 	base_rtl: bool,
 }
@@ -31,7 +31,7 @@ Bidi_Para :: struct {
 @(private)
 bidi_level :: #force_inline proc(p: ^Bidi_Para, item: i32, pos: int) -> u8 {
 	o := int(p.item_off[item - p.item0]) + pos
-	return o < len(p.levels) ? p.levels[o] : (p.base_rtl ? 1 : 0)
+	return o < len(p.levels) ?p.levels[o]: (p.base_rtl ?1: 0)
 }
 
 // Right-to-left letters or bidi controls (U+0590..U+08FF, U+FB1D..U+FDFF, U+FE70..U+FEFF, U+10800..U+10FFF,
@@ -40,6 +40,7 @@ bidi_level :: #force_inline proc(p: ^Bidi_Para, item: i32, pos: int) -> u8 {
 has_rtl :: proc(text: string) -> bool {
 	p := raw_data(text)
 	i := 0
+
 	for i < len(text) {
 		// eight ASCII bytes at a time (most text)
 		if i + 8 <= len(text) && intrinsics.unaligned_load((^u64)(rawptr(uintptr(p) + uintptr(i)))) & 0x8080808080808080 == 0 {
@@ -52,10 +53,11 @@ has_rtl :: proc(text: string) -> bool {
 		r, _ := utf8.decode_rune_in_string(text[i - 1:])
 		switch {
 		case r >= 0x0590 && r <= 0x08FF, r >= 0xFB1D && r <= 0xFDFF, r >= 0xFE70 && r <= 0xFEFF, r >= 0x10800 && r <= 0x10FFF,
-		     r >= 0x1E800 && r <= 0x1EFFF, r == 0x200F, r == 0x061C, r >= 0x202A && r <= 0x202E, r >= 0x2066 && r <= 0x2069:
+			r >= 0x1E800 && r <= 0x1EFFF, r == 0x200F, r == 0x061C, r >= 0x202A && r <= 0x202E, r >= 0x2066 && r <= 0x2069:
 			return true
 		}
 	}
+
 	return false
 }
 
@@ -68,10 +70,11 @@ needs_dictionary :: proc(text: string) -> bool {
 		r, _ := utf8.decode_rune_in_string(text[i:])
 		switch {
 		case r >= 0x0E00 && r <= 0x0EFF, r >= 0x1000 && r <= 0x109F, r >= 0x1780 && r <= 0x17FF, r >= 0x1A20 && r <= 0x1AAF,
-		     r >= 0xAA60 && r <= 0xAA7F:
+			r >= 0xAA60 && r <= 0xAA7F:
 			return true
 		}
 	}
+
 	return false
 }
 
@@ -80,10 +83,10 @@ open_controls :: proc(cs: ^style.Computed) -> string {
 	rtl := cs.direction == .Rtl
 	switch cs.unicode_bidi {
 	case .Normal: return ""
-	case .Embed: return rtl ? "\u202B" : "\u202A"
-	case .Isolate: return rtl ? "\u2067" : "\u2066"
-	case .Bidi_Override: return rtl ? "\u202E" : "\u202D"
-	case .Isolate_Override: return rtl ? "\u2067\u202E" : "\u2066\u202D"
+	case .Embed: return rtl ?"\u202B": "\u202A"
+	case .Isolate: return rtl ?"\u2067": "\u2066"
+	case .Bidi_Override: return rtl ?"\u202E": "\u202D"
+	case .Isolate_Override: return rtl ?"\u2067\u202E": "\u2066\u202D"
 	case .Plaintext: return "\u2068"
 	}
 	return ""
@@ -107,9 +110,9 @@ bidi_paragraph :: proc(c: ^Ctx, bi: i32) -> ^Bidi_Para {
 	b := &c.l.boxes.data[bi]
 	if b.cs == nil { return nil }
 	root_rtl := b.cs.direction == .Rtl
-	needed := root_rtl
+	needed   := root_rtl
 	if !needed {
-		for i in b.items[0] ..< b.items[1] {
+		for i in b.items[0]..<b.items[1] {
 			it := &c.l.inline_items.data[i]
 			#partial switch it.kind {
 			case .Text: if has_rtl(it.text) { needed = true }
@@ -119,12 +122,13 @@ bidi_paragraph :: proc(c: ^Ctx, bi: i32) -> ^Bidi_Para {
 		}
 	}
 	if !needed { return nil }
-	n := int(b.items[1] - b.items[0])
-	p := (memory.new(Bidi_Para, context.temp_allocator) or_else nil)
-	p.item0 = b.items[0]
+	n         := int(b.items[1] - b.items[0])
+	p         := (memory.new(Bidi_Para, context.temp_allocator) or_else nil)
+	p.item0    = b.items[0]
 	p.item_off = (memory.make_slice(i32, int(n), context.temp_allocator) or_else nil)
-	sb := strings.builder_make(0, context.temp_allocator)
-	for i in b.items[0] ..< b.items[1] {
+	sb        := strings.builder_make(0, context.temp_allocator)
+
+	for i in b.items[0]..<b.items[1] {
 		it := &c.l.inline_items.data[i]
 		#partial switch it.kind {
 		case .Open:
@@ -139,11 +143,12 @@ bidi_paragraph :: proc(c: ^Ctx, bi: i32) -> ^Bidi_Para {
 		case .Break: strings.builder_write_string(&sb, "\u2028")
 		}
 	}
+
 	text := strings.to_string(&sb)
-	rtl := root_rtl
+	rtl  := root_rtl
 	if b.cs.unicode_bidi == .Plaintext { rtl = first_strong_is_rtl(text) }
 	p.base_rtl = rtl
-	p.levels = (memory.make_slice(u8, len(text), context.temp_allocator) or_else nil)
+	p.levels   = (memory.make_slice(u8, len(text), context.temp_allocator) or_else nil)
 	c.text.bidi(c.text.user, text, rtl, p.levels)
 	return p
 }
@@ -158,6 +163,7 @@ first_strong_is_rtl :: proc(text: string) -> bool {
 			return false
 		}
 	}
+
 	return false
 }
 
@@ -165,58 +171,73 @@ first_strong_is_rtl :: proc(text: string) -> bool {
 // the next one in logical order) in visual order, from where the first slot started. Inline box edges stay.
 @(private)
 bidi_reorder_line :: proc(lb: ^Line_Builder) {
-	c := lb.c
+	c   := lb.c
 	idx := collections.array_make(int, lb.frags.count, context.temp_allocator)
+
 	for f, i in collections.to_slice(&lb.frags) {
 		if f.kind == .Text || f.kind == .Atomic { collections.append(&idx, i) }
 	}
+
 	n := idx.count
 	if n < 2 { return }
 	levels := (memory.make_slice(u8, int(n), context.temp_allocator) or_else nil)
-	slot := (memory.make_slice(f32, int(n), context.temp_allocator) or_else nil)
-	for k in 0 ..< n {
+	slot   := (memory.make_slice(f32, int(n), context.temp_allocator) or_else nil)
+
+	for k in 0..<n {
 		f := &lb.frags.data[idx.data[k]]
 		switch f.kind {
 		case .Text: levels[k] = f.level
 		case .Atomic:
-			levels[k] = lb.bidi != nil ? bidi_level(lb.bidi, f.item, 0) : 0
-			f.level = levels[k]
+			levels[k] = lb.bidi != nil ?bidi_level(lb.bidi, f.item, 0): 0
+			f.level   = levels[k]
 		case .Box, .Ellipsis:
 		}
-		lx := f.x - (f.kind == .Atomic ? c.l.boxes.data[f.box].margin[3] : 0)
-		end := f.x + f.w + (f.kind == .Atomic ? c.l.boxes.data[f.box].margin[1] : 0)
+		lx  := f.x - (f.kind == .Atomic ?c.l.boxes.data[f.box].margin[3]: 0)
+		end := f.x + f.w + (f.kind == .Atomic ?c.l.boxes.data[f.box].margin[1]: 0)
 		if k + 1 < n {
 			nf := &lb.frags.data[idx.data[k + 1]]
-			end = max(end, nf.x - (nf.kind == .Atomic ? c.l.boxes.data[nf.box].margin[3] : 0))
+			end = max(end, nf.x - (nf.kind == .Atomic ?c.l.boxes.data[nf.box].margin[3]: 0))
 		}
 		slot[k] = end - lx
 	}
+
 	// L2: reverse every maximal run at or above each level, from the highest down to the lowest odd one
 	order := (memory.make_slice(int, int(n), context.temp_allocator) or_else nil)
-	for k in 0 ..< n { order[k] = k }
+
+	for k in 0..<n { order[k] = k }
+
 	hi, lo := u8(0), u8(255)
+
 	for l in levels {
 		hi = max(hi, l)
 		if l & 1 == 1 { lo = min(lo, l) }
 	}
+
 	if lo == 255 { return }
+
 	for lvl := int(hi); lvl >= int(lo); lvl -= 1 {
 		i := 0
+
 		for i < n {
 			if int(levels[order[i]]) < lvl { i += 1; continue }
 			j := i
+
 			for j < n && int(levels[order[j]]) >= lvl { j += 1 }
+
 			for a, z := i, j - 1; a < z; a, z = a + 1, z - 1 { order[a], order[z] = order[z], order[a] }
+
 			i = j
 		}
 	}
+
 	f0 := &lb.frags.data[idx.data[0]]
-	x := f0.x - (f0.kind == .Atomic ? c.l.boxes.data[f0.box].margin[3] : 0)
-	for k in 0 ..< n {
+	x  := f0.x - (f0.kind == .Atomic ?c.l.boxes.data[f0.box].margin[3]: 0)
+
+	for k in 0..<n {
 		src := order[k]
-		f := &lb.frags.data[idx.data[src]]
-		ml := f.kind == .Atomic ? c.l.boxes.data[f.box].margin[3] : 0
-		dx := x + ml - f.x
+		f   := &lb.frags.data[idx.data[src]]
+		ml  := f.kind == .Atomic ?c.l.boxes.data[f.box].margin[3]: 0
+		dx  := x + ml - f.x
 		f.x += dx
 		if f.kind == .Atomic { c.l.boxes.data[f.box].pos.x += dx }
 		x += slot[src]

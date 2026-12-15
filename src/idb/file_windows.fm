@@ -24,10 +24,10 @@ file_open :: proc(path: string, write: bool, create: bool) -> (f: File, ok: bool
 	access: win.DWORD = win.GENERIC_READ
 	if write { access |= win.GENERIC_WRITE }
 	share: win.DWORD = win.FILE_SHARE_READ | win.FILE_SHARE_WRITE | win.FILE_SHARE_DELETE
-	disp: win.DWORD = win.OPEN_ALWAYS if create else win.OPEN_EXISTING
+	disp: win.DWORD  = win.OPEN_ALWAYS if create else win.OPEN_EXISTING
 	h := win.CreateFileW(wide(path), access, share, nil, disp, win.FILE_ATTRIBUTE_NORMAL, nil)
 	if h == win.INVALID_HANDLE_VALUE { return {}, false }
-	return File{h}, true
+	return File {h}, true
 }
 
 file_close :: proc(f: ^File) {
@@ -44,9 +44,10 @@ file_size :: proc(f: File) -> (n: i64, ok: bool) {
 // Reads exactly len(buf) bytes at `off`; false when the file is shorter or the read fails.
 file_read_at :: proc(f: File, off: i64, buf: []byte) -> bool {
 	at := 0
+
 	for at < len(buf) {
 		ov: win.OVERLAPPED
-		o := u64(off) + u64(at)
+		o        := u64(off) + u64(at)
 		ov.Offset = win.DWORD(o & 0xFFFF_FFFF)
 		ov.OffsetHigh = win.DWORD(o >> 32)
 		n: win.DWORD
@@ -54,14 +55,16 @@ file_read_at :: proc(f: File, off: i64, buf: []byte) -> bool {
 		if !win.ReadFile(f.h, raw_data(buf[at:]), chunk, &n, &ov) || n == 0 { return false }
 		at += int(n)
 	}
+
 	return true
 }
 
 file_write_at :: proc(f: File, off: i64, data: []byte) -> bool {
 	at := 0
+
 	for at < len(data) {
 		ov: win.OVERLAPPED
-		o := u64(off) + u64(at)
+		o        := u64(off) + u64(at)
 		ov.Offset = win.DWORD(o & 0xFFFF_FFFF)
 		ov.OffsetHigh = win.DWORD(o >> 32)
 		n: win.DWORD
@@ -69,6 +72,7 @@ file_write_at :: proc(f: File, off: i64, data: []byte) -> bool {
 		if !win.WriteFile(f.h, raw_data(data[at:]), chunk, &n, &ov) || n == 0 { return false }
 		at += int(n)
 	}
+
 	return true
 }
 
@@ -97,18 +101,22 @@ file_exists :: proc(path: string) -> bool {
 dir_files_with_prefix :: proc(dir, prefix: string) -> []string {
 	out := collections.array_make(string, 0, context.temp_allocator)
 	fd: win.WIN32_FIND_DATAW
-	h := win.FindFirstFileW(wide((strings.concatenate([]string{dir, "\\*"}, context.temp_allocator) or_else "")), &fd)
+	h := win.FindFirstFileW(wide((strings.concatenate([]string {dir, "\\*"}, context.temp_allocator) or_else "")), &fd)
 	if h == win.INVALID_HANDLE_VALUE { return collections.to_slice(&out) }
 	defer win.FindClose(h)
+
 	for {
 		if fd.dwFileAttributes & win.FILE_ATTRIBUTE_DIRECTORY == 0 {
 			n := 0
+
 			for n < len(fd.cFileName) && fd.cFileName[n] != 0 { n += 1 }
+
 			if name, err := tkbase.utf16_to_utf8(fd.cFileName[:n], context.temp_allocator); err == nil && strings.has_prefix(name, prefix) {
 				collections.append(&out, name)
 			}
 		}
 		if !win.FindNextFileW(h, &fd) { break }
 	}
+
 	return collections.to_slice(&out)
 }

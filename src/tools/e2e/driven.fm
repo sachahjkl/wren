@@ -18,14 +18,15 @@ fmt :: #import "std:format"
 @(private = "file") LINE_PX :: "browser.scroll.key_line_px"
 // A place of the box in a capture of it; how far from its middle the page is still white.
 @(private = "file") INSIDE_THE_BOX :: 10
-@(private = "file") OUTSIDE_THE_BOX := [2]int{300, 150}
+@(private = "file") OUTSIDE_THE_BOX := [2]int {300, 150}
 // How far a colour may be from what is asked of it (a capture is the render's own, with no scale in between).
 @(private = "file") TOLERANCE :: 8
-@(private = "file") RED := e2e.Color{255, 0, 0, 255}
-@(private = "file") WHITE := e2e.Color{255, 255, 255, 255}
+@(private = "file") RED := e2e.Color {255, 0, 0, 255}
+@(private = "file") WHITE := e2e.Color {255, 255, 255, 255}
 
 near :: proc(a, b: e2e.Color, tolerance := TOLERANCE) -> bool {
-	for i in 0 ..< 3 { if abs(int(a[i]) - int(b[i])) > tolerance { return false } }
+	for i in 0..<3 { if abs(int(a[i]) - int(b[i])) > tolerance { return false } }
+
 	return true
 }
 
@@ -56,9 +57,11 @@ what_a_program_reads_of_a_page_and_of_the_interface :: proc(t: ^testing.T) {
 	testing.expect_value(t, e2e.style_of(style, "position"), "absolute")
 	testing.expect(t, len(e2e.computed_style(s, "#box")) > 2, "with no list: all of it")
 
-	net := e2e.network(s)
+	net      := e2e.network(s)
 	document := false
+
 	for q in net.requests { if strings.contains(q.url, FIXTURE) { document = q.destination == "document" && q.has_ms && q.bytes > 0 } }
+
 	testing.expectf(t, document && net.bytes > 0, "the log has the document: requests={} bytes={}", len(net.requests), net.bytes)
 	testing.expect_value(t, len(e2e.network(s, clear = true).requests), len(net.requests))
 	testing.expect_value(t, len(e2e.network(s).requests), 0)
@@ -68,7 +71,9 @@ what_a_program_reads_of_a_page_and_of_the_interface :: proc(t: ^testing.T) {
 	testing.expect(t, prefs[0].value != nil, "and its value in its own type")
 
 	new_tab := false
+
 	for c in e2e.commands(s) { if c.name == "tab.new" { new_tab = c.enabled && c.title != "" } }
+
 	testing.expect(t, new_tab, "the commands of the interface")
 
 	all := e2e.stats_all(s)
@@ -103,18 +108,20 @@ script_input_and_the_logs :: proc(t: ^testing.T) {
 	e2e.click(s, "#accept")
 	testing.expect_value(t, e2e.eval(s, `document.getElementById("banner").hidden`), "true")
 
-	lines := e2e.console(s)
+	lines         := e2e.console(s)
 	ready, warned := false, false
+
 	for l in lines {
 		if strings.contains(l.text, "fixture ready") { ready = true }
 		if l.level == "warn" && strings.contains(l.text, "a warning") { warned = true }
 	}
+
 	testing.expect(t, ready && warned, "the console's lines, with their levels")
 }
 
 @(test)
 captures_are_the_renders_own_wherever_the_window_is :: proc(t: ^testing.T) {
-	s := e2e.start(t, {pixels = true, size = {WINDOW_W, WINDOW_H}, dpi = e2e.DPI_ONE, url = e2e.url(e2e.test_server(t), FIXTURE)})
+	s      := e2e.start(t, {pixels = true, size = {WINDOW_W, WINDOW_H}, dpi = e2e.DPI_ONE, url = e2e.url(e2e.test_server(t), FIXTURE)})
 	cx, cy := middle_in_window(s, "#box")
 	window := e2e.capture(s)
 	testing.expectf(t, window.width == WINDOW_W && window.height == WINDOW_H, "a capture has the window's size: {}x{}", window.width, window.height)
@@ -132,8 +139,8 @@ captures_are_the_renders_own_wherever_the_window_is :: proc(t: ^testing.T) {
 	testing.expect_value(t, count, 0)
 
 	// window covered, hidden, moved far off the screen: the capture does not care
-	e2e.set_window(s, {pos = [2]int{FAR_AWAY, FAR_AWAY}})
-	off := e2e.capture(s)
+	e2e.set_window(s, {pos = [2]int {FAR_AWAY, FAR_AWAY}})
+	off   := e2e.capture(s)
 	p_off := e2e.pixel(off, cx, cy)
 	testing.expectf(t, near(p_off, RED), "with the window off the screen: ({},{},{},{})", p_off[0], p_off[1], p_off[2], p_off[3])
 	e2e.set_window(s, {state = "minimized"})
@@ -144,9 +151,9 @@ captures_are_the_renders_own_wherever_the_window_is :: proc(t: ^testing.T) {
 
 @(test)
 tabs_prefs_and_a_tab_moved_between_windows_keeps_its_page :: proc(t: ^testing.T) {
-	s := e2e.start(t, {url = e2e.url(e2e.test_server(t), FIXTURE)})
+	s       := e2e.start(t, {url = e2e.url(e2e.test_server(t), FIXTURE)})
 	fixture := e2e.targets(s).tabs[0]
-	blank := e2e.new_tab(s, "about:blank")
+	blank   := e2e.new_tab(s, "about:blank")
 	testing.expect_value(t, len(e2e.targets(s).tabs), 2)
 	testing.expect_value(t, e2e.stats(s).tabs, 2)
 	e2e.pref_set(s, LINE_PX, "50")
@@ -158,12 +165,14 @@ tabs_prefs_and_a_tab_moved_between_windows_keeps_its_page :: proc(t: ^testing.T)
 	e2e.eval(s, `window.counter = 0; setInterval(() => window.counter++, 10); window.origin0 = performance.timeOrigin; document.getElementById("name").value = "kept"; 1`)
 	e2e.wait_js(s, "window.counter > 3")
 	before := e2e.eval_f64(s, "window.counter")
-	e2e.new_tab(s, "about:blank", background = true)   // (the first window stays, with a tab of its own, when this one goes)
+	e2e.new_tab(s, "about:blank", background = true) // (the first window stays, with a tab of its own, when this one goes)
 	moved := e2e.move_tab_to_new_window(s, fixture.id)
 	testing.expect(t, moved != fixture.window, "a tab moves to a new window")
 	testing.expect_value(t, len(e2e.windows(s)), 2)
 	here: e2e.Tab
+
 	for tab in e2e.targets(s).tabs { if tab.id == fixture.id { here = tab } }
+
 	testing.expect(t, here.window == moved && here.active, "the tab is in the new window and is its current one")
 	e2e.wait_js(s, "window.counter > 10")
 	testing.expect_value(t, e2e.eval(s, "window.origin0 === performance.timeOrigin"), "true")

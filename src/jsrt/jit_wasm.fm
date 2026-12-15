@@ -112,10 +112,11 @@ W_I64_REINTERPRET_F64 :: 0xBD
 
 Wbuf :: collections.Array(u8)
 
-w_u8 :: proc(b: ^Wbuf, x: u8) {list_push(b, x)}
+w_u8 :: proc(b: ^Wbuf, x: u8) { list_push(b, x) }
 
 w_uleb :: proc(b: ^Wbuf, v: u64) {
 	x := v
+
 	for {
 		bt := u8(x & 0x7f)
 		x >>= 7
@@ -129,6 +130,7 @@ w_uleb :: proc(b: ^Wbuf, v: u64) {
 
 w_sleb :: proc(b: ^Wbuf, v: i64) {
 	x := v
+
 	for {
 		bt := u8(x & 0x7f)
 		x >>= 7
@@ -142,12 +144,15 @@ w_sleb :: proc(b: ^Wbuf, v: i64) {
 
 w_name :: proc(b: ^Wbuf, s: string) {
 	w_uleb(b, u64(len(s)))
-	for i in 0 ..< len(s) {collections.append(b, s[i])}
+
+	for i in 0..<len(s) { collections.append(b, s[i]) }
 }
 
 w_section :: proc(m: ^Wbuf, id: u8, body: ^Wbuf) {
 	collections.append(m, id)
 	w_uleb(m, u64(body.count))
-	for x in collections.to_slice(body) {collections.append(m, x)}
+
+	for x in collections.to_slice(body) { collections.append(m, x) }
+
 	collections.clear(body)
 }

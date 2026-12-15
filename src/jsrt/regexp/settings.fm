@@ -13,7 +13,7 @@ LIMIT_PREF_MIN :: 1000
 MAX_STEPS_PREF_MAX :: 1 << 40
 MAX_STACK_PREF_MAX :: 1 << 32
 
-PREFS := [2]config.Def{
+PREFS := [2]config.Def {
 	{name = "regexp.exec.max_steps", kind = .Int, default = {i = DEFAULT_MAX_STEPS}, bounded = true,
 		min = LIMIT_PREF_MIN, max = MAX_STEPS_PREF_MAX,
 		description = "Largest number of bytecode steps one regexp match may take before it fails with a timeout. Guards against catastrophic backtracking from a hostile pattern or input. The matcher reports the limit was hit rather than hanging."},
@@ -26,7 +26,7 @@ register_prefs :: proc(p: ^config.Prefs) { config.register(p, PREFS[:]) }
 
 // Read the exec limits from the preference registry into the plain struct the matcher takes.
 limits_from_prefs :: proc(p: ^config.Prefs) -> Exec_Limits {
-	return Exec_Limits{
+	return Exec_Limits {
 		max_steps = int(config.int_of(p, "regexp.exec.max_steps")),
 		max_stack = int(config.int_of(p, "regexp.exec.max_stack")),
 	}

@@ -7,16 +7,16 @@ config :: #import "trame:config"
 // semantics) is the specification's and is not configurable; limits, lifetimes and defaults are.
 
 Settings :: struct {
-	enabled:              bool,   // false: no cookie is stored or sent
-	max_total:            int,
-	max_per_site:         int,    // per registrable domain
-	max_age_ms:           i64,    // longest lifetime a cookie may ask for
-	max_name_value_bytes: int,    // name + value
-	max_attribute_bytes:  int,    // each attribute value
-	same_site_default:    Same_Site,   // what a cookie without SameSite means (.Lax or .None)
+	enabled:      bool, // false: no cookie is stored or sent
+	max_total:    int,
+	max_per_site: int, // per registrable domain
+	max_age_ms:   i64, // longest lifetime a cookie may ask for
+	max_name_value_bytes: int, // name + value
+	max_attribute_bytes:  int, // each attribute value
+	same_site_default:    Same_Site, // what a cookie without SameSite means (.Lax or .None)
 }
 
-PREFS := [7]config.Def{
+PREFS := [7]config.Def {
 	{name = "cookies.enabled", kind = .Bool, default = {b = true}, description = "Store and send cookies at all."},
 	{name = "cookies.max_total", kind = .Int, default = {i = 3000}, bounded = true, min = 1, max = 1_000_000,
 		description = "Most cookies kept. The least recently used are evicted first."},
@@ -35,14 +35,14 @@ PREFS := [7]config.Def{
 register_prefs :: proc(p: ^config.Prefs) { config.register(p, PREFS[:]) }
 
 settings_from_prefs :: proc(p: ^config.Prefs) -> Settings {
-	return Settings{
-		enabled = config.bool_of(p, "cookies.enabled"),
-		max_total = int(config.int_of(p, "cookies.max_total")),
+	return Settings {
+		enabled      = config.bool_of(p, "cookies.enabled"),
+		max_total    = int(config.int_of(p, "cookies.max_total")),
 		max_per_site = int(config.int_of(p, "cookies.max_per_site")),
-		max_age_ms = config.int_of(p, "cookies.max_age_days") * 24 * 3600 * 1000,
+		max_age_ms   = config.int_of(p, "cookies.max_age_days") * 24 * 3600 * 1000,
 		max_name_value_bytes = int(config.int_of(p, "cookies.max_name_value_bytes")),
-		max_attribute_bytes = int(config.int_of(p, "cookies.max_attribute_bytes")),
-		same_site_default = config.string_of(p, "cookies.same_site_default") == "none" ? .None : .Lax,
+		max_attribute_bytes  = int(config.int_of(p, "cookies.max_attribute_bytes")),
+		same_site_default    = config.string_of(p, "cookies.same_site_default") == "none" ? .None: .Lax,
 	}
 }
 

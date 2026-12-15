@@ -25,12 +25,14 @@ run :: proc(l: ^Layout, input: Input) {
 		run_full(l, input)
 		if input.settings.incremental { inc_after_full(l, input) }
 	}
+
 	// classic scroll bars that came or went: what they hold is laid out again (scrollbars.odin); a page with vertical
 	// writing modes or columns from scratch (its partial passes do not follow a viewport that changes height alone)
-	for pass in 0 ..< BAR_PASSES_MAX {
+	for pass in 0..<BAR_PASSES_MAX {
 		if !bars_settle(l, pass == 0) { break }
 		if l.frames_on || !run_incremental(l, input) { run_full(l, input) }
 	}
+
 	collections.clear(&l.bar_dirty)
 	read_pass(l, input.styled)
 }
@@ -41,10 +43,12 @@ run_shown :: proc(l: ^Layout, input: Input) {
 	context = base.ensure_temp_allocator()
 	l.valid = false
 	run_full(l, input)
-	for pass in 0 ..< BAR_PASSES_MAX {
+
+	for pass in 0..<BAR_PASSES_MAX {
 		if !bars_settle(l, pass == 0) { break }
 		run_full(l, input)
 	}
+
 	collections.clear(&l.bar_dirty)
 }
 
@@ -61,40 +65,40 @@ read_pass :: proc(l: ^Layout, s: ^style.Styled) {
 
 @(private)
 ctx_make :: proc(l: ^Layout, input: Input, marker: ^u8) -> Ctx {
-	c := Ctx{
+	c := Ctx {
 		l = l, d = input.doc, st = input.styled, set = &l.settings, text = input.text, replaced = input.replaced,
 		scale = input.scale, vp = doc_port(l, input.viewport), sa = base.arena_allocator(&l.arena),
 		stack_base = uintptr(marker), stack_limit = l.settings.max_stack_bytes, rebuilding = NONE,
 	}
 	c.flat = dom.has_shadow_trees(input.doc)
 	l.inc.pass_serial += 1
-	c.pass_serial = l.inc.pass_serial
-	c.font_keys = collections.array_make(Font_Key, int(max(l.fonts.count, FONTS_RESERVE)), context.temp_allocator)
-	c.font_order = collections.array_make(i32, int(FONTS_RESERVE), context.temp_allocator)
-	c.anon_cs = collections.map_make(Anon_Key, ^style.Computed, 16, context.temp_allocator)
-	c.counters = collections.map_make(base.Handle, List_Counter, 16, context.temp_allocator)
-	c.lb_bufs = collections.array_make(^LB_Buffers, 8, context.temp_allocator)
+	c.pass_serial      = l.inc.pass_serial
+	c.font_keys        = collections.array_make(Font_Key, int(max(l.fonts.count, FONTS_RESERVE)), context.temp_allocator)
+	c.font_order       = collections.array_make(i32, int(FONTS_RESERVE), context.temp_allocator)
+	c.anon_cs   = collections.map_make(Anon_Key, ^style.Computed, 16, context.temp_allocator)
+	c.counters  = collections.map_make(base.Handle, List_Counter, 16, context.temp_allocator)
+	c.lb_bufs   = collections.array_make(^LB_Buffers, 8, context.temp_allocator)
 	c.seg_cache = (memory.new(Seg_Cache, context.temp_allocator) or_else nil)
 	return c
 }
 
 @(private)
 note_inputs :: proc(l: ^Layout, input: Input) {
-	l.mutations = input.doc.mutations
-	l.serial = input.styled.serial
+	l.mutations     = input.doc.mutations
+	l.serial        = input.styled.serial
 	l.layout_serial = input.styled.layout_serial
-	l.canvas = input.styled.canvas
-	l.styled = input.styled
-	l.styled_pass = input.styled.pass_id
-	l.viewport = input.viewport
-	l.icb = doc_port(l, input.viewport)
-	l.scale = input.scale
+	l.canvas        = input.styled.canvas
+	l.styled        = input.styled
+	l.styled_pass   = input.styled.pass_id
+	l.viewport      = input.viewport
+	l.icb      = doc_port(l, input.viewport)
+	l.scale    = input.scale
 	l.settings = input.settings^
-	l.valid = true
-	l.inc.doc = input.doc
+	l.valid    = true
+	l.inc.doc  = input.doc
 	l.inc.images_gen = input.images_generation
-	l.inc.fonts_gen = input.fonts_generation
-	l.inc.lh_normal = input.styled.line_height_normal
+	l.inc.fonts_gen  = input.fonts_generation
+	l.inc.lh_normal  = input.styled.line_height_normal
 }
 
 @(private)
@@ -115,9 +119,9 @@ run_full :: proc(l: ^Layout, input: Input) {
 	anchor_reset(l)
 	frames_reset(l)
 	note_inputs(l, input)
-	l.last_pass = .Full
+	l.last_pass      = .Full
 	l.passes[.Full] += 1
-	l.tree_gen += 1
+	l.tree_gen      += 1
 
 	marker: u8
 	c := ctx_make(l, input, &marker)
@@ -141,7 +145,7 @@ run_full :: proc(l: ^Layout, input: Input) {
 	note_refresh_inputs(l)
 	t4 := time.monotonic_now()
 	build_bands(l, max(input.band_h, BAND_MIN_H) * input.scale)
-	t5 := time.monotonic_now()
+	t5     := time.monotonic_now()
 	l.stats = {ms(t0, t1), ms(t1, t2), ms(t2, t3), ms(t3, t4), ms(t4, t5)}
 	inc_note_full(l)
 }
@@ -149,9 +153,9 @@ run_full :: proc(l: ^Layout, input: Input) {
 // The block layout of a pass: the initial containing block at the viewport, and everything in it.
 @(private)
 layout_root :: proc(c: ^Ctx) {
-	l := c.l
-	root := &l.boxes.data[0]
-	root.pos = {0, 0}
+	l        := c.l
+	root     := &l.boxes.data[0]
+	root.pos  = {0, 0}
 	root.size = c.vp
 	layout_contents(c, 0, c.vp.x, c.vp.y, -1, nil)
 	l.boxes.data[0].size = c.vp
@@ -178,8 +182,9 @@ reserve_tree :: proc(l: ^Layout, d: ^dom.Document) {
 	used := int(d.nodes.used)
 	if l.node_box.count < used {
 		old := l.node_box.count
-		_ = collections.resize(&l.node_box, used)
-		for i in old ..< used { l.node_box.data[i] = NONE }
+		_    = collections.resize(&l.node_box, used)
+
+		for i in old..<used { l.node_box.data[i] = NONE }
 	}
 }
 
@@ -223,9 +228,9 @@ reset :: proc(l: ^Layout, keep_scroll: bool = false) {
 	l.tree_gen += 1
 	if l.arena_ready { base.arena_free_all(&l.arena) }
 	release_large(l)
-	l.valid = false
+	l.valid     = false
 	l.last_pass = .None
-	l.styled = nil
+	l.styled    = nil
 	read_pass(l, nil)
 	l.height = 0
 	l.doc_width, l.doc_min_x = 0, 0

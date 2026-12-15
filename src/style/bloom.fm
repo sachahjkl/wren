@@ -16,23 +16,25 @@ BLOOM_MAX_LIST_DEPTH :: 8
 // when the filter says that name is not on the way up, before any ancestor is visited. A false positive only costs the
 // normal check; there are no false negatives, so results are exactly those of plain matching.
 
-Bloom :: [4]u64   // 256 bits, two bits per hash
+Bloom :: [4]u64 // 256 bits, two bits per hash
 
-CLASS_BIT_MASK :: 63   // Match_Ctx.class_bits: the bit of a class hash in a u64
-CLASS_BITS_READ :: u64(1) << CLASS_BIT_MASK   // ... the element's classes are in its word (a class of this bit is then only looked at by name, as any false hit is)
+CLASS_BIT_MASK :: 63 // Match_Ctx.class_bits: the bit of a class hash in a u64
+CLASS_BITS_READ :: u64(1) << CLASS_BIT_MASK // ... the element's classes are in its word (a class of this bit is then only looked at by name, as any false hit is)
 
-SALT_TAG   :: 0x9e3779b1
-SALT_ID    :: 0x85ebca6b
+SALT_TAG :: 0x9e3779b1
+SALT_ID :: 0x85ebca6b
 SALT_CLASS :: 0xc2b2ae35
 
 hash_name :: proc(s: string, salt: u32) -> u32 {
 	h := u32(2166136261) ~ salt
-	for i in 0 ..< len(s) { h = (h ~ u32(s[i])) * 16777619 }
+
+	for i in 0..<len(s) { h = (h ~ u32(s[i])) * 16777619 }
+
 	return h ~ (h >> 15)
 }
 
 bloom_add :: #force_inline proc(b: ^Bloom, h: u32) {
-	i, j := h & 255, (h >> 8) & 255
+	i, j      := h & 255, (h >> 8) & 255
 	b[i >> 6] |= u64(1) << (i & 63)
 	b[j >> 6] |= u64(1) << (j & 63)
 }
@@ -46,6 +48,7 @@ bloom_has :: #force_inline proc(b: ^Bloom, h: u32) -> bool {
 class_bits_fill :: proc(e: ^Engine, doc: ^dom.Document) {
 	class_bits_reset(e, doc)
 	it: u32
+
 	for h, n in base.pool_next(&doc.nodes, &it) {
 		if n.kind != .Element { continue }
 		e.class_bits.data[base.handle_index(h)] = class_bits_of(n)
@@ -57,7 +60,7 @@ class_bits_fill :: proc(e: ^Engine, doc: ^dom.Document) {
 class_bits_reset :: proc(e: ^Engine, doc: ^dom.Document) {
 	_ = collections.array_resize(&e.class_bits, int(doc.nodes.used))
 	slice.zero(collections.array_to_slice(&e.class_bits))
-	e.class_bits_doc, e.class_bits_at = doc, doc.mutations   // (the document does not change while a pass reads it)
+	e.class_bits_doc, e.class_bits_at = doc, doc.mutations // (the document does not change while a pass reads it)
 	e.class_bits_live = true
 }
 
@@ -73,9 +76,10 @@ class_bits_begin :: proc(e: ^Engine, doc: ^dom.Document, since: u64, entries: []
 		return
 	}
 	old := e.class_bits.count
-	_ = collections.array_resize(&e.class_bits, int(doc.nodes.used))
+	_    = collections.array_resize(&e.class_bits, int(doc.nodes.used))
 	if e.class_bits.count > old { slice.zero(collections.array_to_slice(&e.class_bits)[old:]) }
 	stack := collections.array_make(base.Handle, 16, context.temp_allocator)
+
 	for &en in entries {
 		#partial switch en.kind {
 		case .Attribute:
@@ -83,15 +87,18 @@ class_bits_begin :: proc(e: ^Engine, doc: ^dom.Document, since: u64, entries: []
 		case .Insert:
 			collections.array_clear(&stack)
 			collections.array_append(&stack, en.node)
+
 			for stack.count > 0 {
 				h := (collections.array_pop(&stack) or_else {})
 				n := dom.get(doc, h)
 				if n == nil { continue }
 				class_bits_drop(e, h)
+
 				for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).next { collections.array_append(&stack, ch) }
 			}
 		}
 	}
+
 	e.class_bits_doc, e.class_bits_at = doc, doc.mutations
 	e.class_bits_live = true
 }
@@ -111,9 +118,11 @@ class_bits_drop :: #force_inline proc(e: ^Engine, h: base.Handle) {
 // The bits of the classes of `n`; never 0.
 @(private)
 class_bits_of :: proc(n: ^dom.Node) -> u64 {
-	bits := CLASS_BITS_READ
+	bits    := CLASS_BITS_READ
 	rest, _ := attr(n, "class")
+
 	for c in token_next(&rest) { bits |= 1 << (css.class_hash(c) & CLASS_BIT_MASK) }
+
 	return bits
 }
 
@@ -122,6 +131,7 @@ bloom_add_element :: proc(b: ^Bloom, n: ^dom.Node) {
 	if id, ok := attr(n, "id"); ok && id != "" { bloom_add(b, hash_name(id, SALT_ID)) }
 	if cls, ok := attr(n, "class"); ok {
 		rest := cls
+
 		for c in token_next(&rest) { bloom_add(b, hash_name(c, SALT_CLASS)) }
 	}
 }
@@ -132,9 +142,11 @@ compute_ancestor_hashes :: proc(ent: ^Entry) {
 	c := ent.complex
 	if c.relative || len(c.compounds) < 2 { return }
 	idx := len(c.compounds) - 2
+
 	for idx >= 0 && ent.n_anc < BLOOM_ENTRY_ANCESTORS {
 		comb := c.combinators[idx]
 		if comb != .Child && comb != .Descendant { break }
+
 		for s in c.compounds[idx].simples {
 			if ent.n_anc >= BLOOM_ENTRY_ANCESTORS { break }
 			h: u32
@@ -145,8 +157,9 @@ compute_ancestor_hashes :: proc(ent: ^Entry) {
 			case: continue
 			}
 			ent.anc[ent.n_anc] = h
-			ent.n_anc += 1
+			ent.n_anc         += 1
 		}
+
 		idx -= 1
 	}
 }
@@ -167,8 +180,8 @@ compound_state :: proc(comp: css.Compound, depth: int = 0) -> (kinds: State_Kind
 			case .Visited, .Link, .Any_Link: kinds += {.Visited}
 			case .Not, .Is, .Where, .Nth_Child, .Nth_Last_Child, .Host, .Host_Context:
 				if s.list != nil && depth < BLOOM_MAX_LIST_DEPTH {
-					k, h := list_state(s.list^, depth + 1)
-					kinds += k
+					k, h      := list_state(s.list^, depth + 1)
+					kinds     += k
 					uses_has ||= h
 				}
 			case .Has:
@@ -179,31 +192,34 @@ compound_state :: proc(comp: css.Compound, depth: int = 0) -> (kinds: State_Kind
 			}
 		case .Nesting:
 			if s.list != nil && depth < BLOOM_MAX_LIST_DEPTH {
-				k, h := list_state(s.list^, depth + 1)
-				kinds += k
+				k, h      := list_state(s.list^, depth + 1)
+				kinds     += k
 				uses_has ||= h
 			}
 		}
 	}
+
 	return
 }
 
 list_state :: proc(list: css.Selector_List, depth: int = 0) -> (kinds: State_Kinds, uses_has: bool) {
 	for &c in list {
-		k, h := complex_state_depth(&c, depth)
-		kinds += k
+		k, h      := complex_state_depth(&c, depth)
+		kinds     += k
 		uses_has ||= h
 	}
+
 	return
 }
 
 @(private)
 complex_state_depth :: proc(c: ^css.Complex, depth: int) -> (kinds: State_Kinds, uses_has: bool) {
 	for comp in c.compounds {
-		k, h := compound_state(comp, depth)
-		kinds += k
+		k, h      := compound_state(comp, depth)
+		kinds     += k
 		uses_has ||= h
 	}
+
 	return
 }
 

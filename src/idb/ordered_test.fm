@@ -16,33 +16,38 @@ ordered_matches_a_sorted_reference :: proc(t: ^testing.T) {
 	defer ordered_destroy(&o)
 	gen := rand.random_from_seed(7)
 	_odin2fm_rng := (&gen)
-	ref := collections.map_make(string, int, 0, context.temp_allocator)
+	ref  := collections.map_make(string, int, 0, context.temp_allocator)
 	vals := collections.array_make(^int, 0, context.temp_allocator)
-	for i in 0 ..< 6000 {
+
+	for i in 0..<6000 {
 		k := fmt.temp("k{:04}", int(rand.next_bounded_u64(_odin2fm_rng, u64(2500))))
 		v := (memory.new(int, context.temp_allocator) or_else nil)
 		v^ = i
 		collections.append(&vals, v)
 		if int(rand.next_bounded_u64(_odin2fm_rng, u64(3))) == 0 {
-			old, found := ordered_delete(&o, transmute([]byte)k)
-			_, had := collections.get(&ref, k)
+			old, found := ordered_delete(&o, transmute([]byte) k)
+			_, had     := collections.get(&ref, k)
 			testing.expect_value(t, found, had)
 			if found { testing.expect_value(t, (^int)(old)^, (collections.get(&ref, k) or_else {})) }
 			collections.remove(&ref, k)
 		} else {
-			old, replaced := ordered_put(&o, transmute([]byte)k, v)
-			prev, had := collections.get(&ref, k)
+			old, replaced := ordered_put(&o, transmute([]byte) k, v)
+			prev, had     := collections.get(&ref, k)
 			testing.expect_value(t, replaced, had)
 			if replaced { testing.expect_value(t, (^int)(old)^, prev) }
 			collections.set(&ref, k, i)
 		}
 	}
+
 	testing.expect(t, ordered_check(&o), "invariants")
 	testing.expect_value(t, o.count, ref.count)
 	sorted := collections.array_make(string, 0, context.temp_allocator)
+
 	for _me0 in ref.entries { if _me0.state != .Occupied do continue; k := _me0.key; collections.append(&sorted, k) }
+
 	slice.sort(collections.to_slice(&sorted))
 	p := ordered_first(&o)
+
 	for k in collections.to_slice(&sorted) {
 		testing.expect(t, pos_valid(&o, p), "enough entries")
 		key, val := pos_entry(&o, p)
@@ -50,17 +55,22 @@ ordered_matches_a_sorted_reference :: proc(t: ^testing.T) {
 		testing.expect_value(t, (^int)(val)^, (collections.get(&ref, k) or_else {}))
 		pos_next(&o, &p)
 	}
+
 	testing.expect(t, !pos_valid(&o, p), "the end")
+
 	// seek: first >= and first >
-	for _ in 0 ..< 300 {
+	for _ in 0..<300 {
 		probe := fmt.temp("k{:04}", int(rand.next_bounded_u64(_odin2fm_rng, u64(2600))))
-		for strict in ([]bool{false, true}) {
+
+		for strict in ([]bool { false, true }) {
 			want := -1
+
 			for k, i in collections.to_slice(&sorted) {
-				c := bytes_compare(transmute([]byte)k, transmute([]byte)probe)
+				c := bytes_compare(transmute([]byte) k, transmute([]byte) probe)
 				if c > 0 || (c == 0 && !strict) { want = i; break }
 			}
-			q := ordered_seek(&o, transmute([]byte)probe, strict)
+
+			q := ordered_seek(&o, transmute([]byte) probe, strict)
 			if want < 0 {
 				testing.expect(t, !pos_valid(&o, q), "seek past the end")
 			} else {
@@ -72,13 +82,16 @@ ordered_matches_a_sorted_reference :: proc(t: ^testing.T) {
 			}
 		}
 	}
+
 	// backwards from the end
 	e := ordered_end(&o)
+
 	for i := sorted.count - 1; i >= 0; i -= 1 {
 		testing.expect(t, pos_prev(&o, &e), "prev")
 		key, _ := pos_entry(&o, e)
 		testing.expect_value(t, string(key), sorted.data[i])
 	}
+
 	testing.expect(t, !pos_prev(&o, &e), "before the first")
 }
 
@@ -90,7 +103,9 @@ ordered_empty_and_clear :: proc(t: ^testing.T) {
 	testing.expect(t, !pos_valid(&o, ordered_seek(&o, {1})), "empty seek")
 	_, found := ordered_delete(&o, {1})
 	testing.expect(t, !found, "delete from empty")
-	for i in 0 ..< 1000 { ordered_put(&o, {byte(i >> 8), byte(i)}, nil) }
+
+	for i in 0..<1000 { ordered_put(&o, { byte(i >> 8), byte(i) }, nil) }
+
 	ordered_clear(&o)
 	testing.expect_value(t, o.count, 0)
 	testing.expect(t, !pos_valid(&o, ordered_first(&o)), "cleared")

@@ -20,31 +20,33 @@ is_line_names :: #force_inline proc(v: css.Value) -> bool { return v.kind == .Bl
 @(private)
 parse_line_names :: proc(cx: ^Cx, v: css.Value) -> ([]string, bool) {
 	out := collections.array_make(string, 0, cx.alloc)
+
 	for it in v.children {
 		if css.is_ws_value(it) { continue }
 		if !tok_is(it, .Ident) { return nil, false }
 		switch ident_lower(it) { case "span", "auto": return nil, false }
 		collections.array_append(&out, (strings.clone(it.tok.text, cx.alloc) or_else ""))
 	}
+
 	return collections.array_to_slice(&out), true
 }
 
 @(private)
 parse_breadth :: proc(cx: ^Cx, v: css.Value, allow_flex: bool) -> (Track_Breadth, bool) {
 	switch ident_lower(v) {
-	case "auto": return Track_Breadth{kind = .Auto}, true
-	case "min-content": return Track_Breadth{kind = .Min_Content}, true
-	case "max-content": return Track_Breadth{kind = .Max_Content}, true
-	case "": 
+	case "auto": return Track_Breadth {kind = .Auto}, true
+	case "min-content": return Track_Breadth {kind = .Min_Content}, true
+	case "max-content": return Track_Breadth {kind = .Max_Content}, true
+	case "":
 	case: return {}, false
 	}
 	if tok_is(v, .Dimension) && base.ascii_equal_fold(v.tok.text, "fr") {
 		if !allow_flex || v.tok.num < 0 { return {}, false }
-		return Track_Breadth{kind = .Fr, fr = f32(v.tok.num)}, true
+		return Track_Breadth {kind = .Fr, fr = f32(v.tok.num)}, true
 	}
 	l, ok := length_of(cx, v, {.Percent})
 	if !ok { return {}, false }
-	return Track_Breadth{kind = .Length, len = l}, true
+	return Track_Breadth {kind = .Length, len = l}, true
 }
 
 @(private)
@@ -59,20 +61,20 @@ parse_track_size :: proc(cx: ^Cx, v: css.Value) -> (Grid_Track, bool) {
 			mn, ok1 := parse_breadth(cx, a[0], false)
 			mx, ok2 := parse_breadth(cx, b[0], true)
 			if !ok1 || !ok2 { return {}, false }
-			return Grid_Track{kind = .Minmax, min = mn, max = mx}, true
+			return Grid_Track {kind = .Minmax, min = mn, max = mx}, true
 		case "fit-content":
 			a := css.trim_values(v.children)
 			if len(a) != 1 { return {}, false }
 			l, ok := length_of(cx, a[0], {.Percent})
 			if !ok { return {}, false }
-			return Grid_Track{kind = .Fit_Content, min = {kind = .Auto}, max = {kind = .Length, len = l}}, true
+			return Grid_Track {kind = .Fit_Content, min = {kind = .Auto}, max = {kind = .Length, len = l}}, true
 		case "calc", "min", "max", "clamp":
 		case: return {}, false
 		}
 	}
 	b, ok := parse_breadth(cx, v, true)
 	if !ok { return {}, false }
-	return Grid_Track{kind = .Breadth, min = b, max = b}, true
+	return Grid_Track {kind = .Breadth, min = b, max = b}, true
 }
 
 // A track list: [names]? track [names]? track ... [names]?. Returns the tracks and the names after the last one.
@@ -81,11 +83,12 @@ parse_track_list :: proc(cx: ^Cx, items: []css.Value, allow_repeat: bool) -> (tr
 	out := collections.array_make(Grid_Track, 0, cx.alloc)
 	pending: []string
 	auto_repeats := 0
+
 	for it in items {
 		if is_line_names(it) {
 			names, good := parse_line_names(cx, it)
 			if !good { return nil, nil, false }
-			if pending != nil {   // two name lists in a row merge
+			if pending != nil { // two name lists in a row merge
 				merged := (memory.make_slice(string, len(pending) + len(names), cx.alloc) or_else nil)
 				copy(merged, pending)
 				copy(merged[len(pending):], names)
@@ -119,9 +122,10 @@ parse_track_list :: proc(cx: ^Cx, items: []css.Value, allow_repeat: bool) -> (tr
 			if !good { return nil, nil, false }
 		}
 		t.names_before = pending
-		pending = nil
+		pending        = nil
 		collections.array_append(&out, t)
 	}
+
 	if auto_repeats > 1 || out.count == 0 { return nil, nil, false }
 	return collections.array_to_slice(&out), pending, true
 }
@@ -132,36 +136,40 @@ parse_grid_template :: proc(cx: ^Cx, vs: []css.Value) -> (Grid_Template, bool) {
 	switch ident_lower(items[0]) {
 	case "none":
 		if len(items) != 1 { return {}, false }
-		return Grid_Template{kind = .None}, true
+		return Grid_Template {kind = .None}, true
 	case "masonry":
 		if len(items) != 1 { return {}, false }
-		return Grid_Template{kind = .Masonry}, true
+		return Grid_Template {kind = .Masonry}, true
 	case "subgrid":
-		g := Grid_Template{kind = .Subgrid}
+		g     := Grid_Template {kind = .Subgrid}
 		names := collections.array_make(Grid_Track, 0, cx.alloc)
+
 		for it in items[1:] {
 			if !is_line_names(it) { return {}, false }
 			n, ok := parse_line_names(cx, it)
 			if !ok { return {}, false }
-			collections.array_append(&names, Grid_Track{names_before = n})
+			collections.array_append(&names, Grid_Track {names_before = n})
 		}
+
 		g.tracks = collections.array_to_slice(&names)
 		return g, true
 	}
 	tracks, end, ok := parse_track_list(cx, items, true)
 	if !ok { return {}, false }
-	return Grid_Template{kind = .Tracks, tracks = tracks, end_names = end}, true
+	return Grid_Template {kind = .Tracks, tracks = tracks, end_names = end}, true
 }
 
 parse_grid_auto_tracks :: proc(cx: ^Cx, vs: []css.Value) -> ([]Grid_Track, bool) {
 	items := split_items(css.trim_values(vs))
 	if len(items) == 0 { return nil, false }
 	out := (memory.make_slice(Grid_Track, len(items), cx.alloc) or_else nil)
+
 	for it, i in items {
 		t, ok := parse_track_size(cx, it)
 		if !ok { return nil, false }
 		out[i] = t
 	}
+
 	return out, true
 }
 
@@ -171,6 +179,7 @@ parse_grid_areas :: proc(cx: ^Cx, vs: []css.Value) -> (Grid_Areas, bool) {
 	if len(items) == 1 && ident_lower(items[0]) == "none" { return {}, true }
 	rows := collections.array_make([]string, 0, context.temp_allocator)
 	cols := -1
+
 	for it in items {
 		if !tok_is(it, .String) { return {}, false }
 		row := areas_row(it.tok.text)
@@ -179,33 +188,46 @@ parse_grid_areas :: proc(cx: ^Cx, vs: []css.Value) -> (Grid_Areas, bool) {
 		cols = len(row)
 		collections.array_append(&rows, row)
 	}
+
 	if rows.count == 0 { return {}, false }
-	ga := Grid_Areas{rows = i32(rows.count), cols = i32(cols)}
+	ga      := Grid_Areas {rows = i32(rows.count), cols = i32(cols)}
 	ga.cells = (memory.make_slice(string, int(rows.count * cols), cx.alloc) or_else nil)
+
 	for r, i in collections.array_to_slice(&rows) { for name, j in r { ga.cells[i * cols + j] = (strings.clone(name, cx.alloc) or_else "") } }
-	seen := collections.map_make(string, int, 0, context.temp_allocator)
+
+	seen  := collections.map_make(string, int, 0, context.temp_allocator)
 	areas := collections.array_make(Grid_Area, 0, cx.alloc)
-	for i in 0 ..< rows.count {
-		for j in 0 ..< cols {
+
+	for i in 0..<rows.count {
+		for j in 0..<cols {
 			name := ga.cells[i * cols + j]
 			if name == "" { continue }
-			if collections.map_has(&seen, name) { continue }   // checked below: the area's cells are exactly its rectangle
+			if collections.map_has(&seen, name) { continue } // checked below: the area's cells are exactly its rectangle
 			// a new area: its extent is the run to the right and down from its top-left cell
 			w := 1
+
 			for j + w < cols && ga.cells[i * cols + j + w] == name { w += 1 }
+
 			h := 1
+
 			for i + h < rows.count && ga.cells[(i + h) * cols + j] == name { h += 1 }
-			for y in i ..< i + h { for x in j ..< j + w { if ga.cells[y * cols + x] != name { return {}, false } } }
+
+			for y in i..<i + h { for x in j..<j + w { if ga.cells[y * cols + x] != name { return {}, false } } }
+
 			collections.map_set(&seen, name, areas.count)
-			collections.array_append(&areas, Grid_Area{name = name, row_start = i32(i + 1), row_end = i32(i + h + 1), col_start = i32(j + 1), col_end = i32(j + w + 1)})
+			collections.array_append(&areas, Grid_Area {name = name, row_start = i32(i + 1), row_end = i32(i + h + 1), col_start = i32(j + 1), col_end = i32(j + w + 1)})
 		}
 	}
+
 	// every cell of an area's rectangle carries its name, and no cell outside it does
 	for a in collections.array_to_slice(&areas) {
 		count := 0
+
 		for cell in ga.cells { if cell == a.name { count += 1 } }
+
 		if count != int((a.row_end - a.row_start) * (a.col_end - a.col_start)) { return {}, false }
 	}
+
 	ga.areas = collections.array_to_slice(&areas)
 	return ga, true
 }
@@ -215,34 +237,40 @@ parse_grid_areas :: proc(cx: ^Cx, vs: []css.Value) -> (Grid_Areas, bool) {
 @(private)
 areas_row :: proc(s: string) -> []string {
 	out := collections.array_make(string, 0, context.temp_allocator)
-	i := 0
+	i   := 0
+
 	for i < len(s) {
 		ch := s[i]
 		if ch == ' ' || ch == '\t' || ch == '\n' { i += 1; continue }
 		if ch == '.' {
 			for i < len(s) && s[i] == '.' { i += 1 }
+
 			collections.array_append(&out, "")
 			continue
 		}
 		start := i
+
 		for i < len(s) {
 			c := s[i]
 			if c == ' ' || c == '\t' || c == '\n' || c == '.' { break }
 			if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_' || c >= 0x80) { return nil }
 			i += 1
 		}
+
 		collections.array_append(&out, s[start:i])
 	}
+
 	return collections.array_to_slice(&out)
 }
 
 parse_grid_line :: proc(cx: ^Cx, vs: []css.Value) -> (Grid_Line, bool) {
 	items := split_items(css.trim_values(vs))
 	if len(items) == 0 || len(items) > 3 { return {}, false }
-	if len(items) == 1 && ident_lower(items[0]) == "auto" { return Grid_Line{kind = .Auto}, true }
+	if len(items) == 1 && ident_lower(items[0]) == "auto" { return Grid_Line { kind = .Auto }, true }
 	gl: Grid_Line
-	span := false
+	span   := false
 	have_n := false
+
 	for it in items {
 		if ident_lower(it) == "span" {
 			if span { return {}, false }
@@ -262,6 +290,7 @@ parse_grid_line :: proc(cx: ^Cx, vs: []css.Value) -> (Grid_Line, bool) {
 		}
 		return {}, false
 	}
+
 	switch {
 	case span:
 		if have_n && gl.n < 0 { return {}, false }

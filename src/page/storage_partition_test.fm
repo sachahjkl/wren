@@ -14,13 +14,14 @@ storage_keys_partition_a_third_party_per_top_level_site :: proc(t: ^testing.T) {
 		u, _ := url.parse_absolute(s, context.temp_allocator)
 		return url.origin_of(u, context.temp_allocator)
 	}
+
 	site_of :: proc(s: string) -> url.Site { return url.site_of(origin_of(s), context.temp_allocator) }
 	tracker := origin_of("https://cdn.tracker.net")
-	ts := site_of("https://cdn.tracker.net")
-	a, b := site_of("https://www.a.com"), site_of("https://shop.b.org")
+	ts      := site_of("https://cdn.tracker.net")
+	a, b    := site_of("https://www.a.com"), site_of("https://shop.b.org")
 	under_a := storage_key_of(tracker, ts, a, true, true, .None)
 	under_b := storage_key_of(tracker, ts, b, true, true, .None)
-	first := storage_key_of(tracker, ts, ts, false, true, .None)
+	first   := storage_key_of(tracker, ts, ts, false, true, .None)
 	testing.expect_value(t, under_a, "https://cdn.tracker.net^https://a.com")
 	testing.expect_value(t, under_b, "https://cdn.tracker.net^https://b.org")
 	testing.expect_value(t, first, "https://cdn.tracker.net")

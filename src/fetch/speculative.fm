@@ -27,34 +27,34 @@ fmt :: #import "std:format"
 // request of that URL is a request. The entries nobody took go at `speculation_end`, the document's load event.
 
 Speculation :: struct {
-	loader:   ^Loader,
-	scope:    ^base.Scope,
-	env:      ^Environment,
-	entries:  collections.Map(string, ^Spec_Entry),   // those a request can still find, by spec_key (keys owned by the entries)
-	made:     int,                      // requests made so far
-	reused:   int,                      // requests that followed one instead of being made
-	ended:    bool,
+	loader:  ^Loader,
+	scope:   ^base.Scope,
+	env:     ^Environment,
+	entries: collections.Map(string, ^Spec_Entry), // those a request can still find, by spec_key (keys owned by the entries)
+	made:    int, // requests made so far
+	reused:  int, // requests that followed one instead of being made
+	ended:   bool,
 }
 
 @(private)
 Spec_Entry :: struct {
-	spec:         ^Speculation,
-	key:          string,            // owned
-	task:         base.Handle,       // the request; NIL once it ended
-	followers:    collections.Array(base.Handle),
-	response:     Response,          // owned, once has_response
+	spec:      ^Speculation,
+	key:       string, // owned
+	task:      base.Handle, // the request; NIL once it ended
+	followers: collections.Array(base.Handle),
+	response:  Response, // owned, once has_response
 	has_response: bool,
 	body:         collections.Array(byte),
-	ended:        bool,              // its task is over: Done, or Failed with what follows
+	ended:        bool, // its task is over: Done, or Failed with what follows
 	failed:       bool,
 	error:        Error_Kind,
-	detail:       string,            // owned
+	detail:       string, // owned
 	net_code:     u32,
 	net_flags:    u32,
-	listed:       bool,              // in spec.entries
-	taken:        bool,              // the element that uses the resource took it
-	await_link:   bool,              // a <link rel=preload> was read for it: the link is revealed after the element may have asked
-	passing:      bool,              // an event of its task is being passed on: its followers may go meanwhile, it stays
+	listed:       bool, // in spec.entries
+	taken:        bool, // the element that uses the resource took it
+	await_link:   bool, // a <link rel=preload> was read for it: the link is revealed after the element may have asked
+	passing:      bool, // an event of its task is being passed on: its followers may go meanwhile, it stays
 }
 
 // What makes two requests one (HTML "preload key"); temporary.
@@ -103,15 +103,15 @@ speculate :: proc(s: ^Speculation, r: Request_Desc, link: bool = false) -> bool 
 		return false
 	}
 	if !spec_csp_allows(s.loader, s.env, r) { return false }
-	e := (memory.new(Spec_Entry, context.allocator) or_else nil)
-	e.spec = s
-	e.key = (strings.clone(key, context.allocator) or_else "")
+	e       := (memory.new(Spec_Entry, context.allocator) or_else nil)
+	e.spec   = s
+	e.key    = (strings.clone(key, context.allocator) or_else "")
 	e.listed = true
 	e.await_link = link
 	collections.set(&s.entries, e.key, e)
 	s.made += 1
-	req := r
-	req.initiator = s.env
+	req    := r
+	req.initiator   = s.env
 	req.speculative = true
 	e.task = start(s.loader, {request = req, on_event = spec_event, user = e, scope = s.scope})
 	return true
@@ -121,7 +121,7 @@ speculate :: proc(s: ^Speculation, r: Request_Desc, link: bool = false) -> bool 
 preconnect :: proc(l: ^Loader, env: ^Environment, u: string, dns_only: bool) {
 	if l.net == nil { return }
 	if l.interceptor.request != nil {
-		q := Intercept_Query{url = u, method = "GET", destination = .Empty, mode = .No_Cors, initiator = env}
+		q := Intercept_Query {url = u, method = "GET", destination = .Empty, mode = .No_Cors, initiator = env}
 		r: Intercept_Result
 		l.interceptor.request(l.interceptor.user, &q, &r)
 		if r.action != .Allow { return }
@@ -175,6 +175,7 @@ spec_forget :: proc(e: ^Spec_Entry, h: base.Handle) {
 	for f, i in collections.to_slice(&e.followers) {
 		if f == h { collections.unordered_remove(&e.followers, i); break }
 	}
+
 	spec_settle(e)
 }
 
@@ -189,7 +190,7 @@ spec_finish :: proc(t: ^Task, e: ^Spec_Entry) {
 		return
 	}
 	l, h := t.loader, t.self
-	out := Event{kind = .Done}
+	out  := Event {kind = .Done}
 	if t.collect { out.data = collections.to_slice(&e.body) }
 	deliver(t, &out)
 	release(l, h)
@@ -198,14 +199,14 @@ spec_finish :: proc(t: ^Task, e: ^Spec_Entry) {
 // The follower's first turn: its own policy check, then what came so far.
 @(private)
 spec_follow :: proc(task: ^Task) {
-	t := task
-	e := t.follows
+	t    := task
+	e    := t.follows
 	l, h := t.loader, t.self
 	if !content_security_check(t) { return }
 	if t = base.pool_get(&l.tasks, h); t == nil { return }
 	t.follow_live = true
 	if e.has_response {
-		ev := Event{kind = .Response, response = &e.response}
+		ev := Event {kind = .Response, response = &e.response}
 		deliver(t, &ev)
 		if t = base.pool_get(&l.tasks, h); t == nil { return }
 		if too_large(t, e.body.count) {
@@ -213,7 +214,7 @@ spec_follow :: proc(task: ^Task) {
 			return
 		}
 		if !t.collect && e.body.count > 0 {
-			data := Event{kind = .Data, data = collections.to_slice(&e.body)}
+			data := Event {kind = .Data, data = collections.to_slice(&e.body)}
 			deliver(t, &data)
 			if t = base.pool_get(&l.tasks, h); t == nil { return }
 		}
@@ -228,29 +229,30 @@ spec_event :: proc(user: rawptr, task: base.Handle, ev: ^Event) {
 	l := e.spec.loader
 	switch ev.kind {
 	case .Response:
-		r := ev.response
+		r         := ev.response
 		e.response = r^
 		e.response.status_text = (strings.clone(r.status_text, context.allocator) or_else "")
-		e.response.url = (strings.clone(r.url, context.allocator) or_else "")
-		e.response.headers = http.headers_clone(r.headers)
-		e.response.mime = http.mime_clone(r.mime)
-		e.has_response = true
+		e.response.url         = (strings.clone(r.url, context.allocator) or_else "")
+		e.response.headers     = http.headers_clone(r.headers)
+		e.response.mime        = http.mime_clone(r.mime)
+		e.has_response         = true
 	case .Data: collections.append_slice(&e.body, ev.data)
 	case .Done:
 		e.ended = true
-		e.task = base.NIL_HANDLE
+		e.task  = base.NIL_HANDLE
 	case .Failed:
 		e.ended, e.failed = true, true
 		e.task = base.NIL_HANDLE
 		e.error, e.net_code, e.net_flags = ev.error, ev.net_code, ev.net_flags
 		e.detail = (strings.clone(ev.detail, context.allocator) or_else "")
-		if ev.error == .Blocked_Csp { spec_unlist(e) }   // (found on a redirect: the element's own request is to report it)
+		if ev.error == .Blocked_Csp { spec_unlist(e) } // (found on a redirect: the element's own request is to report it)
 	}
 	e.passing = true
-	list := (memory.make_slice(base.Handle, e.followers.count, context.temp_allocator) or_else nil)
+	list     := (memory.make_slice(base.Handle, e.followers.count, context.temp_allocator) or_else nil)
 	copy(list, collections.to_slice(&e.followers))
+
 	for h in list {
-		t := base.pool_get(&l.tasks, h)   // (a follower's callback may have cancelled others)
+		t := base.pool_get(&l.tasks, h) // (a follower's callback may have cancelled others)
 		if t == nil || !t.follow_live { continue }
 		switch ev.kind {
 		case .Response: deliver(t, ev)
@@ -260,6 +262,7 @@ spec_event :: proc(user: rawptr, task: base.Handle, ev: ^Event) {
 		case .Done, .Failed: spec_finish(t, e)
 		}
 	}
+
 	e.passing = false
 	spec_settle(e)
 }
@@ -268,8 +271,10 @@ spec_event :: proc(user: rawptr, task: base.Handle, ev: ^Event) {
 speculation_end :: proc(s: ^Speculation) {
 	if s == nil || s.ended { return }
 	s.ended = true
-	list := collections.array_make(^Spec_Entry, s.entries.count, context.temp_allocator)
+	list   := collections.array_make(^Spec_Entry, s.entries.count, context.temp_allocator)
+
 	for _me0 in s.entries.entries { if _me0.state != .Occupied do continue; e := _me0.value; collections.append(&list, e) }
+
 	for e in collections.to_slice(&list) {
 		spec_unlist(e)
 		spec_settle(e)
@@ -290,4 +295,3 @@ speculation_destroy :: proc(s: ^Speculation) {
 	collections.destroy(&s.entries)
 	memory.free(s, context.allocator)
 }
-

@@ -8,7 +8,9 @@
 group :: proc(p: ^Url_Pattern, input: Pattern_Init, which: Pattern_Component, name: string) -> string {
 	r, matched := pattern_match_init(p, input, context.temp_allocator)
 	if !matched { return "<no match>" }
-	for c in r.groups[which] { if c.name == name { return c.present ? c.value : "<none>" } }
+
+	for c in r.groups[which] { if c.name == name { return c.present ?c.value: "<none>" } }
+
 	return "<no group>"
 }
 
@@ -18,7 +20,7 @@ group :: proc(p: ^Url_Pattern, input: Pattern_Init, which: Pattern_Component, na
 // set operations.
 @(test)
 url_pattern :: proc(t: ^testing.T) {
-	_ctx_0 := context; _ctx_0.allocator = context.temp_allocator; context = _ctx_0   // (the patterns and results go with the test)
+	_ctx_0 := context; _ctx_0.allocator = context.temp_allocator; context = _ctx_0 // (the patterns and results go with the test)
 	p, ok := pattern_create({pathname = "b", base_url = "https://example.com/foo/"}, false)
 	testing.expect(t, ok)
 	testing.expect_value(t, pattern_component_string(&p, .Pathname), "/foo/b")

@@ -45,17 +45,17 @@ Anchor_Last :: struct { option: i32, sig: u64 }
 
 // One box anchored_pass laid out.
 Anchored :: struct {
-	box:     i32,
-	anchor:  i32,             // its default anchor (NONE: none)
-	follow:  [2]bool,         // the axes in which it follows the scrolling of its default anchor
-	shift:   Vec2,            // what that scrolling was, for the pass (device px)
-	hidden:  bool,            // position-visibility: painted by nothing
-	rect:    Rect,            // the rectangle it was laid out in (relative to `ref`'s origin, as its pos)
-	ref:     i32,
-	sizes:   [4]style.Length, // resolved min-width, min-height, max-width, max-height (what getComputedStyle answers)
-	aligned: [2]bool,         // it was aligned in the rectangle in these axes (position-area, anchor-center, self-alignment)...
-	declared: [4]f32,         // ... its insets are then these (CSS px: top, right, bottom, left), not what the alignment left
-	auto_inset: [4]bool,      // top, right, bottom, left are auto in what was chosen
+	box:        i32,
+	anchor:     i32, // its default anchor (NONE: none)
+	follow:     [2]bool, // the axes in which it follows the scrolling of its default anchor
+	shift:      Vec2, // what that scrolling was, for the pass (device px)
+	hidden:     bool, // position-visibility: painted by nothing
+	rect:       Rect, // the rectangle it was laid out in (relative to `ref`'s origin, as its pos)
+	ref:        i32,
+	sizes:      [4]style.Length, // resolved min-width, min-height, max-width, max-height (what getComputedStyle answers)
+	aligned:    [2]bool, // it was aligned in the rectangle in these axes (position-area, anchor-center, self-alignment)...
+	declared:   [4]f32, // ... its insets are then these (CSS px: top, right, bottom, left), not what the alignment left
+	auto_inset: [4]bool, // top, right, bottom, left are auto in what was chosen
 }
 
 @(private)
@@ -77,26 +77,26 @@ note_doc_scroll :: proc(l: ^Layout, doc_scroll: f32) {
 A :: struct {
 	c:     ^Ctx,
 	l:     ^Layout,
-	pos:   []i32,                  // box -> place in tree order (-1: not in the tree)
-	names: collections.Map(string, collections.Array(i32)),   // anchor name -> boxes, in tree order
-	entry: []i32,                  // box -> its index in l.anchored (NONE)
+	pos:   []i32, // box -> place in tree order (-1: not in the tree)
+	names: collections.Map(string, collections.Array(i32)), // anchor name -> boxes, in tree order
+	entry: []i32, // box -> its index in l.anchored (NONE)
 }
 
 // A style being tried for box `q`.
 @(private = "file")
 Prep :: struct {
-	cs:      ^style.Computed,    // the copy, lengths resolved
-	anchor:  i32,                // default anchor
-	imcb:    Rect,               // what it is laid out in
-	inner:   Rect,               // imcb less its insets
-	moves:   [2][2]bool,         // per axis, the start and end edges of `inner` come from the anchor (they follow its scrolling)
-	mid:     Vec2,               // anchor-center: the middle of the anchor
-	cb:      Rect,               // the containing block
+	cs:      ^style.Computed, // the copy, lengths resolved
+	anchor:  i32, // default anchor
+	imcb:    Rect, // what it is laid out in
+	inner:   Rect, // imcb less its insets
+	moves:   [2][2]bool, // per axis, the start and end edges of `inner` come from the anchor (they follow its scrolling)
+	mid:     Vec2, // anchor-center: the middle of the anchor
+	cb:      Rect, // the containing block
 	ref:     i32,
 	align:   [2]Align_Mode,
 	follow:  [2]bool,
-	invalid: bool,               // some anchor() or anchor-size() has nothing to answer and no fallback
-	area:    bool,               // position-area is in force
+	invalid: bool, // some anchor() or anchor-size() has nothing to answer and no fallback
+	area:    bool, // position-area is in force
 }
 
 @(private = "file")
@@ -118,6 +118,7 @@ containing_or_parent :: #force_inline proc(l: ^Layout, x: i32) -> i32 {
 @(private = "file")
 tree_root_of :: proc(c: ^Ctx, h: base.Handle) -> base.Handle {
 	cur := h
+
 	for {
 		n := dom.get(c.d, cur)
 		if n == nil { return base.NIL_HANDLE }
@@ -133,12 +134,14 @@ scope_of :: proc(l: ^Layout, x: i32, name: string) -> i32 {
 		s := &l.boxes.data[p].cs.anchor_scope
 		if s.all || slice.contains(s.names, name) { return p }
 	}
+
 	return NONE
 }
 
 @(private = "file")
 inside :: proc(l: ^Layout, x, ancestor: i32) -> bool {
 	for p := x; p != NONE; p = l.boxes.data[p].parent { if p == ancestor { return true } }
+
 	return false
 }
 
@@ -152,12 +155,15 @@ acceptable :: proc(ac: ^A, a, q: i32, name: string) -> bool {
 	if ac.c.flat && tree_root_of(ac.c, l.boxes.data[a].node) != tree_root_of(ac.c, l.boxes.data[q].node) { return false }
 	// the containing blocks of q, up from q
 	chain := collections.array_make(i32, 16, context.temp_allocator)
+
 	for x := q; x != NONE; x = containing_or_parent(l, x) { collections.append(&chain, x) }
+
 	// a containing block of q is not an anchor for it: it is not finished when q is laid out
 	if slice.contains(collections.to_slice(&chain)[1:], a) { return false }
 	// a, up to where it meets that chain: under q's containing block, an in-flow box is laid out before q wherever it is, an
 	// absolutely positioned one if it comes first; outside of it, only what comes first
 	last := a
+
 	for x := containing_or_parent(l, a); x != NONE; x = containing_or_parent(l, x) {
 		if i, found := slice.linear_search(collections.to_slice(&chain), x); found {
 			if i == 0 { return false }
@@ -166,6 +172,7 @@ acceptable :: proc(ac: ^A, a, q: i32, name: string) -> bool {
 		}
 		last = x
 	}
+
 	return true
 }
 
@@ -175,11 +182,13 @@ named_anchor :: proc(ac: ^A, q: i32, name: string) -> i32 {
 	list, ok := collections.get(&ac.names, name)
 	if !ok { return NONE }
 	tries := 0
+
 	#reverse for a in collections.to_slice(&list) {
 		if acceptable(ac, a, q, name) { return a }
 		tries += 1
 		if tries >= ANCHOR_LOOKUP_MAX_TRIES { break }
 	}
+
 	return NONE
 }
 
@@ -205,7 +214,7 @@ default_anchor :: proc(ac: ^A, q: i32, cs: ^style.Computed, depth: int = 0) -> i
 	case .None: return NONE
 	case .Name: return named_anchor(ac, q, cs.position_anchor.name)
 	case .Auto: return implicit_anchor(ac, q)
-	case .Normal: return cs.position_area.a != .None ? implicit_anchor(ac, q) : NONE
+	case .Normal: return cs.position_area.a != .None ?implicit_anchor(ac, q): NONE
 	case .Match_Parent:
 		p := ac.l.boxes.data[q].parent
 		if p == NONE || depth >= ANCHOR_CHAIN_MAX { return NONE }
@@ -221,6 +230,7 @@ scroll_box_of :: proc(l: ^Layout, x: i32) -> i32 {
 		if .Scroll in l.boxes.data[p].flags && .Propagated not_in l.boxes.data[p].flags && l.boxes.data[p].kind != .Inline { return p }
 		if .Fixed in l.boxes.data[p].flags { return p }
 	}
+
 	return NONE
 }
 
@@ -230,6 +240,7 @@ scrolled :: proc(ac: ^A, x: i32) -> Vec2 {
 	l := ac.l
 	off: Vec2
 	cur := x
+
 	for steps := 0; steps < OFFSET_WALK_MAX_STEPS && cur != NONE; steps += 1 {
 		b := &l.boxes.data[cur]
 		if ei := ac.entry[cur]; ei != NONE { off += l.anchored.data[ei].shift }
@@ -240,7 +251,8 @@ scrolled :: proc(ac: ^A, x: i32) -> Vec2 {
 		}
 		cur = containing_or_parent(l, cur)
 	}
-	off -= Vec2{doc_scroll_x_snapped(l), l.anchor_doc_scroll}
+
+	off -= Vec2 {doc_scroll_x_snapped(l), l.anchor_doc_scroll}
 	return off
 }
 
@@ -275,15 +287,15 @@ anchor_rect :: proc(l: ^Layout, x, q: i32) -> Rect {
 anchor_position :: proc(ac: ^A, q: i32, p: ^Prep, n: ^css.Calc, use: Len_Use) -> (f32, bool) {
 	l := ac.l
 	if !use.inset { return 0, false }
-	target := n.anchor.name != "" ? named_anchor(ac, q, n.anchor.name) : p.anchor
+	target := n.anchor.name != "" ?named_anchor(ac, q, n.anchor.name): p.anchor
 	if target == NONE { return 0, false }
-	r := anchor_rect(l, target, q)
+	r      := anchor_rect(l, target, q)
 	refabs := l.boxes.data[p.ref].abs
-	axis := use.axis_x ? 0 : 1
+	axis   := use.axis_x ?0: 1
 	lo, hi := r.min[axis] - refabs[axis], r.max[axis] - refabs[axis]
 	start_side := use.side == .Left || use.side == .Top
 	// (where this axis starts follows the writing modes of the containing block and of the box)
-	rtl := style.axis_start_hi(l.boxes.data[l.cold.data[q].cb].wm, cb_is_rtl(ac.c, q), use.axis_x)
+	rtl      := style.axis_start_hi(l.boxes.data[l.cold.data[q].cb].wm, cb_is_rtl(ac.c, q), use.axis_x)
 	self_rtl := style.axis_start_hi(l.boxes.data[q].wm, is_rtl(p.cs), use.axis_x)
 	at: f32
 	#partial switch n.anchor.side {
@@ -291,28 +303,28 @@ anchor_position :: proc(ac: ^A, q: i32, p: ^Prep, n: ^css.Calc, use: Len_Use) ->
 	case .Right: if !use.axis_x { return 0, false }; at = hi
 	case .Top: if use.axis_x { return 0, false }; at = lo
 	case .Bottom: if use.axis_x { return 0, false }; at = hi
-	case .Inside: at = start_side ? lo : hi
-	case .Outside: at = start_side ? hi : lo
-	case .Start: at = rtl ? hi : lo
-	case .End: at = rtl ? lo : hi
-	case .Self_Start: at = self_rtl ? hi : lo
-	case .Self_End: at = self_rtl ? lo : hi
+	case .Inside: at = start_side ?lo: hi
+	case .Outside: at = start_side ?hi: lo
+	case .Start: at = rtl ?hi: lo
+	case .End: at = rtl ?lo: hi
+	case .Self_Start: at = self_rtl ?hi: lo
+	case .Self_End: at = self_rtl ?lo: hi
 	case .Center: at = (lo + hi) / 2
 	case .Percent:
-		t := f32(css.eval_calc(n.b, css.Length_Context{percent_base = 1}))
-		at = rtl ? hi - t * (hi - lo) : lo + t * (hi - lo)
+		t := f32(css.eval_calc(n.b, css.Length_Context {percent_base = 1}))
+		at = rtl ?hi - t * (hi - lo): lo + t * (hi - lo)
 	case: return 0, false
 	}
 	// the reference follows the anchor's scrolling when it is the default anchor, or scrolls with it
 	if p.anchor != NONE && (target == p.anchor || scroll_box_of(l, target) == scroll_box_of(l, p.anchor)) { p.follow[axis] = true }
-	v := start_side ? at - p.imcb.min[axis] : p.imcb.max[axis] - at
+	v := start_side ?at - p.imcb.min[axis]: p.imcb.max[axis] - at
 	return v / ac.c.scale, true
 }
 
 @(private = "file")
 anchor_dimension :: proc(ac: ^A, q: i32, p: ^Prep, n: ^css.Calc, use: Len_Use) -> (f32, bool) {
-	l := ac.l
-	target := n.anchor.name != "" ? named_anchor(ac, q, n.anchor.name) : p.anchor
+	l      := ac.l
+	target := n.anchor.name != "" ?named_anchor(ac, q, n.anchor.name): p.anchor
 	if target == NONE { return 0, false }
 	r := anchor_rect(l, target, q)
 	x := use.axis_x
@@ -325,7 +337,7 @@ anchor_dimension :: proc(ac: ^A, q: i32, p: ^Prep, n: ^css.Calc, use: Len_Use) -
 	case .Self_Inline: x = !selfv
 	case .Self_Block: x = selfv
 	}
-	return (x ? r.max.x - r.min.x : r.max.y - r.min.y) / ac.c.scale, true
+	return (x ?r.max.x - r.min.x: r.max.y - r.min.y) / ac.c.scale, true
 }
 
 // A copy of the tree with anchor() and anchor-size() replaced by their values or fallbacks. nil: one has neither.
@@ -342,7 +354,7 @@ tree_resolve :: proc(ac: ^A, q: i32, p: ^Prep, n: ^css.Calc, use: Len_Use) -> ^c
 			return nil
 		}
 		leaf := (memory.new(css.Calc, context.temp_allocator) or_else nil)
-		leaf^ = css.Calc{op = .Dimension, num = f64(v), unit = .Px}
+		leaf^ = css.Calc {op = .Dimension, num = f64(v), unit = .Px}
 		return leaf
 	}
 	out := (memory.new(css.Calc, context.temp_allocator) or_else nil)
@@ -359,8 +371,8 @@ length_resolve :: proc(ac: ^A, q: i32, p: ^Prep, l: style.Length, use: Len_Use, 
 	if l.calc == nil { return unset }
 	tree := tree_resolve(ac, q, p, l.calc, use)
 	if tree == nil { return unset }
-	if tree.op == .Dimension && tree.unit == .Percent { return style.Length{kind = .Percent, v = f32(tree.num)} }
-	return style.Length{kind = .Calc, calc = tree}
+	if tree.op == .Dimension && tree.unit == .Percent { return style.Length { kind = .Percent, v = f32(tree.num) } }
+	return style.Length {kind = .Calc, calc = tree}
 }
 
 // How position-area aligns the box in the tracks it chose (§position-area: `normal` self-alignment).
@@ -377,8 +389,8 @@ area_align :: proc(tr: [2]i8) -> Align_Mode {
 @(private = "file")
 explicit_align :: proc(a: style.Content_Align, rtl: bool) -> Align_Mode {
 	#partial switch a {
-	case .Start, .Flex_Start: return rtl ? .End : .Start
-	case .End, .Flex_End: return rtl ? .Start : .End
+	case .Start, .Flex_Start: return rtl ? .End: .Start
+	case .End, .Flex_End: return rtl ? .Start: .End
 	case .Center, .Anchor_Center: return .Center
 	}
 	return .None
@@ -401,24 +413,31 @@ prepare :: proc(ac: ^A, q: i32, base: ^style.Computed, opt: i32, ref: i32, cb: R
 		tactics = o.tactics[:o.n_tactics]
 		// (named by flow: physical ones for the containing block's writing mode)
 		list := collections.array_make(style.Try_Tactic, 6, context.temp_allocator)
+
 		for t in tactics {
 			buf: [3]style.Try_Tactic
 			n := style.try_tactics_physical(t, l.boxes.data[l.cold.data[q].cb].wm, &buf)
-			for k in 0 ..< n { collections.append(&list, buf[k]) }
+
+			for k in 0..<n { collections.append(&list, buf[k]) }
 		}
+
 		// (self-alignment values are named by flow or side already: they move by the tactics as written)
-		named_flex := style.Flex_Group{justify_self = v.justify_self, align_self = v.align_self}
-		named := style.Computed{flex_group = &named_flex}
+		named_flex := style.Flex_Group {justify_self = v.justify_self, align_self = v.align_self}
+		named      := style.Computed {flex_group = &named_flex}
+
 		for t in tactics { style.try_tactic_alignment(&named, t) }
+
 		tactics = collections.to_slice(&list)
+
 		for t in tactics { style.try_tactic_apply(v, t, context.temp_allocator) }
+
 		v.justify_self, v.align_self = named.justify_self, named.align_self
 	}
-	p := Prep{cs = v, ref = ref, cb = cb, imcb = cb}
-	p.anchor = default_anchor(ac, q, v)
-	cb_rtl := cb_is_rtl(ac.c, q)
+	p        := Prep {cs = v, ref = ref, cb = cb, imcb = cb}
+	p.anchor  = default_anchor(ac, q, v)
+	cb_rtl   := cb_is_rtl(ac.c, q)
 	self_rtl := is_rtl(v)
-	cb_wm := l.boxes.data[l.cold.data[q].cb].wm
+	cb_wm    := l.boxes.data[l.cold.data[q].cb].wm
 	// the axes justify-self and align-self mean, and where they start
 	x_self, y_self := v.justify_self, v.align_self
 	if is_vert(cb_wm) { x_self, y_self = v.align_self, v.justify_self }
@@ -426,11 +445,12 @@ prepare :: proc(ac: ^A, q: i32, base: ^style.Computed, opt: i32, ref: i32, cb: R
 
 	// position-area: the rectangle of the grid the anchor makes in the containing block
 	refabs := l.boxes.data[ref].abs
-	box_h := style.Length{kind = .Fit_Content}
-	centered_track: [2]bool   // position-area in an axis takes all three tracks, and `normal`: as anchor-center
+	box_h  := style.Length {kind = .Fit_Content}
+	centered_track: [2]bool // position-area in an axis takes all three tracks, and `normal`: as anchor-center
 	if v.position_area.a != .None && p.anchor != NONE {
 		p.area = true
-		x, y := style.area_tracks_flow(v.position_area, cb_wm, cb_rtl, l.boxes.data[q].wm, self_rtl)
+		x, y  := style.area_tracks_flow(v.position_area, cb_wm, cb_rtl, l.boxes.data[q].wm, self_rtl)
+
 		for t in tactics {
 			switch t {
 			case .Flip_Block, .Flip_Y: y = {2 - y[1], 2 - y[0]}
@@ -438,21 +458,25 @@ prepare :: proc(ac: ^A, q: i32, base: ^style.Computed, opt: i32, ref: i32, cb: R
 			case .Flip_Start: x, y = y, x
 			}
 		}
+
 		r := anchor_rect(l, p.anchor, q)
-		for axis in 0 ..< 2 {
-			tr := axis == 0 ? x : y
+
+		for axis in 0..<2 {
+			tr     := axis == 0 ?x: y
 			lo, hi := r.min[axis] - refabs[axis], r.max[axis] - refabs[axis]
 			// (an anchor outside of the containing block pushes the outer lines away)
-			lines := [4]f32{min(cb.min[axis], lo), lo, hi, max(cb.max[axis], hi)}
+			lines := [4]f32 {min(cb.min[axis], lo), lo, hi, max(cb.max[axis], hi)}
 			p.imcb.min[axis], p.imcb.max[axis] = lines[tr[0]], lines[tr[1] + 1]
 			if p.imcb.max[axis] < p.imcb.min[axis] { p.imcb.max[axis] = p.imcb.min[axis] }
-			p.align[axis] = area_align(tr)
-			p.follow[axis] = true
-			p.moves[axis] = {tr[0] > 0, tr[1] < 2}
+			p.align[axis]        = area_align(tr)
+			p.follow[axis]       = true
+			p.moves[axis]        = {tr[0] > 0, tr[1] < 2}
 			centered_track[axis] = tr[0] == 0 && tr[1] == 2
 		}
+
 		// insets left auto are the edges of that rectangle; explicit alignment wins over the one the tracks give
 		for s in style.Side { if v.inset[s].kind == .Auto { v.inset[s] = style.px(0) } }
+
 		if a := explicit_align(x_self, x_hi); a != .None { p.align[0] = a; centered_track[0] = false } else if x_self == .Stretch { p.align[0] = .None; centered_track[0] = false }
 		if a := explicit_align(y_self, y_hi); a != .None { p.align[1] = a; centered_track[1] = false } else if y_self == .Stretch { p.align[1] = .None; centered_track[1] = false }
 		if x_self == .Anchor_Center { centered_track[0] = true }
@@ -465,9 +489,9 @@ prepare :: proc(ac: ^A, q: i32, base: ^style.Computed, opt: i32, ref: i32, cb: R
 	if p.anchor != NONE {
 		r := anchor_rect(l, p.anchor, q)
 		if centered_track[0] || x_self == .Anchor_Center {
-			p.align[0] = .Anchor
+			p.align[0]  = .Anchor
 			p.follow[0] = true
-			p.mid[0] = (r.min.x + r.max.x) / 2 - refabs.x
+			p.mid[0]    = (r.min.x + r.max.x) / 2 - refabs.x
 			if v.inset[.Left].kind == .Auto { v.inset[.Left] = style.px(0) }
 			if v.inset[.Right].kind == .Auto { v.inset[.Right] = style.px(0) }
 			if v.margin[.Left].kind == .Auto { v.margin[.Left] = style.px(0) }
@@ -475,9 +499,9 @@ prepare :: proc(ac: ^A, q: i32, base: ^style.Computed, opt: i32, ref: i32, cb: R
 			if v.width.kind == .Auto { v.width = box_h }
 		}
 		if centered_track[1] || y_self == .Anchor_Center {
-			p.align[1] = .Anchor
+			p.align[1]  = .Anchor
 			p.follow[1] = true
-			p.mid[1] = (r.min.y + r.max.y) / 2 - refabs.y
+			p.mid[1]    = (r.min.y + r.max.y) / 2 - refabs.y
 			if v.inset[.Top].kind == .Auto { v.inset[.Top] = style.px(0) }
 			if v.inset[.Bottom].kind == .Auto { v.inset[.Bottom] = style.px(0) }
 			if v.margin[.Top].kind == .Auto { v.margin[.Top] = style.px(0) }
@@ -501,20 +525,22 @@ prepare :: proc(ac: ^A, q: i32, base: ^style.Computed, opt: i32, ref: i32, cb: R
 	if v.inset[.Bottom].kind == .Anchor { p.moves[1][1] = true }
 
 	// the lengths
-	AUTO := style.Length{kind = .Auto}
-	NO_MAX := style.Length{kind = .None}
+	AUTO   := style.Length {kind = .Auto}
+	NO_MAX := style.Length {kind = .None}
+
 	for s in style.Side {
-		x := s == .Left || s == .Right
-		v.inset[s] = length_resolve(ac, q, &p, v.inset[s], Len_Use{side = s, inset = true, axis_x = x}, AUTO)
-		v.margin[s] = length_resolve(ac, q, &p, v.margin[s], Len_Use{axis_x = x}, style.px(0))
+		x         := s == .Left || s == .Right
+		v.inset[s] = length_resolve(ac, q, &p, v.inset[s], Len_Use {side = s, inset = true, axis_x = x}, AUTO)
+		v.margin[s] = length_resolve(ac, q, &p, v.margin[s], Len_Use {axis_x = x}, style.px(0))
 	}
-	ux, uy := Len_Use{axis_x = true}, Len_Use{axis_x = false}
-	v.width, v.min_width, v.max_width = length_resolve(ac, q, &p, v.width, ux, AUTO), length_resolve(ac, q, &p, v.min_width, ux, AUTO), length_resolve(ac, q, &p, v.max_width, ux, NO_MAX)
+
+	ux, uy := Len_Use {axis_x = true}, Len_Use {axis_x = false}
+	v.width, v.min_width, v.max_width    = length_resolve(ac, q, &p, v.width, ux, AUTO), length_resolve(ac, q, &p, v.min_width, ux, AUTO), length_resolve(ac, q, &p, v.max_width, ux, NO_MAX)
 	v.height, v.min_height, v.max_height = length_resolve(ac, q, &p, v.height, uy, AUTO), length_resolve(ac, q, &p, v.min_height, uy, AUTO), length_resolve(ac, q, &p, v.max_height, uy, NO_MAX)
 
 	// what the insets leave of the rectangle
-	c := ac.c
-	w, h := max(p.imcb.max.x - p.imcb.min.x, 0), max(p.imcb.max.y - p.imcb.min.y, 0)
+	c      := ac.c
+	w, h   := max(p.imcb.max.x - p.imcb.min.x, 0), max(p.imcb.max.y - p.imcb.min.y, 0)
 	p.inner = p.imcb
 	if d, ok := definite(c, v.inset[.Left], w); ok { p.inner.min.x += d }
 	if d, ok := definite(c, v.inset[.Right], w); ok { p.inner.max.x -= d }
@@ -526,20 +552,21 @@ prepare :: proc(ac: ^A, q: i32, base: ^style.Computed, opt: i32, ref: i32, cb: R
 // Aligns a box layout_abs placed in its rectangle. Under position-area, a box too large for it stays in the containing block.
 @(private = "file")
 align_box :: proc(ac: ^A, q: i32, p: ^Prep) {
-	c := ac.c
-	k := &c.l.boxes.data[q]
+	c     := ac.c
+	k     := &c.l.boxes.data[q]
 	shift := shift_of(ac, q, p)
-	for axis in 0 ..< 2 {
+
+	for axis in 0..<2 {
 		mode := p.align[axis]
 		if mode == .None { continue }
-		auto_s := axis == 0 ? (.Auto_L in k.state) : (.Auto_T in k.state)
-		auto_e := axis == 0 ? (.Auto_R in k.state) : (.Auto_B in k.state)
+		auto_s := axis == 0 ? (.Auto_L in k.state): (.Auto_T in k.state)
+		auto_e := axis == 0 ? (.Auto_R in k.state): (.Auto_B in k.state)
 		if auto_s || auto_e { continue }
-		ms := axis == 0 ? k.margin[3] : k.margin[0]
-		me := axis == 0 ? k.margin[1] : k.margin[2]
-		size := k.size[axis] + ms + me
+		ms     := axis == 0 ?k.margin[3]: k.margin[0]
+		me     := axis == 0 ?k.margin[1]: k.margin[2]
+		size   := k.size[axis] + ms + me
 		lo, hi := p.inner.min[axis], p.inner.max[axis]
-		free := hi - lo - size
+		free   := hi - lo - size
 		start: f32
 		switch mode {
 		case .None, .Start: start = lo
@@ -556,7 +583,7 @@ align_box :: proc(ac: ^A, q: i32, p: ^Prep) {
 			if start + size > cb_hi { start = cb_hi - size }
 			if start < cb_lo { start = cb_lo }
 		}
-		pre := axis == 1 ? k.pre_h : 0
+		pre        := axis == 1 ?k.pre_h: 0
 		k.pos[axis] = start + ms + pre
 	}
 }
@@ -564,11 +591,11 @@ align_box :: proc(ac: ^A, q: i32, p: ^Prep) {
 // Lays box `q` out with the prepared style. Its record stays the element's.
 @(private = "file")
 try_layout :: proc(ac: ^A, q: i32, base: ^style.Computed, p: ^Prep) {
-	c := ac.c
-	k := &c.l.boxes.data[q]
+	c   := ac.c
+	k   := &c.l.boxes.data[q]
 	k.cs = p.cs
 	// (the style is not the one the box's cached result was made with; nothing above it needs to know)
-	k.inc += {.Dirty}
+	k.inc   += {.Dirty}
 	k.state -= {.Intr_Ok}
 	layout_abs(c, q, p.ref, p.imcb)
 	align_box(ac, q, p)
@@ -579,15 +606,17 @@ try_layout :: proc(ac: ^A, q: i32, base: ^style.Computed, p: ^Prep) {
 @(private = "file")
 fits :: proc(ac: ^A, q: i32, p: ^Prep, shift: Vec2) -> bool {
 	k := &ac.l.boxes.data[q]
-	r := Rect{k.pos - {k.margin[3], k.margin[0] + k.pre_h}, k.pos + k.size + {k.margin[1], k.margin[2]}}
+	r := Rect {k.pos - {k.margin[3], k.margin[0] + k.pre_h}, k.pos + k.size + {k.margin[1], k.margin[2]}}
 	e := ANCHOR_FIT_EPSILON
-	for axis in 0 ..< 2 {
+
+	for axis in 0..<2 {
 		// scrolled, the box moves with its anchor, and so do the edges that come from the anchor; the others stay
 		lo, hi := p.inner.min[axis], p.inner.max[axis]
 		if !p.moves[axis][0] { lo -= shift[axis] }
 		if !p.moves[axis][1] { hi -= shift[axis] }
 		if r.min[axis] < lo - e || r.max[axis] > hi + e { return false }
 	}
+
 	return true
 }
 
@@ -607,8 +636,11 @@ anchor_clipped :: proc(ac: ^A, a, q: i32) -> bool {
 	l := ac.l
 	if l.boxes.data[a].cs.visibility != .Visible { return true }
 	in_q := collections.array_make(i32, 16, context.temp_allocator)
+
 	for x := containing_or_parent(l, q); x != NONE; x = containing_or_parent(l, x) { collections.append(&in_q, x) }
+
 	r := border_rect(&l.boxes.data[a])
+
 	for x := a; x != NONE; x = containing_or_parent(l, x) {
 		if ei := ac.entry[x]; ei != NONE && l.anchored.data[ei].hidden { return true }
 		if x != a {
@@ -622,6 +654,7 @@ anchor_clipped :: proc(ac: ^A, a, q: i32) -> bool {
 			}
 		}
 	}
+
 	return false
 }
 
@@ -630,31 +663,41 @@ anchor_clipped :: proc(ac: ^A, a, q: i32) -> bool {
 style_sig :: proc(cs: ^style.Computed) -> u64 {
 	h := u64(0xcbf29ce484222325)
 	mix :: proc(h: ^u64, v: u64) { h^ = (h^ ~ v) * 0x100000001b3 }
+
 	tree :: proc(h: ^u64, n: ^css.Calc) {
 		if n == nil { mix(h, 0xff); return }
-		mix(h, u64(n.op)); mix(h, u64(n.unit)); mix(h, transmute(u64)n.num)
+		mix(h, u64(n.op)); mix(h, u64(n.unit)); mix(h, transmute(u64) n.num)
 		if n.anchor != nil {
 			mix(h, u64(n.anchor.side))
-			for i in 0 ..< len(n.anchor.name) { mix(h, u64(n.anchor.name[i])) }
+
+			for i in 0..<len(n.anchor.name) { mix(h, u64(n.anchor.name[i])) }
 		}
 		tree(h, n.a); tree(h, n.b); tree(h, n.c)
 	}
+
 	length :: proc(h: ^u64, l: style.Length) {
-		mix(h, u64(l.kind)); mix(h, u64(transmute(u32)l.v)); tree(h, l.calc)
+		mix(h, u64(l.kind)); mix(h, u64(transmute(u32) l.v)); tree(h, l.calc)
 	}
+
 	for s in style.Side { length(&h, cs.inset[s]); length(&h, cs.margin[s]) }
+
 	length(&h, cs.width); length(&h, cs.height); length(&h, cs.min_width); length(&h, cs.min_height); length(&h, cs.max_width); length(&h, cs.max_height)
 	mix(&h, u64(cs.align_self)); mix(&h, u64(cs.justify_self)); mix(&h, u64(cs.position_try_order))
 	mix(&h, u64(cs.position_area.a)); mix(&h, u64(cs.position_area.b))
+
 	for &o in cs.position_try_fallbacks {
-		for i in 0 ..< len(o.name) { mix(&h, u64(o.name[i])) }
-		for i in 0 ..< int(o.n_tactics) { mix(&h, u64(o.tactics[i])) }
+		for i in 0..<len(o.name) { mix(&h, u64(o.name[i])) }
+
+		for i in 0..<int(o.n_tactics) { mix(&h, u64(o.tactics[i])) }
+
 		mix(&h, u64(o.area.a)); mix(&h, u64(o.area.b))
 		if o.rule != nil {
 			for s in style.Side { length(&h, o.rule.inset[s]); length(&h, o.rule.margin[s]) }
+
 			length(&h, o.rule.width); length(&h, o.rule.height)
 		}
 	}
+
 	return h
 }
 
@@ -665,7 +708,7 @@ record_of :: proc(c: ^Ctx, b: ^Box) -> ^style.Computed {
 	if el == nil { return b.cs }
 	if .Pseudo in b.flags {
 		nc := pseudo_style(el, b.pseudo)
-		return nc != nil ? nc : b.cs
+		return nc != nil ?nc: b.cs
 	}
 	return el
 }
@@ -673,13 +716,13 @@ record_of :: proc(c: ^Ctx, b: ^Box) -> ^style.Computed {
 @(private = "file")
 lay_anchored :: proc(ac: ^A, q: i32) {
 	c, l := ac.c, ac.l
-	b := &l.boxes.data[q]
+	b    := &l.boxes.data[q]
 	base := record_of(c, b)
-	b.cs = base
+	b.cs  = base
 	ref: i32
 	cb: Rect
 	if .Fixed in b.flags {
-		ref, cb = l.cold.data[q].cb, Rect{{0, 0}, c.vp}
+		ref, cb = l.cold.data[q].cb, Rect {{0, 0}, c.vp}
 	} else {
 		ref, cb = abs_containing_rect(c, l.cold.data[q].cb)
 		if area, ok := collections.get(&l.anchor_grid_areas, q); ok { cb = area }
@@ -690,30 +733,38 @@ lay_anchored :: proc(ac: ^A, q: i32) {
 	// the options to try, in the order of position-try-order
 	opts := collections.array_make(i32, 8, context.temp_allocator)
 	collections.append(&opts, -1)
+
 	for &o, i in base.position_try_fallbacks {
 		if i >= style.TRY_OPTIONS_MAX { break }
 		if !o.missing { collections.append(&opts, i32(i)) }
 	}
+
 	preps := (memory.make_slice(Prep, opts.count, context.temp_allocator) or_else nil)
+
 	for o, i in collections.to_slice(&opts) { preps[i] = prepare(ac, q, base, o, ref, cb) }
+
 	if base.position_try_order != .Normal && opts.count > 1 {
 		Order :: struct { i: int, size: f32 }
 		list := (memory.make_slice(Order, opts.count, context.temp_allocator) or_else nil)
-		cbv := is_vert(l.boxes.data[l.cold.data[q].cb].wm)
-		x := base.position_try_order == .Most_Width || (base.position_try_order == .Most_Inline_Size && !cbv) || (base.position_try_order == .Most_Block_Size && cbv)
+		cbv  := is_vert(l.boxes.data[l.cold.data[q].cb].wm)
+		x    := base.position_try_order == .Most_Width || (base.position_try_order == .Most_Inline_Size && !cbv) || (base.position_try_order == .Most_Block_Size && cbv)
+
 		for &p, i in preps {
-			list[i] = Order{i, x ? p.inner.max.x - p.inner.min.x : p.inner.max.y - p.inner.min.y}
+			list[i] = Order {i, x ?p.inner.max.x - p.inner.min.x: p.inner.max.y - p.inner.min.y}
 		}
+
 		slice.stable_sort_by(list, proc(a, b: Order) -> bool { return a.size > b.size })
-		sorted_opts := collections.array_make(i32, opts.count, context.temp_allocator)
+		sorted_opts  := collections.array_make(i32, opts.count, context.temp_allocator)
 		sorted_preps := (memory.make_slice(Prep, opts.count, context.temp_allocator) or_else nil)
+
 		for e, i in list { collections.append(&sorted_opts, opts.data[e.i]); sorted_preps[i] = preps[e.i] }
+
 		opts, preps = sorted_opts, sorted_preps
 	}
 
 	chosen := 0
-	laid := -1
-	fit := false
+	laid   := -1
+	fit    := false
 	last, had_last := collections.get(&l.anchor_last, key)
 	if had_last && last.sig != sig { had_last = false }
 	// what was chosen before stays while it fits
@@ -738,31 +789,36 @@ lay_anchored :: proc(ac: ^A, q: i32) {
 	}
 	if laid != chosen { try_layout(ac, q, base, &preps[chosen]) }
 	p := &preps[chosen]
-	if fit { collections.set(&l.anchor_chosen, key, Anchor_Last{option = opts.data[chosen], sig = sig}) } else { collections.remove(&l.anchor_chosen, key) }
+	if fit { collections.set(&l.anchor_chosen, key, Anchor_Last { option = opts.data[chosen], sig = sig }) } else { collections.remove(&l.anchor_chosen, key) }
 
-	shift := shift_of(ac, q, p)
-	e := Anchored{box = q, anchor = p.anchor, follow = p.follow, shift = shift, rect = p.imcb, ref = ref}
+	shift  := shift_of(ac, q, p)
+	e      := Anchored {box = q, anchor = p.anchor, follow = p.follow, shift = shift, rect = p.imcb, ref = ref}
 	e.sizes = {p.cs.min_width, p.cs.min_height, p.cs.max_width, p.cs.max_height}
 	// (what the box was aligned in answers for its insets, in the axes it was aligned in)
 	e.aligned = {p.align[0] != .None, p.align[1] != .None}
-	w, h := max(p.imcb.max.x - p.imcb.min.x, 0), max(p.imcb.max.y - p.imcb.min.y, 0)
-	sides := [4]style.Side{.Top, .Right, .Bottom, .Left}
+	w, h     := max(p.imcb.max.x - p.imcb.min.x, 0), max(p.imcb.max.y - p.imcb.min.y, 0)
+	sides    := [4]style.Side {.Top, .Right, .Bottom, .Left}
+
 	for s, i in sides {
-		v, ok := definite(c, p.cs.inset[s], s == .Left || s == .Right ? w : h)
-		e.declared[i] = ok ? v / c.scale : 0
+		v, ok        := definite(c, p.cs.inset[s], s == .Left || s == .Right ?w: h)
+		e.declared[i] = ok ?v / c.scale: 0
 	}
-	sides2 := [4]style.Side{.Top, .Right, .Bottom, .Left}
+
+	sides2 := [4]style.Side {.Top, .Right, .Bottom, .Left}
+
 	for s, i in sides2 { e.auto_inset[i] = p.cs.inset[s].kind == .Auto }
+
 	for &s, i in e.sizes {
 		if s.kind == .Calc {
-			base_size := i % 2 == 0 ? p.imcb.max.x - p.imcb.min.x : p.imcb.max.y - p.imcb.min.y
+			base_size := i % 2 == 0 ?p.imcb.max.x - p.imcb.min.x: p.imcb.max.y - p.imcb.min.y
 			s = style.px(px_of(c, s, base_size) / c.scale)
 		}
 	}
-	vis := base.position_visibility
+
+	vis     := base.position_visibility
 	e.hidden = (.No_Overflow in vis && !fit) || (.Anchor_Valid in vis && p.invalid) ||
-		(.Anchor_Visible in vis && p.anchor != NONE && anchor_clipped(ac, p.anchor, q))
-	if opts.count > 1 || p.area || (vis & {.No_Overflow, .Anchor_Visible}) != {} {
+	(.Anchor_Visible in vis && p.anchor != NONE && anchor_clipped(ac, p.anchor, q))
+	if opts.count > 1 || p.area || (vis & { .No_Overflow, .Anchor_Visible }) != {} {
 		if p.anchor != NONE && scroll_apart(l, p.anchor, q) { l.anchor_scroll = true }
 	}
 	ac.entry[q] = i32(l.anchored.count)
@@ -772,9 +828,9 @@ lay_anchored :: proc(ac: ^A, q: i32) {
 // Lays out the boxes that wait for their anchors. Everything else is laid out; `abs` is brought up to date for what they read.
 @(private)
 anchored_pass :: proc(c: ^Ctx) {
-	l := c.l
-	plain := c.plain
-	c.plain = nil   // (found from the elements' records: what is laid out here has other values)
+	l      := c.l
+	plain  := c.plain
+	c.plain = nil // (found from the elements' records: what is laid out here has other values)
 	defer c.plain = plain
 	collections.clear(&l.anchored)
 	collections.clear(&l.anchor_chosen)
@@ -782,14 +838,18 @@ anchored_pass :: proc(c: ^Ctx) {
 	order := preorder(l)
 	if l.frames_on {
 		for x in order { place_box(c, x) }
+
 		flows_finish(l, order)
 	}
-	ac := A{c = c, l = l, pos = (memory.make_slice(i32, l.boxes.count, context.temp_allocator) or_else nil), entry = (memory.make_slice(i32, l.boxes.count, context.temp_allocator) or_else nil)}
+	ac      := A {c = c, l = l, pos = (memory.make_slice(i32, l.boxes.count, context.temp_allocator) or_else nil), entry = (memory.make_slice(i32, l.boxes.count, context.temp_allocator) or_else nil)}
 	ac.names = collections.map_make(string, collections.Array(i32), 16, context.temp_allocator)
-	for i in 0 ..< l.boxes.count { ac.pos[i], ac.entry[i] = -1, NONE }
+
+	for i in 0..<l.boxes.count { ac.pos[i], ac.entry[i] = -1, NONE }
+
 	for x, i in order {
 		ac.pos[x] = i32(i)
 		place_box(c, x)
+
 		for name in l.boxes.data[x].cs.anchor_name {
 			list := (collections.get(&ac.names, name) or_else {})
 			if (list.data == nil) { list = collections.array_make(i32, 4, context.temp_allocator) }
@@ -797,6 +857,7 @@ anchored_pass :: proc(c: ^Ctx) {
 			collections.set(&ac.names, name, list)
 		}
 	}
+
 	for x, i in order {
 		b := &l.boxes.data[x]
 		if .Abs not_in b.flags || .Dead in b.flags || !style.anchored_style(b.cs) { continue }
@@ -804,6 +865,7 @@ anchored_pass :: proc(c: ^Ctx) {
 		if l.frames_on { frames_anchored_to_physical(c, x) }
 		// its content moved with it (its own abs, then what is inside)
 		place_box(c, x)
+
 		for j := i + 1; j < len(order) && inside(l, order[j], x); j += 1 { place_box(c, order[j]) }
 	}
 }
@@ -813,7 +875,9 @@ anchored_pass :: proc(c: ^Ctx) {
 anchored_by_box :: proc(l: ^Layout) -> []^Anchored {
 	if l.anchored.count == 0 { return nil }
 	t := (memory.make_slice(^Anchored, l.boxes.count, context.temp_allocator) or_else nil)
+
 	for &e in collections.to_slice(&l.anchored) { t[e.box] = &e }
+
 	return t
 }
 
@@ -829,15 +893,17 @@ anchored_space :: proc(l: ^Layout, x: i32, t: []^Anchored) {
 		if !scroll_apart(l, e.anchor, x) { return }
 		sp := l.spaces.data[b.space]
 		at := &l.flow_frags.data[sp.data.flow[0]]
-		for fi in sp.data.flow[0] ..< sp.data.flow[1] {
+
+		for fi in sp.data.flow[0]..<sp.data.flow[1] {
 			fr := &l.flow_frags.data[fi]
-			if frag_overlaps(fr, Rect{b.abs, b.abs}) { at = fr; break }
+			if frag_overlaps(fr, Rect { b.abs, b.abs }) { at = fr; break }
 		}
+
 		b.space = at.space
-		b.clip = l.clips.data[at.clip].parent
+		b.clip  = l.clips.data[at.clip].parent
 	}
 	pb := &l.spaces.data[b.space]
-	collections.append(&l.spaces, Space{kind = .Anchored, parent = b.space, box = x, clip = b.clip, xform = pb.xform, plane = pb.plane, data = {anchored = {anchor = e.anchor, follow = e.follow}}})
+	collections.append(&l.spaces, Space {kind = .Anchored, parent = b.space, box = x, clip = b.clip, xform = pb.xform, plane = pb.plane, data = {anchored = {anchor = e.anchor, follow = e.follow}}})
 	b.space = i32(l.spaces.count - 1)
 }
 
@@ -847,10 +913,11 @@ anchored_shift :: proc(l: ^Layout, sp: ^Space, viewport: Vec2, doc_scroll: f32, 
 	if depth >= ANCHOR_CHAIN_MAX { return {} }
 	walk :: proc(l: ^Layout, s: i32, viewport: Vec2, doc_scroll: f32, depth: int) -> Vec2 {
 		off: Vec2
+
 		for i := s; i != NONE; i = l.spaces.data[i].parent {
 			q := &l.spaces.data[i]
 			switch q.kind {
-			case .Document: off -= Vec2{doc_scroll_x_snapped(l), doc_scroll}
+			case .Document: off -= Vec2 {doc_scroll_x_snapped(l), doc_scroll}
 			case .Fixed, .Transform, .Flow:
 			case .Column: off += q.data.column.shift
 			case .Scroll: off -= scroll_offset_of(l, q)
@@ -858,11 +925,12 @@ anchored_shift :: proc(l: ^Layout, sp: ^Space, viewport: Vec2, doc_scroll: f32, 
 			case .Anchored: off += anchored_shift(l, q, viewport, doc_scroll, depth + 1)
 			}
 		}
+
 		return off
 	}
 	an := &sp.data.anchored
-	a := l.boxes.data[an.anchor].space
-	d := walk(l, a, viewport, doc_scroll, depth) - walk(l, sp.parent, viewport, doc_scroll, depth)
+	a  := l.boxes.data[an.anchor].space
+	d  := walk(l, a, viewport, doc_scroll, depth) - walk(l, sp.parent, viewport, doc_scroll, depth)
 	if !an.follow[0] { d.x = 0 }
 	if !an.follow[1] { d.y = 0 }
 	return d
@@ -872,25 +940,33 @@ anchored_shift :: proc(l: ^Layout, sp: ^Space, viewport: Vec2, doc_scroll: f32, 
 @(private)
 anchored_drop_hidden :: proc(l: ^Layout) {
 	any := false
+
 	for &e in collections.to_slice(&l.anchored) { if e.hidden { any = true; break } }
+
 	if !any { return }
-	gone := (memory.make_slice(bool, l.boxes.count, context.temp_allocator) or_else nil)
+	gone  := (memory.make_slice(bool, l.boxes.count, context.temp_allocator) or_else nil)
 	stack := collections.array_make(i32, 32, context.temp_allocator)
+
 	for &e in collections.to_slice(&l.anchored) {
 		if !e.hidden { continue }
 		collections.append(&stack, e.box)
+
 		for stack.count > 0 {
-			x := (collections.pop(&stack) or_else {})
+			x      := (collections.pop(&stack) or_else {})
 			gone[x] = true
+
 			for ch := l.boxes.data[x].first; ch != NONE; ch = l.boxes.data[ch].next { collections.append(&stack, ch) }
 		}
 	}
+
 	n := 0
-	for i in 0 ..< l.items.count {
+
+	for i in 0..<l.items.count {
 		if bi := l.items.data[i].box; bi >= 0 && gone[bi] { continue }
 		if n != i { l.items.data[n] = l.items.data[i] }
 		n += 1
 	}
+
 	_ = collections.resize(&l.items, n)
 }
 
@@ -899,8 +975,8 @@ anchored_drop_hidden :: proc(l: ^Layout) {
 anchored_used :: proc(l: ^Layout, bi: i32, scale: f32) -> (insets: [4]f32, auto_inset: [4]bool, sizes: [4]style.Length, ok: bool) {
 	for &e in collections.to_slice(&l.anchored) {
 		if e.box != bi { continue }
-		k := &l.boxes.data[bi]
-		top := k.pos.y - k.pre_h - k.margin[0]
+		k    := &l.boxes.data[bi]
+		top  := k.pos.y - k.pre_h - k.margin[0]
 		left := k.pos.x - k.margin[3]
 		insets = {(top - e.rect.min.y) / scale, (e.rect.max.x - (k.pos.x + k.size.x + k.margin[1])) / scale,
 			(e.rect.max.y - (k.pos.y + k.size.y + k.margin[2])) / scale, (left - e.rect.min.x) / scale}
@@ -908,6 +984,7 @@ anchored_used :: proc(l: ^Layout, bi: i32, scale: f32) -> (insets: [4]f32, auto_
 		if e.aligned[1] { insets[0], insets[2] = e.declared[0], e.declared[2] }
 		return insets, e.auto_inset, e.sizes, true
 	}
+
 	return {}, {}, {}, false
 }
 
@@ -916,16 +993,21 @@ anchored_used :: proc(l: ^Layout, bi: i32, scale: f32) -> (insets: [4]f32, auto_
 anchored_commit :: proc(l: ^Layout) {
 	if !l.anchor_uses && l.anchor_last.count == 0 { return }
 	live := collections.map_make(Anchor_Key, bool, l.anchored.count, context.temp_allocator)
+
 	for &e in collections.to_slice(&l.anchored) { collections.set(&live, anchored_key(&l.boxes.data[e.box]), true) }
+
 	gone := collections.array_make(Anchor_Key, 4, context.temp_allocator)
+
 	for _me0 in l.anchor_last.entries { if _me0.state != .Occupied do continue; k := _me0.key; if !collections.has(&live, k) { collections.append(&gone, k) } }
+
 	for k in collections.to_slice(&gone) { collections.remove(&l.anchor_last, k) }
+
 	for _me1 in l.anchor_chosen.entries { if _me1.state != .Occupied do continue; k := _me1.key; v := _me1.value; collections.set(&l.anchor_last, k, v) }
 }
 
 @(private = "file")
 anchored_key :: proc(b: ^Box) -> Anchor_Key {
-	k := Anchor_Key{node = b.node}
+	k       := Anchor_Key {node = b.node}
 	k.pseudo = pseudo_key(b)
 	return k
 }

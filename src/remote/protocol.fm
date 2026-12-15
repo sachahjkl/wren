@@ -24,23 +24,23 @@ fmt :: #import "std:format"
 #import "wb:base"
 #import "std:os"
 
-ERR_PARSE     :: -32700
-ERR_REQUEST   :: -32600
-ERR_METHOD    :: -32601
-ERR_PARAMS    :: -32602
-ERR_FAILED    :: -32000
-ERR_TIMEOUT   :: -32001
+ERR_PARSE :: -32700
+ERR_REQUEST :: -32600
+ERR_METHOD :: -32601
+ERR_PARAMS :: -32602
+ERR_FAILED :: -32000
+ERR_TIMEOUT :: -32001
 
 Request :: struct {
-	id:     string,        // the id as JSON text ("null" when the request has none)
+	id:     string, // the id as JSON text ("null" when the request has none)
 	method: string,
-	params: json.Object,   // empty when absent
+	params: json.Object, // empty when absent
 }
 
 // Parses one request line. Everything is allocated with `allocator` (the frame's temporary one: nothing to free). On a
 // failure `code` and `message` say why, and `id` is as much of the id as could be read (for the error response).
 parse_request :: proc(line: []byte, allocator: Allocator = context.temp_allocator) -> (req: Request, code: int, message: string) {
-	req.id = "null"
+	req.id     = "null"
 	root, err := json.parse(line, {}, allocator)
 	if err.kind != .None { return req, ERR_PARSE, "invalid JSON" }
 	obj, is_obj := root.(json.Object)
@@ -61,7 +61,7 @@ parse_request :: proc(line: []byte, allocator: Allocator = context.temp_allocato
 id_text :: proc(v: json.Value, allocator: Allocator = context.temp_allocator) -> string {
 	#partial switch x in v {
 	case json.Integer: return fmt.to_string("{}", i64(x), allocator = allocator)
-	case json.Float:   return fmt.to_string("{}", f64(x), allocator = allocator)
+	case json.Float: return fmt.to_string("{}", f64(x), allocator = allocator)
 	case json.String:
 		b := strings.builder_make(0, allocator)
 		base.write_json_string(&b, string(x))
@@ -75,7 +75,7 @@ id_text :: proc(v: json.Value, allocator: Allocator = context.temp_allocator) ->
 
 // The line (without the final "\n") of a successful response; `result` is JSON text.
 response_ok :: proc(id, result: string, allocator: Allocator = context.temp_allocator) -> string {
-	return (strings.concatenate([]string{`{"id":`, id, `,"result":`, result == "" ? "{}" : result, `}`}, allocator) or_else "")
+	return (strings.concatenate([]string {`{"id":`, id, `,"result":`, result == "" ?"{}": result, `}`}, allocator) or_else "")
 }
 
 // `data`: JSON text or "".
@@ -89,7 +89,7 @@ response_error :: proc(id: string, code: int, message: string, data: string = ""
 }
 
 event_line :: proc(name, params: string, allocator: Allocator = context.temp_allocator) -> string {
-	return (strings.concatenate([]string{`{"event":`, base.json_quote(name, allocator), `,"params":`, params == "" ? "{}" : params, `}`}, allocator) or_else "")
+	return (strings.concatenate([]string {`{"event":`, base.json_quote(name, allocator), `,"params":`, params == "" ?"{}": params, `}`}, allocator) or_else "")
 }
 
 ////////////////////////////////
@@ -103,7 +103,7 @@ param_string :: proc(p: json.Object, key: string, default: string = "") -> (stri
 param_int :: proc(p: json.Object, key: string, default: int = 0) -> (int, bool) {
 	#partial switch v in (json.object_get(&p, key) or_else nil) {
 	case json.Integer: return int(v), true
-	case json.Float:   return int(v), true
+	case json.Float: return int(v), true
 	}
 	return default, false
 }
@@ -111,7 +111,7 @@ param_int :: proc(p: json.Object, key: string, default: int = 0) -> (int, bool) 
 param_float :: proc(p: json.Object, key: string, default: f64 = 0.0) -> (f64, bool) {
 	#partial switch v in (json.object_get(&p, key) or_else nil) {
 	case json.Integer: return f64(v), true
-	case json.Float:   return f64(v), true
+	case json.Float: return f64(v), true
 	}
 	return default, false
 }

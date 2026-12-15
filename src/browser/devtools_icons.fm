@@ -21,7 +21,7 @@ Dt_Icon :: enum u8 {
 	Cookie, Database, Folder, Lock, Throttle, Pin, Edit, Clock, Style, Layout, Event, Access, Computed,
 }
 
-DT_ICON_GLYPHS :: [Dt_Icon]string{
+DT_ICON_GLYPHS :: [Dt_Icon]string {
 	.None = "",
 	.Close = lucide.X, .Clear = lucide.BAN, .Trash = lucide.TRASH_2, .Pause = lucide.PAUSE, .Play = lucide.PLAY, .Record = "",
 	.Plus = lucide.PLUS, .Minus = lucide.MINUS, .Check = lucide.CHECK,
@@ -48,17 +48,17 @@ DT_ICON_GLYPHS :: [Dt_Icon]string{
 dt_icon :: proc(dc: ^draw.Context, icon: Dt_Icon, center: draw.Vec2, size: f32, col: draw.Color, sc: f32) {
 	if icon == .Record {
 		r := math.round(size * 0.28)
-		c := draw.Vec2{math.round(center.x), math.round(center.y)}
+		c := draw.Vec2 {math.round(center.x), math.round(center.y)}
 		draw.rect(dc, {c - r, c + r}, col, r)
 		return
 	}
-	glyphs := DT_ICON_GLYPHS   // (the constant table as a value, indexed by the icon)
-	glyph := glyphs[icon]
+	glyphs := DT_ICON_GLYPHS // (the constant table as a value, indexed by the icon)
+	glyph  := glyphs[icon]
 	if glyph == "" { return }
 	app := the_app
 	fit := icon_glyph_fit(size, font.glyph(&app.fonts, app.lucide, size, icon_rune(glyph)).size)
-	g := font.glyph(&app.fonts, app.lucide, fit, icon_rune(glyph))
-	w := g.size.x > 0 ? g.size.x : g.advance
-	pen := draw.Vec2{math.round(center.x - w * 0.5 - g.offset.x), math.round(center.y - (g.offset.y + g.size.y * 0.5))}
+	g   := font.glyph(&app.fonts, app.lucide, fit, icon_rune(glyph))
+	w   := g.size.x > 0 ?g.size.x: g.advance
+	pen := draw.Vec2 {math.round(center.x - w * 0.5 - g.offset.x), math.round(center.y - (g.offset.y + g.size.y * 0.5))}
 	draw.text(dc, app.lucide, fit, pen, col, glyph)
 }

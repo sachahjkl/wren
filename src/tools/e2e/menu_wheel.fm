@@ -13,7 +13,7 @@ fmt :: #import "std:format"
 #import "std:os"
 
 @(private = "file") PAGE :: `<!doctype html><style>body{margin:0} #big{width:4000px;height:4000px}</style><div id=big></div>`
-@(private = "file") SIZE :: [2]int{1280, 500}   // lower than the main menu
+@(private = "file") SIZE :: [2]int {1280, 500} // lower than the main menu
 @(private = "file") NOTCHES :: 3
 
 @(test)
@@ -28,9 +28,9 @@ menu_takes_the_wheel_over_the_page :: proc(t: ^testing.T) {
 	menu, _, ok := ui.menu_rect(0)
 	testing.expect(t, ok, "the menu is laid out")
 	first, _ := ui.menu_item_rect(0, 0)
-	mid := (menu.min + menu.max) / 2
+	mid      := (menu.min + menu.max) / 2
 	testing.expectf(t, draw.rect_contains(wnd.page_rect, mid), "the menu is over the page: [{},{},{},{}], [{},{},{},{}]", menu.min.x, menu.min.y, menu.max.x, menu.max.y, wnd.page_rect.min.x, wnd.page_rect.min.y, wnd.page_rect.max.x, wnd.page_rect.max.y)
-	at := e2e.Point{f64(mid.x), f64(mid.y)}
+	at := e2e.Point {f64(mid.x), f64(mid.y)}
 
 	e2e.scroll(s, NOTCHES, at, .Window)
 	e2e.scroll(s, 0, at, .Window, across = NOTCHES)
@@ -44,11 +44,13 @@ menu_takes_the_wheel_over_the_page :: proc(t: ^testing.T) {
 	ui.use(wnd.ui)
 	depth := ui.menu_depth()
 	testing.expect(t, depth > 0, "scrolling keeps the menu open")
+
 	for i := depth; i > 0; i -= 1 {
 		e2e.key(s, "Escape")
 		ui.use(wnd.ui)
 		testing.expect_value(t, ui.menu_depth(), i - 1)
 	}
+
 	e2e.wait_until(s, proc(s: ^e2e.Session) -> bool { return !e2e.stats(s).menu_open }, "the menu to close")
 	e2e.scroll(s, NOTCHES, at, .Window)
 	e2e.scroll(s, 0, at, .Window, across = NOTCHES)

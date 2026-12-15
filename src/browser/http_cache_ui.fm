@@ -20,7 +20,7 @@ time :: #import "std:temporal"
 
 CACHE_URL :: "about:cache"
 
-_ :: os   // used by the profile build only
+_ :: os // used by the profile build only
 
 // How many entries about:cache lists at most (the newest first; the filter narrows them).
 @(private = "file") CACHE_PAGE_MAX_ROWS :: 1000
@@ -30,7 +30,7 @@ http_cache_start :: proc(app: ^App) {
 	defer httpcache.settings_destroy(&s)
 	dir := ""
 	if app.cfg.persist_profile && s.disk_enabled {
-		dir = s.directory != "" ? s.directory : (strings.concatenate([]string{app.profile_dir, "/cache"}, context.temp_allocator) or_else "")
+		dir = s.directory != "" ?s.directory: (strings.concatenate([]string {app.profile_dir, "/cache"}, context.temp_allocator) or_else "")
 	}
 	app.profile.cache = httpcache.create(&app.loop, s, dir)
 }
@@ -57,7 +57,7 @@ http_cache_clear :: proc(app: ^App) {
 // The cache mode of a history traversal (back, forward): a stale document is shown as it was, without asking.
 history_cache_mode :: proc(app: ^App) -> fetch.Cache_Mode {
 	c := app.profile.cache
-	return c != nil && c.settings.history_prefer_cache ? .Force_Cache : .Default
+	return c != nil && c.settings.history_prefer_cache ? .Force_Cache: .Default
 }
 
 // What the status bar adds to "HTTP 200".
@@ -96,7 +96,7 @@ cache_prof_fields :: proc(t: ^Tab) -> string {
 cache_prof_leave :: proc(t: ^Tab) {
 	#if PROFILE {
 		if !prof.on || t == nil || t.page == nil || t.kind != .Web { return }
-		path := (strings.concatenate([]string{prof.out, ".requests.txt"}, context.temp_allocator) or_else "")
+		path   := (strings.concatenate([]string {prof.out, ".requests.txt"}, context.temp_allocator) or_else "")
 		f, err := os.open(path, {.Write, .Create, .Append}, os.Permissions_Default_File)
 		if err != .None { return }
 		defer os.close(f)
@@ -172,9 +172,9 @@ cache_page_html :: proc(app: ^App, filter: string, cleared: bool) -> string {
 		strings.builder_write_string(&sb, "<p class=\"intro\">There is no HTTP cache in this browser.</p></div></body></html>")
 		return strings.to_string(&sb)
 	}
-	s := httpcache.summary(c)
-	where_ := s.directory != "" ? fmt.temp("on disk in <code>{}</code>", escape_html(s.directory)) : "in memory only (the profile is not kept, or <code>network.cache.disk.enabled</code> is off)"
-	fmt.write(&sb, "<p class=\"intro\">Responses kept by the browser (RFC 9111), {}, keyed by the site of the page and the URL. {}{}</p>\n", where_, c.settings.enabled ? "" : "<b>The cache is off</b> (<code>network.cache.enabled</code>). ", cleared ? "<b>The cache was cleared.</b>" : "")
+	s      := httpcache.summary(c)
+	where_ := s.directory != "" ?fmt.temp("on disk in <code>{}</code>", escape_html(s.directory)): "in memory only (the profile is not kept, or <code>network.cache.disk.enabled</code> is off)"
+	fmt.write(&sb, "<p class=\"intro\">Responses kept by the browser (RFC 9111), {}, keyed by the site of the page and the URL. {}{}</p>\n", where_, c.settings.enabled ?"": "<b>The cache is off</b> (<code>network.cache.enabled</code>). ", cleared ?"<b>The cache was cleared.</b>": "")
 	strings.builder_write_string(&sb, "<div class=\"stats\">")
 	stat_box(&sb, fmt.temp("{}", s.entries), "entries")
 	stat_box(&sb, timefmt.size(s.disk_bytes), fmt.temp("on disk (of {})", timefmt.size(c.settings.disk_max_bytes)))
@@ -193,6 +193,7 @@ cache_page_html :: proc(app: ^App, filter: string, cleared: bool) -> string {
 	now := httpcache.now_s()
 	shown, matching := 0, 0
 	needle := (strings.to_lower(filter, context.temp_allocator) or_else "")
+
 	for e := httpcache.first(c); e != nil; e = e.next {
 		if needle != "" && !strings.contains((strings.to_lower(e.key, context.temp_allocator) or_else ""), needle) { continue }
 		matching += 1
@@ -201,14 +202,15 @@ cache_page_html :: proc(app: ^App, filter: string, cleared: bool) -> string {
 		// the key: "1/<top-level site> <frame site> <credentials><n?> <url>"
 		part := ""
 		if f := (strings.split_n(e.key, " ", 4, context.temp_allocator) or_else nil); len(f) == 4 {
-			part = fmt.temp("{} · {} · {}", strings.trim_prefix(f[0], "1/"), f[1], strings.has_prefix(f[2], "c") ? "with credentials" : "anonymous")
+			part = fmt.temp("{} · {} · {}", strings.trim_prefix(f[0], "1/"), f[1], strings.has_prefix(f[2], "c") ?"with credentials": "anonymous")
 		}
-		fresh := e.fresh_until > now
-		used := time.instant_from_unix_seconds(i64(e.last_used_ms / 1000))
-		dt := time.plain_date_time_from_instant_utc(used)
-		where_e := e.resident ? (e.disk == .Stored ? "memory + disk" : (e.disk == .Writing ? "memory, writing" : "memory")) : "disk"
-		fmt.write(&sb, "<tr><td class=\"url\">{}<div class=\"part\">{}</div></td><td>{}</td><td>{}</td><td class=\"{}\">{}</td><td>{:04d}-{:02d}-{:02d} {:02d}:{:02d}:{:02d} UTC</td><td>{}</td></tr>\n", escape_html(e.url), escape_html(part), e.status, timefmt.size(e.body_size), fresh ? "fresh" : "stale", fresh ? timefmt.duration(f64(e.fresh_until - now) * 1000) : "stale", dt.date.year, int(dt.date.month), dt.date.day, dt.time.hour, dt.time.minute, dt.time.second, where_e)
+		fresh   := e.fresh_until > now
+		used    := time.instant_from_unix_seconds(i64(e.last_used_ms / 1000))
+		dt      := time.plain_date_time_from_instant_utc(used)
+		where_e := e.resident ? (e.disk == .Stored ?"memory + disk": (e.disk == .Writing ?"memory, writing": "memory")): "disk"
+		fmt.write(&sb, "<tr><td class=\"url\">{}<div class=\"part\">{}</div></td><td>{}</td><td>{}</td><td class=\"{}\">{}</td><td>{:04d}-{:02d}-{:02d} {:02d}:{:02d}:{:02d} UTC</td><td>{}</td></tr>\n", escape_html(e.url), escape_html(part), e.status, timefmt.size(e.body_size), fresh ?"fresh": "stale", fresh ?timefmt.duration(f64(e.fresh_until - now) * 1000): "stale", dt.date.year, int(dt.date.month), dt.date.day, dt.time.hour, dt.time.minute, dt.time.second, where_e)
 	}
+
 	strings.builder_write_string(&sb, "</table>\n")
 	if matching > shown { fmt.write(&sb, "<p class=\"note\">{} more entries are not listed: filter to find them.</p>\n", matching - shown) }
 	if matching == 0 { strings.builder_write_string(&sb, "<p class=\"note\">Nothing stored matches.</p>\n") }
@@ -222,7 +224,7 @@ cache_page_html :: proc(app: ^App, filter: string, cleared: bool) -> string {
 show_cache_page :: proc(app: ^App, t: ^Tab, target: string, acts: bool) {
 	query := ""
 	if i := strings.index_byte(target, '?'); i >= 0 { query = target[i + 1:] }
-	filter := query_param(query, "q")
+	filter  := query_param(query, "q")
 	cleared := false
 	if query_param(query, "clear") == "1" && acts {
 		http_cache_clear(app)
@@ -231,24 +233,26 @@ show_cache_page :: proc(app: ^App, t: ^Tab, target: string, acts: bool) {
 		page.session_replace(&t.session, CACHE_URL)
 		sync_history(app, t)
 	}
-	shown := cleared ? CACHE_URL : target
+	shown := cleared ?CACHE_URL: target
 	nav_show_page(app, t, shown)
 	layout_reset(&t.layout)
 	t.scroll_target = base.NIL_HANDLE
-	t.scroll = 0
+	t.scroll        = 0
 	console_reset(t)
-	page.load_html(t.page, transmute([]byte)cache_page_html(app, filter, cleared))
+	page.load_html(t.page, transmute([]byte) cache_page_html(app, filter, cleared))
 	if c := app.profile.cache; c != nil && !httpcache.is_ready(c) {
 		// at start-up the index is still being read: the page is made again once it is
 		httpcache.when_ready(c, proc(user: rawptr, ok: bool) {
-			id := u64(uintptr(user))
-			for tab in tabs_all(the_app) {
-				if tab.id == id && is_cache_address(tab.url) { show_cache_page(the_app, tab, (strings.clone(tab.url, context.temp_allocator) or_else ""), false); break }
-			}
-			request_frames(the_app, 2)
-		}, rawptr(uintptr(t.id)))
+				id := u64(uintptr(user))
+
+				for tab in tabs_all(the_app) {
+					if tab.id == id && is_cache_address(tab.url) { show_cache_page(the_app, tab, (strings.clone(tab.url, context.temp_allocator) or_else ""), false); break }
+				}
+
+				request_frames(the_app, 2)
+			}, rawptr(uintptr(t.id)))
 	}
 	memory.free(t.url, context.allocator); t.url = (strings.clone(shown, context.allocator) or_else "")
 	memory.free(t.title, context.allocator); t.title = (strings.clone("HTTP cache", context.allocator) or_else "")
-	set_status(t, cleared ? "the HTTP cache was cleared" : CACHE_URL)
+	set_status(t, cleared ?"the HTTP cache was cleared": CACHE_URL)
 }

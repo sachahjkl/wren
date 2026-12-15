@@ -31,16 +31,19 @@ closed_take_session :: proc(app: ^App) {
 	if err != .None { return }
 	windows, ok := session_windows_of(app, string(data))
 	if !ok { return }
-	windows = session_kept(windows, drop_pinned = app.session_cfg.restore_pinned)
+	windows      = session_kept(windows, drop_pinned = app.session_cfg.restore_pinned)
 	tabs, worth := 0, false
+
 	for w in windows {
 		tabs += len(w.tabs)
+
 		for st in w.tabs { worth ||= !session_tab_blank(st) }
 	}
+
 	if !worth { return }
 	text := session_text_of(app, windows, rects = true)
-	c := &app.closed
-	if n := c.items.count; n > 0 && c.items.data[n - 1].text == text { return }   // (it went on the list in a run that ended before writing session.txt)
+	c    := &app.closed
+	if n := c.items.count; n > 0 && c.items.data[n - 1].text == text { return } // (it went on the list in a run that ended before writing session.txt)
 	front := windows[0].tabs[windows[0].current]
 	profile.closed_append(c, {kind = .Session, at_ms = now_ms(), tabs = tabs, address = (strings.clone(front.url, context.allocator) or_else ""), title = (strings.clone(session_tab_title(front), context.allocator) or_else ""), text = (strings.clone(text, context.allocator) or_else "")},
 		app.ix.closed_tabs_max, app.session_cfg.closed_sessions_max)
@@ -82,12 +85,14 @@ closed_tab_push :: proc(app: ^App, w: ^Browser_Window, t: ^Tab, index: int) {
 closed_window_push :: proc(app: ^App, w: ^Browser_Window) {
 	if app.ix.closed_tabs_max <= 0 { return }
 	closed_load(app)
-	sw := session_window_of(app, w)
+	sw    := session_window_of(app, w)
 	worth := false
+
 	for st in sw.tabs { worth ||= !session_tab_blank(st) }
+
 	if !worth { return }
 	front := sw.tabs[sw.current]
-	text := session_text_of(app, {sw}, rects = true)
+	text  := session_text_of(app, {sw}, rects = true)
 	profile.closed_append(&app.closed, {kind = .Window, at_ms = now_ms(), tabs = len(sw.tabs), address = (strings.clone(front.url, context.allocator) or_else ""), title = (strings.clone(session_tab_title(front), context.allocator) or_else ""), text = (strings.clone(text, context.allocator) or_else "")},
 		app.ix.closed_tabs_max, app.session_cfg.closed_sessions_max)
 }
@@ -110,10 +115,12 @@ closed_item_open :: proc(app: ^App, item: Closed_Item) -> bool {
 		session_open_later(app, item.text, from = 0)
 	case .Session:
 		// its first window comes here, in the place of the start page a new run shows; the others in windows of their own
-		wnd := active_window(app)
-		lone := wnd.tabs.count == 1 && session_tab_blank(session_tab_of(wnd.tabs.data[0])) ? wnd.tabs.data[0] : nil
+		wnd  := active_window(app)
+		lone := wnd.tabs.count == 1 && session_tab_blank(session_tab_of(wnd.tabs.data[0])) ?wnd.tabs.data[0]: nil
 		session_open_tabs(app, first.tabs, first.current, first.groups)
+
 		for t, i in collections.to_slice(&wnd.tabs) { if t == lone { tab_close(app, i); break } }
+
 		if len(windows) > 1 { session_open_later(app, item.text, from = 1) }
 	}
 	return true
@@ -121,8 +128,9 @@ closed_item_open :: proc(app: ^App, item: Closed_Item) -> bool {
 
 // Ctrl+Shift+T: the last thing closed comes back.
 reopen_closed_tab :: proc(app: ^App) {
-	if app.rest_text != "" { return }   // (windows are still to open: session_open_other_windows)
+	if app.rest_text != "" { return } // (windows are still to open: session_open_other_windows)
 	closed_load(app)
+
 	for {
 		item, ok := profile.closed_pop(&app.closed)
 		if !ok { break }
@@ -143,10 +151,10 @@ reopen_closed_address :: proc(app: ^App, address: string) {
 
 // What the palette calls it (temporary allocator).
 closed_item_label :: proc(item: Closed_Item) -> string {
-	title := item.title != "" ? item.title : default_tab_title(item.address, context.temp_allocator)
+	title := item.title != "" ?item.title: default_tab_title(item.address, context.temp_allocator)
 	switch item.kind {
-	case .Tab:     return title
-	case .Window:  return fmt.temp("Window: {} ({} tabs)", title, item.tabs)
+	case .Tab: return title
+	case .Window: return fmt.temp("Window: {} ({} tabs)", title, item.tabs)
 	case .Session: return fmt.temp("Previous session ({} tabs)", item.tabs)
 	}
 	return title
@@ -158,7 +166,7 @@ closed_reopen_title :: proc(app: ^App) -> string {
 	if len(items) > 0 {
 		switch items[len(items) - 1].kind {
 		case .Tab:
-		case .Window:  return i18n.tr("Reopen closed window")
+		case .Window: return i18n.tr("Reopen closed window")
 		case .Session: return i18n.tr("Restore previous session")
 		}
 	}

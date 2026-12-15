@@ -6,7 +6,7 @@
 #import "std:memory"
 #import "std:os"
 
-IDS_INITIAL_BUCKETS :: 64   // first capacity of the map of the id index
+IDS_INITIAL_BUCKETS :: 64 // first capacity of the map of the id index
 
 // The id index: elements by the value of their id attribute, for getElementById, fragment navigation and the like.
 // Off until the first lookup, which builds it from every element of the document (in the tree or not); from then on
@@ -15,18 +15,19 @@ IDS_INITIAL_BUCKETS :: 64   // first capacity of the map of the id index
 // is nearly always unique, so that is one ancestor walk).
 
 Id_Bucket :: struct {
-	one:  base.Handle,           // the first element given this id (NIL when only `more` has some)
-	more: collections.Array(base.Handle),  // any other
+	one:  base.Handle, // the first element given this id (NIL when only `more` has some)
+	more: collections.Array(base.Handle), // any other
 }
 
 Id_Index :: struct {
 	on:    bool,
-	by_id: collections.Map(string, Id_Bucket),   // keys owned
+	by_id: collections.Map(string, Id_Bucket), // keys owned
 }
 
 @(private)
 ids_destroy :: proc(d: ^Document) {
 	for _me0 in d.ids.by_id.entries { if _me0.state != .Occupied do continue; k := _me0.key; b := _me0.value; memory.free(k, context.allocator); collections.destroy(&b.more) }
+
 	collections.destroy(&d.ids.by_id)
 	d.ids = {}
 }
@@ -38,7 +39,7 @@ ids_add :: proc(d: ^Document, h: base.Handle, id: string) {
 		if b.one == base.NIL_HANDLE { b.one = h } else { collections.append(&b.more, h) }
 		return
 	}
-	collections.set(&d.ids.by_id, (strings.clone(id, context.allocator) or_else ""), Id_Bucket{one = h})
+	collections.set(&d.ids.by_id, (strings.clone(id, context.allocator) or_else ""), Id_Bucket {one = h})
 }
 
 @(private)
@@ -71,16 +72,19 @@ ids_changed :: proc(d: ^Document, h: base.Handle, old: string, had_old: bool, va
 @(private)
 ids_forget_node :: proc(d: ^Document, h: base.Handle, n: ^Node) {
 	if !d.ids.on { return }
+
 	for a in n.attrs { if a.name == "id" && a.ns == ATTR_NS_NONE { ids_remove(d, h, a.value); return } }
 }
 
 @(private = "file")
 ids_build :: proc(d: ^Document) {
-	d.ids.on = true
+	d.ids.on    = true
 	d.ids.by_id = collections.map_make(string, Id_Bucket, int(IDS_INITIAL_BUCKETS), context.allocator)
 	it: u32
+
 	for h, n in base.pool_next(&d.nodes, &it) {
 		if n.kind != .Element { continue }
+
 		for a in n.attrs { if a.name == "id" && a.ns == ATTR_NS_NONE { ids_add(d, h, a.value); break } }
 	}
 }
@@ -97,7 +101,9 @@ ids_lookup :: proc(d: ^Document, id: string) -> base.Handle {
 		if best^ == base.NIL_HANDLE || tree_order_compare(d, h, best^) < 0 { best^ = h }
 	}
 	consider(d, &best, b.one)
+
 	for h in collections.to_slice(&b.more) { consider(d, &best, h) }
+
 	return best
 }
 
@@ -109,10 +115,12 @@ ids_all :: proc(d: ^Document, id: string) -> []base.Handle {
 	if !ok { return nil }
 	out := collections.array_make(base.Handle, 1 + b.more.count, context.temp_allocator)
 	if b.one != base.NIL_HANDLE && tree_root(d, b.one) == d.root { collections.append(&out, b.one) }
+
 	for h in collections.to_slice(&b.more) { if tree_root(d, h) == d.root { collections.append(&out, h) } }
+
 	if out.count > 1 {
 		// insertion sort in tree order: ids are nearly always unique
-		for i in 1 ..< out.count {
+		for i in 1..<out.count {
 			for j := i; j > 0 && tree_order_compare(d, out.data[j], out.data[j - 1]) < 0; j -= 1 { out.data[j], out.data[j - 1] = out.data[j - 1], out.data[j] }
 		}
 	}
@@ -124,10 +132,13 @@ ids_all :: proc(d: ^Document, id: string) -> []base.Handle {
 find_by_id_in :: proc(d: ^Document, root: base.Handle, id: string) -> base.Handle {
 	if id == "" { return base.NIL_HANDLE }
 	if root == d.root { return ids_lookup(d, id) }
+
 	for cur := next_in_tree(d, root, root); cur != base.NIL_HANDLE; cur = next_in_tree(d, cur, root) {
 		n := get(d, cur)
 		if n.kind != .Element { continue }
+
 		for a in n.attrs { if a.name == "id" && a.ns == ATTR_NS_NONE { if a.value == id { return cur }; break } }
 	}
+
 	return base.NIL_HANDLE
 }

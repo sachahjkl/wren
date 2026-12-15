@@ -26,7 +26,7 @@
 		"system:legacy_stdio_definitions.lib",
 	}
 } else {
-	lexbor :: #foreign { "../../build/lexbor-linux/liblexbor.a" }   // wrentool build lexbor
+	lexbor :: #foreign { "../../build/lexbor-linux/liblexbor.a" } // wrentool build lexbor
 }
 
 @(default_calling_convention = "c")
@@ -37,29 +37,29 @@
 }
 
 Host_Kind :: enum u8 {
-	None,      // no authority (mailto:, data:, ...)
-	Empty,     // file:///x
+	None, // no authority (mailto:, data:, ...)
+	Empty, // file:///x
 	Domain,
 	IPv4,
-	IPv6,      // serialized with brackets
-	Opaque,    // non-special schemes: any host, percent-encoded
+	IPv6, // serialized with brackets
+	Opaque, // non-special schemes: any host, percent-encoded
 }
 
 URL :: struct {
-	href:         string,   // owned; every other string is a slice of it
-	scheme:       string,   // lower case, without ':'
+	href:         string, // owned; every other string is a slice of it
+	scheme:       string, // lower case, without ':'
 	username:     string,
 	password:     string,
-	host:         string,   // serialized: punycode domain, dotted IPv4, "[...]" IPv6
-	port:         int,      // -1 when absent (default ports are removed by the parser)
+	host:         string, // serialized: punycode domain, dotted IPv4, "[...]" IPv6
+	port:         int, // -1 when absent (default ports are removed by the parser)
 	path:         string,
-	query:        string,   // without '?'
-	fragment:     string,   // without '#'
+	query:        string, // without '?'
+	fragment:     string, // without '#'
 	has_query:    bool,
 	has_fragment: bool,
 	host_kind:    Host_Kind,
-	special:      bool,     // http, https, ws, wss, ftp, file
-	opaque_path:  bool,     // "mailto:a@b": the path is a single opaque string
+	special:      bool, // http, https, ws, wss, ftp, file
+	opaque_path:  bool, // "mailto:a@b": the path is a single opaque string
 }
 
 @(private)
@@ -79,7 +79,7 @@ parse :: proc(input: string, base: ^URL = nil, allocator: Allocator = context.al
 	}
 	// the standard strips leading/trailing C0 control and space itself; pass the input through untouched
 	in_ptr := raw_data(input)
-	if len(input) == 0 { in_ptr = &empty_byte }   // the parser wants a non-nil pointer
+	if len(input) == 0 { in_ptr = &empty_byte } // the parser wants a non-nil pointer
 	if wb_url_parse(in_ptr, uint(len(input)), b_ptr, b_len, raw_data(encoding), uint(len(encoding)), &out, &n) != 0 { return {}, false }
 	defer wb_free(out)
 	return split(string(out[:n]), allocator)
@@ -121,7 +121,7 @@ default_port :: proc(scheme: string) -> int {
 	return -1
 }
 
-effective_port :: proc(u: URL) -> int { return u.port >= 0 ? u.port : default_port(u.scheme) }
+effective_port :: proc(u: URL) -> int { return u.port >= 0 ?u.port: default_port(u.scheme) }
 
 is_special_scheme :: proc(s: string) -> bool {
 	switch s {
@@ -133,14 +133,14 @@ is_special_scheme :: proc(s: string) -> bool {
 // Splits a canonical serialization.
 @(private)
 split :: proc(href: string, allocator: Allocator = context.allocator) -> (u: URL, ok: bool) {
-	h := (strings.clone(href, allocator) or_else "")
+	h     := (strings.clone(href, allocator) or_else "")
 	u.href = h
 	u.port = -1
 	colon := strings.index_byte(h, ':')
 	if colon <= 0 { memory.free(h, context.allocator); return {}, false }
-	u.scheme = h[:colon]
+	u.scheme  = h[:colon]
 	u.special = is_special_scheme(u.scheme)
-	rest := h[colon + 1:]
+	rest     := h[colon + 1:]
 
 	// fragment, then query, from the right end of what is left
 	if i := strings.index_byte(rest, '#'); i >= 0 {
@@ -154,13 +154,13 @@ split :: proc(href: string, allocator: Allocator = context.allocator) -> (u: URL
 
 	if strings.has_prefix(rest, "//") {
 		auth := rest[2:]
-		end := strings.index_byte(auth, '/')
+		end  := strings.index_byte(auth, '/')
 		if end < 0 { end = len(auth) }
 		u.path = auth[end:]
-		auth = auth[:end]
+		auth   = auth[:end]
 		if at := strings.last_index_byte(auth, '@'); at >= 0 {
 			cred := auth[:at]
-			auth = auth[at + 1:]
+			auth  = auth[at + 1:]
 			if c := strings.index_byte(cred, ':'); c >= 0 { u.username, u.password = cred[:c], cred[c + 1:] } else { u.username = cred }
 		}
 		host := auth
@@ -172,19 +172,19 @@ split :: proc(href: string, allocator: Allocator = context.allocator) -> (u: URL
 			u.host_kind = .IPv6
 		} else {
 			if c := strings.last_index_byte(auth, ':'); c >= 0 {
-				host = auth[:c]
+				host   = auth[:c]
 				u.port = parse_port(auth[c + 1:])
 			}
 			switch {
-			case host == "":      u.host_kind = .Empty
-			case !u.special:      u.host_kind = .Opaque
+			case host == "": u.host_kind = .Empty
+			case !u.special: u.host_kind = .Opaque
 			case looks_ipv4(host): u.host_kind = .IPv4
-			case:                 u.host_kind = .Domain
+			case: u.host_kind = .Domain
 			}
 		}
 		u.host = host
 	} else {
-		u.path = rest
+		u.path        = rest
 		u.opaque_path = len(rest) == 0 || rest[0] != '/'
 		// a path that begins with an empty segment is serialized after "/." (it would read as a host): not the path's
 		if strings.has_prefix(rest, "/.//") { u.path = rest[2:] }
@@ -196,14 +196,15 @@ split :: proc(href: string, allocator: Allocator = context.allocator) -> (u: URL
 parse_port :: proc(s: string) -> int {
 	if s == "" { return -1 }
 	v, ok := strconv.parse_int(s, 10)
-	return ok ? v : -1
+	return ok ?v: -1
 }
 
 @(private)
 looks_ipv4 :: proc(host: string) -> bool {
 	// the parser already canonicalised numeric hosts to dotted-quad: four decimal parts
-	parts := 0
+	parts  := 0
 	digits := 0
+
 	for c in host {
 		switch {
 		case c == '.': if digits == 0 { return false }; parts += 1; digits = 0
@@ -211,6 +212,7 @@ looks_ipv4 :: proc(host: string) -> bool {
 		case: return false
 		}
 	}
+
 	return parts == 3 && digits > 0
 }
 
@@ -222,8 +224,8 @@ without_fragment :: proc(u: URL) -> string {
 
 // path + "?" + query, as sent in an HTTP request line.
 request_target :: proc(u: URL, allocator: Allocator = context.allocator) -> string {
-	p := u.path == "" ? "/" : u.path
-	if u.has_query { return (strings.concatenate([]string{p, "?", u.query}, allocator) or_else "") }
+	p := u.path == "" ?"/": u.path
+	if u.has_query { return (strings.concatenate([]string { p, "?", u.query }, allocator) or_else "") }
 	return (strings.clone(p, allocator) or_else "")
 }
 
@@ -232,18 +234,18 @@ request_target :: proc(u: URL, allocator: Allocator = context.allocator) -> stri
 
 Origin :: struct {
 	opaque: bool,
-	nonce:  u64,       // opaque origins are equal only to themselves
-	scheme: string,    // owned
-	host:   string,    // owned
-	port:   int,       // effective port, -1 for hosts without one (file)
-	domain: string,    // owned: HTML's domain of a tuple origin, set by document.domain ("": null)
+	nonce:  u64, // opaque origins are equal only to themselves
+	scheme: string, // owned
+	host:   string, // owned
+	port:   int, // effective port, -1 for hosts without one (file)
+	domain: string, // owned: HTML's domain of a tuple origin, set by document.domain ("": null)
 }
 
 @(private)
 opaque_counter: u64
 
 new_opaque_origin :: proc() -> Origin {
-	return Origin{opaque = true, nonce = intrinsics.atomic_add(&opaque_counter, 1) + 1}
+	return Origin {opaque = true, nonce = intrinsics.atomic_add(&opaque_counter, 1) + 1}
 }
 
 origin_destroy :: proc(o: ^Origin) {
@@ -254,10 +256,10 @@ origin_destroy :: proc(o: ^Origin) {
 }
 
 origin_clone :: proc(o: Origin, allocator: Allocator = context.allocator) -> Origin {
-	r := o
+	r       := o
 	r.scheme = (strings.clone(o.scheme, allocator) or_else "")
-	r.host = (strings.clone(o.host, allocator) or_else "")
-	r.domain = o.domain != "" ? (strings.clone(o.domain, allocator) or_else "") : ""
+	r.host   = (strings.clone(o.host, allocator) or_else "")
+	r.domain = o.domain != "" ? (strings.clone(o.domain, allocator) or_else ""): ""
 	return r
 }
 
@@ -272,17 +274,17 @@ same_origin_domain :: proc(a, b: Origin) -> bool {
 // HTML "effective domain" of an origin: its domain when document.domain set one, else its host ("" for an opaque one).
 effective_domain :: proc(o: Origin) -> string {
 	if o.opaque { return "" }
-	return o.domain != "" ? o.domain : o.host
+	return o.domain != "" ?o.domain: o.host
 }
 
 // The origin of a URL (URL Standard, "origin" getter). `file:` and unknown schemes give a fresh opaque origin.
 origin_of :: proc(u: URL, allocator: Allocator = context.allocator) -> Origin {
 	switch u.scheme {
 	case "http", "https", "ws", "wss", "ftp":
-		return Origin{scheme = (strings.clone(u.scheme, allocator) or_else ""), host = (strings.clone(u.host, allocator) or_else ""), port = effective_port(u)}
+		return Origin {scheme = (strings.clone(u.scheme, allocator) or_else ""), host = (strings.clone(u.host, allocator) or_else ""), port = effective_port(u)}
 	case "chrome-extension", "moz-extension":
 		// an extension's own documents (docs/extensions.md, section 3.4): a tuple origin, its host the extension's id, no port
-		if u.host != "" { return Origin{scheme = (strings.clone(u.scheme, allocator) or_else ""), host = (strings.clone(u.host, allocator) or_else ""), port = -1} }
+		if u.host != "" { return Origin { scheme = (strings.clone(u.scheme, allocator) or_else ""), host = (strings.clone(u.host, allocator) or_else ""), port = -1 } }
 	case "blob":
 		// blob:https://example.com/uuid has the origin of the URL it wraps
 		inner, ok := parse(u.path, nil, context.temp_allocator)
@@ -308,7 +310,7 @@ origin_serialize :: proc(o: Origin, allocator: Allocator = context.allocator) ->
 		strings.builder_write_i64(&b, i64(o.port))
 		return strings.to_string(&b)
 	}
-	return (strings.concatenate([]string{o.scheme, "://", o.host}, allocator) or_else "")
+	return (strings.concatenate([]string {o.scheme, "://", o.host}, allocator) or_else "")
 }
 
 // Parses what `origin_serialize` produces (an `Origin:` header value). "null" gives a fresh opaque origin.
@@ -348,17 +350,17 @@ is_ip_host :: proc(u: URL) -> bool { return u.host_kind == .IPv4 || u.host_kind 
 // Sites
 
 Site :: struct {
-	scheme: string,   // owned
-	domain: string,   // owned: registrable domain, or the whole host when there is none (IP, localhost, ...)
+	scheme: string, // owned
+	domain: string, // owned: registrable domain, or the whole host when there is none (IP, localhost, ...)
 	opaque: bool,
 	nonce:  u64,
 }
 
 site_of :: proc(o: Origin, allocator: Allocator = context.allocator) -> Site {
-	if o.opaque { return Site{opaque = true, nonce = o.nonce} }
+	if o.opaque { return Site { opaque = true, nonce = o.nonce } }
 	dom := o.host
 	if reg, ok := registrable_domain(o.host); ok { dom = reg }
-	return Site{scheme = (strings.clone(o.scheme, allocator) or_else ""), domain = (strings.clone(dom, allocator) or_else "")}
+	return Site {scheme = (strings.clone(o.scheme, allocator) or_else ""), domain = (strings.clone(dom, allocator) or_else "")}
 }
 
 site_destroy :: proc(s: ^Site) {

@@ -21,8 +21,8 @@ content_size_and_box_sizes_match_box_of :: proc(t: ^testing.T) {
 	</body>`)
 	defer fixture_unload(f)
 
-	for id in ([]string{"box", "bb"}) {
-		h := dom.find_by_id(f.doc, id)
+	for id in ([]string { "box", "bb" }) {
+		h      := dom.find_by_id(f.doc, id)
 		r, rok := box_of(&f.l, h, f.vp, 0)
 		testing.expect(t, rok, "box_of succeeds")
 		csz, cok := content_size(&f.l, h)
@@ -49,8 +49,8 @@ space_offset_matches_view_make_and_scroll_digest_tracks_changes :: proc(t: ^test
 	</body>`)
 	defer fixture_unload(f)
 
-	d0 := scroll_digest(&f.l)
-	sc := dom.find_by_id(f.doc, "sc")
+	d0        := scroll_digest(&f.l)
+	sc        := dom.find_by_id(f.doc, "sc")
 	_, set_ok := set_scroll(&f.l, sc, {20, 45})
 	testing.expect(t, set_ok, "scroll container scrolls")
 	d1 := scroll_digest(&f.l)
@@ -61,15 +61,16 @@ space_offset_matches_view_make_and_scroll_digest_tracks_changes :: proc(t: ^test
 	testing.expect(t, d2 != d1, "scroll_digest changes when doc_scroll_x changes")
 
 	v := view_make(&f.l, f.vp, 120, cull = false)
-	for s in 0 ..< f.l.spaces.count {
-		got := space_offset(&f.l, i32(s), f.vp, 120)
+
+	for s in 0..<f.l.spaces.count {
+		got  := space_offset(&f.l, i32(s), f.vp, 120)
 		want := v.offsets[s]
 		testing.expectf(t, near_f32(got.x, want.x) && near_f32(got.y, want.y), "space {} offset {} != {}", s, fmt.temp("[{}, {}]", got[0], got[1]), fmt.temp("[{}, {}]", want[0], want[1]))
 	}
 }
 
 @(private = "file")
-f32_bits :: #force_inline proc(x: f32) -> u32 { return transmute(u32)x }
+f32_bits :: #force_inline proc(x: f32) -> u32 { return transmute(u32) x }
 
 @(private = "file")
 views_bit_identical :: proc(a, b: ^View) -> bool {
@@ -78,28 +79,37 @@ views_bit_identical :: proc(a, b: ^View) -> bool {
 	if a.transformed != b.transformed || a.culled != b.culled { return false }
 	if len(a.offsets) != len(b.offsets) || len(a.mats) != len(b.mats) || len(a.invs) != len(b.invs) || len(a.accs) != len(b.accs) { return false }
 	if len(a.singular) != len(b.singular) || len(a.clips) != len(b.clips) || len(a.alphas) != len(b.alphas) || len(a.visible) != len(b.visible) { return false }
-	for i in 0 ..< len(a.offsets) {
+
+	for i in 0..<len(a.offsets) {
 		if f32_bits(a.offsets[i].x) != f32_bits(b.offsets[i].x) || f32_bits(a.offsets[i].y) != f32_bits(b.offsets[i].y) { return false }
 	}
-	for i in 0 ..< len(a.mats) {
-		for k in 0 ..< 6 { if f32_bits(a.mats[i][k]) != f32_bits(b.mats[i][k]) { return false } }
-		for k in 0 ..< 6 { if f32_bits(a.invs[i][k]) != f32_bits(b.invs[i][k]) { return false } }
+
+	for i in 0..<len(a.mats) {
+		for k in 0..<6 { if f32_bits(a.mats[i][k]) != f32_bits(b.mats[i][k]) { return false } }
+
+		for k in 0..<6 { if f32_bits(a.invs[i][k]) != f32_bits(b.invs[i][k]) { return false } }
+
 		if a.singular[i] != b.singular[i] { return false }
 	}
-	for i in 0 ..< len(a.accs) {
-		for k in 0 ..< 16 { if f32_bits(a.accs[i][k]) != f32_bits(b.accs[i][k]) { return false } }
+
+	for i in 0..<len(a.accs) {
+		for k in 0..<16 { if f32_bits(a.accs[i][k]) != f32_bits(b.accs[i][k]) { return false } }
 	}
-	for i in 0 ..< len(a.clips) {
+
+	for i in 0..<len(a.clips) {
 		ca, cb := a.clips[i], b.clips[i]
 		if f32_bits(ca.min.x) != f32_bits(cb.min.x) || f32_bits(ca.min.y) != f32_bits(cb.min.y) ||
-		   f32_bits(ca.max.x) != f32_bits(cb.max.x) || f32_bits(ca.max.y) != f32_bits(cb.max.y) { return false }
+		f32_bits(ca.max.x) != f32_bits(cb.max.x) || f32_bits(ca.max.y) != f32_bits(cb.max.y) {return false}
 	}
-	for i in 0 ..< len(a.alphas) {
+
+	for i in 0..<len(a.alphas) {
 		if f32_bits(a.alphas[i]) != f32_bits(b.alphas[i]) { return false }
 	}
-	for i in 0 ..< len(a.visible) {
+
+	for i in 0..<len(a.visible) {
 		if a.visible[i] != b.visible[i] { return false }
 	}
+
 	return true
 }
 
@@ -147,7 +157,7 @@ view_update_matches_view_make_and_reuses_buffers_without_allocs :: proc(t: ^test
 	sc := dom.find_by_id(f.doc, "sc")
 
 	// Scroll, container scroll, horizontal scroll, viewport resize, and cull toggles: zero extra heap allocations.
-	for scroll_y in ([]f32{0, 50, 140, 320, 80}) {
+	for scroll_y in ([]f32 { 0, 50, 140, 320, 80 }) {
 		view_update(&v, &f.l, f.vp, scroll_y, cull = false, allocator = alloc)
 		ref_nc := view_make(&f.l, f.vp, scroll_y, cull = false)
 		testing.expectf(t, views_bit_identical(&v, &ref_nc), "view_update(cull=false) differs at scroll={}", scroll_y)
@@ -166,7 +176,7 @@ view_update_matches_view_make_and_reuses_buffers_without_allocs :: proc(t: ^test
 
 	// Mutate DOM and relayout (adds a new 3D plane and sticky space, then removes them): stays bit-identical.
 	extra := dom.find_by_id(f.doc, "extra")
-	html.parse_into(f.doc, extra, transmute([]byte)string(`<div style="position:sticky;top:20px;transform:rotateX(25deg);height:60px">added</div>`), 64 * 1024)
+	html.parse_into(f.doc, extra, transmute([]byte) string(`<div style="position:sticky;top:20px;transform:rotateX(25deg);height:60px">added</div>`), 64 * 1024)
 	style.styled_destroy(f.st)
 	f.st = style.compute_styles(f.eng, f.doc, {})
 	fixture_run(f)
@@ -177,6 +187,7 @@ view_update_matches_view_make_and_reuses_buffers_without_allocs :: proc(t: ^test
 	for dom.get(f.doc, extra).first_child != 0 {
 		dom.remove_child(f.doc, extra, dom.get(f.doc, extra).first_child)
 	}
+
 	style.styled_destroy(f.st)
 	f.st = style.compute_styles(f.eng, f.doc, {})
 	fixture_run(f)
@@ -199,7 +210,7 @@ view_update_matches_view_make_and_reuses_buffers_without_allocs :: proc(t: ^test
 	testing.expect(t, !hit_scroll, "doc_scroll change invalidates cache")
 	_, hit_vp := view_cache_get(&vc, &f.l, {700, 500}, 45, cull = false, allocator = alloc)
 	testing.expect(t, !hit_vp, "viewport change invalidates cache")
-	_, _ = set_scroll(&f.l, sc, {0, 0})
+	_, _         = set_scroll(&f.l, sc, {0, 0})
 	_, hit_cont := view_cache_get(&vc, &f.l, {700, 500}, 45, cull = false, allocator = alloc)
 	testing.expect(t, !hit_cont, "container scroll change invalidates cache")
 	view_cache_invalidate(&vc)
@@ -219,12 +230,12 @@ _Odin2fm_Tracking_Allocator :: struct {
 
 @(private = "file")
 _odin2fm_tracking_allocator_init :: proc(t: ^_Odin2fm_Tracking_Allocator, backing: Allocator) {
-	internals := context.allocator.procedure != nil ? context.allocator : backing
-	t.backing_allocator = backing
-	t.allocation_map = collections.map_make(rawptr, int, 0, internals)
-	t.bad_free_array = collections.array_make(rawptr, 0, internals)
+	internals := context.allocator.procedure != nil ? context.allocator: backing
+	t.backing_allocator      = backing
+	t.allocation_map         = collections.map_make(rawptr, int, 0, internals)
+	t.bad_free_array         = collections.array_make(rawptr, 0, internals)
 	t.total_allocation_count = 0
-	t.clear_on_free_all = true
+	t.clear_on_free_all      = true
 }
 
 @(private = "file")
@@ -236,16 +247,16 @@ _odin2fm_tracking_allocator_destroy :: proc(t: ^_Odin2fm_Tracking_Allocator) {
 @(private = "file")
 _odin2fm_tracking_allocator_proc :: proc(
 	allocator_data: rawptr,
-	mode:           mem.Allocator_Mode,
-	size:           int,
-	alignment:      int,
-	old_memory:     rawptr,
-	old_size:       int,
-	loc:            Source_Place,
+	mode: mem.Allocator_Mode,
+	size: int,
+	alignment: int,
+	old_memory: rawptr,
+	old_size: int,
+	loc: Source_Place,
 ) -> (data: []u8, err: mem.Allocator_Error) {
 	t := (^_Odin2fm_Tracking_Allocator)(allocator_data)
 	if t == nil || t.backing_allocator.procedure == nil do return nil, .Invalid_Argument
-	cb := transmute(mem.Allocator_Proc)t.backing_allocator.procedure
+	cb := transmute(mem.Allocator_Proc) t.backing_allocator.procedure
 	switch mode {
 	case .Allocate, .Allocate_Non_Zeroed:
 		data, err = cb(t.backing_allocator.data, mode, size, alignment, old_memory, old_size, loc)
@@ -287,5 +298,5 @@ _odin2fm_tracking_allocator_proc :: proc(
 
 @(private = "file")
 _odin2fm_tracking_allocator :: proc(t: ^_Odin2fm_Tracking_Allocator) -> Allocator {
-	return Allocator{procedure = transmute(rawptr)_odin2fm_tracking_allocator_proc, data = t}
+	return Allocator {procedure = transmute(rawptr) _odin2fm_tracking_allocator_proc, data = t}
 }

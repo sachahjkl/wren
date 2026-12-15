@@ -64,11 +64,13 @@ p521_point :: proc(b: []byte) -> []byte {
 // A new private key and its public key (allocated): random bits of the right length, until they are below the group's order.
 p521_generate :: proc() -> (value, public_value: []byte) {
 	value = (memory.make_slice(byte, int(P521_PRIVATE_BYTES), context.allocator) or_else nil)
-	for _ in 0 ..< P521_GENERATE_TRIES {
+
+	for _ in 0..<P521_GENERATE_TRIES {
 		crypto.rand_bytes(value)
 		value[0] &= P521_TOP_BYTE_MASK
 		if public_value = p521_public_of(value); public_value != nil { return }
 	}
+
 	crypto.wipe(value)
 	memory.free_slice(value, context.allocator)
 	return nil, nil

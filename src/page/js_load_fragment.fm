@@ -29,11 +29,13 @@ Range_createContextualFragment :: proc(c: ^Call, start: Api_Node, markup: string
 	unclosed := unclosed_script(d, frag, markup)
 	if p.worker != nil { return u64(frag), .None }
 	s := scripts_of(p)
+
 	for cur := frag; cur != base.NIL_HANDLE; cur = dom.next_shadow_including(d, cur, frag) {
 		if !is_script_element(dom.get(d, cur)) { continue }
-		if cur == unclosed { _mk_0 := (cur); _ = collections.map_set(&s.flags, _mk_0, (collections.map_get(&s.flags, _mk_0) or_else {}) + ({.Already_Started})); continue }
-		if f, ok := collections.map_get(&s.flags, cur); ok { collections.map_set(&s.flags, cur, f - {.Already_Started}) }
+		if cur == unclosed { _mk_0 := (cur); _ = collections.map_set(&s.flags, _mk_0, (collections.map_get(&s.flags, _mk_0) or_else {}) + ({ .Already_Started })); continue }
+		if f, ok := collections.map_get(&s.flags, cur); ok { collections.map_set(&s.flags, cur, f - { .Already_Started }) }
 	}
+
 	return u64(frag), .None
 }
 
@@ -44,18 +46,20 @@ Range_createContextualFragment :: proc(c: ^Call, start: Api_Node, markup: string
 @(private)
 unclosed_script :: proc(d: ^dom.Document, frag: base.Handle, markup: string) -> base.Handle {
 	last := frag
+
 	for {
 		n := dom.get(d, last)
 		if n == nil || n.last_child == base.NIL_HANDLE { break }
 		last = n.last_child
 	}
+
 	n := dom.get(d, last)
 	if n == nil { return base.NIL_HANDLE }
 	script := last
 	if n.kind == .Text { script = n.parent }
 	if !is_script_element(dom.get(d, script)) { return base.NIL_HANDLE }
 	text := script_text(d, script)
-	src := markup
+	src  := markup
 	if strings.contains_rune(src, '\r') {
 		src, _ = strings.replace_all(src, "\r\n", "\n", context.temp_allocator)
 		src, _ = strings.replace_all(src, "\r", "\n", context.temp_allocator)
@@ -77,10 +81,11 @@ unclosed_script :: proc(d: ^dom.Document, frag: base.Handle, markup: string) -> 
 scripts_cloned :: proc(p: ^Page, src, clone: base.Handle) {
 	s := p.scripts
 	if s == nil || s.flags.count == 0 { return }
-	d := p.doc
+	d    := p.doc
 	a, b := src, clone
+
 	for a != base.NIL_HANDLE && b != base.NIL_HANDLE {
-		if is_script_element(dom.get(d, a)) && .Already_Started in (collections.map_get(&s.flags, a) or_else {}) { _mk_0 := (b); _ = collections.map_set(&s.flags, _mk_0, (collections.map_get(&s.flags, _mk_0) or_else {}) + ({.Already_Started})) }
+		if is_script_element(dom.get(d, a)) && .Already_Started in (collections.map_get(&s.flags, a) or_else {}) { _mk_0 := (b); _ = collections.map_set(&s.flags, _mk_0, (collections.map_get(&s.flags, _mk_0) or_else {}) + ({ .Already_Started })) }
 		a = dom.next_in_tree(d, a, src)
 		b = dom.next_in_tree(d, b, clone)
 	}

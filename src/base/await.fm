@@ -34,9 +34,11 @@ await_give_way :: proc() {
 // False when the limit passed (the caller's check then fails).
 await :: proc(data: ^$T, ready: proc(data: ^T) -> bool, limit := AWAIT_LIMIT) -> bool {
 	start := time.monotonic_now()
+
 	for !ready(data) {
 		if time.monotonic_since(start) > limit { return false }
 		await_give_way()
 	}
+
 	return true
 }

@@ -19,7 +19,7 @@ config :: #import "trame:config"
 #import "std:memory"
 #import "std:os"
 
-TAB_TREE_PREFS := [1]config.Def{
+TAB_TREE_PREFS := [1]config.Def {
 	{name = "browser.tabs.tree", kind = .Bool, default = {b = true},
 		description = "Tabs as a tree in the sidebar: a tab a page opens (a link in a new tab, window.open) is a child of the page's tab, shown under it, indented, and a tab with children can fold them away. Off: every new tab is at the end of the list, and the list is flat."},
 }
@@ -30,18 +30,22 @@ register_tab_tree_prefs :: proc(p: ^config.Prefs) { config.register(p, TAB_TREE_
 @(private = "file")
 tab_index_of :: proc(tabs: []^Tab, id: u64) -> int {
 	if id == 0 { return -1 }
+
 	for t, i in tabs { if t.id == id { return i } }
+
 	return -1
 }
 
 // Every tab's parent made true to the order: its parent is the tab before it or one of that tab's ancestors, of the
 // same group, and neither is pinned. Any other is a root.
 tree_repair :: proc(tabs: []^Tab) {
-	path := collections.array_make(^Tab, 8, context.temp_allocator)   // the root .. the tab before
+	path := collections.array_make(^Tab, 8, context.temp_allocator) // the root .. the tab before
+
 	for t in tabs {
 		if t.pinned { t.parent = 0; collections.clear(&path); continue }
 		if t.parent != 0 {
 			for path.count > 0 && path.data[path.count - 1].id != t.parent { (collections.pop(&path) or_else {}) }
+
 			if path.count == 0 || path.data[path.count - 1].group != t.group { t.parent = 0 }
 		}
 		if t.parent == 0 { collections.clear(&path) }
@@ -52,6 +56,7 @@ tree_repair :: proc(tabs: []^Tab) {
 // The depth of each tab (0: a root), the order being repaired (tree_repair).
 tree_depths :: proc(tabs: []^Tab, out: []int) {
 	path := collections.array_make(u64, 8, context.temp_allocator)
+
 	for t, i in tabs {
 		if t.parent == 0 { collections.clear(&path) } else { for path.count > 0 && path.data[path.count - 1] != t.parent { (collections.pop(&path) or_else {}) } }
 		out[i] = path.count
@@ -64,7 +69,9 @@ subtree_end :: proc(tabs: []^Tab, i: int) -> int {
 	depths := (memory.make_slice(int, len(tabs), context.temp_allocator) or_else nil)
 	tree_depths(tabs, depths)
 	j := i + 1
+
 	for j < len(tabs) && depths[j] > depths[i] { j += 1 }
+
 	return j
 }
 
@@ -79,14 +86,15 @@ tree_adopt :: proc(tabs: []^Tab, child: int, parent: ^Tab, current: int) -> (at,
 	t := tabs[child]
 	t.parent, t.group = parent.id, parent.group
 	end := subtree_end(tabs, pi)
-	to := child < end ? end - 1 : end   // (taken out first: the places after it move down by one)
-	cur = list_move(tabs, child, to, current)
+	to  := child < end ?end - 1: end // (taken out first: the places after it move down by one)
+	cur  = list_move(tabs, child, to, current)
 	return to, cur
 }
 
 // The tab is taken out of the tree where it is: its children get its parent (they move up a level) and it becomes a root.
 tree_detach :: proc(tabs: []^Tab, t: ^Tab) {
 	for u in tabs { if u.parent == t.id { u.parent = t.parent } }
+
 	t.parent = 0
 }
 
@@ -98,13 +106,15 @@ tree_forget :: proc(tabs: []^Tab, t: ^Tab) {
 // A tab a page opened: under the page's tab when the tree is on (`opener`: the page's tab, nil: none).
 tab_tree_opened :: proc(app: ^App, t: ^Tab, opener: ^Tab) {
 	if opener == nil || opener == t || !app.cfg.tabs_tree { return }
-	w, _ := window_of_tab(app, t)
+	w, _  := window_of_tab(app, t)
 	ow, _ := window_of_tab(app, opener)
 	if w == nil || w != ow { return }
 	tabs := window_tabs(app, w)
-	cur := window_current(app, w)
-	i := -1
+	cur  := window_current(app, w)
+	i    := -1
+
 	for x, k in collections.to_slice(tabs) { if x == t { i = k } }
+
 	if i < 0 { return }
 	_, cur^ = tree_adopt(collections.to_slice(tabs), i, opener, cur^)
 	tabs_fix(app, w)
@@ -116,7 +126,9 @@ tab_tree_has_children :: proc(app: ^App, t: ^Tab) -> bool {
 	w, _ := window_of_tab(app, t)
 	if w == nil { return false }
 	tabs := window_tabs(app, w)
+
 	for x, i in collections.to_slice(tabs) { if x == t { return tree_has_children(collections.to_slice(tabs), i) } }
+
 	return false
 }
 
@@ -126,7 +138,7 @@ tab_tree_toggle :: proc(app: ^App, t: ^Tab) {
 	request_frames(app, 2)
 	recovery_touch(app)
 }
-TREE_ELBOW_EM :: 0.75   // the length of a guide's elbow, from the parent's line to the child's row (tab_sidebar_list.odin)
+TREE_ELBOW_EM :: 0.75 // the length of a guide's elbow, from the parent's line to the child's row (tab_sidebar_list.odin)
 
 // The guide lines of the tree in the sidebar, for one row: the vertical lines of its ancestors' levels that pass
 // through it (bit k: level k, the line from a tab of depth k down to its children), and whether it is the last child
@@ -139,14 +151,17 @@ Tree_Guide :: struct {
 // The guides of rows shown one under the other at these depths (-1: a row that is not a tab, a group's header, which
 // ends every line). Folded subtrees are not among the rows: their lines are not drawn.
 tree_guides :: proc(depths: []int, out: []Tree_Guide) {
-	later: u64   // bit l: a row of depth l comes later, before any row shallower than l
+	later: u64 // bit l: a row of depth l comes later, before any row shallower than l
+
 	for i := len(depths) - 1; i >= 0; i -= 1 {
 		d := min(depths[i], 62)
 		if d < 0 { later = 0; out[i] = {}; continue }
-		g := Tree_Guide{last = d == 0 || later & (1 << u64(d)) == 0}
-		for k in 0 ..< max(d - 1, 0) { if later & (1 << u64(k + 1)) != 0 { g.rails |= 1 << u64(k) } }
+		g := Tree_Guide {last = d == 0 || later & (1 << u64(d)) == 0}
+
+		for k in 0..<max(d - 1, 0) { if later & (1 << u64(k + 1)) != 0 { g.rails |= 1 << u64(k) } }
+
 		out[i] = g
-		later &= (1 << u64(d + 1)) - 1   // (what is deeper belongs to another subtree above)
+		later &= (1 << u64(d + 1)) - 1 // (what is deeper belongs to another subtree above)
 		later |= 1 << u64(d)
 	}
 }
@@ -163,12 +178,16 @@ tree_parent_at_depth :: proc(tabs: []^Tab, i, depth: int) -> u64 {
 	d := min(depth, depths[i - 1] + 1)
 	// up from the tab before to its ancestor at depth d - 1
 	at := i - 1
+
 	for depths[at] > d - 1 {
 		parent := tabs[at].parent
-		k := at - 1
+		k      := at - 1
+
 		for k >= 0 && tabs[k].id != parent { k -= 1 }
+
 		if k < 0 { return 0 }
 		at = k
 	}
+
 	return tabs[at].id
 }

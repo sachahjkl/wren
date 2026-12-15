@@ -13,18 +13,18 @@ time :: #import "std:temporal"
 #import "std:memory"
 #import "std:threads"
 
-PIN_MAX :: 63   // CTAP2: a PIN is at most 63 bytes of UTF-8
+PIN_MAX :: 63 // CTAP2: a PIN is at most 63 bytes of UTF-8
 
 Pin_Question :: struct {
-	number:  u64,      // 0: no question
-	rp_id:   string,   // owned copy when number != 0 (free with pin_question_destroy)
-	retries: int,      // the PINs the key still takes before it blocks (-1: not known)
-	wrong:   bool,     // the last PIN given was wrong
+	number:  u64, // 0: no question
+	rp_id:   string, // owned copy when number != 0 (free with pin_question_destroy)
+	retries: int, // the PINs the key still takes before it blocks (-1: not known)
+	wrong:   bool, // the last PIN given was wrong
 }
 
 @(private = "file")
 Pin_Slot :: struct {
-	ask:      sync.Mutex,   // one ceremony asks at a time
+	ask:      sync.Mutex, // one ceremony asks at a time
 	mu:       sync.Mutex,
 	question: Pin_Question,
 	rp:       [256]u8,
@@ -101,7 +101,7 @@ pin_question :: proc(allocator: Allocator = context.allocator) -> Pin_Question {
 	sync.mutex_lock(&pin_slot.mu)
 	defer sync.mutex_unlock(&pin_slot.mu)
 	if pin_slot.answered || pin_slot.question.number == 0 { return {} }
-	q := pin_slot.question
+	q      := pin_slot.question
 	q.rp_id = strings.clone(q.rp_id, allocator) or_else ""
 	return q
 }
@@ -131,7 +131,8 @@ pin_ask :: proc(token: ^Cancel_Token, rp_id: string, retries: int, wrong: bool, 
 	pin_slot.answered, pin_slot.given, pin_slot.pin_len = false, false, 0
 	sync.mutex_unlock(&pin_slot.mu)
 	pin_wake_fire()
-	defer pin_wake_fire()   // (the question is over: the dialog goes)
+	defer pin_wake_fire() // (the question is over: the dialog goes)
+
 	// (a look at the answer and at the cancel every 50 ms: the person types for seconds, a cancel is seen at once)
 	for {
 		sync.mutex_lock(&pin_slot.mu)
@@ -140,10 +141,12 @@ pin_ask :: proc(token: ^Cancel_Token, rp_id: string, retries: int, wrong: bool, 
 				n = pin_slot.pin_len
 				copy(out[:], pin_slot.pin[:n])
 				out[n] = 0
-				ok = true
+				ok     = true
 			}
+
 			for &b in pin_slot.pin { b = 0 }
-			pin_slot.pin_len = 0
+
+			pin_slot.pin_len  = 0
 			pin_slot.question = {}
 			sync.mutex_unlock(&pin_slot.mu)
 			return
@@ -163,23 +166,23 @@ pin_ask :: proc(token: ^Cancel_Token, rp_id: string, retries: int, wrong: bool, 
 // allowCredentials list): the key gives one assertion per passkey, the person chooses one, as in Chrome. The same
 // pattern as the PIN: the ceremony's thread asks (choose_ask) and waits, the interface reads (choose_question) and
 // answers (choose_answer) with the question's number.
-CHOOSE_MAX      :: 16    // the accounts shown (a key holds a few per site; more do not fit a dialog)
-CHOOSE_NAME_MAX :: 128   // bytes of each name kept (cut on a UTF-8 boundary)
+CHOOSE_MAX :: 16 // the accounts shown (a key holds a few per site; more do not fit a dialog)
+CHOOSE_NAME_MAX :: 128 // bytes of each name kept (cut on a UTF-8 boundary)
 
 Choose_Account :: struct {
-	name:         string,   // user.name (an email or a login)
-	display_name: string,   // user.displayName
+	name:         string, // user.name (an email or a login)
+	display_name: string, // user.displayName
 }
 
 Choose_Question :: struct {
-	number:   u64,                // 0: no question
-	rp_id:    string,             // owned copy when number != 0 (free with choose_question_destroy)
-	accounts: []Choose_Account,   // owned copy (at most CHOOSE_MAX)
+	number:   u64, // 0: no question
+	rp_id:    string, // owned copy when number != 0 (free with choose_question_destroy)
+	accounts: []Choose_Account, // owned copy (at most CHOOSE_MAX)
 }
 
 @(private = "file")
 Choose_Slot :: struct {
-	ask:      sync.Mutex,   // one ceremony asks at a time
+	ask:      sync.Mutex, // one ceremony asks at a time
 	mu:       sync.Mutex,
 	question: Choose_Question,
 	rp:       [256]u8,
@@ -201,17 +204,21 @@ choose_slot: Choose_Slot
 utf8_cut :: proc(s: string, max: int) -> string {
 	if len(s) <= max { return s }
 	n := max
+
 	for n > 0 && s[n] & 0xC0 == 0x80 { n -= 1 }
+
 	return s[:n]
 }
 
 // Frees the strings and slice owned by a Choose_Question returned by choose_question.
 choose_question_destroy :: proc(q: ^Choose_Question, allocator: Allocator = context.allocator) {
 	memory.free(q.rp_id, allocator)
+
 	for a in q.accounts {
 		memory.free(a.name, allocator)
 		memory.free(a.display_name, allocator)
 	}
+
 	memory.free(q.accounts, allocator)
 	q^ = {}
 }
@@ -223,12 +230,13 @@ choose_question :: proc(allocator: Allocator = context.allocator) -> Choose_Ques
 	defer sync.mutex_unlock(&choose_slot.mu)
 	if choose_slot.answered || choose_slot.question.number == 0 { return {} }
 	src := choose_slot.question
-	q := Choose_Question{
+	q := Choose_Question {
 		number = src.number,
 		rp_id  = strings.clone(src.rp_id, allocator) or_else "",
 	}
 	if len(src.accounts) > 0 {
 		q.accounts, _ = memory.make_slice(Choose_Account, len(src.accounts), allocator)
+
 		for a, i in src.accounts {
 			q.accounts[i] = {
 				name         = strings.clone(a.name, allocator) or_else "",
@@ -259,17 +267,20 @@ choose_ask :: proc(token: ^Cancel_Token, rp_id: string, accounts: []Choose_Accou
 	sync.mutex_lock(&choose_slot.mu)
 	choose_slot.next += 1
 	rp := copy(choose_slot.rp[:], utf8_cut(rp_id, len(choose_slot.rp)))
-	n := min(len(accounts), CHOOSE_MAX)
+	n  := min(len(accounts), CHOOSE_MAX)
+
 	for a, i in accounts[:n] {
 		nl := copy(choose_slot.names[i][:], utf8_cut(a.name, CHOOSE_NAME_MAX))
 		dl := copy(choose_slot.displays[i][:], utf8_cut(a.display_name, CHOOSE_NAME_MAX))
 		choose_slot.accounts[i] = {name = string(choose_slot.names[i][:nl]), display_name = string(choose_slot.displays[i][:dl])}
 	}
+
 	choose_slot.question = {number = choose_slot.next, rp_id = string(choose_slot.rp[:rp]), accounts = choose_slot.accounts[:n]}
 	choose_slot.answered, choose_slot.chosen, choose_slot.index = false, false, 0
 	sync.mutex_unlock(&choose_slot.mu)
 	pin_wake_fire()
-	defer pin_wake_fire()   // (the question is over: the dialog goes)
+	defer pin_wake_fire() // (the question is over: the dialog goes)
+
 	// (a look at the answer and at the cancel every 50 ms, as pin_ask)
 	for {
 		sync.mutex_lock(&choose_slot.mu)
@@ -293,8 +304,8 @@ choose_ask :: proc(token: ^Cancel_Token, rp_id: string, accounts: []Choose_Accou
 // The wait for the person's touch on the key (Linux: libfido2 waits in its call; Windows says it in its own dialog).
 // The interface shows it, and its Cancel stops the ceremony.
 Touch_Question :: struct {
-	number: u64,      // 0: no wait
-	rp_id:  string,   // owned copy when number != 0 (free with touch_question_destroy)
+	number: u64, // 0: no wait
+	rp_id:  string, // owned copy when number != 0 (free with touch_question_destroy)
 }
 
 @(private = "file")
@@ -341,7 +352,7 @@ touch_question :: proc(allocator: Allocator = context.allocator) -> Touch_Questi
 	sync.mutex_lock(&touch_slot.mu)
 	defer sync.mutex_unlock(&touch_slot.mu)
 	if touch_slot.question.number == 0 { return {} }
-	q := touch_slot.question
+	q      := touch_slot.question
 	q.rp_id = strings.clone(q.rp_id, allocator) or_else ""
 	return q
 }

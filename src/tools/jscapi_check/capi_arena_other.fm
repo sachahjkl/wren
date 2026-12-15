@@ -8,14 +8,14 @@
 low_memory_reserve :: proc(addr: uintptr, size: uint) -> rawptr {
 	#if target.OS == .Linux {
 		mapped := i64(intrinsics.syscall(
-			linux.SYS_MMAP,
-			addr,
-			uintptr(size),
-			uintptr(u32(linux.PROT_READ | linux.PROT_WRITE)),
-			uintptr(u32(linux.MAP_PRIVATE | linux.MAP_ANONYMOUS)),
-			uintptr(i64(-1)),
-			0,
-		))
+				linux.SYS_MMAP,
+				addr,
+				uintptr(size),
+				uintptr(u32(linux.PROT_READ | linux.PROT_WRITE)),
+				uintptr(u32(linux.MAP_PRIVATE | linux.MAP_ANONYMOUS)),
+				uintptr(i64(-1)),
+				0,
+			))
 		if mapped < 0 && mapped >= -4095 { return nil }
 		return rawptr(uintptr(mapped))
 	} else {

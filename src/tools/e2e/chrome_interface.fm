@@ -17,12 +17,12 @@ config :: #import "trame:config"
 #import "std:memory"
 #import "std:os"
 
-@(private = "file") ZOOM_SIZE :: [2]int{1000, 600}
+@(private = "file") ZOOM_SIZE :: [2]int {1000, 600}
 @(private = "file") ZOOM_PREF :: "appearance.zoom"
 @(private = "file") ZOOM_WITHIN :: 0.001
-@(private = "file") ON_THE_TOOLBAR :: [2]f32{300, 10}                // window pixels, near the top of the window
-@(private = "file") ON_THE_PAGE :: [2]f32{500, 400}
-@(private = "file") WHEEL_UP :: [2]f32{0, -1}
+@(private = "file") ON_THE_TOOLBAR :: [2]f32 {300, 10} // window pixels, near the top of the window
+@(private = "file") ON_THE_PAGE :: [2]f32 {500, 400}
+@(private = "file") WHEEL_UP :: [2]f32 {0, -1}
 
 @(private = "file")
 zoom_of :: proc(w: ^Chrome_World) -> f64 { return config.float_of(&w.app.prefs, ZOOM_PREF) }
@@ -38,12 +38,12 @@ chrome_zoom_follows_the_keyboard_and_the_pointer :: proc(t: ^testing.T) {
 	testing.expect(t, h0 > 0, "the chrome leaves the page an area")
 
 	session.key(w.s, .Equal, {.Ctrl})
-	testing.expect_value(t, zoom_of(w), 1)   // nothing of the interface has the keyboard: the key is the page's
+	testing.expect_value(t, zoom_of(w), 1) // nothing of the interface has the keyboard: the key is the page's
 
 	session.click(w.s, "address")
 	session.key(w.s, .Equal, {.Ctrl}, repeat = 3)
 	chrome_still(w)
-	step := f64(ui.feel(w.wnd.ui).zoom_step)   // (what Ctrl+Plus multiplies the zoom by: chrome_zoom.odin)
+	step := f64(ui.feel(w.wnd.ui).zoom_step) // (what Ctrl+Plus multiplies the zoom by: chrome_zoom.odin)
 	testing.expectf(t, abs(zoom_of(w) - step * step * step) < ZOOM_WITHIN, "the keys zoom the interface while it has the keyboard: {}", zoom_of(w))
 	testing.expectf(t, page_height(w) < h0, "and it leaves the page less height: {}, was {}", page_height(w), h0)
 	session.key(w.s, .N0, {.Ctrl})
@@ -60,7 +60,7 @@ chrome_zoom_follows_the_keyboard_and_the_pointer :: proc(t: ^testing.T) {
 
 	session.wheel(w.s, ON_THE_PAGE, WHEEL_UP, {.Ctrl})
 	chrome_still(w)
-	testing.expect_value(t, zoom_of(w), 1)   // over the page: the page's
+	testing.expect_value(t, zoom_of(w), 1) // over the page: the page's
 }
 
 // Docked, the developer tools' panel has the size the handle of its view's zone gives it, and the page's area shrinks by the same amount, at the side and at the bottom. (The panel once
@@ -75,18 +75,20 @@ docked_panel_sizes :: proc(t: ^testing.T, dock: string, sizes: []int, along: int
 	session.frames(w.s, 2)
 	chrome_still(w, loc)
 	room :: proc(w: ^Chrome_World, along: int) -> f32 { return w.wnd.page_rect.max[along] - w.wnd.page_rect.min[along] }
+
 	panel :: proc(w: ^Chrome_World, along: int) -> f32 { r := w.wnd.own.devtools.rect; return r.max[along] - r.min[along] }
 	// (the toolkit names each zone's handle by its edge: views_panels.odin)
-	handle_name := fmt.temp("view_handle_{}", (proc "contextless" (_v: ui.View_Edge) -> string { #partial switch _v { case .Right: return "Right"; case .Left: return "Left"; case .Bottom: return "Bottom"; case .Top: return "Top"; case .Center: return "Center"; }; return "" })(dock == "right" ? ui.View_Edge.Right : ui.View_Edge.Bottom))
+	handle_name := fmt.temp("view_handle_{}", (proc "contextless" (_v: ui.View_Edge) -> string { #partial switch _v { case .Right: return "Right"; case .Left: return "Left"; case .Bottom: return "Bottom"; case .Top: return "Top"; case .Center: return "Center"; }; return "" })(dock == "right" ?ui.View_Edge.Right: ui.View_Edge.Bottom))
 	testing.expectf(t, panel(w, along) > 0, "the panel is docked at the {}", dock, loc = loc)
 	whole := room(w, along) + panel(w, along)
+
 	for size in sizes {
 		handle := session.find(w.s, handle_name)
 		testing.expectf(t, handle != nil, "the zone's handle {}", handle_name, loc = loc)
 		if handle == nil { return }
-		from := (handle.rect.min + handle.rect.max) * 0.5
-		to := from
-		to[along] -= f32(size) * SCALE - panel(w, along)   // (the handle is on the page's side: towards it, the panel grows)
+		from      := (handle.rect.min + handle.rect.max) * 0.5
+		to        := from
+		to[along] -= f32(size) * SCALE - panel(w, along) // (the handle is on the page's side: towards it, the panel grows)
 		session.drag(w.s, from, to)
 		chrome_still(w, loc)
 		// The splitter snaps to a physical pixel. The page must take exactly the rest.
@@ -97,10 +99,10 @@ docked_panel_sizes :: proc(t: ^testing.T, dock: string, sizes: []int, along: int
 }
 
 @(test)
-chrome_docked_panel_has_its_size_at_the_side :: proc(t: ^testing.T) { docked_panel_sizes(t, "right", {220, 365, 160}, 0) }
+chrome_docked_panel_has_its_size_at_the_side :: proc(t: ^testing.T) { docked_panel_sizes(t, "right", { 220, 365, 160 }, 0) }
 
 @(test)
-chrome_docked_panel_has_its_size_at_the_bottom :: proc(t: ^testing.T) { docked_panel_sizes(t, "bottom", {135, 210, 115}, 1) }
+chrome_docked_panel_has_its_size_at_the_bottom :: proc(t: ^testing.T) { docked_panel_sizes(t, "bottom", { 135, 210, 115 }, 1) }
 
 // The main menu that reaches the window's top edge: where it is drawn, the window answers the system's hit test (WM_NCHITTEST) with "client", not a resize band: the band's diagonal cursor
 // showed over the menu, and the pointer's moves never reached it, so the lit row stayed where the pointer had been. Beside the menu, the band is still there. (The window procedure's
@@ -108,20 +110,20 @@ chrome_docked_panel_has_its_size_at_the_bottom :: proc(t: ^testing.T) { docked_p
 @(test)
 chrome_open_menu_over_the_resize_band :: proc(t: ^testing.T) {
 	// the tabs in a sidebar: the menu button is in the integrated title bar, near the window's right end
-	     // lower than the menu, which starts at the window's top
-	IN_THE_TOP_BAND :: 2          // px
-	FROM_THE_RIGHT_END :: 4       // px: the band's corner
+	// lower than the menu, which starts at the window's top
+	IN_THE_TOP_BAND :: 2 // px
+	FROM_THE_RIGHT_END :: 4 // px: the band's corner
 	w := chrome_start(t, {size = _odin2fm_lc_0_SIZE, prefs = {"browser.tabs.position=left"}})
 	chrome_still(w)
-	width := f32(_odin2fm_lc_0_SIZE.x)
-	corner := [2]f32{width - FROM_THE_RIGHT_END, IN_THE_TOP_BAND}
-	band := [2]f32{width * 0.75, IN_THE_TOP_BAND}
-	beside := [2]f32{width / 2, IN_THE_TOP_BAND}
+	width  := f32(_odin2fm_lc_0_SIZE.x)
+	corner := [2]f32 {width - FROM_THE_RIGHT_END, IN_THE_TOP_BAND}
+	band   := [2]f32 {width * 0.75, IN_THE_TOP_BAND}
+	beside := [2]f32 {width / 2, IN_THE_TOP_BAND}
 	hit :: proc(w: ^Chrome_World, at: [2]f32) -> platform.Hit { return browser.control_hit_test(w.app, at) }
 
-	testing.expect_value(t, hit(w, beside), platform.Hit.Top)          // no menu: the top band resizes
+	testing.expect_value(t, hit(w, beside), platform.Hit.Top) // no menu: the top band resizes
 	testing.expect_value(t, hit(w, band), platform.Hit.Top)
-	testing.expect_value(t, hit(w, corner), platform.Hit.Top_Right)    // its right end is the corner
+	testing.expect_value(t, hit(w, corner), platform.Hit.Top_Right) // its right end is the corner
 
 	chrome_command(w, "browser.main_menu")
 	session.frames(w.s, 2)
@@ -130,11 +132,11 @@ chrome_open_menu_over_the_resize_band :: proc(t: ^testing.T) {
 	// (the menu ends at its button's right end; the window's buttons beyond it keep the corner)
 	menu, _, open := ui.menu_rect(0)
 	testing.expect(t, open && menu.min.y <= IN_THE_TOP_BAND && menu.min.x < band.x && band.x < menu.max.x, "the menu reaches the top band, under the point tested")
-	menu_end := [2]f32{menu.max.x - FROM_THE_RIGHT_END, IN_THE_TOP_BAND}
-	testing.expect_value(t, hit(w, menu_end), platform.Hit.Client)     // the open menu over the band is the browser's, to its end
+	menu_end := [2]f32 {menu.max.x - FROM_THE_RIGHT_END, IN_THE_TOP_BAND}
+	testing.expect_value(t, hit(w, menu_end), platform.Hit.Client) // the open menu over the band is the browser's, to its end
 	testing.expect_value(t, hit(w, band), platform.Hit.Client)
-	testing.expect_value(t, hit(w, beside), platform.Hit.Top)          // beside the menu the band still resizes
-	testing.expect_value(t, hit(w, corner), platform.Hit.Top_Right)    // and the window's corner, past the menu, too
+	testing.expect_value(t, hit(w, beside), platform.Hit.Top) // beside the menu the band still resizes
+	testing.expect_value(t, hit(w, corner), platform.Hit.Top_Right) // and the window's corner, past the menu, too
 }
 
 // The main menu in a window lower than it: as tall as the window, whole inside it, and scrolled; its rows are the toolkit's dense
@@ -165,43 +167,46 @@ chrome_main_menu_scrolls_in_a_short_window :: proc(t: ^testing.T) {
 @(test)
 chrome_themes_paint_from_their_palettes :: proc(t: ^testing.T) {
 	Shown :: struct { name: string, mode: ui.Theme_Mode }
-	THEMES := []Shown{{"Midnight", .Dark}, {"Midnight", .Light}, {"Graphite", .Dark}}
-	BRIGHT :: 128 * 3   // the sum of a pixel's channels: above it, a light theme's
-	w := chrome_start(t, {pixels = true})
+	THEMES := []Shown {{"Midnight", .Dark}, {"Midnight", .Light}, {"Graphite", .Dark}}
+	BRIGHT :: 128 * 3 // the sum of a pixel's channels: above it, a light theme's
+	w    := chrome_start(t, {pixels = true})
 	seen := collections.map_make([3]u8, string, len(THEMES), context.temp_allocator)
+
 	for th in THEMES {
 		_, _, known := ui.theme_find(ui.THEMES[:], th.name)
 		testing.expectf(t, known, "a theme of the interface: {}", th.name)
-		pal := ui.palette_of(th.name, th.mode == .Light)
+		pal  := ui.palette_of(th.name, th.mode == .Light)
 		name := fmt.temp("{} {}", th.name, (proc "contextless" (_v: ui.Theme_Mode) -> string { #partial switch _v { case .System: return "System"; case .Dark: return "Dark"; case .Light: return "Light"; }; return "" })(th.mode))
 		memory.free(w.app.cfg.look.theme, context.allocator)
-		w.app.cfg.look.theme = (strings.clone(th.name, context.allocator) or_else "")   // (what a change of appearance.theme and appearance.mode does)
-		w.app.cfg.look.mode = th.mode
+		w.app.cfg.look.theme = (strings.clone(th.name, context.allocator) or_else "") // (what a change of appearance.theme and appearance.mode does)
+		w.app.cfg.look.mode  = th.mode
 		session.frames(w.s, THEME_SETTLES)
-		img := session.capture(w.s)
-		c := session.pixel(img, img.width / 2, img.height - STATUS_BAR_INSIDE)
-		colour := [3]u8{c[0], c[1], c[2]}
+		img    := session.capture(w.s)
+		c      := session.pixel(img, img.width / 2, img.height - STATUS_BAR_INSIDE)
+		colour := [3]u8 {c[0], c[1], c[2]}
 		other, twice := collections.get(&seen, colour)
 		testing.expectf(t, !twice, "{} draws as {} does: {}", name, other, fmt.temp("[{}, {}, {}]", colour[0], colour[1], colour[2]))
 		collections.set(&seen, colour, name)
 		testing.expectf(t, (int(c[0]) + int(c[1]) + int(c[2]) > BRIGHT) != pal.dark, "{}, its window's colour: {}", name, fmt.temp("[{}, {}, {}]", colour[0], colour[1], colour[2]))
 	}
 }
-@(private = "file") THEME_SETTLES :: 30      // frames: a palette's colours cross-fade
-@(private = "file") STATUS_BAR_INSIDE :: 6   // px from the bottom: in the status bar, away from its text
+@(private = "file") THEME_SETTLES :: 30 // frames: a palette's colours cross-fade
+@(private = "file") STATUS_BAR_INSIDE :: 6 // px from the bottom: in the status bar, away from its text
 
 // about:history's tree zoomed by its + key: frame by frame through the animation, the nodes' titles are drawn at the size the zoom gives them
 // (the interface's em times the camera's zoom), growing with the nodes. They once kept a size of the 8 % steps text is laid out at, then jumped.
 @(test)
 chrome_history_tree_text_follows_the_zoom :: proc(t: ^testing.T) {
 	ENTRIES :: 3
-	SIZE_WITHIN :: 0.01   // of the size the zoom gives
-	w := chrome_start(t, {pixels = true, prefs = {"appearance.animations=on"}, tabs = {"history"}})
-	app := w.app
+	SIZE_WITHIN :: 0.01 // of the size the zoom gives
+	w       := chrome_start(t, {pixels = true, prefs = {"appearance.animations=on"}, tabs = {"history"}})
+	app     := w.app
 	app.tcfg = browser.tree_settings_from_prefs(&app.prefs)
-	tab := collections.to_slice(&w.wnd.tabs)[0]
+	tab     := collections.to_slice(&w.wnd.tabs)[0]
 	tab.kind = .History
-	for i in 0 ..< ENTRIES { page.session_push(&tab.session, fmt.temp("https://site{}.test/", i), 0) }
+
+	for i in 0..<ENTRIES { page.session_push(&tab.session, fmt.temp("https://site{}.test/", i), 0) }
+
 	app.hview.mode, app.hview.tree_tab = 1, tab.id
 	defer browser.history_tree_destroy()
 	defer page.session_destroy(&tab.session)
@@ -221,18 +226,20 @@ chrome_history_tree_text_follows_the_zoom :: proc(t: ^testing.T) {
 	collections.clear(&marks)
 	session.frame(w.s)
 	testing.expect(t, app.tview.going, "+ zooms in, animated")
-	prev := em * z0
+	prev   := em * z0
 	moving := 0
+
 	for app.tview.going {
 		collections.clear(&marks)
 		session.frame(w.s)
 		want := em * app.tview.cam.zoom
-		got := title_px(w, collections.to_slice(&marks))
+		got  := title_px(w, collections.to_slice(&marks))
 		testing.expectf(t, abs(got - want) <= want * SIZE_WITHIN, "frame {}: the titles at {} px, the zoom gives {}", w.s.frames, got, want)
 		testing.expectf(t, got >= prev, "frame {}: the titles grow with the zoom: {} after {}", w.s.frames, got, prev)
 		if got > prev { moving += 1 }
 		prev = got
 	}
+
 	testing.expectf(t, app.tview.cam.zoom > z0 && moving > 1, "the zoom went from {} to {}, the titles grew in {} frames", z0, app.tview.cam.zoom, moving)
 }
 
@@ -240,19 +247,21 @@ chrome_history_tree_text_follows_the_zoom :: proc(t: ^testing.T) {
 @(private = "file")
 title_px :: proc(w: ^Chrome_World, marks: []draw.Text_Mark) -> (px: f32) {
 	view := w.app.tview.view_rect
-	bar := draw.Rect{view.min + w.app.tview.controls.min, view.min + w.app.tview.controls.max}
+	bar  := draw.Rect {view.min + w.app.tview.controls.min, view.min + w.app.tview.controls.max}
+
 	for m in marks {
 		if m.glyphs <= 0 { continue }
 		if !draw.rect_contains(view, m.pos) || draw.rect_contains(bar, m.pos) { continue }
 		px = max(px, m.size)
 	}
+
 	return
 }
 
 @(private = "file") ROW_ID :: 1
 @(private = "file") ROW_URL :: "https://files.test/report.pdf"
 @(private = "file") ROW_NAME :: "report.pdf"
-@(private = "file") ROW_BOX :: "dlr_1"   // the row of ROW_ID (dl_row)
+@(private = "file") ROW_BOX :: "dlr_1" // the row of ROW_ID (dl_row)
 
 // The toolbar's downloads drop-down: a right click on a row opens the row's menu over the drop-down, which stays open behind it (the menu once
 // replaced the drop-down: a right click closed it). A press beside the row's menu, still on the drop-down, closes only the menu; Escape too.
@@ -263,7 +272,7 @@ chrome_downloads_row_menu_over_the_panel :: proc(t: ^testing.T) {
 	d := (memory.new(browser.Download, context.allocator) or_else nil)
 	d^ = {app = w.app, id = ROW_ID, url = (strings.clone(ROW_URL, context.allocator) or_else ""), name = (strings.clone(ROW_NAME, context.allocator) or_else ""), state = .Failed}
 	collections.append(&w.app.dls.list, d)
-	testing.cleanup(t, proc(p: rawptr) { browser.downloads_shutdown((^browser.App)(p)) }, w.app)   // (before chrome_end)
+	testing.cleanup(t, proc(p: rawptr) { browser.downloads_shutdown((^browser.App)(p)) }, w.app) // (before chrome_end)
 	session.frames(w.s, 2)
 
 	session.click(w.s, "downloads_icon")
@@ -297,6 +306,6 @@ chrome_downloads_row_menu_over_the_panel :: proc(t: ^testing.T) {
 	testing.expect(t, !ui.menu_any_open(), "choosing closes the menu and the drop-down")
 }
 
-@(private = "file") _odin2fm_lc_1_SIZE := [2]int{1280, 500}
+@(private = "file") _odin2fm_lc_1_SIZE := [2]int {1280, 500}
 
-@(private = "file") _odin2fm_lc_0_SIZE := [2]int{1280, 500}
+@(private = "file") _odin2fm_lc_0_SIZE := [2]int {1280, 500}

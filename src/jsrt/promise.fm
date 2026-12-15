@@ -5,8 +5,8 @@
 // Promises and the job queue (ECMA-262 §27.2, §9.5).
 
 enqueue_job :: proc(ctx: ^_Pkg_Context, fn: proc(ctx: ^_Pkg_Context, args: []Value) -> Value, args: []Value) {
-	rt := ctx.rt
-	j := Job{ctx = ctx, kind = .native, fn = fn}
+	rt    := ctx.rt
+	j     := Job {ctx = ctx, kind = .native, fn = fn}
 	j.args = collections.array_make(Value, len(args), rt.allocator)
 	collections.append_slice(&j.args, args)
 	collections.append(&rt.jobs, j)
@@ -15,70 +15,74 @@ enqueue_job :: proc(ctx: ^_Pkg_Context, fn: proc(ctx: ^_Pkg_Context, args: []Val
 // Run one pending job. Returns 1 if a job ran, 0 if the queue is empty, -1 if the job threw (the
 // exception is left pending for the host).
 run_one_job :: proc(rt: ^Runtime) -> int {
-	if rt.jobs.count == 0 {return 0}
+	if rt.jobs.count == 0 { return 0 }
 	j := rt.jobs.data[0]
 	collections.ordered_remove(&rt.jobs, 0)
 	ctx := j.ctx
-	m := temp_mark(rt)
-	for v in collections.to_slice(&j.args) {root(rt, v)}
+	m   := temp_mark(rt)
+
+	for v in collections.to_slice(&j.args) { root(rt, v) }
+
 	r := j.fn(ctx, collections.to_slice(&j.args))
 	collections.destroy(&j.args)
 	temp_reset(rt, m)
-	if is_exception(r) {return -1}
+	if is_exception(r) { return -1 }
 	return 1
 }
 
 // --- promise objects ---
 
 promise_data :: proc(v: Value) -> ^Promise_Data {
-	if v.tag != .object {return nil}
+	if v.tag != .object { return nil }
 	o := as_obj(v)
-	if o.class != .promise {return nil}
+	if o.class != .promise { return nil }
 	pd, ok := o.data.(^Promise_Data)
-	if !ok {return nil}
+	if !ok { return nil }
 	return pd
 }
 
 promise_new_raw :: proc(ctx: ^_Pkg_Context, proto: ^Object) -> ^Object {
-	o := object_new_proto(ctx, proto, .promise)
-	pd := mem_new(ctx.rt, Promise_Data)
+	o        := object_new_proto(ctx, proto, .promise)
+	pd       := mem_new(ctx.rt, Promise_Data)
 	pd.result = UNDEFINED
 	pd.reactions = collections.array_make(Promise_Reaction, 0, rt_allocator(ctx.rt))
-	o.data = pd
+	o.data       = pd
 	return o
 }
 
 @(private = "file")
 trigger_reactions :: proc(ctx: ^_Pkg_Context, pd: ^Promise_Data, reject: bool, arg: Value) {
-	reactions := pd.reactions
+	reactions   := pd.reactions
 	pd.reactions = collections.array_make(Promise_Reaction, 0, rt_allocator(ctx.rt))
+
 	for r in collections.to_slice(&reactions) {
-		if r.is_reject != reject {continue}
+		if r.is_reject != reject { continue }
 		enqueue_job(ctx, promise_reaction_job, {mk_bool(reject), r.handler, r.resolve, r.reject, arg})
 	}
+
 	collections.destroy(&reactions)
 }
 
 fulfill_promise :: proc(ctx: ^_Pkg_Context, p: ^Object, v: Value) {
 	pd := p.data.(^Promise_Data)
-	if pd.state != .pending {return}
-	pd.state = .fulfilled
+	if pd.state != .pending { return }
+	pd.state  = .fulfilled
 	pd.result = v
 	trigger_reactions(ctx, pd, false, v)
 }
 
 reject_promise :: proc(ctx: ^_Pkg_Context, p: ^Object, reason: Value) {
 	pd := p.data.(^Promise_Data)
-	if pd.state != .pending {return}
-	pd.state = .rejected
+	if pd.state != .pending { return }
+	pd.state  = .rejected
 	pd.result = reason
-	if !pd.is_handled {rejection_tracker(ctx, p, reason, false)}
+	if !pd.is_handled { rejection_tracker(ctx, p, reason, false) }
 	trigger_reactions(ctx, pd, true, reason)
 }
 
 rejection_tracker :: proc(ctx: ^_Pkg_Context, p: ^Object, reason: Value, handled: bool) {
 	rt := ctx.rt
-	if rt.config.rejection != nil {rt.config.rejection(ctx, mk_obj(p), reason, handled, rt.config.rejection_user)}
+	if rt.config.rejection != nil { rt.config.rejection(ctx, mk_obj(p), reason, handled, rt.config.rejection_user) }
 }
 
 // --- resolving functions ---
@@ -86,10 +90,10 @@ rejection_tracker :: proc(ctx: ^_Pkg_Context, p: ^Object, reason: Value, handled
 // data: [promise, shared state object]; the state object's slot 0 is the "already resolved" flag.
 @(private = "file")
 resolve_fn :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
-	d := native_data(ctx)
+	d  := native_data(ctx)
 	st := as_obj(d[1])
 	sd := &st.data.(Internal_Data)
-	if to_boolean(sd.values[0]) {return UNDEFINED}
+	if to_boolean(sd.values[0]) { return UNDEFINED }
 	sd.values[0] = TRUE
 	p := as_obj(d[0])
 	x := arg(args, 0)
@@ -125,11 +129,13 @@ resolve_promise_with :: proc(ctx: ^_Pkg_Context, p: ^Object, x: Value) {
 }
 
 internal_object :: proc(ctx: ^_Pkg_Context, values: []Value) -> ^Object {
-	o := object_new_proto(ctx, nil, .internal)
-	id := Internal_Data{}
+	o  := object_new_proto(ctx, nil, .internal)
+	id := Internal_Data {}
 	if len(values) > 0 {
 		id.values = mem_array(ctx.rt, Value, len(values))
-		for v, i in values {id.values[i] = v}
+
+		for v, i in values { id.values[i] = v }
+
 		id.count = u32(len(values))
 	}
 	o.data = id
@@ -137,7 +143,7 @@ internal_object :: proc(ctx: ^_Pkg_Context, values: []Value) -> ^Object {
 }
 
 create_resolving_functions :: proc(ctx: ^_Pkg_Context, p: ^Object) -> (Value, Value) {
-	st := internal_object(ctx, {FALSE})
+	st  := internal_object(ctx, {FALSE})
 	res := new_native_anon(ctx, resolve_fn, 1, {mk_obj(p), mk_obj(st)}, 0)
 	rej := new_native_anon(ctx, resolve_fn, 1, {mk_obj(p), mk_obj(st)}, 1)
 	return mk_obj(res), mk_obj(rej)
@@ -147,10 +153,10 @@ create_resolving_functions :: proc(ctx: ^_Pkg_Context, p: ^Object) -> (Value, Va
 
 // args: [is_reject, handler, cap_resolve, cap_reject, argument]
 promise_reaction_job :: proc(ctx: ^_Pkg_Context, args: []Value) -> Value {
-	is_reject := to_boolean(args[0])
-	handler := args[1]
+	is_reject  := to_boolean(args[0])
+	handler    := args[1]
 	cres, crej := args[2], args[3]
-	argument := args[4]
+	argument   := args[4]
 	result: Value
 	failed := false
 	if is_undefined(handler) {
@@ -159,27 +165,27 @@ promise_reaction_job :: proc(ctx: ^_Pkg_Context, args: []Value) -> Value {
 	} else {
 		result = call(ctx, handler, UNDEFINED, {argument})
 		if is_exception(result) {
-			if ctx.rt.uncatchable {return EXCEPTION}
+			if ctx.rt.uncatchable { return EXCEPTION }
 			result = take_exception(ctx)
 			failed = true
 		}
 	}
-	if is_undefined(cres) && is_undefined(crej) {return UNDEFINED}
-	r := call(ctx, failed ? crej : cres, UNDEFINED, {result})
-	if is_exception(r) {return EXCEPTION}
+	if is_undefined(cres) && is_undefined(crej) { return UNDEFINED }
+	r := call(ctx, failed ?crej: cres, UNDEFINED, {result})
+	if is_exception(r) { return EXCEPTION }
 	return UNDEFINED
 }
 
 // args: [promise, thenable, then]
 promise_resolve_thenable_job :: proc(ctx: ^_Pkg_Context, args: []Value) -> Value {
-	p := as_obj(args[0])
+	p        := as_obj(args[0])
 	res, rej := create_resolving_functions(ctx, p)
-	r := call(ctx, args[2], args[1], {res, rej})
+	r        := call(ctx, args[2], args[1], {res, rej})
 	if is_exception(r) {
-		if ctx.rt.uncatchable {return EXCEPTION}
-		e := take_exception(ctx)
+		if ctx.rt.uncatchable { return EXCEPTION }
+		e  := take_exception(ctx)
 		r2 := call(ctx, rej, UNDEFINED, {e})
-		if is_exception(r2) {return EXCEPTION}
+		if is_exception(r2) { return EXCEPTION }
 	}
 	return UNDEFINED
 }
@@ -187,16 +193,16 @@ promise_resolve_thenable_job :: proc(ctx: ^_Pkg_Context, args: []Value) -> Value
 // PerformPromiseThen. `cres`/`crej` undefined means no derived promise (await).
 perform_promise_then :: proc(ctx: ^_Pkg_Context, p: ^Object, on_ful, on_rej: Value, cres, crej: Value, derived: Value = UNDEFINED) {
 	pd := p.data.(^Promise_Data)
-	f := is_callable(on_ful) ? on_ful : UNDEFINED
-	r := is_callable(on_rej) ? on_rej : UNDEFINED
+	f  := is_callable(on_ful) ?on_ful: UNDEFINED
+	r  := is_callable(on_rej) ?on_rej: UNDEFINED
 	switch pd.state {
 	case .pending:
-		collections.append(&pd.reactions, Promise_Reaction{is_reject = false, handler = f, resolve = cres, reject = crej, promise = derived})
-		collections.append(&pd.reactions, Promise_Reaction{is_reject = true, handler = r, resolve = cres, reject = crej, promise = derived})
+		collections.append(&pd.reactions, Promise_Reaction {is_reject = false, handler = f, resolve = cres, reject = crej, promise = derived})
+		collections.append(&pd.reactions, Promise_Reaction {is_reject = true, handler = r, resolve = cres, reject = crej, promise = derived})
 	case .fulfilled:
 		enqueue_job(ctx, promise_reaction_job, {FALSE, f, cres, crej, pd.result})
 	case .rejected:
-		if !pd.is_handled {rejection_tracker(ctx, p, pd.result, true)}
+		if !pd.is_handled { rejection_tracker(ctx, p, pd.result, true) }
 		enqueue_job(ctx, promise_reaction_job, {TRUE, r, cres, crej, pd.result})
 	}
 	pd.is_handled = true
@@ -212,7 +218,7 @@ Capability :: struct {
 
 @(private = "file")
 capability_executor :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
-	d := native_data(ctx)
+	d  := native_data(ctx)
 	st := as_obj(d[0])
 	sd := &st.data.(Internal_Data)
 	if !is_undefined(sd.values[0]) || !is_undefined(sd.values[1]) {
@@ -226,37 +232,37 @@ capability_executor :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magi
 // NewPromiseCapability(C).
 new_promise_capability :: proc(ctx: ^_Pkg_Context, c: Value) -> (Capability, bool) {
 	if c.tag == .object && as_obj(c) == ctx.promise_ctor {
-		p := promise_new_raw(ctx, ctx.class_proto[.promise])
+		p        := promise_new_raw(ctx, ctx.class_proto[.promise])
 		res, rej := create_resolving_functions(ctx, p)
-		return Capability{mk_obj(p), res, rej}, true
+		return Capability {mk_obj(p), res, rej}, true
 	}
 	if !is_constructor(c) {
 		throw_type_error(ctx, "not a constructor")
 		return {}, false
 	}
-	st := internal_object(ctx, {UNDEFINED, UNDEFINED})
+	st   := internal_object(ctx, {UNDEFINED, UNDEFINED})
 	exec := new_native_anon(ctx, capability_executor, 2, {mk_obj(st)})
-	p := construct(ctx, c, {mk_obj(exec)}, c)
-	if is_exception(p) {return {}, false}
+	p    := construct(ctx, c, {mk_obj(exec)}, c)
+	if is_exception(p) { return {}, false }
 	sd := st.data.(Internal_Data)
 	if !is_callable(sd.values[0]) || !is_callable(sd.values[1]) {
 		throw_type_error(ctx, "promise resolve or reject function is not callable")
 		return {}, false
 	}
-	return Capability{p, sd.values[0], sd.values[1]}, true
+	return Capability {p, sd.values[0], sd.values[1]}, true
 }
 
 // PromiseResolve(C, x).
 promise_resolve :: proc(ctx: ^_Pkg_Context, c: Value, x: Value) -> Value {
 	if promise_data(x) != nil {
 		ctor := get(ctx, x, pa(.A_constructor))
-		if is_exception(ctor) {return EXCEPTION}
-		if same_value(ctx, ctor, c) {return x}
+		if is_exception(ctor) { return EXCEPTION }
+		if same_value(ctx, ctor, c) { return x }
 	}
 	cap, ok := new_promise_capability(ctx, c)
-	if !ok {return EXCEPTION}
+	if !ok { return EXCEPTION }
 	r := call(ctx, cap.resolve, UNDEFINED, {x})
-	if is_exception(r) {return EXCEPTION}
+	if is_exception(r) { return EXCEPTION }
 	return cap.promise
 }
 
@@ -274,17 +280,17 @@ promise_reject_value :: proc(ctx: ^_Pkg_Context, reason: Value) -> Value {
 
 promise_ctor_fn :: proc(ctx: ^_Pkg_Context, nt: Value, args: []Value, magic: i32) -> Value {
 	executor := arg(args, 0)
-	if !is_callable(executor) {return throw_type_error(ctx, "promise executor is not a function")}
+	if !is_callable(executor) { return throw_type_error(ctx, "promise executor is not a function") }
 	proto, ok := proto_from_ctor(ctx, nt, .promise)
-	if !ok {return EXCEPTION}
-	p := promise_new_raw(ctx, proto)
+	if !ok { return EXCEPTION }
+	p        := promise_new_raw(ctx, proto)
 	res, rej := create_resolving_functions(ctx, p)
-	r := call(ctx, executor, UNDEFINED, {res, rej})
+	r        := call(ctx, executor, UNDEFINED, {res, rej})
 	if is_exception(r) {
-		if ctx.rt.uncatchable {return EXCEPTION}
-		e := take_exception(ctx)
+		if ctx.rt.uncatchable { return EXCEPTION }
+		e  := take_exception(ctx)
 		r2 := call(ctx, rej, UNDEFINED, {e})
-		if is_exception(r2) {return EXCEPTION}
+		if is_exception(r2) { return EXCEPTION }
 	}
 	return mk_obj(p)
 }
@@ -292,22 +298,22 @@ promise_ctor_fn :: proc(ctx: ^_Pkg_Context, nt: Value, args: []Value, magic: i32
 // SpeciesConstructor(O, defaultConstructor).
 species_constructor :: proc(ctx: ^_Pkg_Context, o: Value, def: Value) -> Value {
 	c := get(ctx, o, pa(.A_constructor))
-	if is_exception(c) {return EXCEPTION}
-	if is_undefined(c) {return def}
-	if c.tag != .object {return throw_type_error(ctx, "constructor is not an object")}
+	if is_exception(c) { return EXCEPTION }
+	if is_undefined(c) { return def }
+	if c.tag != .object { return throw_type_error(ctx, "constructor is not an object") }
 	s := get(ctx, c, well_known_atom(.species))
-	if is_exception(s) {return EXCEPTION}
-	if is_nullish(s) {return def}
-	if is_constructor(s) {return s}
+	if is_exception(s) { return EXCEPTION }
+	if is_nullish(s) { return def }
+	if is_constructor(s) { return s }
 	return throw_type_error(ctx, "species is not a constructor")
 }
 
 promise_then :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
-	if promise_data(this) == nil {return throw_type_error(ctx, "not a promise")}
+	if promise_data(this) == nil { return throw_type_error(ctx, "not a promise") }
 	c := species_constructor(ctx, this, mk_obj(ctx.promise_ctor))
-	if is_exception(c) {return EXCEPTION}
+	if is_exception(c) { return EXCEPTION }
 	cap, ok := new_promise_capability(ctx, c)
-	if !ok {return EXCEPTION}
+	if !ok { return EXCEPTION }
 	perform_promise_then(ctx, as_obj(this), arg(args, 0), arg(args, 1), cap.resolve, cap.reject, cap.promise)
 	return cap.promise
 }
@@ -320,7 +326,7 @@ promise_catch :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32
 @(private = "file")
 finally_value_thunk :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
 	d := native_data(ctx)
-	if magic == 1 {return throw(ctx, d[0])}
+	if magic == 1 { return throw(ctx, d[0]) }
 	return d[0]
 }
 
@@ -329,31 +335,31 @@ finally_handler :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i
 	d := native_data(ctx)
 	on_finally, c := d[0], d[1]
 	r := call(ctx, on_finally, UNDEFINED, {})
-	if is_exception(r) {return EXCEPTION}
+	if is_exception(r) { return EXCEPTION }
 	p := promise_resolve(ctx, c, r)
-	if is_exception(p) {return EXCEPTION}
+	if is_exception(p) { return EXCEPTION }
 	thunk := new_native_anon(ctx, finally_value_thunk, 0, {arg(args, 0)}, magic)
 	return invoke(ctx, p, pa(.A_then), {mk_obj(thunk)})
 }
 
 promise_finally :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
-	if this.tag != .object {return throw_type_error(ctx, "not an object")}
+	if this.tag != .object { return throw_type_error(ctx, "not an object") }
 	c := species_constructor(ctx, this, mk_obj(ctx.promise_ctor))
-	if is_exception(c) {return EXCEPTION}
+	if is_exception(c) { return EXCEPTION }
 	on_finally := arg(args, 0)
-	if !is_callable(on_finally) {return invoke(ctx, this, pa(.A_then), {on_finally, on_finally})}
+	if !is_callable(on_finally) { return invoke(ctx, this, pa(.A_then), { on_finally, on_finally }) }
 	tf := new_native_anon(ctx, finally_handler, 1, {on_finally, c}, 0)
 	cf := new_native_anon(ctx, finally_handler, 1, {on_finally, c}, 1)
 	return invoke(ctx, this, pa(.A_then), {mk_obj(tf), mk_obj(cf)})
 }
 
 promise_static_resolve :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
-	if this.tag != .object {return throw_type_error(ctx, "not an object")}
+	if this.tag != .object { return throw_type_error(ctx, "not an object") }
 	if magic == 1 {
 		cap, ok := new_promise_capability(ctx, this)
-		if !ok {return EXCEPTION}
+		if !ok { return EXCEPTION }
 		r := call(ctx, cap.reject, UNDEFINED, {arg(args, 0)})
-		if is_exception(r) {return EXCEPTION}
+		if is_exception(r) { return EXCEPTION }
 		return cap.promise
 	}
 	return promise_resolve(ctx, this, arg(args, 0))
@@ -361,7 +367,7 @@ promise_static_resolve :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, m
 
 promise_with_resolvers :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
 	cap, ok := new_promise_capability(ctx, this)
-	if !ok {return EXCEPTION}
+	if !ok { return EXCEPTION }
 	o := new_plain_object(ctx)
 	define_value(ctx, o, pa(.A_promise), cap.promise, CWE)
 	define_value(ctx, o, pa(.A_resolve), cap.resolve, CWE)
@@ -370,19 +376,19 @@ promise_with_resolvers :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, m
 }
 
 promise_try :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
-	if this.tag != .object {return throw_type_error(ctx, "not an object")}
+	if this.tag != .object { return throw_type_error(ctx, "not an object") }
 	cap, ok := new_promise_capability(ctx, this)
-	if !ok {return EXCEPTION}
-	rest := len(args) > 1 ? args[1:] : nil
-	r := call(ctx, arg(args, 0), UNDEFINED, rest)
+	if !ok { return EXCEPTION }
+	rest := len(args) > 1 ?args[1:]: nil
+	r    := call(ctx, arg(args, 0), UNDEFINED, rest)
 	if is_exception(r) {
-		if ctx.rt.uncatchable {return EXCEPTION}
-		e := take_exception(ctx)
+		if ctx.rt.uncatchable { return EXCEPTION }
+		e  := take_exception(ctx)
 		r2 := call(ctx, cap.reject, UNDEFINED, {e})
-		if is_exception(r2) {return EXCEPTION}
+		if is_exception(r2) { return EXCEPTION }
 	} else {
 		r2 := call(ctx, cap.resolve, UNDEFINED, {r})
-		if is_exception(r2) {return EXCEPTION}
+		if is_exception(r2) { return EXCEPTION }
 	}
 	return cap.promise
 }
@@ -393,14 +399,14 @@ promise_try :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) 
 // already-called holder]; magic: 0 all-fulfilled, 1 settled-fulfilled, 2 settled-rejected, 3 any-rejected.
 @(private = "file")
 combinator_element :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
-	d := native_data(ctx)
-	values := d[0]
+	d       := native_data(ctx)
+	values  := d[0]
 	counter := as_obj(d[1])
-	cap_fn := d[2]
-	called := as_obj(d[3])
-	index := d[4]
-	cd := &called.data.(Internal_Data)
-	if to_boolean(cd.values[0]) {return UNDEFINED}
+	cap_fn  := d[2]
+	called  := as_obj(d[3])
+	index   := d[4]
+	cd      := &called.data.(Internal_Data)
+	if to_boolean(cd.values[0]) { return UNDEFINED }
 	cd.values[0] = TRUE
 	x := arg(args, 0)
 	v := x
@@ -415,9 +421,9 @@ combinator_element :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic
 		}
 		v = mk_obj(o)
 	}
-	if create_data_index(ctx, as_obj(values), i64(index.u.i), v) < 0 {return EXCEPTION}
+	if create_data_index(ctx, as_obj(values), i64(index.u.i), v) < 0 { return EXCEPTION }
 	cnt := &counter.data.(Internal_Data)
-	n := cnt.values[0].u.i - 1
+	n   := cnt.values[0].u.i - 1
 	cnt.values[0] = mk_int(n)
 	if n == 0 {
 		if magic == 3 {
@@ -438,35 +444,36 @@ make_aggregate_error :: proc(ctx: ^_Pkg_Context, errors: Value, msg: string) -> 
 }
 
 promise_combinator :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
-	c := this
+	c       := this
 	cap, ok := new_promise_capability(ctx, c)
-	if !ok {return EXCEPTION}
+	if !ok { return EXCEPTION }
 	reject_cap :: proc(ctx: ^_Pkg_Context, cap: Capability) -> Value {
-		if ctx.rt.uncatchable {return EXCEPTION}
+		if ctx.rt.uncatchable { return EXCEPTION }
 		e := take_exception(ctx)
 		r := call(ctx, cap.reject, UNDEFINED, {e})
-		if is_exception(r) {return EXCEPTION}
+		if is_exception(r) { return EXCEPTION }
 		return cap.promise
 	}
 	resolve_fn_v := get(ctx, c, pa(.A_resolve))
-	if is_exception(resolve_fn_v) {return reject_cap(ctx, cap)}
+	if is_exception(resolve_fn_v) { return reject_cap(ctx, cap) }
 	if !is_callable(resolve_fn_v) {
 		throw_type_error(ctx, "resolve is not a function")
 		return reject_cap(ctx, cap)
 	}
 	it := get_iterator(ctx, arg(args, 0), false)
-	if is_exception(it) {return reject_cap(ctx, cap)}
+	if is_exception(it) { return reject_cap(ctx, cap) }
 	next := get(ctx, it, pa(.A_next))
-	if is_exception(next) {return reject_cap(ctx, cap)}
-	values := mk_obj(array_new(ctx))
+	if is_exception(next) { return reject_cap(ctx, cap) }
+	values  := mk_obj(array_new(ctx))
 	counter := internal_object(ctx, {mk_int(1)})
-	index := 0
+	index   := 0
+
 	for {
 		v, done, ok2 := iterator_step_value(ctx, it, next)
-		if !ok2 {return reject_cap(ctx, cap)}
-		if done {break}
+		if !ok2 { return reject_cap(ctx, cap) }
+		if done { break }
 		if magic != 3 {
-			if create_data_index(ctx, as_obj(values), i64(index), UNDEFINED) < 0 {return reject_cap(ctx, cap)}
+			if create_data_index(ctx, as_obj(values), i64(index), UNDEFINED) < 0 { return reject_cap(ctx, cap) }
 		}
 		np := call(ctx, resolve_fn_v, c, {v})
 		if is_exception(np) {
@@ -477,16 +484,16 @@ promise_combinator :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic
 		switch magic {
 		case 0:
 			called := internal_object(ctx, {FALSE})
-			on_ful = mk_obj(new_native_anon(ctx, combinator_element, 1, {values, mk_obj(counter), cap.resolve, mk_obj(called), mk_int(i32(index))}, 0))
-			on_rej = cap.reject
+			on_ful  = mk_obj(new_native_anon(ctx, combinator_element, 1, {values, mk_obj(counter), cap.resolve, mk_obj(called), mk_int(i32(index))}, 0))
+			on_rej  = cap.reject
 		case 1:
 			called := internal_object(ctx, {FALSE})
-			on_ful = mk_obj(new_native_anon(ctx, combinator_element, 1, {values, mk_obj(counter), cap.resolve, mk_obj(called), mk_int(i32(index))}, 1))
-			on_rej = mk_obj(new_native_anon(ctx, combinator_element, 1, {values, mk_obj(counter), cap.resolve, mk_obj(called), mk_int(i32(index))}, 2))
+			on_ful  = mk_obj(new_native_anon(ctx, combinator_element, 1, {values, mk_obj(counter), cap.resolve, mk_obj(called), mk_int(i32(index))}, 1))
+			on_rej  = mk_obj(new_native_anon(ctx, combinator_element, 1, {values, mk_obj(counter), cap.resolve, mk_obj(called), mk_int(i32(index))}, 2))
 		case 2:
 			called := internal_object(ctx, {FALSE})
-			on_ful = cap.resolve
-			on_rej = mk_obj(new_native_anon(ctx, combinator_element, 1, {values, mk_obj(counter), cap.reject, mk_obj(called), mk_int(i32(index))}, 3))
+			on_ful  = cap.resolve
+			on_rej  = mk_obj(new_native_anon(ctx, combinator_element, 1, {values, mk_obj(counter), cap.reject, mk_obj(called), mk_int(i32(index))}, 3))
 		case:
 			on_ful = cap.resolve
 			on_rej = cap.reject
@@ -502,19 +509,20 @@ promise_combinator :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic
 		}
 		index += 1
 	}
+
 	if magic != 3 {
 		cd := &counter.data.(Internal_Data)
-		n := cd.values[0].u.i - 1
+		n  := cd.values[0].u.i - 1
 		cd.values[0] = mk_int(n)
 		if n == 0 {
 			if magic == 2 {
 				e := make_aggregate_error(ctx, values, "All promises were rejected")
 				r := call(ctx, cap.reject, UNDEFINED, {e})
-				if is_exception(r) {return reject_cap(ctx, cap)}
+				if is_exception(r) { return reject_cap(ctx, cap) }
 			} else {
 				// the iterator is done: an abrupt resolve rejects without closing it
 				r := call(ctx, cap.resolve, UNDEFINED, {values})
-				if is_exception(r) {return reject_cap(ctx, cap)}
+				if is_exception(r) { return reject_cap(ctx, cap) }
 			}
 		}
 	}

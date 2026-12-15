@@ -30,14 +30,14 @@ lay :: #import "wb:layout"
 @(private = "file")
 Doc_Tree :: struct {
 	page:  ^page.Page,
-	tab:   ^Tab,                      // its tab, or its frame's stand-in tab
+	tab:   ^Tab, // its tab, or its frame's stand-in tab
 	tree:  platform.A11y_Tree_Id,
 	live:  a11y.Live,
-	full:  platform.A11y_Update,      // what live_update wrote last (a whole tree or a patch)
+	full:  platform.A11y_Update, // what live_update wrote last (a whole tree or a patch)
 	diff:  platform.A11y_Diff,
 	sent:  bool,
 	focus: u64,
-	seen:  u64,                       // the update round that last found it
+	seen:  u64, // the update round that last found it
 }
 
 // A window's page trees (Window_Own.a11y).
@@ -45,17 +45,17 @@ Doc_Tree :: struct {
 @(private = "file") PAGE_A11Y_COST_FACTOR :: 4
 
 Page_A11y :: struct {
-	tab_id:   u64,
-	top:      ^Doc_Tree,
-	frames:   collections.Array(^Doc_Tree),
-	grafted:  u64,       // the tab whose tree the chrome's build grafted (0: none this build)
-	round:    u64,
-	sent_at:  time.Monotonic_Instant, // when the trees were last brought up to date
-	wake:     base.Handle,   // the timer of the frame that sends what the wait held back
-	cost:     time.Duration,   // what that took
+	tab_id:  u64,
+	top:     ^Doc_Tree,
+	frames:  collections.Array(^Doc_Tree),
+	grafted: u64, // the tab whose tree the chrome's build grafted (0: none this build)
+	round:   u64,
+	sent_at: time.Monotonic_Instant, // when the trees were last brought up to date
+	wake:    base.Handle, // the timer of the frame that sends what the wait held back
+	cost:    time.Duration, // what that took
 	// statistics (wren ctl stats)
 	builds, patches, sends, refused, verify_failed: int,
-	verify_diff: string,   // the last difference accessibility.page.verify found (owned)
+	verify_diff: string, // the last difference accessibility.page.verify found (owned)
 }
 
 // What `wren ctl stats` reports of a window's page trees.
@@ -66,7 +66,9 @@ Page_A11y_Stats :: struct {
 
 page_a11y_destroy :: proc(pa: ^Page_A11y) {
 	doc_tree_free(pa.top)
+
 	for d in collections.to_slice(&pa.frames) { doc_tree_free(d) }
+
 	collections.destroy(&pa.frames)
 	memory.free(pa.verify_diff, context.allocator)
 	pa^ = {}
@@ -84,10 +86,12 @@ doc_tree_free :: proc(d: ^Doc_Tree) {
 // The tree id of tab (or frame stand-in tab) `id`'s document (not zero: zero is the window's own tree).
 page_tree_id :: proc(id: u64) -> platform.A11y_Tree_Id {
 	t: platform.A11y_Tree_Id
-	t[0] = 0x57   // 'W'
+	t[0] = 0x57 // 'W'
 	t[1] = 0x01
-	v := id
-	for i in 0 ..< 8 { t[8 + i] = u8(v); v >>= 8 }
+	v   := id
+
+	for i in 0..<8 { t[8 + i] = u8(v); v >>= 8 }
+
 	return t
 }
 
@@ -103,40 +107,45 @@ page_a11y_graft :: proc(app: ^App, t: ^Tab, pb: ^ui.Box) {
 
 // After the chrome's build (its tree sent): the page's requests, then its tree and its frames' when they changed.
 page_a11y_frame :: proc(app: ^App) {
-	wnd := active_window(app)
-	pa := &window_own(app).a11y
-	grafted := pa.grafted
+	wnd       := active_window(app)
+	pa        := &window_own(app).a11y
+	grafted   := pa.grafted
 	pa.grafted = 0
-	t := current_tab(app)
+	t         := current_tab(app)
 	if !ui.a11y_active(wnd.ui) || t == nil || grafted != t.id {
 		// no graft this build (no reader, no page, another view): the adapter dropped the page's trees with it
 		if pa.top != nil { pa.top.sent = false }
+
 		for d in collections.to_slice(&pa.frames) { d.sent = false }
+
 		return
 	}
 	if t.page == nil || t.kind != .Web || t.page.formctl == nil { return }
-	if window_is_errand(wnd, {.Caret, .Status_Bar}) { return }   // (nothing a reader is told about changed)
+	if window_is_errand(wnd, { .Caret, .Status_Bar }) { return } // (nothing a reader is told about changed)
 	set := a11y.settings_from_prefs(&app.prefs)
 	if pa.tab_id != t.id {
 		// another page under the graft: its trees are new to the adapter
 		doc_tree_free(pa.top)
+
 		for d in collections.to_slice(&pa.frames) { doc_tree_free(d) }
+
 		collections.clear(&pa.frames)
-		pa.top = nil
+		pa.top    = nil
 		pa.tab_id = t.id
 	}
 	if pa.top == nil || pa.top.page != t.page {
 		doc_tree_free(pa.top)
-		pa.top = (memory.new(Doc_Tree, context.allocator) or_else nil)
+		pa.top      = (memory.new(Doc_Tree, context.allocator) or_else nil)
 		pa.top.page = t.page
 		pa.top.tree = page_tree_id(t.id)
 	}
 	pa.top.tab = t
-	pa.round += 1
+	pa.round  += 1
 
 	// the requests, to the document whose tree they name
 	for r in ui.a11y_requests() {
 		if r.tree == pa.top.tree { page_a11y_request(app, t, t.page, r); continue }
+
 		for d in collections.to_slice(&pa.frames) { if r.tree == d.tree && d.tab != nil { page_a11y_request(app, d.tab, d.page, r); break } }
 	}
 
@@ -149,10 +158,10 @@ page_a11y_frame :: proc(app: ^App) {
 		// screen's rate, on a page at rest as well.)
 		if pa.wake == base.NIL_HANDLE {
 			pa.wake = host.set_timer(&app.loop, max(time.duration_milliseconds(wait - since), 1), 0, proc(data: rawptr) {
-				if the_app == nil { return }
-				host.quiet_note(&the_app.loop)
-				if w := window_by_id(the_app, int(uintptr(data))); w != nil { w.own.a11y.wake = base.NIL_HANDLE; window_invalidate(w, .Reader) }
-			}, rawptr(uintptr(wnd.id)))
+					if the_app == nil { return }
+					host.quiet_note(&the_app.loop)
+					if w := window_by_id(the_app, int(uintptr(data))); w != nil { w.own.a11y.wake = base.NIL_HANDLE; window_invalidate(w, .Reader) }
+				}, rawptr(uintptr(wnd.id)))
 		}
 		return
 	}
@@ -161,15 +170,17 @@ page_a11y_frame :: proc(app: ^App) {
 
 	// where the keyboard is: the frame documents down to the one that has it
 	chain := focus_chain(app, t.page)
-	size := draw.rect_size(wnd.page_rect)
+	size  := draw.rect_size(wnd.page_rect)
 	if !doc_tree_update(app, pa, pa.top, t, size, wnd.page_rect.min, chain, set) { return }
 	if !set.frames { return }
 	frames_update(app, pa, pa.top, t, size, chain, set)
 	// frames that went: their trees went with their graft nodes
 	k := 0
+
 	for d in collections.to_slice(&pa.frames) {
 		if d.seen == pa.round { pa.frames.data[k] = d; k += 1 } else { doc_tree_free(d) }
 	}
+
 	_ = collections.resize(&pa.frames, k)
 }
 
@@ -182,12 +193,14 @@ focus_chain :: proc(app: ^App, top: ^page.Page) -> []^page.Page {
 	if target == nil || target == top { return collections.to_slice(&out) }
 	find :: proc(p, target: ^page.Page, out: ^collections.Array(^page.Page)) -> bool {
 		if p.frames == nil { return false }
+
 		for n in page.frames_children(p) {
 			if n.page == nil { continue }
 			collections.append(out, n.page)
 			if n.page == target || find(n.page, target, out) { return true }
 			(collections.pop(out) or_else {})
 		}
+
 		return false
 	}
 	if !find(top, target, &out) { _ = collections.resize(&out, 1) }
@@ -198,7 +211,9 @@ focus_chain :: proc(app: ^App, top: ^page.Page) -> []^page.Page {
 @(private = "file")
 frame_element :: proc(parent, child: ^page.Page) -> base.Handle {
 	if parent == nil || parent.frames == nil { return base.NIL_HANDLE }
+
 	for n in page.frames_children(parent) { if n.page == child { return n.element } }
+
 	return base.NIL_HANDLE
 }
 
@@ -209,7 +224,7 @@ Frame_Ctx :: struct { parent: ^page.Page }
 @(private = "file")
 frame_tree_of :: proc(user: rawptr, element: base.Handle) -> (platform.A11y_Tree_Id, bool) {
 	fc := (^Frame_Ctx)(user)
-	n := page.frame_of_element(fc.parent, element)
+	n  := page.frame_of_element(fc.parent, element)
 	if n == nil || n.page == nil { return {}, false }
 	fv := frame_view_of(n.page)
 	if fv == nil || !fv.ready || !fv.tab.layout.valid { return {}, false }
@@ -219,30 +234,30 @@ frame_tree_of :: proc(user: rawptr, element: base.Handle) -> (platform.A11y_Tree
 // One document's tree brought up to date and sent; false when the adapter did not take it (its frames wait).
 @(private = "file")
 doc_tree_update :: proc(app: ^App, pa: ^Page_A11y, d: ^Doc_Tree, t: ^Tab, viewport: [2]f32, origin: [2]f32, chain: []^page.Page, set: a11y.Settings) -> bool {
-	p := t.page
+	p     := t.page
 	d.seen = pa.round
-	f := page.page_forms(p)
+	f     := page.page_forms(p)
 	if p.doc == nil || f == nil { return false }
-	fc := Frame_Ctx{parent = p}
+	fc    := Frame_Ctx {parent = p}
 	focus := base.NIL_HANDLE
 	if page_shows_focus(app) {
 		for doc, i in chain {
 			if doc != p { continue }
-			focus = i + 1 < len(chain) ? frame_element(p, chain[i + 1]) : f.focus
+			focus = i + 1 < len(chain) ?frame_element(p, chain[i + 1]): f.focus
 		}
 	}
 	title := t.title
 	if t.view != nil { title = document_title(p.doc) }
-	v := a11y.View{
+	v := a11y.View {
 		src = {doc = p.doc, styled = p.styled, forms = f},
 		layout = &t.layout, viewport = viewport, doc_scroll = t.scroll, doc_scroll_x = lay.doc_scroll_x_snapped(&t.layout), origin = origin,
-		focus = focus, title = title, url = t.view != nil ? p.env.location.href : t.url,
+		focus = focus, title = title, url = t.view != nil ?p.env.location.href: t.url,
 		max_nodes = set.max_nodes,
 	}
-	if set.frames { v.frame_tree, v.frame_user = frame_tree_of, rawptr(&fc) }   // (read during the update only)
+	if set.frames { v.frame_tree, v.frame_user = frame_tree_of, rawptr(&fc) } // (read during the update only)
 	d.live.hashes = set.verify
-	whole := a11y.live_update(&d.live, &v, &d.full, set.incremental && d.sent)
-	d.full.tree = d.tree
+	whole        := a11y.live_update(&d.live, &v, &d.full, set.incremental && d.sent)
+	d.full.tree   = d.tree
 	if whole { pa.builds += 1 } else if d.full.nodes.count > 0 { pa.patches += 1 }
 	if set.verify && !whole {
 		if diff := a11y.live_verify(&d.live, &v); diff != "" {
@@ -253,16 +268,16 @@ doc_tree_update :: proc(app: ^App, pa: ^Page_A11y, d: ^Doc_Tree, t: ^Tab, viewpo
 			a11y.live_reset(&d.live)
 		}
 	}
-	out := whole ? platform.a11y_diff(&d.diff, &d.full, all = !d.sent) : platform.a11y_diff_patch(&d.diff, &d.full)
+	out := whole ?platform.a11y_diff(&d.diff, &d.full, all = !d.sent): platform.a11y_diff_patch(&d.diff, &d.full)
 	if out.nodes.count == 0 && out.focus == d.focus { return d.sent }
 	switch platform.a11y_send(active_window(app).win, out, "trame", ui.VERSION) {
 	case .Applied:
 		d.sent, d.focus = true, out.focus
-		pa.sends += 1
+		pa.sends       += 1
 		return true
 	case .Invalid:
 		pa.refused += 1
-		page.log(p, .Warn, fmt.temp("accessibility: the adapter refused an update of {} nodes ({})", out.nodes.count, whole ? "whole" : "patch"))
+		page.log(p, .Warn, fmt.temp("accessibility: the adapter refused an update of {} nodes ({})", out.nodes.count, whole ?"whole": "patch"))
 		fallthrough
 	case .Inactive, .Failed:
 		d.sent = false
@@ -279,6 +294,7 @@ doc_tree_update :: proc(app: ^App, pa: ^Page_A11y, d: ^Doc_Tree, t: ^Tab, viewpo
 frames_update :: proc(app: ^App, pa: ^Page_A11y, parent: ^Doc_Tree, t: ^Tab, viewport: [2]f32, chain: []^page.Page, set: a11y.Settings) {
 	p := t.page
 	if p == nil || p.frames == nil || !t.layout.valid { return }
+
 	for n in page.frames_children(p) {
 		if n.page == nil { continue }
 		fv := frame_view_of(n.page)
@@ -298,7 +314,9 @@ frames_update :: proc(app: ^App, pa: ^Page_A11y, parent: ^Doc_Tree, t: ^Tab, vie
 @(private = "file")
 frame_doc_tree :: proc(pa: ^Page_A11y, p: ^page.Page, fv: ^Page_View) -> ^Doc_Tree {
 	tree := page_tree_id(fv.tab.id)
+
 	for d in collections.to_slice(&pa.frames) { if d.page == p && d.tree == tree { d.tab = fv.tab; return d } }
+
 	d := (memory.new(Doc_Tree, context.allocator) or_else nil)
 	d.page, d.tab, d.tree = p, fv.tab, tree
 	collections.append(&pa.frames, d)
@@ -313,6 +331,7 @@ document_title :: proc(d: ^dom.Document) -> string {
 		if n.name == "body" { break }
 		if n.name == "title" { return strings.trim_space(dom.text_content(d, cur)) }
 	}
+
 	return ""
 }
 
@@ -320,11 +339,11 @@ document_title :: proc(d: ^dom.Document) -> string {
 page_a11y_stats :: proc(wnd: ^Browser_Window) -> (s: Page_A11y_Stats) {
 	pa := &wnd.own.a11y
 	s.builds, s.patches, s.sends, s.refused, s.verify_failed = pa.builds, pa.patches, pa.sends, pa.refused, pa.verify_failed
-	s.frames = pa.frames.count
+	s.frames      = pa.frames.count
 	s.verify_diff = pa.verify_diff
 	if pa.top != nil {
-		s.nodes = pa.top.live.recs.count
-		s.written = pa.top.live.written
+		s.nodes    = pa.top.live.recs.count
+		s.written  = pa.top.live.written
 		s.fallback = pa.top.live.fallback
 	}
 	return
@@ -334,8 +353,8 @@ page_a11y_stats :: proc(wnd: ^Browser_Window) -> (s: Page_A11y_Stats) {
 @(private = "file")
 page_a11y_request :: proc(app: ^App, t: ^Tab, p: ^page.Page, r: platform.A11y_Request) {
 	wnd := active_window(app)
-	f := page.page_forms(p)
-	h := base.Handle(r.target)
+	f   := page.page_forms(p)
+	h   := base.Handle(r.target)
 	if h == base.NIL_HANDLE || p.doc == nil || f == nil { return }
 	if r.target == u64(p.doc.root) && r.action != .Scroll_Into_View { return }
 	#partial switch r.action {
@@ -344,7 +363,7 @@ page_a11y_request :: proc(app: ^App, t: ^Tab, p: ^page.Page, r: platform.A11y_Re
 		page.click_element(p, h)
 	case .Focus:
 		if forms.focus(f, h, by_keyboard = true) {
-			keyboard_take(app, t.view != nil ? .Frame : .Page, p)
+			keyboard_take(app, t.view != nil ? .Frame: .Page, p)
 			scroll_into_view(app, t, h)
 		}
 	case .Blur:
@@ -361,15 +380,15 @@ page_a11y_request :: proc(app: ^App, t: ^Tab, p: ^page.Page, r: platform.A11y_Re
 		page_a11y_select_text(f, p, h, r)
 	case .Increment, .Decrement:
 		// a range or number input: one step (stepUp / stepDown, firing input and change as the arrow keys do)
-		forms.step(f, h, r.action == .Increment ? 1 : -1, by_user = true)
+		forms.step(f, h, r.action == .Increment ?1: -1, by_user = true)
 	case .Scroll_Down, .Scroll_Up:
-		page_h := t.view != nil ? t.view.size.y : wnd.page_rect.max.y - wnd.page_rect.min.y
-		amount := (r.data == .Scroll_Unit && r.num == 1) ? page_h * 0.9 : 60
-		t.scroll = max(t.scroll + (r.action == .Scroll_Down ? amount : -amount), t.layout.doc_min_y)
+		page_h  := t.view != nil ?t.view.size.y: wnd.page_rect.max.y - wnd.page_rect.min.y
+		amount  := (r.data == .Scroll_Unit && r.num == 1) ?page_h * 0.9: 60
+		t.scroll = max(t.scroll + (r.action == .Scroll_Down ?amount: -amount), t.layout.doc_min_y)
 	case .Scroll_Left, .Scroll_Right:
-		page_w := t.view != nil ? t.view.size.x : wnd.page_rect.max.x - wnd.page_rect.min.x
-		amount := (r.data == .Scroll_Unit && r.num == 1) ? page_w * 0.9 : 60
-		doc_scroll_x_set(t, t.layout.doc_scroll_x + (r.action == .Scroll_Right ? amount : -amount), page_w)
+		page_w := t.view != nil ?t.view.size.x: wnd.page_rect.max.x - wnd.page_rect.min.x
+		amount := (r.data == .Scroll_Unit && r.num == 1) ?page_w * 0.9: 60
+		doc_scroll_x_set(t, t.layout.doc_scroll_x + (r.action == .Scroll_Right ?amount: -amount), page_w)
 	}
 	request_frames(app, 2)
 }
@@ -383,9 +402,9 @@ page_a11y_select_text :: proc(f: ^forms.Forms, p: ^page.Page, h: base.Handle, r:
 	if dom.get(p.doc, field) == nil { field = base.Handle(a11y.run_owner(r.target)) }
 	if dom.get(p.doc, field) == nil || !forms.selection_applies(f, field) { return }
 	text := forms.value(f, field)
-	a := a11y.char_to_byte(text, int(r.sel[1]))
-	b := a11y.char_to_byte(text, int(r.sel[3]))
-	dir := forms.Direction.Forward
+	a    := a11y.char_to_byte(text, int(r.sel[1]))
+	b    := a11y.char_to_byte(text, int(r.sel[3]))
+	dir  := forms.Direction.Forward
 	if b < a { a, b = b, a; dir = .Backward }
 	forms.set_selection(f, field, a, b, dir)
 }

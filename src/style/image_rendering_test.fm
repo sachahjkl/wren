@@ -40,23 +40,23 @@ image_rendering_parsing_and_inheritance :: proc(t: ^testing.T) {
 
 	ir :: proc(d: ^Fixture, id: string) -> Image_Rendering {
 		c := style_of(d.st, dom.find_by_id(d.doc, id))
-		return c != nil ? c.image_rendering : .Auto
+		return c != nil ?c.image_rendering: .Auto
 	}
 
 	testing.expect_value(t, ir(d, "def"), Image_Rendering.Auto)
 	testing.expect_value(t, ir(d, "p"), Image_Rendering.Pixelated)
-	testing.expect_value(t, ir(d, "c1"), Image_Rendering.Pixelated)   // inherited from #p
+	testing.expect_value(t, ir(d, "c1"), Image_Rendering.Pixelated) // inherited from #p
 	testing.expect_value(t, ir(d, "c2"), Image_Rendering.Crisp_Edges) // child override
-	testing.expect_value(t, ir(d, "rst"), Image_Rendering.Auto)       // initial resets
-	testing.expect_value(t, ir(d, "un"), Image_Rendering.Pixelated)   // unset inherits on an inherited property
+	testing.expect_value(t, ir(d, "rst"), Image_Rendering.Auto) // initial resets
+	testing.expect_value(t, ir(d, "un"), Image_Rendering.Pixelated) // unset inherits on an inherited property
 	testing.expect_value(t, ir(d, "m"), Image_Rendering.Crisp_Edges)
 	testing.expect_value(t, ir(d, "w"), Image_Rendering.Crisp_Edges)
 	testing.expect_value(t, ir(d, "s"), Image_Rendering.Smooth)
 	testing.expect_value(t, ir(d, "h"), Image_Rendering.High_Quality)
 	testing.expect_value(t, ir(d, "os"), Image_Rendering.Pixelated)
 	testing.expect_value(t, ir(d, "oq"), Image_Rendering.Auto)
-	testing.expect_value(t, ir(d, "ov"), Image_Rendering.Pixelated)   // later valid declaration wins
-	testing.expect_value(t, ir(d, "bad"), Image_Rendering.Pixelated)  // invalid values ignored
+	testing.expect_value(t, ir(d, "ov"), Image_Rendering.Pixelated) // later valid declaration wins
+	testing.expect_value(t, ir(d, "bad"), Image_Rendering.Pixelated) // invalid values ignored
 
 	testing.expect_value(t, prop_tier(.Image_Rendering), Prop_Tier.Paint)
 	testing.expect(t, dev_inherited_property("image-rendering"), "devtools marks image-rendering inherited")

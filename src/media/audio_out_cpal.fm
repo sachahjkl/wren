@@ -13,17 +13,17 @@ wren_native_media :: #foreign { "../../build/native-linux/libwren_native.a", "sy
 
 @(private, default_calling_convention = "c")
 #foreign wren_native_media {
-	wm_aout_open     :: proc(rate: u32, out: ^rawptr) -> i32 ---
-	wm_aout_write    :: proc(o: rawptr, samples: [^]f32, len: uint) -> i32 ---
-	wm_aout_room     :: proc(o: rawptr) -> i32 ---
-	wm_aout_queued   :: proc(o: rawptr) -> i32 ---
+	wm_aout_open :: proc(rate: u32, out: ^rawptr) -> i32 ---
+	wm_aout_write :: proc(o: rawptr, samples: [^]f32, len: uint) -> i32 ---
+	wm_aout_room :: proc(o: rawptr) -> i32 ---
+	wm_aout_queued :: proc(o: rawptr) -> i32 ---
 	wm_aout_position :: proc(o: rawptr, frames, at: ^i64) ---
-	wm_aout_start    :: proc(o: rawptr) ---
-	wm_aout_stop     :: proc(o: rawptr) ---
-	wm_aout_flush    :: proc(o: rawptr) ---
+	wm_aout_start :: proc(o: rawptr) ---
+	wm_aout_stop :: proc(o: rawptr) ---
+	wm_aout_flush :: proc(o: rawptr) ---
 	wm_aout_set_gain :: proc(o: rawptr, gain: f32) ---
-	wm_aout_failed   :: proc(o: rawptr) -> i32 ---
-	wm_aout_close    :: proc(o: rawptr) ---
+	wm_aout_failed :: proc(o: rawptr) -> i32 ---
+	wm_aout_close :: proc(o: rawptr) ---
 }
 
 @(private)
@@ -35,9 +35,9 @@ Cpal_Audio :: struct {
 cpal_audio_open :: proc(rate: int) -> ^Audio_Output {
 	ctx: rawptr
 	if wm_aout_open(u32(rate), &ctx) != 0 || ctx == nil { return nil }
-	c := (memory.new(Cpal_Audio, base.process_allocator()) or_else nil)
+	c    := (memory.new(Cpal_Audio, base.process_allocator()) or_else nil)
 	c.ctx = ctx
-	o := &c.out
+	o    := &c.out
 	o.impl, o.rate = c, rate
 	o.write, o.room, o.queued, o.position = cpal_write, cpal_room, cpal_queued, cpal_position
 	o.start, o.stop, o.flush, o.set_gain, o.failed, o.destroy = cpal_start, cpal_stop, cpal_flush, cpal_set_gain, cpal_failed, cpal_destroy

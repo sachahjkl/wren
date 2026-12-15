@@ -25,14 +25,14 @@ vault_program :: proc() -> string { return fmt.temp("{}/{}", VAULT_OUT, VAULT_PR
 
 @(private)
 vault_manifest :: proc(o: Options) -> (manifest: string, ok: bool) {
-	src := vault_source()
+	src     := vault_source()
 	manifest = fmt.temp("{}/Cargo.toml", src)
 	if !os.exists(manifest) {
 		return "", fail(o, fmt.temp("no wren-vault source in {} (set {} to its folder)", src, VAULT_SOURCE_ENV))
 	}
 	if !os.exists(fmt.temp("{}/Cargo.lock", src)) {
 		tooling.say(o.log, fmt.temp("{}/Cargo.lock does not exist: it is made now (commit it in wren-vault)\n", src))
-		if tooling.run({command = {"cargo", "generate-lockfile", "--manifest-path", manifest}, log = o.log}) != 0 {
+		if tooling.run({ command = { "cargo", "generate-lockfile", "--manifest-path", manifest }, log = o.log }) != 0 {
 			return "", fail(o, "cargo generate-lockfile failed")
 		}
 	}
@@ -42,11 +42,11 @@ vault_manifest :: proc(o: Options) -> (manifest: string, ok: bool) {
 build_vault :: proc(o: Options) -> bool {
 	manifest, ok := vault_manifest(o)
 	if !ok { return false }
-	profile := o.profile == "quick" ? "quick" : "release"
-	target := fmt.temp("{}/target", VAULT_OUT)
-	_ = os.make_directory_all(VAULT_OUT)
-	cmd := []string{"cargo", "build", "--locked", "--profile", profile, "--manifest-path", manifest, "--target-dir", target, "--bin", "wren-vault"}
-	if tooling.run({command = cmd, env = msvc_environment(), log = o.log}) != 0 { return fail(o, "cargo build of wren-vault failed") }
+	profile := o.profile == "quick" ?"quick": "release"
+	target  := fmt.temp("{}/target", VAULT_OUT)
+	_        = os.make_directory_all(VAULT_OUT)
+	cmd     := []string {"cargo", "build", "--locked", "--profile", profile, "--manifest-path", manifest, "--target-dir", target, "--bin", "wren-vault"}
+	if tooling.run({ command = cmd, env = msvc_environment(), log = o.log }) != 0 { return fail(o, "cargo build of wren-vault failed") }
 	out := vault_program()
 	if os.copy_file(fmt.temp("{}/{}/{}", target, profile, VAULT_PROGRAM), out) != .None { return fail(o, "the helper cannot be copied") }
 	tooling.say(o.log, fmt.temp("built {} ({})\n", out, profile))
@@ -58,7 +58,7 @@ test_vault :: proc(o: Options) -> bool {
 	manifest, ok := vault_manifest(o)
 	if !ok { return false }
 	target := fmt.temp("{}/target", VAULT_OUT)
-	cmd := []string{"cargo", "test", "--locked", "--manifest-path", manifest, "--target-dir", target}
-	if tooling.run({command = cmd, env = msvc_environment(), log = o.log}) != 0 { return fail(o, "the helper's tests failed") }
+	cmd    := []string {"cargo", "test", "--locked", "--manifest-path", manifest, "--target-dir", target}
+	if tooling.run({ command = cmd, env = msvc_environment(), log = o.log }) != 0 { return fail(o, "the helper's tests failed") }
 	return true
 }

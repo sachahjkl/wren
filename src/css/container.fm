@@ -13,27 +13,27 @@ Cq_Kind :: enum u8 { Size, Style, Not, And, Or, Unknown }
 
 Cq_Node :: struct {
 	kind:        Cq_Kind,
-	size:        Media_Condition,   // Size: one feature
-	style_name:  string,            // Style: the custom property (--x)
-	style_value: []Value,           // Style: the value it must have (nil: it must not be the guaranteed-invalid value)
-	kids:        []^Cq_Node,        // Not (one), And, Or
+	size:        Media_Condition, // Size: one feature
+	style_name:  string, // Style: the custom property (--x)
+	style_value: []Value, // Style: the value it must have (nil: it must not be the guaranteed-invalid value)
+	kids:        []^Cq_Node, // Not (one), And, Or
 }
 
 Container_Query :: struct {
-	name: string,     // "" = the nearest container of the right type
-	cond: ^Cq_Node,   // nil: only a name (true where a container of that name exists)
+	name: string, // "" = the nearest container of the right type
+	cond: ^Cq_Node, // nil: only a name (true where a container of that name exists)
 }
 
 // The prelude of @container; nil when it is not valid (the rule is then ignored).
 parse_container_query :: proc(prelude: []Value, a: Arena_Alloc) -> ^Container_Query {
 	vs := trim_values(prelude)
-	q := (memory.new(Container_Query, a) or_else nil)
+	q  := (memory.new(Container_Query, a) or_else nil)
 	if len(vs) > 0 && vs[0].kind == .Token && vs[0].tok.kind == .Ident {
 		switch base.ascii_lower(vs[0].tok.text) {
 		case "not", "and", "or", "none":
 		case:
 			q.name = (strings.clone(vs[0].tok.text, a) or_else "")
-			vs = trim_values(vs[1:])
+			vs     = trim_values(vs[1:])
 		}
 	}
 	if len(vs) == 0 {
@@ -53,24 +53,28 @@ cq_condition :: proc(input: []Value, a: Arena_Alloc) -> (^Cq_Node, bool) {
 	if vs[0].kind == .Token && vs[0].tok.kind == .Ident && base.ascii_equal_fold(vs[0].tok.text, "not") {
 		inner, ok := cq_in_parens(trim_values(vs[1:]), a)
 		if !ok { return nil, false }
-		n := (memory.new(Cq_Node, a) or_else nil)
-		n.kind = .Not
-		n.kids = (memory.make_slice(^Cq_Node, 1, a) or_else nil)
+		n        := (memory.new(Cq_Node, a) or_else nil)
+		n.kind    = .Not
+		n.kids    = (memory.make_slice(^Cq_Node, 1, a) or_else nil)
 		n.kids[0] = inner
 		return n, true
 	}
-	kids := collections.array_make(^Cq_Node, 0, a)
-	op := Cq_Kind.And
+	kids   := collections.array_make(^Cq_Node, 0, a)
+	op     := Cq_Kind.And
 	saw_op := false
-	i := 0
+	i      := 0
+
 	for i < len(vs) {
 		for i < len(vs) && is_ws_value(vs[i]) { i += 1 }
+
 		if i >= len(vs) { break }
 		k, ok := cq_in_parens(vs[i:i + 1], a)
 		if !ok { return nil, false }
 		collections.append(&kids, k)
 		i += 1
+
 		for i < len(vs) && is_ws_value(vs[i]) { i += 1 }
+
 		if i < len(vs) {
 			if vs[i].kind != .Token || vs[i].tok.kind != .Ident { return nil, false }
 			w := base.ascii_lower(vs[i].tok.text)
@@ -80,11 +84,12 @@ cq_condition :: proc(input: []Value, a: Arena_Alloc) -> (^Cq_Node, bool) {
 			case "or": this = .Or
 			case: return nil, false
 			}
-			if saw_op && this != op { return nil, false }   // and / or are not mixed without parentheses
+			if saw_op && this != op { return nil, false } // and / or are not mixed without parentheses
 			op, saw_op = this, true
-			i += 1
+			i         += 1
 		}
 	}
+
 	if kids.count == 0 { return nil, false }
 	if kids.count == 1 { return kids.data[0], true }
 	n := (memory.new(Cq_Node, a) or_else nil)
@@ -110,14 +115,14 @@ cq_in_parens :: proc(vs: []Value, a: Arena_Alloc) -> (^Cq_Node, bool) {
 				return n, true
 			}
 		}
-		n.kind = .Unknown   // scroll-state(), style() of standard properties, other functions: unknown
+		n.kind = .Unknown // scroll-state(), style() of standard properties, other functions: unknown
 		return n, true
 	}
 	if v.kind != .Block || v.tok.kind != .Open_Paren { return nil, false }
 	inner := trim_values(v.children)
 	if len(inner) == 0 { return nil, false }
 	is_nested := inner[0].kind == .Block || inner[0].kind == .Function ||
-		(inner[0].kind == .Token && inner[0].tok.kind == .Ident && base.ascii_equal_fold(inner[0].tok.text, "not") && !has_colon(inner))
+	(inner[0].kind == .Token && inner[0].tok.kind == .Ident && base.ascii_equal_fold(inner[0].tok.text, "not") && !has_colon(inner))
 	if is_nested {
 		if c, ok := cq_condition(inner, a); ok { return c, true }
 	}
@@ -128,7 +133,7 @@ cq_in_parens :: proc(vs: []Value, a: Arena_Alloc) -> (^Cq_Node, bool) {
 	case .Width, .Height, .Inline_Size, .Block_Size, .Aspect_Ratio, .Orientation:
 		n.kind, n.size = .Size, f
 	case:
-		n.kind = .Unknown   // not a size feature of a container
+		n.kind = .Unknown // not a size feature of a container
 	}
 	return n, true
 }
@@ -155,24 +160,24 @@ cq_eval_size :: proc(c: Media_Condition, s: Container_Size) -> Tri {
 	case .Orientation:
 		if !s.has_w || !s.has_h { return .Unknown }
 		if c.boolean { return .True }
-		cur := s.w > s.h ? "landscape" : "portrait"
-		return c.ident == cur ? .True : .False
+		cur := s.w > s.h ?"landscape": "portrait"
+		return c.ident == cur ? .True: .False
 	case .Unknown, .Resolution, .Color, .Monochrome, .Prefers_Color_Scheme, .Prefers_Reduced_Motion, .Prefers_Contrast,
-	     .Prefers_Reduced_Data, .Hover, .Any_Hover, .Pointer, .Any_Pointer, .Display_Mode, .Scripting, .Update, .Forced_Colors,
-	     .Color_Gamut, .Inverted_Colors, .Dynamic_Range, .Prefers_Reduced_Transparency, .Grid, .Overflow_Block, .Overflow_Inline,
-	     .Device_Width, .Device_Height, .Device_Aspect_Ratio:
+		.Prefers_Reduced_Data, .Hover, .Any_Hover, .Pointer, .Any_Pointer, .Display_Mode, .Scripting, .Update, .Forced_Colors,
+		.Color_Gamut, .Inverted_Colors, .Dynamic_Range, .Prefers_Reduced_Transparency, .Grid, .Overflow_Block, .Overflow_Inline,
+		.Device_Width, .Device_Height, .Device_Aspect_Ratio:
 		return .Unknown
 	}
-	if c.boolean { return numeric != 0 ? .True : .False }
+	if c.boolean { return numeric != 0 ? .True: .False }
 	if c.has_range {
 		ok := true
 		if c.has_lo { ok = ok && compare(c.lo, c.lo_cmp, numeric) }
 		if c.has_hi { ok = ok && compare(numeric, c.hi_cmp, c.hi) }
-		return ok ? .True : .False
+		return ok ? .True: .False
 	}
 	switch c.min_max {
-	case -1: return numeric >= c.value ? .True : .False
-	case 1: return numeric <= c.value ? .True : .False
+	case -1: return numeric >= c.value ? .True: .False
+	case 1: return numeric <= c.value ? .True: .False
 	}
-	return numeric == c.value ? .True : .False
+	return numeric == c.value ? .True: .False
 }

@@ -18,18 +18,18 @@ thread :: #import "std:threads"
 #import "wb:e2e"
 #import "std:os"
 
-@(private = "file") GATE_SIZE :: [2]int{1000, 700}
-@(private = "file") RESIZED_SIZE :: [2]int{900, 620}
-@(private = "file") RESIZED_AGAIN :: [2]int{860, 600}
+@(private = "file") GATE_SIZE :: [2]int {1000, 700}
+@(private = "file") RESIZED_SIZE :: [2]int {900, 620}
+@(private = "file") RESIZED_AGAIN :: [2]int {860, 600}
 @(private = "file") DRAG_STEPS :: 8
-@(private = "file") DND_FROM :: e2e.Point{50, 30}
-@(private = "file") DND_TO :: e2e.Point{100, 150}
-@(private = "file") DND_OUT_1 :: e2e.Point{-300, 30}
-@(private = "file") DND_OUT_2 :: e2e.Point{-300, 200}
-@(private = "file") MENU_AT :: e2e.Point{200, 300}
+@(private = "file") DND_FROM :: e2e.Point {50, 30}
+@(private = "file") DND_TO :: e2e.Point {100, 150}
+@(private = "file") DND_OUT_1 :: e2e.Point {-300, 30}
+@(private = "file") DND_OUT_2 :: e2e.Point {-300, 200}
+@(private = "file") MENU_AT :: e2e.Point {200, 300}
 @(private = "file") FRAMES_WHILE_OPEN :: 3
-@(private = "file") SCRIPT_LIMIT_MS :: 30_000        // only ends a failing run: the script ends when the window has its new size
-@(private = "file") POST_EVERY_MS :: 1               // the queue of a thread that a script holds has something in it: what makes a chrome frame poll
+@(private = "file") SCRIPT_LIMIT_MS :: 30_000 // only ends a failing run: the script ends when the window has its new size
+@(private = "file") POST_EVERY_MS :: 1 // the queue of a thread that a script holds has something in it: what makes a chrome frame poll
 @(private = "file") WM_IN_THE_POLL :: win.WM_APP + 1
 @(private = "file") GWLP_WNDPROC :: win.INT(-4)
 
@@ -42,7 +42,7 @@ user32_gate :: #foreign "system:User32.lib"
 @(test)
 frame_gate_drag_and_menu :: proc(t: ^testing.T) {
 	s := e2e.start(t, {size = GATE_SIZE, hidden = true, dpi = e2e.DPI_ONE, url = e2e.file_url(fmt.temp("{}/examples/dnd/dnd.html", e2e.repo_root()))})
-	show_unseen(hwnd_of(s))   // (a repaint needs a window that is shown)
+	show_unseen(hwnd_of(s)) // (a repaint needs a window that is shown)
 	e2e.wait_frames(s)
 
 	// the system's drag of the page's drag: out of the window and back onto the zone
@@ -50,7 +50,7 @@ frame_gate_drag_and_menu :: proc(t: ^testing.T) {
 	e2e.eval(s, "log.length = 0; 'ok'")
 	e2e.drag(s, DND_FROM, DND_TO, {via = {DND_OUT_1, DND_OUT_2}, steps = DRAG_STEPS})
 	e2e.wait_js(s, "log.join(' | ').includes('dragend@src')")
-	testing.expect_value(t, e2e.eval(s, "String(log.join(' | ').indexOf('drop@zone') >= 0 && log.join(' | ').indexOf('drop@zone') < log.join(' | ').indexOf('dragend@src'))"), "true")   // drop before dragend
+	testing.expect_value(t, e2e.eval(s, "String(log.join(' | ').indexOf('drop@zone') >= 0 && log.join(' | ').indexOf('drop@zone') < log.join(' | ').indexOf('dragend@src'))"), "true") // drop before dragend
 	after := e2e.stats(s)
 	testing.expectf(t, after.frame_gate.deferred > before.frame_gate.deferred, "the repaints asked for during the drag's loop were deferred, not made inside the frame that runs it: {} -> {}", before.frame_gate.deferred, after.frame_gate.deferred)
 
@@ -70,15 +70,15 @@ frame_gate_drag_and_menu :: proc(t: ^testing.T) {
 // middle of a script: it can only leave what the test looks at afterwards.
 @(private = "file")
 In_The_Poll :: struct {
-	s:          ^e2e.Session,
-	window:     win.HWND,
-	procedure:  win.WNDPROC,        // the toolkit's
-	stop:       Atomic(bool),       // the poster stops
-	reached:    bool,
-	at_poll:    Gate_Numbers,
-	after_loop: Gate_Numbers,       // the paint of the loop of the system, from the poll
-	after_next: Gate_Numbers,       // ... and of its next step
-	after_deferred: Gate_Numbers,   // the paint when the frame has gone on to its build
+	s:         ^e2e.Session,
+	window:    win.HWND,
+	procedure: win.WNDPROC, // the toolkit's
+	stop:      Atomic(bool), // the poster stops
+	reached:   bool,
+	at_poll:   Gate_Numbers,
+	after_loop:     Gate_Numbers, // the paint of the loop of the system, from the poll
+	after_next:     Gate_Numbers, // ... and of its next step
+	after_deferred: Gate_Numbers, // the paint when the frame has gone on to its build
 }
 
 @(private = "file")
@@ -97,8 +97,8 @@ numbers :: proc(s: ^e2e.Session) -> Gate_Numbers {
 stand_in :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARAM, lparam: win.LPARAM) -> win.LRESULT {
 	if msg != WM_IN_THE_POLL { return CallWindowProcW(in_poll.procedure, hwnd, msg, wparam, lparam) }
 	context = in_poll.s.test
-	g := platform.frame_gate()
-	if in_poll.reached || g.stage != .Polling || g.kind != .Light { return 0 }   // (the polls of full frames come by too)
+	g      := platform.frame_gate()
+	if in_poll.reached || g.stage != .Polling || g.kind != .Light { return 0 } // (the polls of full frames come by too)
 	in_poll.reached = true
 	in_poll.at_poll = numbers(in_poll.s)
 	call :: proc(msg: win.UINT) { CallWindowProcW(in_poll.procedure, in_poll.window, msg, 0, 0) }
@@ -144,11 +144,11 @@ window.hold = () => setTimeout(() => {{
 	win.SetWindowLongPtrW(h, GWLP_WNDPROC, int(uintptr(rawptr(stand_in))))
 	defer win.SetWindowLongPtrW(h, GWLP_WNDPROC, int(uintptr(rawptr(in_poll.procedure))))
 	poster := thread.create_and_start_with_data(rawptr(uintptr(h)), proc(data: rawptr) {
-		for !in_poll.stop.load(.Acquire) {
-			win.PostMessageW(win.HWND(data), WM_IN_THE_POLL, 0, 0)
-			win.Sleep(POST_EVERY_MS)
-		}
-	})
+			for !in_poll.stop.load(.Acquire) {
+				win.PostMessageW(win.HWND(data), WM_IN_THE_POLL, 0, 0)
+				win.Sleep(POST_EVERY_MS)
+			}
+		})
 	before := numbers(s)
 
 	e2e.eval(s, "hold(); 'ok'")
@@ -157,13 +157,13 @@ window.hold = () => setTimeout(() => {{
 	thread.join(poster)
 	thread.destroy(poster)
 
-	testing.expect_value(t, e2e.eval(s, "String(window.released)"), "true")   // the script was held until the window had its new size
+	testing.expect_value(t, e2e.eval(s, "String(window.released)"), "true") // the script was held until the window had its new size
 	testing.expect(t, in_poll.reached, "a chrome frame polled under the script")
 	testing.expectf(t, in_poll.at_poll.nested > before.nested && in_poll.at_poll.chrome_frames > before.chrome_frames, "the chrome frame is inside the full frame: {}, then {}", "<Gate_Numbers>", "<Gate_Numbers>")
 	a, b, n, c := in_poll.at_poll, in_poll.after_loop, in_poll.after_next, in_poll.after_deferred
 	testing.expectf(t, b.paints == a.paints + 1 && b.chrome_frames == a.chrome_frames + 1 && b.nested == a.nested + 1, "the paint of the loop is a chrome frame: {}, then {}", "<Gate_Numbers>", "<Gate_Numbers>")
 	testing.expectf(t, n.paints == b.paints + 1 && n.chrome_frames == b.chrome_frames + 1 && n.nested == b.nested + 1, "the paint of its next step is one too: {}, then {}", "<Gate_Numbers>", "<Gate_Numbers>")
-	testing.expect_value(t, n.full_frames, a.full_frames)                     // never a full frame under the script
+	testing.expect_value(t, n.full_frames, a.full_frames) // never a full frame under the script
 	testing.expectf(t, c.deferred == n.deferred + 1 && c.begun == n.begun && c.paints == n.paints, "where no frame may begin it is deferred, not nested: {}, then {}", "<Gate_Numbers>", "<Gate_Numbers>")
 	testing.expect_value(t, c.full_frames, a.full_frames)
 	st := e2e.stats(s)

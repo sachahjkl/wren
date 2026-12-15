@@ -9,7 +9,7 @@ png :: #import "std:media/image/png"
 #import "std:memory"
 
 Image :: struct {
-	rgba:          []u8,   // width * height * 4, in the thread's temporary memory
+	rgba: []u8, // width * height * 4, in the thread's temporary memory
 	width, height: int,
 }
 
@@ -24,7 +24,7 @@ load_image :: proc(path: string) -> (p: Image, ok: bool) {
 decode_png :: proc(data: []byte) -> (p: Image, ok: bool) {
 	img, ierr := png.decode(data, context.temp_allocator)
 	if ierr != .None { set_failure("not a PNG picture"); return }
-	return Image{rgba = img.pixels, width = img.width, height = img.height}, true
+	return Image {rgba = img.pixels, width = img.width, height = img.height}, true
 }
 
 // A pixel: c.r, c.g, c.b, c.a.
@@ -41,17 +41,22 @@ pixel :: proc(p: Image, x, y: int) -> Color {
 // the differences (the second one at a quarter of its strength, a differing pixel in red).
 diff_pictures :: proc(a, b: []u8, w, h: int, tolerance: int, allocator: Allocator = context.temp_allocator) -> (count, max_delta: int, out: []u8) {
 	out = (memory.make_slice(u8, w * h * 4, allocator) or_else nil)
-	for i in 0 ..< w * h {
+
+	for i in 0..<w * h {
 		worst := 0
-		for k in 0 ..< 4 { worst = max(worst, abs(int(a[i * 4 + k]) - int(b[i * 4 + k]))) }
+
+		for k in 0..<4 { worst = max(worst, abs(int(a[i * 4 + k]) - int(b[i * 4 + k]))) }
+
 		max_delta = max(max_delta, worst)
 		if worst > tolerance {
 			count += 1
 			out[i * 4], out[i * 4 + 1], out[i * 4 + 2], out[i * 4 + 3] = 255, 0, 0, 255
 		} else {
-			for k in 0 ..< 3 { out[i * 4 + k] = u8(255 - (255 - int(b[i * 4 + k])) / 4) }
+			for k in 0..<3 { out[i * 4 + k] = u8(255 - (255 - int(b[i * 4 + k])) / 4) }
+
 			out[i * 4 + 3] = 255
 		}
 	}
+
 	return
 }

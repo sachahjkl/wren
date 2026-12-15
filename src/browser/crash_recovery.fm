@@ -34,7 +34,7 @@ i18n :: #import "trame:i18n"
 #import "std:collections"
 #import "std:memory"
 
-CRASH_PREFS := [4]config.Def{
+CRASH_PREFS := [4]config.Def {
 	{name = "browser.session.crash_recovery", kind = .Bool, default = {b = true},
 		description = "After the browser ended abnormally (a crash, a kill, a power cut) reopen the tabs that were open, and say so in a bar under the toolbar. The tabs are written to recovery.txt in the profile a few seconds after each change and removed when the browser closes normally. If the start that restores them ends before browser.session.crash_stable_ms, the next one opens a blank page and keeps the tabs in a file instead (a page that crashes the browser cannot start it in a loop). Needs browser.profile.persist."},
 	{name = "browser.session.crash_snapshot_ms", kind = .Int, default = {i = 3000}, bounded = true, min = 500, max = 600_000, value_kind = .Duration,
@@ -47,10 +47,10 @@ CRASH_PREFS := [4]config.Def{
 
 register_crash_prefs :: proc(p: ^config.Prefs) { config.register(p, CRASH_PREFS[:]) }
 
-MARKER_FILE      :: "running.txt"
-SNAPSHOT_FILE    :: "recovery.txt"
-BACKUP_PREFIX    :: "crashed-session "
-MARKER_HEADER    :: "wren-running 1"
+MARKER_FILE :: "running.txt"
+SNAPSHOT_FILE :: "recovery.txt"
+BACKUP_PREFIX :: "crashed-session "
+MARKER_HEADER :: "wren-running 1"
 MARKER_MAX_BYTES :: 512
 // A snapshot above this is neither written nor read: a file this program wrote is far smaller (a hundred tabs with their
 // histories are about a megabyte).
@@ -64,19 +64,20 @@ RECOVERY_WRITE_RETRY_MS :: 100
 
 Run_Marker :: struct {
 	pid:       u32,
-	created:   u64,    // the creation time of that process (FILETIME): a recycled process id is another process
-	restoring: bool,   // this run is a start that reopened the tabs of a crashed session and is not known stable yet
+	created:   u64, // the creation time of that process (FILETIME): a recycled process id is another process
+	restoring: bool, // this run is a start that reopened the tabs of a crashed session and is not known stable yet
 }
 
 marker_text :: proc(m: Run_Marker, allocator: Allocator = context.temp_allocator) -> string {
-	return fmt.to_string("{}\npid {}\ncreated {}\nrestoring {}\n", MARKER_HEADER, m.pid, m.created, m.restoring ? 1 : 0, allocator = allocator)
+	return fmt.to_string("{}\npid {}\ncreated {}\nrestoring {}\n", MARKER_HEADER, m.pid, m.created, m.restoring ?1: 0, allocator = allocator)
 }
 
 // Forgiving: unknown lines are skipped, a field that does not parse stays 0. `ok` false when it is not a marker at all.
 marker_parse :: proc(text: string) -> (m: Run_Marker, ok: bool) {
 	if len(text) > MARKER_MAX_BYTES { return }
-	rest := text
+	rest  := text
 	first := true
+
 	for raw in strings.lines_iterator(&rest) {
 		line := strings.trim_space(raw)
 		if first {
@@ -86,27 +87,28 @@ marker_parse :: proc(text: string) -> (m: Run_Marker, ok: bool) {
 		}
 		key, _, value := strings.partition(line, " ")
 		switch key {
-		case "pid":       if n, k := strconv.parse_u64(value, 10); k && n <= u64(max(u32)) { m.pid = u32(n) }
-		case "created":   if n, k := strconv.parse_u64(value, 10); k { m.created = n }
+		case "pid": if n, k := strconv.parse_u64(value, 10); k && n <= u64(max(u32)) { m.pid = u32(n) }
+		case "created": if n, k := strconv.parse_u64(value, 10); k { m.created = n }
 		case "restoring": m.restoring = value == "1"
 		}
 	}
+
 	return m, !first
 }
 
 Start_Kind :: enum u8 {
-	Clean,           // the last run ended normally (or there was none)
-	Live,            // the marker belongs to a Wren that still runs on this profile: not a crash, and not ours to touch
-	Crashed,         // the last run ended abnormally
-	Crashed_Twice,   // ... and so did the start that was restoring it, before it was stable
+	Clean, // the last run ended normally (or there was none)
+	Live, // the marker belongs to a Wren that still runs on this profile: not a crash, and not ours to touch
+	Crashed, // the last run ended abnormally
+	Crashed_Twice, // ... and so did the start that was restoring it, before it was stable
 }
 
 // `have_marker`: running.txt exists. `m`: what it says (zero when unreadable). `owner_alive`: the process it names runs.
 start_decide :: proc(have_marker: bool, m: Run_Marker, owner_alive: bool) -> Start_Kind {
 	switch {
-	case !have_marker:  return .Clean
-	case owner_alive:   return .Live
-	case m.restoring:   return .Crashed_Twice
+	case !have_marker: return .Clean
+	case owner_alive: return .Live
+	case m.restoring: return .Crashed_Twice
 	}
 	return .Crashed
 }
@@ -114,16 +116,16 @@ start_decide :: proc(have_marker: bool, m: Run_Marker, owner_alive: bool) -> Sta
 Recovery_Limits :: struct {
 	max_tabs, max_url_bytes, max_entries: int,
 	keep_backups: int,
-	stamp:        string,   // the date in a backup's name ("" = now)
+	stamp:        string, // the date in a backup's name ("" = now)
 }
 
 Recovery_Plan :: struct {
 	kind:      Start_Kind,
-	prev:      Run_Marker,   // what the marker said
-	text:      string,       // Crashed: the snapshot to open (owned)
-	tabs:      int,          // pages in the snapshot worth opening (a blank page is not)
-	backup:    string,       // Crashed_Twice: the file the snapshot was moved to (owned)
-	restoring: bool,         // this start opens `text`: its marker says so
+	prev:      Run_Marker, // what the marker said
+	text:      string, // Crashed: the snapshot to open (owned)
+	tabs:      int, // pages in the snapshot worth opening (a blank page is not)
+	backup:    string, // Crashed_Twice: the file the snapshot was moved to (owned)
+	restoring: bool, // this start opens `text`: its marker says so
 }
 
 recovery_plan_destroy :: proc(p: ^Recovery_Plan) {
@@ -136,32 +138,32 @@ recovery_plan_destroy :: proc(p: ^Recovery_Plan) {
 // snapshot aside. It writes no marker (recovery_mark). `alive(pid, created)`: does that process of the marker run?
 recovery_plan :: proc(dir: string, owns_profile: bool, alive: proc(pid: u32, created: u64) -> bool, limits: Recovery_Limits) -> (plan: Recovery_Plan) {
 	marker_path := profile_file(dir, MARKER_FILE)
-	snap_path := profile_file(dir, SNAPSHOT_FILE)
-	have := os.exists(marker_path)
+	snap_path   := profile_file(dir, SNAPSHOT_FILE)
+	have        := os.exists(marker_path)
 	if have {
 		if text, ok := read_bounded(marker_path, MARKER_MAX_BYTES); ok { plan.prev, _ = marker_parse(text) }
 	}
 	// the mutex of the single instance says the profile is ours; without it only the process itself can say
-	live := have && !owns_profile && plan.prev.pid != 0 && alive != nil && alive(plan.prev.pid, plan.prev.created)
+	live     := have && !owns_profile && plan.prev.pid != 0 && alive != nil && alive(plan.prev.pid, plan.prev.created)
 	plan.kind = start_decide(have, plan.prev, live)
 	switch plan.kind {
 	case .Clean:
-		_ = host.file_drop(nil, snap_path)   // (a write that was in flight when the last run ended normally; before the loop: no writer yet)
+		_ = host.file_drop(nil, snap_path) // (a write that was in flight when the last run ended normally; before the loop: no writer yet)
 	case .Live:
 	case .Crashed, .Crashed_Twice:
 		text, ok := read_bounded(snap_path, SNAPSHOT_MAX_BYTES)
 		if ok { plan.tabs = snapshot_tabs(text, limits) }
 		switch {
 		case plan.tabs == 0:
-			plan.kind = .Crashed   // nothing worth keeping: a blank page twice is not a loop
-			_ = host.file_drop(nil, snap_path)
+			plan.kind = .Crashed // nothing worth keeping: a blank page twice is not a loop
+			_         = host.file_drop(nil, snap_path)
 		case plan.kind == .Crashed:
 			plan.text, plan.restoring = (strings.clone(text, context.allocator) or_else ""), true
 		case:
-			stamp := limits.stamp != "" ? limits.stamp : local_stamp()
-			name := fmt.temp("{}{}.txt", BACKUP_PREFIX, stamp)
+			stamp  := limits.stamp != "" ?limits.stamp: local_stamp()
+			name   := fmt.temp("{}{}.txt", BACKUP_PREFIX, stamp)
 			target := profile_file(dir, name)
-			if host.file_move(nil, snap_path, target) || (host.file_put(nil, target, transmute([]byte)text) && host.file_drop(nil, snap_path)) {
+			if host.file_move(nil, snap_path, target) || (host.file_put(nil, target, transmute([]byte) text) && host.file_drop(nil, snap_path)) {
 				plan.backup = (strings.clone(target, context.allocator) or_else "")
 				backups_prune(dir, limits.keep_backups)
 			} else {
@@ -176,7 +178,9 @@ recovery_plan :: proc(dir: string, owns_profile: bool, alive: proc(pid: u32, cre
 snapshot_tabs :: proc(text: string, limits: Recovery_Limits) -> (n: int) {
 	tabs, _, ok := session_parse_tabs(text, limits.max_tabs, limits.max_url_bytes, context.temp_allocator, limits.max_entries)
 	if !ok { return 0 }
+
 	for t in tabs { if t.url != "about:blank" { n += 1 } }
+
 	return
 }
 
@@ -185,20 +189,23 @@ backups_prune :: proc(dir: string, keep: int) {
 	entries, err := os.read_directory(dir, context.temp_allocator)
 	if err != .None { return }
 	names := collections.array_make(string, 0, context.temp_allocator)
+
 	for e in entries { if e.type != .Directory && is_backup_name(e.name) { collections.append(&names, e.fullpath) } }
+
 	slice.sort(collections.to_slice(&names))
-	for i in 0 ..< max(names.count - max(keep, 1), 0) { _ = host.file_drop(nil, names.data[i]) }
+
+	for i in 0..<max(names.count - max(keep, 1), 0) { _ = host.file_drop(nil, names.data[i]) }
 }
 
 is_backup_name :: proc(name: string) -> bool { return strings.has_prefix(name, BACKUP_PREFIX) && strings.has_suffix(name, ".txt") }
 
 // At the start, before the loop runs (no writer yet): the marker is on the disk before the window exists.
 recovery_mark :: proc(dir: string, m: Run_Marker) -> bool {
-	return host.file_put(nil, profile_file(dir, MARKER_FILE), transmute([]byte)marker_text(m))
+	return host.file_put(nil, profile_file(dir, MARKER_FILE), transmute([]byte) marker_text(m))
 }
 
 @(private = "file")
-profile_file :: proc(dir, name: string) -> string { return (strings.concatenate([]string{dir, "/", name}, context.temp_allocator) or_else "") }
+profile_file :: proc(dir, name: string) -> string { return (strings.concatenate([]string { dir, "/", name }, context.temp_allocator) or_else "") }
 
 // A file read whole when it exists and is no larger than `max_bytes` (the text is the temporary allocator's). Shared for deletion
 // too: a Wren killed while it renamed its snapshot into place keeps that file open, with the right to delete it, until the system
@@ -214,7 +221,6 @@ local_stamp :: proc() -> string {
 	lt := local_time(i64(i128(time.instant_now()) / 1_000_000))
 	return fmt.temp("{:04d}-{:02d}-{:02d} {:02d}-{:02d}-{:02d}", lt.year, lt.month, lt.day, lt.hour, lt.minute, lt.second)
 }
-
 
 ////////////////////////////////
 // Processes
@@ -234,35 +240,34 @@ marker_process_alive :: proc(pid: u32, created: u64) -> bool {
 Recovery_Banner :: enum u8 { None, Closed, Twice }
 
 Recovery :: struct {
-	active:       bool,             // this process keeps the marker and the snapshot
-	closing:      bool,
-	kind:         Start_Kind,
-	banner:       Recovery_Banner,  // the bar under the toolbar (crash_banner.odin)
-	restored:     int,              // tabs opened again
-	prev:         Run_Marker,       // the run that ended
-	self:         Run_Marker,
-	dir:          string,           // the profile folder (owned)
-	text:         string,           // the snapshot waiting for the tabs to open (owned)
-	backup:       string,           // the file the tabs of a twice-crashed session are in (owned)
-	last:         string,           // what recovery.txt holds (owned)
-	report:       string,           // the crash report the session before this one left, "" none (crash_report_begin; owned)
-	dirty:        bool,
-	inflight:     bool,             // a write of the snapshot is out
-	marking:      bool,             // the write of the stable marker is out
-	snap_timer:   base.Handle,
+	active:     bool, // this process keeps the marker and the snapshot
+	closing:    bool,
+	kind:       Start_Kind,
+	banner:     Recovery_Banner, // the bar under the toolbar (crash_banner.odin)
+	restored:   int, // tabs opened again
+	prev:       Run_Marker, // the run that ended
+	self:       Run_Marker,
+	dir:        string, // the profile folder (owned)
+	text:       string, // the snapshot waiting for the tabs to open (owned)
+	backup:     string, // the file the tabs of a twice-crashed session are in (owned)
+	last:       string, // what recovery.txt holds (owned)
+	report:     string, // the crash report the session before this one left, "" none (crash_report_begin; owned)
+	dirty:      bool,
+	inflight:   bool, // a write of the snapshot is out
+	marking:    bool, // the write of the stable marker is out
+	snap_timer: base.Handle,
 	stable_timer: base.Handle,
 	// the other files of the session and the profile's stores, written by profile_save (profile_writes.odin): kept with
 	// the snapshot, whose changes (recovery_touch) also say when session.txt must be made again
-	writes:       Profile_Writes,
+	writes: Profile_Writes,
 }
-
 
 recovery_limits :: proc(app: ^App) -> Recovery_Limits {
 	return {
-		max_tabs = app.session_cfg.max_tabs,
+		max_tabs      = app.session_cfg.max_tabs,
 		max_url_bytes = app.session_cfg.max_url_bytes,
-		max_entries = app.session_cfg.max_entries,
-		keep_backups = app.session_cfg.crash_backups,
+		max_entries   = app.session_cfg.max_entries,
+		keep_backups  = app.session_cfg.crash_backups,
 	}
 }
 
@@ -272,18 +277,18 @@ recovery_start :: proc(app: ^App) {
 	app.recovery = {}
 	if !app.cfg.persist_profile || !app.session_cfg.crash_recovery { return }
 	plan := recovery_plan(app.profile_dir, instance_owns_profile(), marker_process_alive, recovery_limits(app))
-	defer { plan.text = ""; plan.backup = ""; recovery_plan_destroy(&plan) }   // (the strings below are taken)
+	defer { plan.text = ""; plan.backup = ""; recovery_plan_destroy(&plan) } // (the strings below are taken)
 	app.recovery.kind, app.recovery.prev = plan.kind, plan.prev
 	if plan.kind == .Live { return }
 	app.recovery.active = true
-	app.recovery.dir = (strings.clone(app.profile_dir, context.allocator) or_else "")
-	pid := current_pid()
+	app.recovery.dir    = (strings.clone(app.profile_dir, context.allocator) or_else "")
+	pid        := current_pid()
 	created, _ := process_created(pid)
 	app.recovery.self = {pid = pid, created = created, restoring = plan.restoring}
 	app.recovery.text, app.recovery.backup = plan.text, plan.backup
 	switch {
 	case plan.kind == .Crashed_Twice: app.recovery.banner = .Twice
-	case plan.kind == .Crashed:       app.recovery.banner = .Closed
+	case plan.kind == .Crashed: app.recovery.banner = .Closed
 	}
 	recovery_mark(app.recovery.dir, app.recovery.self)
 }
@@ -299,7 +304,9 @@ recovery_open :: proc(app: ^App, rest: []string) -> bool {
 			l := recovery_limits(app)
 			windows, ok := session_parse_windows(app.recovery.text, l.max_tabs, l.max_url_bytes, context.temp_allocator, l.max_entries, app.session_cfg.max_windows)
 			n := 0
+
 			for w in windows { n += len(w.tabs) }
+
 			if ok && n > 0 && session_open_windows(app, windows, app.recovery.text) {
 				app.recovery.restored, handled = n, true
 			}
@@ -314,9 +321,11 @@ recovery_open :: proc(app: ^App, rest: []string) -> bool {
 		app.recovery.stable_timer = host.set_timer(&app.loop, f64(app.session_cfg.crash_stable_ms), 0, recovery_stable, app)
 	}
 	if handled && len(rest) > 0 {
-		wnd := active_window(app)   // (the front one: session_open_windows made the others)
+		wnd   := active_window(app) // (the front one: session_open_windows made the others)
 		first := wnd.tabs.count
+
 		for a in rest { tab_open(app, command_line_address(a), origin = .User) }
+
 		wnd.current = first
 	}
 	return handled
@@ -326,7 +335,7 @@ recovery_open :: proc(app: ^App, rest: []string) -> bool {
 recovery_stable :: proc(data: rawptr) {
 	app := (^App)(data)
 	app.recovery.stable_timer = base.NIL_HANDLE
-	host.quiet_note(&app.loop)   // (the disk, not the screen)
+	host.quiet_note(&app.loop) // (the disk, not the screen)
 	if !app.recovery.active || app.recovery.closing || !app.recovery.self.restoring { return }
 	if app.recovery.marking { return }
 	stable := app.recovery.self
@@ -338,7 +347,7 @@ recovery_stable :: proc(data: rawptr) {
 	app.recovery.marking = true
 	if profile_pool_ready(app) {
 		host.run_blocking(&app.blocking, marker_work, marker_done, job, marker_discard)
-	} else {   // (no pool: a unit test, or a program without one)
+	} else { // (no pool: a unit test, or a program without one)
 		marker_work(job)
 		marker_done(job)
 	}
@@ -348,15 +357,15 @@ recovery_stable :: proc(data: rawptr) {
 Marker_Job :: struct {
 	app:        ^App,
 	writer:     ^host.File_Writer,
-	path, text: string,   // owned
+	path, text: string, // owned
 	marker:     Run_Marker,
 	ok:         bool,
 }
 
 @(private = "file")
 marker_work :: proc(data: rawptr) {
-	j := (^Marker_Job)(data)
-	j.ok = host.file_put(j.writer, j.path, transmute([]byte)j.text)
+	j   := (^Marker_Job)(data)
+	j.ok = host.file_put(j.writer, j.path, transmute([]byte) j.text)
 }
 
 @(private = "file")
@@ -373,7 +382,7 @@ marker_done :: proc(data: rawptr) {
 	j := (^Marker_Job)(data)
 	app, ok, marker := j.app, j.ok, j.marker
 	marker_discard(j)
-	host.quiet_note(&app.loop)   // (the disk, not the screen)
+	host.quiet_note(&app.loop) // (the disk, not the screen)
 	if ok {
 		app.recovery.self = marker
 		return
@@ -385,7 +394,7 @@ marker_done :: proc(data: rawptr) {
 // Something that the snapshot holds changed (a tab opened, closed or moved, an entry added, a document loaded): the snapshot
 // is written once browser.session.crash_snapshot_ms has passed, whatever else changes meanwhile. Cheap; the interface thread.
 recovery_touch :: proc(app: ^App) {
-	app.recovery.writes.session_serial += 1   // (session.odin: session.txt is made again at the next save)
+	app.recovery.writes.session_serial += 1 // (session.odin: session.txt is made again at the next save)
 	if !app.recovery.active || app.recovery.closing { return }
 	app.recovery.dirty = true
 	if app.recovery.snap_timer != base.NIL_HANDLE { return }
@@ -393,7 +402,7 @@ recovery_touch :: proc(app: ^App) {
 }
 
 Snapshot_Job :: struct {
-	writer:     ^host.File_Writer,   // (the_app is the loop thread's: a worker of the blocking pool sees nil)
+	writer:     ^host.File_Writer, // (the_app is the loop thread's: a worker of the blocking pool sees nil)
 	path, data: string,
 	ok:         bool,
 }
@@ -402,18 +411,18 @@ Snapshot_Job :: struct {
 recovery_fire :: proc(data: rawptr) {
 	app := (^App)(data)
 	app.recovery.snap_timer = base.NIL_HANDLE
-	host.quiet_note(&app.loop)   // (the disk, not the screen)
+	host.quiet_note(&app.loop) // (the disk, not the screen)
 	if !app.recovery.active || app.recovery.closing || !app.recovery.dirty { return }
-	if app.recovery.inflight {   // (the write before this one is not done: the changes wait for it)
+	if app.recovery.inflight { // (the write before this one is not done: the changes wait for it)
 		app.recovery.snap_timer = host.set_timer(&app.loop, f64(app.session_cfg.crash_snapshot_ms), 0, recovery_fire, app)
 		return
 	}
 	app.recovery.dirty = false
 	text := session_text(app)
 	if text == app.recovery.last || len(text) > SNAPSHOT_MAX_BYTES { return }
-	job := (memory.new(Snapshot_Job, context.allocator) or_else nil)
-	job.path = (strings.clone((strings.concatenate([]string{app.recovery.dir, "/", SNAPSHOT_FILE}, context.temp_allocator) or_else ""), context.allocator) or_else "")
-	job.data = (strings.clone(text, context.allocator) or_else "")
+	job       := (memory.new(Snapshot_Job, context.allocator) or_else nil)
+	job.path   = (strings.clone((strings.concatenate([]string {app.recovery.dir, "/", SNAPSHOT_FILE}, context.temp_allocator) or_else ""), context.allocator) or_else "")
+	job.data   = (strings.clone(text, context.allocator) or_else "")
 	job.writer = &app.writer
 	app.recovery.inflight = true
 	host.run_blocking(&app.blocking, snapshot_work, snapshot_done, job)
@@ -421,8 +430,8 @@ recovery_fire :: proc(data: rawptr) {
 
 @(private = "file")
 snapshot_work :: proc(data: rawptr) {
-	j := (^Snapshot_Job)(data)
-	j.ok = host.file_put(j.writer, j.path, transmute([]byte)j.data)
+	j   := (^Snapshot_Job)(data)
+	j.ok = host.file_put(j.writer, j.path, transmute([]byte) j.data)
 }
 
 snapshot_done :: proc(data: rawptr) {
@@ -451,10 +460,12 @@ recovery_end :: proc(app: ^App) {
 	app.recovery.closing = true
 	if app.recovery.snap_timer != base.NIL_HANDLE { host.clear_timer(&app.loop, app.recovery.snap_timer); app.recovery.snap_timer = base.NIL_HANDLE }
 	if app.recovery.stable_timer != base.NIL_HANDLE { host.clear_timer(&app.loop, app.recovery.stable_timer); app.recovery.stable_timer = base.NIL_HANDLE }
-	for _ in 0 ..< 50 { if !app.recovery.inflight && !app.recovery.marking { break }; host.blocking_settle(&app.blocking) }
+
+	for _ in 0..<50 { if !app.recovery.inflight && !app.recovery.marking { break }; host.blocking_settle(&app.blocking) }
+
 	// (after profile_files_flush: the writer is closing, these are the exit's own writes on this thread)
-	_ = host.file_drop(&app.writer, (strings.concatenate([]string{app.recovery.dir, "/", MARKER_FILE}, context.temp_allocator) or_else ""))
-	_ = host.file_drop(&app.writer, (strings.concatenate([]string{app.recovery.dir, "/", SNAPSHOT_FILE}, context.temp_allocator) or_else ""))
+	_ = host.file_drop(&app.writer, (strings.concatenate([]string {app.recovery.dir, "/", MARKER_FILE}, context.temp_allocator) or_else ""))
+	_ = host.file_drop(&app.writer, (strings.concatenate([]string {app.recovery.dir, "/", SNAPSHOT_FILE}, context.temp_allocator) or_else ""))
 	app.recovery.active = false
 }
 
@@ -475,7 +486,8 @@ recovery_destroy :: proc() {
 recovery_start_fresh :: proc(app: ^App) {
 	app.recovery.banner = .None
 	n := active_window(app).tabs.count
-	for _ in 0 ..< n { tab_close(app, 0) }
+
+	for _ in 0..<n { tab_close(app, 0) }
 }
 
 // "Details": the report the abnormal end left (crash.last_report, read at the start: crash_report_begin), in a tab of its own.
@@ -497,29 +509,29 @@ recovery_restore_backup :: proc(app: ^App) {
 	j^ = {app = app, path = (strings.clone(app.recovery.backup, context.allocator) or_else "")}
 	drop :: proc(data: rawptr) { j := (^Backup_Read)(data); memory.free(j.path, context.allocator); memory.free(j.text, context.allocator); memory.free(j, context.allocator) }
 	host.run_blocking(&app.blocking, proc(data: rawptr) {
-		j := (^Backup_Read)(data)
-		text, ok := read_bounded(j.path, SNAPSHOT_MAX_BYTES)
-		if ok { j.text, j.ok = (strings.clone(text, context.allocator) or_else ""), true }
-		memory.free_all(context.temp_allocator)
-	}, proc(data: rawptr) {
-		j := (^Backup_Read)(data)
-		defer drop(j)
-		if j.ok && j.path == j.app.recovery.backup { recovery_restore_text(j.app, j.text) }
-		request_frames(j.app, 2)
-	}, j, drop)
+			j        := (^Backup_Read)(data)
+			text, ok := read_bounded(j.path, SNAPSHOT_MAX_BYTES)
+			if ok { j.text, j.ok = (strings.clone(text, context.allocator) or_else ""), true }
+			memory.free_all(context.temp_allocator)
+		}, proc(data: rawptr) {
+			j := (^Backup_Read)(data)
+			defer drop(j)
+			if j.ok && j.path == j.app.recovery.backup { recovery_restore_text(j.app, j.text) }
+			request_frames(j.app, 2)
+		}, j, drop)
 }
 
 @(private = "file")
 recovery_restore_text :: proc(app: ^App, text: string) -> bool {
 	wnd := active_window(app)
-	l := recovery_limits(app)
+	l   := recovery_limits(app)
 	tabs, current, pok := session_parse_tabs(text, l.max_tabs, l.max_url_bytes, context.temp_allocator, l.max_entries)
 	if !pok || len(tabs) == 0 { return false }
 	blank := wnd.tabs.count == 1 && wnd.tabs.data[0].url == "about:blank"
 	first := session_open_tabs(app, tabs, current)
 	if blank && first == 1 { tab_close(app, 0) }
 	app.recovery.restored = len(tabs)
-	app.recovery.banner = .None
+	app.recovery.banner   = .None
 	recovery_touch(app)
 	return true
 }

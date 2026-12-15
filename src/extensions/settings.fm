@@ -6,35 +6,35 @@ config :: #import "trame:config"
 // The preferences of browser extensions (docs/extensions.md, section 3.11 rule 13). Every limit has a reason: a hostile
 // package, the cost of matching per document, Chrome's own numbers where an extension counts on them.
 Settings :: struct {
-	enabled:                bool,
-	max_installed:          int,
-	manifest_max_bytes:     int,
-	package_max_files:      int,
-	package_max_bytes:      i64,
-	content_scripts_max:    int,
-	background_idle_ms:     int,
-	port_keepalive_ms:      int,
-	background_failed_starts_max: int,   // starts in a row whose script did not run before the background is left stopped
+	enabled:       bool,
+	max_installed: int,
+	manifest_max_bytes:  int,
+	package_max_files:   int,
+	package_max_bytes:   i64,
+	content_scripts_max: int,
+	background_idle_ms:  int,
+	port_keepalive_ms:   int,
+	background_failed_starts_max: int, // starts in a row whose script did not run before the background is left stopped
 	storage_local_max:      int,
 	storage_session_max:    int,
 	storage_sync_max:       int,
 	storage_sync_item_max:  int,
 	storage_sync_max_items: int,
 	message_max_bytes:      int,
-	ports_max:              int,
-	events_max_queued:      int,
-	calls_max_pending:      int,
-	alarms_min_period_ms:   int,
-	alarms_max:             int,
-	toolbar_max_buttons:    int,
-	offscreen_max_ms:       int,      // the lifetime of an offscreen document whose only reason is CLIPBOARD
-	restricted_hosts:       string,   // space-separated hosts no extension acts on
-	worlds_max:             int,      // isolated worlds in one document (one engine instance each)
-	scripting_max_registered: int,    // scripting.registerContentScripts entries of one extension
-	idle_after_parsed_ms:   int,      // document_idle comes at the load event, or this long after the parse
+	ports_max:         int,
+	events_max_queued: int,
+	calls_max_pending: int,
+	alarms_min_period_ms: int,
+	alarms_max: int,
+	toolbar_max_buttons: int,
+	offscreen_max_ms:    int, // the lifetime of an offscreen document whose only reason is CLIPBOARD
+	restricted_hosts:    string, // space-separated hosts no extension acts on
+	worlds_max: int, // isolated worlds in one document (one engine instance each)
+	scripting_max_registered: int, // scripting.registerContentScripts entries of one extension
+	idle_after_parsed_ms:     int, // document_idle comes at the load event, or this long after the parse
 }
 
-PREFS := [26]config.Def{
+PREFS := [26]config.Def {
 	{name = "extensions.enabled", kind = .Bool, default = {b = true},
 		description = "Run browser extensions (WebExtensions, Manifest V3). Off: no extension loads, no toolbar button shows, and the pages cost nothing more. The installed extensions stay in the profile."},
 	{name = "extensions.max_installed", kind = .Int, default = {i = 64}, bounded = true, min = 1, max = 1000,
@@ -93,33 +93,33 @@ register_prefs :: proc(p: ^config.Prefs) { config.register(p, PREFS[:]) }
 
 // The strings of the result are the preferences' (valid until they change).
 settings_from_prefs :: proc(p: ^config.Prefs) -> Settings {
-	return Settings{
-		enabled = config.bool_of(p, "extensions.enabled"),
+	return Settings {
+		enabled       = config.bool_of(p, "extensions.enabled"),
 		max_installed = int(config.int_of(p, "extensions.max_installed")),
-		manifest_max_bytes = int(config.int_of(p, "extensions.manifest.max_bytes")),
-		package_max_files = int(config.int_of(p, "extensions.package.max_files")),
-		package_max_bytes = config.int_of(p, "extensions.package.max_bytes"),
+		manifest_max_bytes  = int(config.int_of(p, "extensions.manifest.max_bytes")),
+		package_max_files   = int(config.int_of(p, "extensions.package.max_files")),
+		package_max_bytes   = config.int_of(p, "extensions.package.max_bytes"),
 		content_scripts_max = int(config.int_of(p, "extensions.content_scripts.max_entries")),
-		background_idle_ms = int(config.int_of(p, "extensions.background.idle_ms")),
-		port_keepalive_ms = int(config.int_of(p, "extensions.background.port_keepalive_ms")),
+		background_idle_ms  = int(config.int_of(p, "extensions.background.idle_ms")),
+		port_keepalive_ms   = int(config.int_of(p, "extensions.background.port_keepalive_ms")),
 		background_failed_starts_max = int(config.int_of(p, "extensions.background.failed_starts_max")),
-		storage_local_max = int(config.int_of(p, "extensions.storage.local.max_bytes")),
-		storage_session_max = int(config.int_of(p, "extensions.storage.session.max_bytes")),
-		storage_sync_max = int(config.int_of(p, "extensions.storage.sync.max_bytes")),
-		storage_sync_item_max = int(config.int_of(p, "extensions.storage.sync.max_item_bytes")),
+		storage_local_max      = int(config.int_of(p, "extensions.storage.local.max_bytes")),
+		storage_session_max    = int(config.int_of(p, "extensions.storage.session.max_bytes")),
+		storage_sync_max       = int(config.int_of(p, "extensions.storage.sync.max_bytes")),
+		storage_sync_item_max  = int(config.int_of(p, "extensions.storage.sync.max_item_bytes")),
 		storage_sync_max_items = int(config.int_of(p, "extensions.storage.sync.max_items")),
-		message_max_bytes = int(config.int_of(p, "extensions.message.max_bytes")),
-		ports_max = int(config.int_of(p, "extensions.ports.max_per_extension")),
+		message_max_bytes      = int(config.int_of(p, "extensions.message.max_bytes")),
+		ports_max         = int(config.int_of(p, "extensions.ports.max_per_extension")),
 		events_max_queued = int(config.int_of(p, "extensions.events.max_queued")),
 		calls_max_pending = int(config.int_of(p, "extensions.calls.max_pending")),
 		alarms_min_period_ms = int(config.int_of(p, "extensions.alarms.min_period_ms")),
 		alarms_max = int(config.int_of(p, "extensions.alarms.max_per_extension")),
 		toolbar_max_buttons = int(config.int_of(p, "browser.extensions.toolbar.max_buttons")),
-		offscreen_max_ms = int(config.int_of(p, "extensions.offscreen.max_lifetime_ms")),
-		restricted_hosts = config.string_of(p, "extensions.restricted_hosts"),
+		offscreen_max_ms    = int(config.int_of(p, "extensions.offscreen.max_lifetime_ms")),
+		restricted_hosts    = config.string_of(p, "extensions.restricted_hosts"),
 		worlds_max = int(config.int_of(p, "extensions.worlds.max_per_document")),
 		scripting_max_registered = int(config.int_of(p, "extensions.scripting.max_registered")),
-		idle_after_parsed_ms = int(config.int_of(p, "extensions.content_scripts.idle_ms")),
+		idle_after_parsed_ms     = int(config.int_of(p, "extensions.content_scripts.idle_ms")),
 	}
 }
 

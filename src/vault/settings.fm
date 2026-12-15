@@ -18,46 +18,46 @@ Insecure_Fill :: enum u8 { Ask, Never }
 // Where the account lives: Bitwarden's servers in the United States or in the European Union, or a server of one's own.
 Region :: enum u8 { US, EU, Self }
 
-REGION_NAMES := [Region]string{.US = "us", .EU = "eu", .Self = "self"}
+REGION_NAMES := [Region]string {.US = "us", .EU = "eu", .Self = "self"}
 
 // The helper locks itself this long after the Vault's own idle deadline, without a keepalive (the Vault locks first).
 HELPER_IDLE_MARGIN_S :: 120
 
 Settings :: struct {
-	enabled:      bool,
-	region:       Region,
-	server_url:   string,   // owned: the base URL of a self-hosted server (region Self)
-	idle_minutes: int,      // lock after this idle time; 0: only on demand and at exit
-	sync_minutes: int,      // time between two syncs while unlocked
-	timeout_ms:   int,      // deadline of one helper request
-	insecure:     Insecure_Fill,
-	test_remote:  bool,     // remote control may drive the Vault surfaces (automated tests only)
-	dropdown:     bool,     // the list of logins under a focused login field
-	clear_seconds: int,     // a copied password or code leaves the clipboard after this time; 0: never
-	shortcut:     string,   // owned: the fill shortcut ("Ctrl+Shift+L"; "": none)
-	remember_email: bool,   // the login dialog starts with the last email that logged in
-	save_offer:   bool,     // after a login form is sent, offer to save or update its login
-	totp_autofill: bool,    // a one-time-code field that comes after a fill of a login with a code gets the code
-	totp_copy:    bool,     // a fill of a login with a code copies the code
-	passkeys_offer: bool,   // a page's passkey request offers the unlocked vault's passkeys of the site
-	remember:     Remember_Unlock,   // the unlock kept in the system's keyring (vault.unlock.remember)
-	generator:    Generate_Options,   // the generator's defaults (its separator owned)
+	enabled:        bool,
+	region:         Region,
+	server_url:     string, // owned: the base URL of a self-hosted server (region Self)
+	idle_minutes:   int, // lock after this idle time; 0: only on demand and at exit
+	sync_minutes:   int, // time between two syncs while unlocked
+	timeout_ms:     int, // deadline of one helper request
+	insecure:       Insecure_Fill,
+	test_remote:    bool, // remote control may drive the Vault surfaces (automated tests only)
+	dropdown:       bool, // the list of logins under a focused login field
+	clear_seconds:  int, // a copied password or code leaves the clipboard after this time; 0: never
+	shortcut:       string, // owned: the fill shortcut ("Ctrl+Shift+L"; "": none)
+	remember_email: bool, // the login dialog starts with the last email that logged in
+	save_offer:     bool, // after a login form is sent, offer to save or update its login
+	totp_autofill:  bool, // a one-time-code field that comes after a fill of a login with a code gets the code
+	totp_copy:      bool, // a fill of a login with a code copies the code
+	passkeys_offer: bool, // a page's passkey request offers the unlocked vault's passkeys of the site
+	remember:       Remember_Unlock, // the unlock kept in the system's keyring (vault.unlock.remember)
+	generator:      Generate_Options, // the generator's defaults (its separator owned)
 }
 
 // How long the system's keyring keeps the vault's unlock (the helper's remember_unlock): not at all, until the computer
 // restarts, or across restarts.
 Remember_Unlock :: enum u8 { Never, Session, Always }
-REMEMBER_UNLOCK_NAMES := [Remember_Unlock]string{.Never = "never", .Session = "session", .Always = "always"}
+REMEMBER_UNLOCK_NAMES := [Remember_Unlock]string {.Never = "never", .Session = "session", .Always = "always"}
 
 // What the generator makes (the helper's `generate`): a password of `length` characters of the classes that are on, or
 // a passphrase of `words` words.
 Generate_Options :: struct {
-	passphrase:  bool,
-	length:      int,
+	passphrase: bool,
+	length:     int,
 	uppercase, lowercase, numbers, special: bool,
 	min_numbers, min_special: int,
-	words:       int,
-	separator:   string,
+	words:     int,
+	separator: string,
 	capitalize, include_number: bool,
 }
 
@@ -65,12 +65,12 @@ GENERATE_LENGTH_MIN :: 5
 GENERATE_LENGTH_MAX :: 128
 GENERATE_WORDS_MIN :: 3
 GENERATE_WORDS_MAX :: 20
-TOTP_AUTOFILL_NS :: i64(120) * 1_000_000_000   // a code's field must come this soon after the fill of its login
+TOTP_AUTOFILL_NS :: i64(120) * 1_000_000_000 // a code's field must come this soon after the fill of its login
 
 US_WEB_VAULT_URL :: "https://vault.bitwarden.com"
 EU_WEB_VAULT_URL :: "https://vault.bitwarden.eu"
 
-PREFS := [29]config.Def{
+PREFS := [29]config.Def {
 	{name = "vault.enabled", kind = .Bool, default = {b = false},
 		description = "Use a Bitwarden® account. The Vault keeps your logins in your Bitwarden account and fills them into the login forms of pages when you ask. It runs a separate helper program (wren-vault, GPL-3.0) that holds the keys. The Vault is not made or supported by Bitwarden Inc.",
 		tags = {"password", "passwords", "logins", "bitwarden", "password manager"}},
@@ -136,41 +136,41 @@ settings_from_prefs :: proc(p: ^config.Prefs) -> Settings {
 	s: Settings
 	s.enabled = config.bool_of(p, "vault.enabled")
 	switch config.string_of(p, "vault.server.region") {
-	case "eu":   s.region = .EU
+	case "eu": s.region = .EU
 	case "self": s.region = .Self
-	case:        s.region = .US
+	case: s.region = .US
 	}
-	s.server_url = (strings.clone(strings.trim_space(config.string_of(p, "vault.server.url")), context.allocator) or_else "")
-	s.idle_minutes = int(config.int_of(p, "vault.lock.idle_minutes"))
-	s.sync_minutes = int(config.int_of(p, "vault.sync.interval_minutes"))
-	s.timeout_ms = int(config.int_of(p, "vault.request.timeout_ms"))
-	s.insecure = config.string_of(p, "vault.fill.insecure") == "never" ? .Never : .Ask
-	s.test_remote = config.bool_of(p, "vault.test.remote")
-	s.dropdown = config.bool_of(p, "vault.fill.dropdown")
-	s.clear_seconds = int(config.int_of(p, "vault.clipboard.clear_seconds"))
-	s.shortcut = (strings.clone(strings.trim_space(config.string_of(p, "vault.fill.shortcut")), context.allocator) or_else "")
+	s.server_url     = (strings.clone(strings.trim_space(config.string_of(p, "vault.server.url")), context.allocator) or_else "")
+	s.idle_minutes   = int(config.int_of(p, "vault.lock.idle_minutes"))
+	s.sync_minutes   = int(config.int_of(p, "vault.sync.interval_minutes"))
+	s.timeout_ms     = int(config.int_of(p, "vault.request.timeout_ms"))
+	s.insecure       = config.string_of(p, "vault.fill.insecure") == "never" ? .Never: .Ask
+	s.test_remote    = config.bool_of(p, "vault.test.remote")
+	s.dropdown       = config.bool_of(p, "vault.fill.dropdown")
+	s.clear_seconds  = int(config.int_of(p, "vault.clipboard.clear_seconds"))
+	s.shortcut       = (strings.clone(strings.trim_space(config.string_of(p, "vault.fill.shortcut")), context.allocator) or_else "")
 	s.remember_email = config.bool_of(p, "vault.login.remember_email")
-	s.save_offer = config.bool_of(p, "vault.save.offer")
-	s.totp_autofill = config.bool_of(p, "vault.totp.autofill")
-	s.totp_copy = config.bool_of(p, "vault.totp.copy_on_fill")
+	s.save_offer     = config.bool_of(p, "vault.save.offer")
+	s.totp_autofill  = config.bool_of(p, "vault.totp.autofill")
+	s.totp_copy      = config.bool_of(p, "vault.totp.copy_on_fill")
 	s.passkeys_offer = config.bool_of(p, "vault.passkeys.offer")
 	switch config.string_of(p, "vault.unlock.remember") {
 	case "session": s.remember = .Session
-	case "always":  s.remember = .Always
-	case:           s.remember = .Never
+	case "always": s.remember = .Always
+	case: s.remember = .Never
 	}
 	g := &s.generator
-	g.passphrase = config.string_of(p, "vault.generator.kind") == "passphrase"
-	g.length = int(config.int_of(p, "vault.generator.length"))
-	g.uppercase = config.bool_of(p, "vault.generator.uppercase")
-	g.lowercase = config.bool_of(p, "vault.generator.lowercase")
-	g.numbers = config.bool_of(p, "vault.generator.numbers")
-	g.special = config.bool_of(p, "vault.generator.special")
+	g.passphrase  = config.string_of(p, "vault.generator.kind") == "passphrase"
+	g.length      = int(config.int_of(p, "vault.generator.length"))
+	g.uppercase   = config.bool_of(p, "vault.generator.uppercase")
+	g.lowercase   = config.bool_of(p, "vault.generator.lowercase")
+	g.numbers     = config.bool_of(p, "vault.generator.numbers")
+	g.special     = config.bool_of(p, "vault.generator.special")
 	g.min_numbers = int(config.int_of(p, "vault.generator.min_numbers"))
 	g.min_special = int(config.int_of(p, "vault.generator.min_special"))
-	g.words = int(config.int_of(p, "vault.generator.words"))
-	g.separator = (strings.clone(config.string_of(p, "vault.generator.separator"), context.allocator) or_else "")
-	g.capitalize = config.bool_of(p, "vault.generator.capitalize")
+	g.words       = int(config.int_of(p, "vault.generator.words"))
+	g.separator   = (strings.clone(config.string_of(p, "vault.generator.separator"), context.allocator) or_else "")
+	g.capitalize  = config.bool_of(p, "vault.generator.capitalize")
 	g.include_number = config.bool_of(p, "vault.generator.include_number")
 	return s
 }
@@ -209,7 +209,7 @@ server_urls :: proc(s: Settings, allocator: Allocator = context.temp_allocator) 
 	}
 	b := strings.trim_right(s.server_url, "/")
 	if b == "" { return "", "" }
-	return (strings.concatenate([]string{b, "/identity"}, allocator) or_else ""), (strings.concatenate([]string{b, "/api"}, allocator) or_else "")
+	return (strings.concatenate([]string {b, "/identity"}, allocator) or_else ""), (strings.concatenate([]string {b, "/api"}, allocator) or_else "")
 }
 
 // Whether two settings name the same server (another server: what runs is for the old one).

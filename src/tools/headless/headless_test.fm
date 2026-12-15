@@ -33,23 +33,25 @@ seen_console :: proc(d: ^Doc, level: page.Log_Level, text: string) {
 @(private = "file")
 doc_url :: proc(body: string) -> string {
 	b := strings.builder_make(0, context.temp_allocator)
-	for c in transmute([]u8)body {
+
+	for c in transmute([]u8) body {
 		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') { strings.builder_write_byte(&b, c) } else { fmt.write(&b, "%{:02X}", c) }
 	}
+
 	return testenv.url(fmt.temp("http://127.0.0.1:8765/frames/doc?body={}", strings.to_string(&b)))
 }
 
 @(private = "file")
-quoted :: proc(s: string) -> string { return (strings.concatenate([]string{`"`, s, `"`}, context.temp_allocator) or_else "") }
+quoted :: proc(s: string) -> string { return (strings.concatenate([]string { `"`, s, `"` }, context.temp_allocator) or_else "") }
 
 @(test)
 popup_back_forward_cache :: proc(t: ^testing.T) {
 	testenv.serve(t)
 	// (on a thread with the stack JavaScript needs, as the WPT runner's pages; the stack's memory is the process's, as the browser's)
 	th := host.thread_start(proc(data: rawptr) {
-		_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
-		back_forward_run((^testing.T)(data))
-	}, t, tooling.JS_THREAD_STACK_BYTES, name = "headless-test")
+			_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
+			back_forward_run((^testing.T)(data))
+		}, t, tooling.JS_THREAD_STACK_BYTES, name = "headless-test")
 	if testing.expect(t, th != nil, "a thread for the pages") { host.thread_join(th) }
 }
 
@@ -59,15 +61,16 @@ back_forward_run :: proc(t: ^testing.T) {
 	if !testing.expect(t, init(&e), "the page stack starts") { return }
 	defer destroy(&e)
 	// (each step starts from the page shown before it, not from a timer: a loaded machine shows them late)
-	b := doc_url(`<script>onpageshow = () => { console.log("B shown"); setTimeout(() => history.back()); };</script>`)
-	a := doc_url((strings.concatenate([]string{`<script>window.runs = (window.runs || 0) + 1; onpageshow = (e) => { console.log("A show " + e.persisted + " " + runs); if (!e.persisted) setTimeout(() => { location = `, quoted(b), `; }); }; onpagehide = (e) => console.log("A hide " + e.persisted);</script>`}, context.temp_allocator) or_else ""))
-	opener := doc_url((strings.concatenate([]string{`<script>open(`, quoted(a), `);</script>`}, context.temp_allocator) or_else ""))
+	b      := doc_url(`<script>onpageshow = () => { console.log("B shown"); setTimeout(() => history.back()); };</script>`)
+	a      := doc_url((strings.concatenate([]string {`<script>window.runs = (window.runs || 0) + 1; onpageshow = (e) => { console.log("A show " + e.persisted + " " + runs); if (!e.persisted) setTimeout(() => { location = `, quoted(b), `; }); }; onpagehide = (e) => console.log("A hide " + e.persisted);</script>`}, context.temp_allocator) or_else ""))
+	opener := doc_url((strings.concatenate([]string {`<script>open(`, quoted(a), `);</script>`}, context.temp_allocator) or_else ""))
 	seen: Seen
 	defer { for l in collections.to_slice(&seen.lines) { memory.free(l, context.allocator) }; collections.destroy(&seen.lines) }
 	d := open(&e, opener, seen_console, &seen)
 	defer close(d)
 	shown_again :: proc(d: ^Doc) -> bool {
 		for l in collections.to_slice(&(^Seen)(d.user).lines) { if strings.has_prefix(l, "A show true") { return true } }
+
 		return false
 	}
 	pump(d, BFCACHE_TEST_MS, shown_again)

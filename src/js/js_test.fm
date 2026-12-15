@@ -18,16 +18,16 @@ time :: #import "std:temporal"
 
 @(test)
 cache_memory_and_disk :: proc(t: ^testing.T) {
-	dir := strings.join([]string{base.temp_dir(context.temp_allocator), fmt.temp("wren-js-cache-test-{}", i128(time.instant_now()))}, "/", context.temp_allocator) or_else ""
+	dir := strings.join([]string {base.temp_dir(context.temp_allocator), fmt.temp("wren-js-cache-test-{}", i128(time.instant_now()))}, "/", context.temp_allocator) or_else ""
 	defer testenv.remove_tree(dir)
 	cache_start({memory_bytes = 64, disk = true, disk_max_bytes = 1 << 20, min_source_bytes = 4, profile_dir = dir})
-	k1 := key_of("v1", 0, "https://a.example/x.js", transmute([]byte)string("let x = 1"))
-	k2 := key_of("v1", 0, "https://a.example/y.js", transmute([]byte)string("let x = 1"))
-	k3 := key_of("v2", 0, "https://a.example/x.js", transmute([]byte)string("let x = 1"))
-	testing.expect(t, k1 != k2 && k1 != k3)   // the URL and the engine version are part of the key
+	k1 := key_of("v1", 0, "https://a.example/x.js", transmute([]byte) string("let x = 1"))
+	k2 := key_of("v1", 0, "https://a.example/y.js", transmute([]byte) string("let x = 1"))
+	k3 := key_of("v2", 0, "https://a.example/x.js", transmute([]byte) string("let x = 1"))
+	testing.expect(t, k1 != k2 && k1 != k3) // the URL and the engine version are part of the key
 	testing.expect(t, cacheable(4) && !cacheable(3))
 	testing.expect(t, lookup(k1, context.temp_allocator) == nil)
-	code := transmute([]byte)string("0123456789abcdef0123456789abcdef")
+	code := transmute([]byte) string("0123456789abcdef0123456789abcdef")
 	store(k1, code)
 	got := lookup(k1, context.temp_allocator)
 	testing.expect(t, string(got) == string(code))
@@ -42,7 +42,7 @@ cache_memory_and_disk :: proc(t: ^testing.T) {
 	testing.expect(t, st.disk_writes >= 2)
 	// a corrupted file is refused and deleted
 	path := wasm.disk_path(&cache.files, k2)
-	defer memory.free(path, base.process_allocator())   // the cache's own allocator (it outlives every caller's)
+	defer memory.free(path, base.process_allocator()) // the cache's own allocator (it outlives every caller's)
 	data, _ := os.read_entire_file(path, context.temp_allocator)
 	data[len(data) - 1] ~= 0xff
 	_ = os.write_entire_file(path, data)
@@ -54,7 +54,7 @@ cache_memory_and_disk :: proc(t: ^testing.T) {
 	// another key of the profile: the old entries no longer match (the MAC key is created once and kept)
 	cache_start({memory_bytes = 64, disk = true, disk_max_bytes = 1 << 20, min_source_bytes = 4, profile_dir = dir})
 	got = lookup(k1, context.temp_allocator)
-	testing.expect(t, string(got) == string(code))   // same profile, same key: still valid
+	testing.expect(t, string(got) == string(code)) // same profile, same key: still valid
 	cache_stop()
 }
 

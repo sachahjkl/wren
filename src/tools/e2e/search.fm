@@ -15,7 +15,7 @@ fmt :: #import "std:format"
 // bar go to its address, and search_engines.txt is written with an engine "Custom".
 @(test)
 search_former_custom_address :: proc(t: ^testing.T) {
-	page := e2e.url(e2e.test_server(t), SEARCH_PAGE)
+	page    := e2e.url(e2e.test_server(t), SEARCH_PAGE)
 	profile := e2e.temp_profile(t)
 	e2e.write_text(fmt.temp("{}/prefs.txt", profile), fmt.temp("wbprefs 1\nbrowser.search.engine\tcustom\nbrowser.search.custom_url\t{}?custom=%s\n", page))
 	s := e2e.start(t, {profile = profile})
@@ -30,7 +30,7 @@ search_former_custom_address :: proc(t: ^testing.T) {
 @(private = "file")
 engines_file_with :: proc(s: ^e2e.Session, profile, line: string) -> string {
 	Want :: struct { path, line: string }
-	want := Want{fmt.temp("{}/{}", profile, ENGINES_FILE), line}
+	want := Want {fmt.temp("{}/{}", profile, ENGINES_FILE), line}
 	e2e.wait_until(s, want, proc(s: ^e2e.Session, w: Want) -> bool { return strings.contains(e2e.read_text(w.path), w.line) }, "the list written to the profile")
 	return e2e.read_text(want.path)
 }
@@ -68,7 +68,7 @@ search_list_of_the_profile :: proc(t: ^testing.T) {
 // (written to the profile at once), and its keyword works.
 @(test)
 search_engine_added_in_about_config :: proc(t: ^testing.T) {
-	page := e2e.url(e2e.test_server(t), SEARCH_PAGE)
+	page       := e2e.url(e2e.test_server(t), SEARCH_PAGE)
 	s, profile := with_two_engines(t, page)
 	e2e.pref_set(s, "browser.search.engine", "one")
 	e2e.navigate(s, "about:config")

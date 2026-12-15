@@ -7,7 +7,7 @@
 // decisions are taken by looking at (and rewriting) the last emitted instruction. Every procedure returns true
 // on a syntax error (the C `-1`), so the bodies read like the original.
 
-ARRAY_LITERAL_PUSH_MAX :: 32   // leading elements of an array literal pushed on the stack and built by one instruction
+ARRAY_LITERAL_PUSH_MAX :: 32 // leading elements of an array literal pushed on the stack and built by one instruction
 
 PF_IN_ACCEPTED :: 1 << 0
 PF_POSTFIX_CALL :: 1 << 1
@@ -25,10 +25,10 @@ PROP_TYPE_ASYNC_STAR :: 6
 PROP_TYPE_PRIVATE :: 1 << 4
 
 Put_LValue :: enum u8 {
-	nokeep,        // [depth] v ->
-	nokeep_depth,  // [depth] v -> , keep depth (disables optimizations)
-	keep_top,      // [depth] v -> v
-	keep_second,   // [depth] v0 v -> v0
+	nokeep, // [depth] v ->
+	nokeep_depth, // [depth] v -> , keep depth (disables optimizations)
+	keep_top, // [depth] v -> v
+	keep_second, // [depth] v0 v -> v0
 	nokeep_bottom, // v [depth] ->
 }
 
@@ -49,9 +49,10 @@ js_parse_template :: proc(s: ^Parse_State, call: bool, argc: ^int) -> bool {
 		template_object = (memory.new(Template_Object, s.allocator) or_else nil)
 		emit_push_const(s, template_object, false)
 		cooked_list = collections.array_make(Maybe(String_Value), 0, s.allocator)
-		raw_list = collections.array_make(String_Value, 0, s.allocator)
+		raw_list    = collections.array_make(String_Value, 0, s.allocator)
 	}
 	depth := 0
+
 	for s.token.val == TOK_TEMPLATE {
 		p := s.token.ptr + 1
 		cooked: JS_Token
@@ -65,7 +66,7 @@ js_parse_template :: proc(s: ^Parse_State, call: bool, argc: ^int) -> bool {
 			}
 		} else {
 			_, failed := js_parse_string(s, '`', true, p, &cooked)
-			if failed {return true}
+			if failed { return true }
 			str := cooked.str
 			if string_len(str) != 0 || depth == 0 {
 				emit_push_const(s, str, true)
@@ -82,7 +83,7 @@ js_parse_template :: proc(s: ^Parse_State, call: bool, argc: ^int) -> bool {
 		if s.token.sep == '`' {
 			if call {
 				template_object.cooked = collections.to_slice(&cooked_list)
-				template_object.raw = collections.to_slice(&raw_list)
+				template_object.raw    = collections.to_slice(&raw_list)
 				argc^ = depth + 1
 			} else {
 				emit_op(s, O(.call_method))
@@ -90,17 +91,18 @@ js_parse_template :: proc(s: ^Parse_State, call: bool, argc: ^int) -> bool {
 			}
 			return next_token(s)
 		}
-		if next_token(s) {return true}
-		if js_parse_expr(s) {return true}
+		if next_token(s) { return true }
+		if js_parse_expr(s) { return true }
 		depth += 1
 		if s.token.val != '}' {
 			return js_parse_error(s, "expected '}' after template expression")
 		}
-		s.got_lf = false
+		s.got_lf        = false
 		s.last_line_num = s.token.line_num
-		s.last_col_num = s.token.col_num
-		if js_parse_template_part(s, s.buf_ptr) {return true}
+		s.last_col_num  = s.token.col_num
+		if js_parse_template_part(s, s.buf_ptr) { return true }
 	}
+
 	return js_parse_expect(s, TOK_TEMPLATE)
 }
 
@@ -116,30 +118,30 @@ js_parse_property_name :: proc(s: ^Parse_State, pname: ^Atom, allow_method, allo
 	is_private := 0
 	is_non_reserved_ident := false
 	name: Atom
-	prop_type := PROP_TYPE_IDENT
+	prop_type   := PROP_TYPE_IDENT
 	ident_found := false
-	pname^ = JS_ATOM_NULL
+	pname^       = JS_ATOM_NULL
 	if allow_method {
 		if token_is_pseudo_keyword(s, A_get) || token_is_pseudo_keyword(s, A_set) {
 			name = s.token.atom
-			if next_token(s) {return -1}
+			if next_token(s) { return -1 }
 			if s.token.val == ':' || s.token.val == ',' || s.token.val == '}' || s.token.val == '(' || s.token.val == '=' || s.token.val == ';' {
 				is_non_reserved_ident = true
 				ident_found = true
 			} else {
-				prop_type = PROP_TYPE_GET + (name == A_set ? 1 : 0)
+				prop_type = PROP_TYPE_GET + (name == A_set ?1: 0)
 			}
 		} else if s.token.val == '*' {
-			if next_token(s) {return -1}
+			if next_token(s) { return -1 }
 			prop_type = PROP_TYPE_STAR
 		} else if token_is_pseudo_keyword(s, A_async) && peek_token(s, true) != '\n' {
 			name = s.token.atom
-			if next_token(s) {return -1}
+			if next_token(s) { return -1 }
 			if s.token.val == ':' || s.token.val == ',' || s.token.val == '}' || s.token.val == '(' || s.token.val == '=' || s.token.val == ';' {
 				is_non_reserved_ident = true
 				ident_found = true
 			} else if s.token.val == '*' {
-				if next_token(s) {return -1}
+				if next_token(s) { return -1 }
 				prop_type = PROP_TYPE_ASYNC_STAR
 			} else {
 				prop_type = PROP_TYPE_ASYNC
@@ -150,7 +152,7 @@ js_parse_property_name :: proc(s: ^Parse_State, pname: ^Atom, allow_method, allo
 		if !ident_found {
 			is_non_reserved_ident = s.token.val == TOK_IDENT && !s.token.is_reserved
 			name = s.token.atom
-			if next_token(s) {return -1}
+			if next_token(s) { return -1 }
 		}
 		if is_non_reserved_ident && prop_type == PROP_TYPE_IDENT && allow_var {
 			if !(s.token.val == ':' || (s.token.val == '(' && allow_method)) {
@@ -159,18 +161,18 @@ js_parse_property_name :: proc(s: ^Parse_State, pname: ^Atom, allow_method, allo
 		}
 	} else if s.token.val == TOK_STRING {
 		name = atom_from_string(s.atoms, s.token.str)
-		if next_token(s) {return -1}
+		if next_token(s) { return -1 }
 	} else if s.token.val == TOK_NUMBER {
 		name = atom_from_number(s, s.token.num)
-		if next_token(s) {return -1}
+		if next_token(s) { return -1 }
 	} else if s.token.val == '[' {
-		if next_token(s) {return -1}
-		if js_parse_expr(s) {return -1}
-		if js_parse_expect(s, ']') {return -1}
+		if next_token(s) { return -1 }
+		if js_parse_expr(s) { return -1 }
+		if js_parse_expect(s, ']') { return -1 }
 		name = JS_ATOM_NULL
 	} else if s.token.val == TOK_PRIVATE_NAME && allow_private {
 		name = s.token.atom
-		if next_token(s) {return -1}
+		if next_token(s) { return -1 }
 		is_private = PROP_TYPE_PRIVATE
 	} else {
 		js_parse_error(s, "invalid property name")
@@ -189,7 +191,7 @@ js_parse_property_name :: proc(s: ^Parse_State, pname: ^Atom, allow_method, allo
 atom_from_number :: proc(s: ^Parse_State, v: JS_Value) -> Atom {
 	#partial switch n in v {
 	case i32:
-		if n >= 0 {return atom_from_uint32(u32(n))}
+		if n >= 0 { return atom_from_uint32(u32(n)) }
 		return atom_from_string(s.atoms, string_from_utf8(number_to_js_string(f64(n)), s.allocator))
 	case f64:
 		return atom_from_string(s.atoms, string_from_utf8(number_to_js_string(n), s.allocator))
@@ -202,7 +204,7 @@ atom_from_number :: proc(s: ^Parse_State, v: JS_Value) -> Atom {
 // --- object names -------------------------------------------------------------------------------------------
 
 set_object_name :: proc(s: ^Parse_State, name: Atom) {
-	fd := s.cur_func
+	fd     := s.cur_func
 	opcode := get_prev_opcode(fd)
 	if opcode == O(.set_name) {
 		_ = collections.resize(&fd.byte_code, fd.last_opcode_pos)
@@ -217,7 +219,7 @@ set_object_name :: proc(s: ^Parse_State, name: Atom) {
 }
 
 set_object_name_computed :: proc(s: ^Parse_State) {
-	fd := s.cur_func
+	fd     := s.cur_func
 	opcode := get_prev_opcode(fd)
 	if opcode == O(.set_name) {
 		_ = collections.resize(&fd.byte_code, fd.last_opcode_pos)
@@ -234,16 +236,17 @@ set_object_name_computed :: proc(s: ^Parse_State) {
 
 js_parse_object_literal :: proc(s: ^Parse_State) -> bool {
 	name: Atom
-	if next_token(s) {return true}
+	if next_token(s) { return true }
 	emit_op(s, O(.object))
 	has_proto := false
+
 	for s.token.val != '}' {
-		start_ptr := s.token.ptr
+		start_ptr  := s.token.ptr
 		start_line := s.token.line_num
-		start_col := s.token.col_num
+		start_col  := s.token.col_num
 		if s.token.val == TOK_ELLIPSIS {
-			if next_token(s) {return true}
-			if js_parse_assign_expr(s) {return true}
+			if next_token(s) { return true }
+			if js_parse_assign_expr(s) { return true }
 			emit_op(s, O(.null))
 			emit_op(s, O(.copy_data_properties))
 			emit_u8(s, 2 | (1 << 2) | (0 << 5))
@@ -251,7 +254,7 @@ js_parse_object_literal :: proc(s: ^Parse_State) -> bool {
 			emit_op(s, O(.drop))
 		} else {
 			prop_type := js_parse_property_name(s, &name, true, true, false)
-			if prop_type < 0 {return true}
+			if prop_type < 0 { return true }
 			if prop_type == PROP_TYPE_VAR {
 				emit_op(s, OP_scope_get_var)
 				emit_atom(s, name)
@@ -263,7 +266,7 @@ js_parse_object_literal :: proc(s: ^Parse_State) -> bool {
 				func_type: Parse_Func
 				func_kind := Func_Kind.normal
 				if is_getset {
-					func_type = prop_type == PROP_TYPE_GET ? .getter : .setter
+					func_type = prop_type == PROP_TYPE_GET ? .getter: .setter
 				} else {
 					func_type = .method
 					if prop_type == PROP_TYPE_STAR {
@@ -274,7 +277,7 @@ js_parse_object_literal :: proc(s: ^Parse_State) -> bool {
 						func_kind = .async_generator
 					}
 				}
-				if js_parse_function_decl(s, func_type, func_kind, JS_ATOM_NULL, start_ptr, start_line, start_col) {return true}
+				if js_parse_function_decl(s, func_type, func_kind, JS_ATOM_NULL, start_ptr, start_line, start_col) { return true }
 				if name == JS_ATOM_NULL {
 					emit_op(s, O(.define_method_computed))
 				} else {
@@ -289,8 +292,8 @@ js_parse_object_literal :: proc(s: ^Parse_State) -> bool {
 				}
 				emit_u8(s, u8(op_flags | OP_DEFINE_METHOD_ENUMERABLE))
 			} else {
-				if js_parse_expect(s, ':') {return true}
-				if js_parse_assign_expr(s) {return true}
+				if js_parse_expect(s, ':') { return true }
+				if js_parse_assign_expr(s) { return true }
 				if name == JS_ATOM_NULL {
 					set_object_name_computed(s)
 					emit_op(s, O(.define_array_el))
@@ -309,9 +312,10 @@ js_parse_object_literal :: proc(s: ^Parse_State) -> bool {
 			}
 		}
 		name = JS_ATOM_NULL
-		if s.token.val != ',' {break}
-		if next_token(s) {return true}
+		if s.token.val != ',' { break }
+		if next_token(s) { return true }
 	}
+
 	return js_parse_expect(s, '}')
 }
 
@@ -319,11 +323,13 @@ js_parse_object_literal :: proc(s: ^Parse_State) -> bool {
 
 find_private_class_field :: proc(fd: ^Func_Def, name: Atom, scope_level: int) -> int {
 	idx := fd.scopes.data[scope_level].first
+
 	for idx != -1 {
-		if fd.vars.data[idx].scope_level != scope_level {break}
-		if fd.vars.data[idx].var_name == name {return idx}
+		if fd.vars.data[idx].scope_level != scope_level { break }
+		if fd.vars.data[idx].var_name == name { return idx }
 		idx = fd.vars.data[idx].scope_next
 	}
+
 	return -1
 }
 
@@ -346,19 +352,19 @@ emit_class_field_init :: proc(s: ^Parse_State) {
 Class_Fields_Def :: struct {
 	fields_init_fd:        ^Func_Def,
 	computed_fields_count: int,
-	need_brand:            bool,
-	brand_push_pos:        int,
-	is_static:             bool,
+	need_brand:     bool,
+	brand_push_pos: int,
+	is_static:      bool,
 }
 
 emit_class_init_start :: proc(s: ^Parse_State, cf: ^Class_Fields_Def) -> bool {
 	cf.fields_init_fd = js_parse_function_class_fields_init(s)
-	if cf.fields_init_fd == nil {return true}
+	if cf.fields_init_fd == nil { return true }
 	s.cur_func = cf.fields_init_fd
 	if !cf.is_static {
 		emit_op(s, O(.push_false))
 		cf.brand_push_pos = cf.fields_init_fd.last_opcode_pos
-		label_add_brand := emit_goto(s, O(.if_false), -1)
+		label_add_brand  := emit_goto(s, O(.if_false), -1)
 		emit_op(s, OP_scope_get_var)
 		emit_atom(s, A_this)
 		emit_u16(s, 0)
@@ -376,7 +382,7 @@ emit_class_init_end :: proc(s: ^Parse_State, cf: ^Class_Fields_Def) {
 	s.cur_func = cf.fields_init_fd
 	emit_op(s, O(.return_undef))
 	s.cur_func = s.cur_func.parent
-	cpool_idx := cpool_add(s, JS_Null{})
+	cpool_idx := cpool_add(s, JS_Null {})
 	cf.fields_init_fd.parent_cpool_idx = cpool_idx
 	emit_op(s, O(.fclosure))
 	emit_u32(s, u32(cpool_idx))
@@ -384,20 +390,20 @@ emit_class_init_end :: proc(s: ^Parse_State, cf: ^Class_Fields_Def) {
 }
 
 js_parse_class_default_ctor :: proc(s: ^Parse_State, has_super: bool, pfd: ^^Func_Def) -> bool {
-	fd := js_new_function_def(s, s.cur_func, false, false, s.token.line_num, s.token.col_num)
+	fd        := js_new_function_def(s, s.cur_func, false, false, s.token.line_num, s.token.col_num)
 	s.cur_func = fd
-	fd.has_home_object = true
-	fd.super_allowed = true
-	fd.has_prototype = false
-	fd.has_this_binding = true
+	fd.has_home_object    = true
+	fd.super_allowed      = true
+	fd.has_prototype      = false
+	fd.has_this_binding   = true
 	fd.new_target_allowed = true
 	push_scope(s)
 	fd.body_scope = fd.scope_level
 	func_type: Parse_Func
 	if has_super {
 		fd.is_derived_class_constructor = true
-		fd.super_call_allowed = true
-		fd.arguments_allowed = true
+		fd.super_call_allowed    = true
+		fd.arguments_allowed     = true
 		fd.has_arguments_binding = true
 		func_type = .derived_class_constructor
 		emit_op(s, O(.init_ctor))
@@ -414,8 +420,8 @@ js_parse_class_default_ctor :: proc(s: ^Parse_State, has_super: bool, pfd: ^^Fun
 	fd.func_type = func_type
 	emit_return(s, false)
 	s.cur_func = fd.parent
-	if pfd != nil {pfd^ = fd}
-	idx := cpool_add(s, JS_Null{})
+	if pfd != nil { pfd^ = fd }
+	idx := cpool_add(s, JS_Null {})
 	fd.parent_cpool_idx = idx
 	return false
 }
@@ -428,40 +434,40 @@ js_parse_class :: proc(s: ^Parse_State, is_class_expr: bool, export_flag: Parse_
 	ctor_fd: ^Func_Def
 	method_fd: ^Func_Def
 
-	is_strict_mode := fd.is_strict_mode
+	is_strict_mode   := fd.is_strict_mode
 	fd.is_strict_mode = true
 	defer fd.is_strict_mode = is_strict_mode
 	class_start_ptr := s.token.ptr
 
-	if next_token(s) {return true}
+	if next_token(s) { return true }
 	if s.token.val == TOK_IDENT {
 		if s.token.is_reserved {
 			return js_parse_error_reserved_identifier(s)
 		}
 		class_name = s.token.atom
-		if next_token(s) {return true}
+		if next_token(s) { return true }
 	} else if !is_class_expr && export_flag != .default_ {
 		return js_parse_error(s, "class statement requires a name")
 	}
 	if !is_class_expr {
-		class_var_name = class_name == JS_ATOM_NULL ? A__default_ : class_name
+		class_var_name = class_name == JS_ATOM_NULL ?A__default_: class_name
 	}
 
 	push_scope(s)
 
 	if s.token.val == TOK_EXTENDS {
 		class_flags = JS_DEFINE_CLASS_HAS_HERITAGE
-		if next_token(s) {return true}
-		if js_parse_left_hand_side_expr(s) {return true}
+		if next_token(s) { return true }
+		if js_parse_left_hand_side_expr(s) { return true }
 	} else {
 		emit_op(s, O(.undefined))
 	}
 
 	if class_name != JS_ATOM_NULL {
-		if define_var(s, fd, class_name, .const_) < 0 {return true}
+		if define_var(s, fd, class_name, .const_) < 0 { return true }
 	}
 
-	if js_parse_expect(s, '{') {return true}
+	if js_parse_expect(s, '{') { return true }
 
 	push_scope(s)
 
@@ -470,7 +476,7 @@ js_parse_class :: proc(s: ^Parse_State, is_class_expr: bool, export_flag: Parse_
 	emit_u32(s, 0)
 
 	if class_name == JS_ATOM_NULL {
-		class_name1 = class_var_name != JS_ATOM_NULL ? A_default : A_empty_string
+		class_name1 = class_var_name != JS_ATOM_NULL ?A_default: A_empty_string
 	} else {
 		class_name1 = class_name
 	}
@@ -480,13 +486,13 @@ js_parse_class :: proc(s: ^Parse_State, is_class_expr: bool, export_flag: Parse_
 	emit_u8(s, u8(class_flags))
 	define_class_offset := fd.last_opcode_pos
 
-	for i in 0 ..< 2 {
-		class_fields[i] = Class_Fields_Def{is_static = i == 1}
+	for i in 0..<2 {
+		class_fields[i] = Class_Fields_Def {is_static = i == 1}
 	}
 
 	for s.token.val != '}' {
 		if s.token.val == ';' {
-			if next_token(s) {return true}
+			if next_token(s) { return true }
 			continue
 		}
 		is_static := false
@@ -498,11 +504,11 @@ js_parse_class :: proc(s: ^Parse_State, is_class_expr: bool, export_flag: Parse_
 		}
 		prop_type := -1
 		if is_static {
-			if next_token(s) {return true}
+			if next_token(s) { return true }
 			if s.token.val == '{' {
 				cf := &class_fields[1]
 				if cf.fields_init_fd == nil {
-					if emit_class_init_start(s, cf) {return true}
+					if emit_class_init_start(s, cf) { return true }
 				}
 				s.cur_func = cf.fields_init_fd
 				init: ^Func_Def
@@ -529,45 +535,45 @@ js_parse_class :: proc(s: ^Parse_State, is_class_expr: bool, export_flag: Parse_
 			}
 			if s.token.val == ';' || s.token.val == '=' {
 				is_static = false
-				name = A_static
+				name      = A_static
 				prop_type = PROP_TYPE_IDENT
 			}
 		}
-		if is_static {emit_op(s, O(.swap))}
+		if is_static { emit_op(s, O(.swap)) }
 		start_ptr := s.token.ptr
 		if prop_type < 0 {
 			prop_type = js_parse_property_name(s, &name, true, false, true)
-			if prop_type < 0 {return true}
+			if prop_type < 0 { return true }
 		}
 		is_private := (prop_type & PROP_TYPE_PRIVATE) != 0
 		prop_type &~= PROP_TYPE_PRIVATE
 
 		if (name == A_constructor && !is_static && prop_type != PROP_TYPE_IDENT) ||
-		   (name == A_prototype && is_static) ||
-		   name == A_hash_constructor {
+		(name == A_prototype && is_static) ||
+		name == A_hash_constructor {
 			return js_parse_error(s, "invalid method name")
 		}
-		si := is_static ? 1 : 0
+		si := is_static ?1: 0
 		if prop_type == PROP_TYPE_GET || prop_type == PROP_TYPE_SET {
 			is_set := prop_type == PROP_TYPE_SET
 			if is_private {
 				idx := find_private_class_field(fd, name, fd.scope_level)
 				if idx >= 0 {
-					var_kind := fd.vars.data[idx].var_kind
-					is_static1 := fd.vars.data[idx].is_static_private
-					getter_kind := Var_Kind(int(Var_Kind.private_getter) + (is_set ? 1 : 0))
-					other_kind := Var_Kind(int(Var_Kind.private_getter) + 1 - (is_set ? 1 : 0))
+					var_kind    := fd.vars.data[idx].var_kind
+					is_static1  := fd.vars.data[idx].is_static_private
+					getter_kind := Var_Kind(int(Var_Kind.private_getter) + (is_set ?1: 0))
+					other_kind  := Var_Kind(int(Var_Kind.private_getter) + 1 - (is_set ?1: 0))
 					if var_kind == .private_field || var_kind == .private_method || var_kind == .private_getter_setter ||
-					   var_kind == getter_kind || (var_kind == other_kind && is_static != is_static1) {
+					var_kind == getter_kind || (var_kind == other_kind && is_static != is_static1) {
 						return js_parse_error(s, "private class field is already defined")
 					}
 					fd.vars.data[idx].var_kind = .private_getter_setter
 				} else {
-					if add_private_class_field(s, fd, name, Var_Kind(int(Var_Kind.private_getter) + (is_set ? 1 : 0)), is_static) < 0 {return true}
+					if add_private_class_field(s, fd, name, Var_Kind(int(Var_Kind.private_getter) + (is_set ?1: 0)), is_static) < 0 { return true }
 				}
 				class_fields[si].need_brand = true
 			}
-			if js_parse_function_decl2(s, is_set ? .setter : .getter, .normal, JS_ATOM_NULL, start_ptr, s.token.line_num, s.token.col_num, .none, &method_fd) {
+			if js_parse_function_decl2(s, is_set ? .setter: .getter, .normal, JS_ATOM_NULL, start_ptr, s.token.line_num, s.token.col_num, .none, &method_fd) {
 				return true
 			}
 			if is_private {
@@ -577,7 +583,7 @@ js_parse_class :: proc(s: ^Parse_State, is_class_expr: bool, export_flag: Parse_
 				if is_set {
 					setter_name := atom_concat(s.atoms, name, "<set>")
 					emit_atom(s, setter_name)
-					if add_private_class_field(s, fd, setter_name, .private_setter, is_static) < 0 {return true}
+					if add_private_class_field(s, fd, setter_name, .private_setter, is_static) < 0 { return true }
 				} else {
 					emit_atom(s, name)
 				}
@@ -589,7 +595,7 @@ js_parse_class :: proc(s: ^Parse_State, is_class_expr: bool, export_flag: Parse_
 					emit_op(s, O(.define_method))
 					emit_atom(s, name)
 				}
-				emit_u8(s, u8(OP_DEFINE_METHOD_GETTER + (is_set ? 1 : 0)))
+				emit_u8(s, u8(OP_DEFINE_METHOD_GETTER + (is_set ?1: 0)))
 			}
 		} else if prop_type == PROP_TYPE_IDENT && s.token.val != '(' {
 			cf := &class_fields[si]
@@ -601,7 +607,7 @@ js_parse_class :: proc(s: ^Parse_State, is_class_expr: bool, export_flag: Parse_
 				if find_private_class_field(fd, name, fd.scope_level) >= 0 {
 					return js_parse_error(s, "private class field is already defined")
 				}
-				if add_private_class_field(s, fd, name, .private_field, is_static) < 0 {return true}
+				if add_private_class_field(s, fd, name, .private_field, is_static) < 0 { return true }
 				emit_op(s, O(.private_symbol))
 				emit_atom(s, name)
 				emit_op(s, OP_scope_put_var_init)
@@ -609,11 +615,11 @@ js_parse_class :: proc(s: ^Parse_State, is_class_expr: bool, export_flag: Parse_
 				emit_u16(s, u16(s.cur_func.scope_level))
 			}
 			if cf.fields_init_fd == nil {
-				if emit_class_init_start(s, cf) {return true}
+				if emit_class_init_start(s, cf) { return true }
 			}
 			if name == JS_ATOM_NULL {
-				field_var_name = atom_concat_num(s.atoms, is_static ? A_static_computed_field : A_computed_field, cf.computed_fields_count)
-				if define_var(s, fd, field_var_name, .const_) < 0 {return true}
+				field_var_name = atom_concat_num(s.atoms, is_static ?A_static_computed_field: A_computed_field, cf.computed_fields_count)
+				if define_var(s, fd, field_var_name, .const_) < 0 { return true }
 				emit_op(s, O(.to_propkey))
 				emit_op(s, OP_scope_put_var_init)
 				emit_atom(s, field_var_name)
@@ -640,8 +646,8 @@ js_parse_class :: proc(s: ^Parse_State, is_class_expr: bool, export_flag: Parse_
 				emit_u16(s, u16(s.cur_func.scope_level))
 			}
 			if s.token.val == '=' {
-				if next_token(s) {return true}
-				if js_parse_assign_expr(s) {return true}
+				if next_token(s) { return true }
+				if js_parse_assign_expr(s) { return true }
 			} else {
 				emit_op(s, O(.undefined))
 			}
@@ -658,7 +664,7 @@ js_parse_class :: proc(s: ^Parse_State, is_class_expr: bool, export_flag: Parse_
 				emit_atom(s, name)
 			}
 			s.cur_func = s.cur_func.parent
-			if js_parse_expect_semi(s) {return true}
+			if js_parse_expect_semi(s) { return true }
 		} else {
 			func_type := Parse_Func.method
 			func_kind := Func_Kind.normal
@@ -691,7 +697,7 @@ js_parse_class :: proc(s: ^Parse_State, is_class_expr: bool, export_flag: Parse_
 				if find_private_class_field(fd, name, fd.scope_level) >= 0 {
 					return js_parse_error(s, "private class field is already defined")
 				}
-				if add_private_class_field(s, fd, name, .private_method, is_static) < 0 {return true}
+				if add_private_class_field(s, fd, name, .private_method, is_static) < 0 { return true }
 				emit_op(s, O(.set_home_object))
 				emit_op(s, O(.set_name))
 				emit_atom(s, name)
@@ -708,7 +714,7 @@ js_parse_class :: proc(s: ^Parse_State, is_class_expr: bool, export_flag: Parse_
 				emit_u8(s, u8(OP_DEFINE_METHOD_METHOD))
 			}
 		}
-		if is_static {emit_op(s, O(.swap))}
+		if is_static { emit_op(s, O(.swap)) }
 		name = JS_ATOM_NULL
 	}
 
@@ -716,13 +722,13 @@ js_parse_class :: proc(s: ^Parse_State, is_class_expr: bool, export_flag: Parse_
 		return js_parse_error(s, "expecting '}'")
 	}
 	if ctor_fd == nil {
-		if js_parse_class_default_ctor(s, (class_flags & JS_DEFINE_CLASS_HAS_HERITAGE) != 0, &ctor_fd) {return true}
+		if js_parse_class_default_ctor(s, (class_flags & JS_DEFINE_CLASS_HAS_HERITAGE) != 0, &ctor_fd) { return true }
 	}
 	put_u32(collections.to_slice(&fd.byte_code), ctor_cpool_offset, u32(ctor_fd.parent_cpool_idx))
 	// the class source is stored in the constructor
-	if s.keep_source {ctor_fd.source = s.buf[class_start_ptr:s.buf_ptr]}
+	if s.keep_source { ctor_fd.source = s.buf[class_start_ptr:s.buf_ptr] }
 
-	if next_token(s) {return true}
+	if next_token(s) { return true }
 
 	; {
 		cf := &class_fields[0]
@@ -732,11 +738,11 @@ js_parse_class :: proc(s: ^Parse_State, is_class_expr: bool, export_flag: Parse_
 			emit_op(s, O(.swap))
 			emit_op(s, O(.add_brand))
 			if cf.fields_init_fd == nil {
-				if emit_class_init_start(s, cf) {return true}
+				if emit_class_init_start(s, cf) { return true }
 			}
 			cf.fields_init_fd.byte_code.data[cf.brand_push_pos] = u8(O(.push_true))
 		}
-		if define_var(s, fd, A_class_fields_init, .const_) < 0 {return true}
+		if define_var(s, fd, A_class_fields_init, .const_) < 0 { return true }
 		if cf.fields_init_fd != nil {
 			emit_class_init_end(s, cf)
 		} else {
@@ -774,7 +780,7 @@ js_parse_class :: proc(s: ^Parse_State, is_class_expr: bool, export_flag: Parse_
 	pop_scope(s)
 
 	if class_var_name != JS_ATOM_NULL {
-		if define_var(s, fd, class_var_name, .let_) < 0 {return true}
+		if define_var(s, fd, class_var_name, .let_) < 0 { return true }
 		emit_op(s, OP_scope_put_var_init)
 		emit_atom(s, class_var_name)
 		emit_u16(s, u16(fd.scope_level))
@@ -786,7 +792,7 @@ js_parse_class :: proc(s: ^Parse_State, is_class_expr: bool, export_flag: Parse_
 	}
 
 	if export_flag != .none {
-		if add_export_entry(s, fd.module, class_var_name, export_flag == .named ? class_var_name : A_default, .local) {return true}
+		if add_export_entry(s, fd.module, class_var_name, export_flag == .named ?class_var_name: A_default, .local) { return true }
 	}
 	return false
 }
@@ -794,36 +800,40 @@ js_parse_class :: proc(s: ^Parse_State, is_class_expr: bool, export_flag: Parse_
 // --- array literal ------------------------------------------------------------------------------------------
 
 js_parse_array_literal :: proc(s: ^Parse_State) -> bool {
-	if next_token(s) {return true}
+	if next_token(s) { return true }
 	idx: u32 = 0
+
 	for s.token.val != ']' && idx < ARRAY_LITERAL_PUSH_MAX {
-		if s.token.val == ',' || s.token.val == TOK_ELLIPSIS {break}
-		if js_parse_assign_expr(s) {return true}
+		if s.token.val == ',' || s.token.val == TOK_ELLIPSIS { break }
+		if js_parse_assign_expr(s) { return true }
 		idx += 1
 		if s.token.val == ',' {
-			if next_token(s) {return true}
+			if next_token(s) { return true }
 		} else if s.token.val != ']' {
 			return js_parse_expect(s, ']')
 		}
 	}
+
 	emit_op(s, O(.array_from))
 	emit_u16(s, u16(idx))
 
 	need_length := false
+
 	for s.token.val != ']' && idx < 0x7fffffff {
-		if s.token.val == TOK_ELLIPSIS {break}
+		if s.token.val == TOK_ELLIPSIS { break }
 		need_length = true
 		if s.token.val != ',' {
-			if js_parse_assign_expr(s) {return true}
+			if js_parse_assign_expr(s) { return true }
 			emit_op(s, O(.define_field))
 			emit_u32(s, u32(atom_from_uint32(idx)))
 			need_length = false
 		}
 		idx += 1
 		if s.token.val == ',' {
-			if next_token(s) {return true}
+			if next_token(s) { return true }
 		}
 	}
+
 	if s.token.val == ']' {
 		if need_length {
 			emit_op(s, O(.dup))
@@ -837,23 +847,25 @@ js_parse_array_literal :: proc(s: ^Parse_State) -> bool {
 
 	emit_op(s, O(.push_i32))
 	emit_u32(s, idx)
+
 	for s.token.val != ']' {
 		if s.token.val == TOK_ELLIPSIS {
-			if next_token(s) {return true}
-			if js_parse_assign_expr(s) {return true}
+			if next_token(s) { return true }
+			if js_parse_assign_expr(s) { return true }
 			emit_op(s, O(.append))
 		} else {
 			need_length = true
 			if s.token.val != ',' {
-				if js_parse_assign_expr(s) {return true}
+				if js_parse_assign_expr(s) { return true }
 				emit_op(s, O(.define_array_el))
 				need_length = false
 			}
 			emit_op(s, O(.inc))
 		}
-		if s.token.val != ',' {break}
-		if next_token(s) {return true}
+		if s.token.val != ',' { break }
+		if next_token(s) { return true }
 	}
+
 	if need_length {
 		emit_op(s, O(.dup1))
 		emit_op(s, O(.put_field))
@@ -869,32 +881,35 @@ js_parse_array_literal :: proc(s: ^Parse_State) -> bool {
 has_with_scope :: proc(s0: ^Func_Def, scope_level0: int) -> bool {
 	s := s0
 	scope_level := scope_level0
+
 	for s != nil {
 		if !s.is_strict_mode {
 			scope_idx := s.scopes.data[scope_level].first
+
 			for scope_idx >= 0 {
 				vd := &s.vars.data[scope_idx]
-				if vd.var_name == A__with_ {return true}
+				if vd.var_name == A__with_ { return true }
 				scope_idx = vd.scope_next
 			}
 		}
 		scope_level = s.parent_scope_level
 		s = s.parent
 	}
+
 	return false
 }
 
 get_lvalue :: proc(s: ^Parse_State, popcode, pscope: ^int, pname: ^Atom, plabel: ^int, pdepth: ^int, keep: bool, tok: int) -> bool {
-	fd := s.cur_func
-	scope := 0
-	name := JS_ATOM_NULL
-	label := -1
-	depth := 0
-	opcode := get_prev_opcode(fd)
+	fd      := s.cur_func
+	scope   := 0
+	name    := JS_ATOM_NULL
+	label   := -1
+	depth   := 0
+	opcode  := get_prev_opcode(fd)
 	invalid := false
 	switch opcode {
 	case OP_scope_get_var:
-		name = Atom(get_u32(collections.to_slice(&fd.byte_code), fd.last_opcode_pos + 1))
+		name  = Atom(get_u32(collections.to_slice(&fd.byte_code), fd.last_opcode_pos + 1))
 		scope = int(get_u16(collections.to_slice(&fd.byte_code), fd.last_opcode_pos + 5))
 		if (name == A_arguments || name == A_eval) && fd.is_strict_mode {
 			return js_parse_error(s, "invalid lvalue in strict mode")
@@ -907,10 +922,10 @@ get_lvalue :: proc(s: ^Parse_State, popcode, pscope: ^int, pname: ^Atom, plabel:
 			depth = 0
 		}
 	case O(.get_field):
-		name = Atom(get_u32(collections.to_slice(&fd.byte_code), fd.last_opcode_pos + 1))
+		name  = Atom(get_u32(collections.to_slice(&fd.byte_code), fd.last_opcode_pos + 1))
 		depth = 1
 	case OP_scope_get_private_field:
-		name = Atom(get_u32(collections.to_slice(&fd.byte_code), fd.last_opcode_pos + 1))
+		name  = Atom(get_u32(collections.to_slice(&fd.byte_code), fd.last_opcode_pos + 1))
 		scope = int(get_u16(collections.to_slice(&fd.byte_code), fd.last_opcode_pos + 5))
 		depth = 1
 	case O(.get_array_el):
@@ -985,17 +1000,17 @@ get_lvalue :: proc(s: ^Parse_State, popcode, pscope: ^int, pname: ^Atom, plabel:
 		}
 	}
 	popcode^ = opcode
-	pscope^ = scope
-	pname^ = name
-	plabel^ = label
-	if pdepth != nil {pdepth^ = depth}
+	pscope^  = scope
+	pname^   = name
+	plabel^  = label
+	if pdepth != nil { pdepth^ = depth }
 	return false
 }
 
 put_lvalue :: proc(s: ^Parse_State, opcode, scope: int, name: Atom, label: int, special: Put_LValue, is_let: bool) {
 	switch opcode {
 	case OP_scope_get_var:
-		if special == .keep_top {emit_op(s, O(.dup))}
+		if special == .keep_top { emit_op(s, O(.dup)) }
 	case O(.get_field), OP_scope_get_private_field:
 		#partial switch special {
 		case .keep_top: emit_op(s, O(.insert2))
@@ -1022,7 +1037,7 @@ put_lvalue :: proc(s: ^Parse_State, opcode, scope: int, name: Atom, label: int, 
 	}
 	switch opcode {
 	case OP_scope_get_var:
-		emit_op(s, is_let ? OP_scope_put_var_init : OP_scope_put_var)
+		emit_op(s, is_let ?OP_scope_put_var_init: OP_scope_put_var)
 		emit_u32(s, u32(name))
 		emit_u16(s, u16(scope))
 	case O(.get_field):
@@ -1042,9 +1057,9 @@ put_lvalue :: proc(s: ^Parse_State, opcode, scope: int, name: Atom, label: int, 
 }
 
 js_parse_expr_paren :: proc(s: ^Parse_State) -> bool {
-	if js_parse_expect(s, '(') {return true}
-	if js_parse_expr(s) {return true}
-	if js_parse_expect(s, ')') {return true}
+	if js_parse_expect(s, '(') { return true }
+	if js_parse_expr(s) { return true }
+	if js_parse_expect(s, ')') { return true }
 	return false
 }
 
@@ -1072,7 +1087,7 @@ js_define_var :: proc(s: ^Parse_State, name: Atom, tok: int) -> bool {
 	case TOK_USING: var_def_type = .using_
 	case TOK_CATCH: var_def_type = .catch_
 	}
-	if define_var(s, fd, name, var_def_type) < 0 {return true}
+	if define_var(s, fd, name, var_def_type) < 0 { return true }
 	return false
 }
 
@@ -1096,27 +1111,30 @@ js_emit_spread_code :: proc(s: ^Parse_State, depth: int) {
 
 js_parse_check_duplicate_parameter :: proc(s: ^Parse_State, name: Atom) -> bool {
 	fd := s.cur_func
+
 	for a in collections.to_slice(&fd.args) {
 		if a.var_name == name {
 			return js_parse_error(s, "Duplicate parameter name not allowed in this context")
 		}
 	}
+
 	for v in collections.to_slice(&fd.vars) {
 		if v.var_name == name {
 			return js_parse_error(s, "Duplicate parameter name not allowed in this context")
 		}
 	}
+
 	return false
 }
 
 js_parse_destructuring_var :: proc(s: ^Parse_State, tok: int, is_arg: bool) -> Atom {
 	if !(s.token.val == TOK_IDENT && !s.token.is_reserved) ||
-	   (s.cur_func.is_strict_mode && (s.token.atom == A_eval || s.token.atom == A_arguments)) {
+	(s.cur_func.is_strict_mode && (s.token.atom == A_eval || s.token.atom == A_arguments)) {
 		js_parse_error(s, "invalid destructuring target")
 		return JS_ATOM_NULL
 	}
 	name := s.token.atom
-	if is_arg && js_parse_check_duplicate_parameter(s, name) {return JS_ATOM_NULL}
-	if next_token(s) {return JS_ATOM_NULL}
+	if is_arg && js_parse_check_duplicate_parameter(s, name) { return JS_ATOM_NULL }
+	if next_token(s) { return JS_ATOM_NULL }
 	return name
 }

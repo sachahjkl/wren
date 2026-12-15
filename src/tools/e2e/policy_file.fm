@@ -20,7 +20,7 @@ policy_text :: proc(value: string) -> string { return fmt.temp("wbpolicy 1\n{}\t
 
 @(private = "file")
 pref_of_a_start :: proc(t: ^testing.T, exe, cwd: string) -> string {
-	p := e2e.launch(t, {exe = exe, start = {cwd = cwd}})
+	p        := e2e.launch(t, {exe = exe, start = {cwd = cwd}})
 	value, _ := api.pref_get(p.s, PREF)
 	e2e.quit(p)
 	return value
@@ -28,11 +28,11 @@ pref_of_a_start :: proc(t: ^testing.T, exe, cwd: string) -> string {
 
 @(test)
 the_policy_file_is_beside_the_program_never_in_the_working_folder :: proc(t: ^testing.T) {
-	dir := e2e.temp_folder(t)
+	dir  := e2e.temp_folder(t)
 	trap := fmt.temp("{}/trap", dir)
 	home := fmt.temp("{}/program", dir)
-	_ = os.make_directory_all(trap)
-	_ = os.make_directory_all(home)
+	_     = os.make_directory_all(trap)
+	_     = os.make_directory_all(home)
 	copy := fmt.temp("{}/wren.exe", home)
 	testing.expect_value(t, os.copy_file(e2e.wren_exe(), copy), .None)
 	e2e.write_text(fmt.temp("{}/{}", trap, POLICY_FILE), policy_text("all"))

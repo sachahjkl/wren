@@ -42,41 +42,41 @@ CANVAS_TEXTURE_BIT :: u64(1) << 62
 Canvas_Kind :: enum u8 { Context, Gradient, Pattern, Path, Metrics, Offscreen, Bitmap, Bitmap_Renderer, WebGL }
 
 Canvas_Obj :: struct {
-	kind:      Canvas_Kind,
-	page:      ^Page,
-	self:      u64,                       // its handle (OBJECT_TAG set)
-	backing:   ^Canvas_Backing,           // Context, Offscreen: nil once the canvas is gone
-	ctx:       canvas2d.Context,          // Context
-	grad:      ^canvas2d.Gradient,        // Gradient
-	pat:       ^canvas2d.Pattern,         // Pattern
-	path:      canvas2d.Path,             // Path (Path2D)
-	metrics:   canvas2d.Text_Metrics,     // Metrics
-	bmp:       canvas2d.Bitmap,           // Bitmap (ImageBitmap): premultiplied pixels
-	tainted:   bool,                      // Bitmap: made from something the page may not read
-	fill_obj:  u64,                       // Context: the script objects the styles were set from (style getters)
+	kind:       Canvas_Kind,
+	page:       ^Page,
+	self:       u64, // its handle (OBJECT_TAG set)
+	backing:    ^Canvas_Backing, // Context, Offscreen: nil once the canvas is gone
+	ctx:        canvas2d.Context, // Context
+	grad:       ^canvas2d.Gradient, // Gradient
+	pat:        ^canvas2d.Pattern, // Pattern
+	path:       canvas2d.Path, // Path (Path2D)
+	metrics:    canvas2d.Text_Metrics, // Metrics
+	bmp:        canvas2d.Bitmap, // Bitmap (ImageBitmap): premultiplied pixels
+	tainted:    bool, // Bitmap: made from something the page may not read
+	fill_obj:   u64, // Context: the script objects the styles were set from (style getters)
 	stroke_obj: u64,
-	alpha:     bool,                      // Context: getContext's alpha
-	read_freq: bool,
-	gl:        ^WebGL_State,              // WebGL (bindings_webgl.odin)
+	alpha:      bool, // Context: getContext's alpha
+	read_freq:  bool,
+	gl:         ^WebGL_State, // WebGL (bindings_webgl.odin)
 }
 
 Canvas_Backing :: struct {
-	id:        u64,                       // texture key (with CANVAS_TEXTURE_BIT)
-	page:      ^Page,
-	node:      base.Handle,               // the element; NIL_HANDLE for an OffscreenCanvas
-	bmp:       canvas2d.Bitmap,
-	width, height: int,                   // the size asked for (the bitmap is 0 x 0 when it could not be had)
-	ctx_obj:   ^Canvas_Obj,
-	ctx_handle: u64,
-	owner:     ^Canvas_Obj,               // the OffscreenCanvas object
-	opaque:    bool,                      // getContext("2d", { alpha: false })
-	tainted:   bool,                      // drew something the page may not read back
-	seen:      u64,                       // doc.mutations when the attributes were last looked at
-	warned:    bool,
-	virtual:   bool,                      // the bitmap has no pixels: the canvas is drawn on the GPU (canvas2d.Gpu)
-	read_freq: bool,                      // getContext's willReadFrequently: always software
-	placeholder: ^Canvas_Placeholder,     // transferControlToOffscreen: the element's and its OffscreenCanvas's (canvas_offscreen.odin)
-	committed: u64,                       // the bitmap's version the placeholder has
+	id:   u64, // texture key (with CANVAS_TEXTURE_BIT)
+	page: ^Page,
+	node: base.Handle, // the element; NIL_HANDLE for an OffscreenCanvas
+	bmp:  canvas2d.Bitmap,
+	width, height: int, // the size asked for (the bitmap is 0 x 0 when it could not be had)
+	ctx_obj:       ^Canvas_Obj,
+	ctx_handle:    u64,
+	owner:         ^Canvas_Obj, // the OffscreenCanvas object
+	opaque:        bool, // getContext("2d", { alpha: false })
+	tainted:       bool, // drew something the page may not read back
+	seen:        u64, // doc.mutations when the attributes were last looked at
+	warned:      bool,
+	virtual:     bool, // the bitmap has no pixels: the canvas is drawn on the GPU (canvas2d.Gpu)
+	read_freq:   bool, // getContext's willReadFrequently: always software
+	placeholder: ^Canvas_Placeholder, // transferControlToOffscreen: the element's and its OffscreenCanvas's (canvas_offscreen.odin)
+	committed:   u64, // the bitmap's version the placeholder has
 }
 
 @(private)
@@ -91,16 +91,16 @@ Cached_Image :: struct {
 Canvas_Page :: struct {
 	backings:    collections.Map(base.Handle, ^Canvas_Backing),
 	all:         collections.Array(^Canvas_Backing),
-	images:      collections.Map(u64, ^Cached_Image),       // premultiplied copies of decoded images, by cache entry id
+	images:      collections.Map(u64, ^Cached_Image), // premultiplied copies of decoded images, by cache entry id
 	image_bytes: int,
-	bytes:       int,                         // bitmaps held
+	bytes:       int, // bitmaps held
 	tick:        u64,
 }
 
 @(private)
-canvas_next_id: u64   // atomic: workers make canvases too
+canvas_next_id: u64 // atomic: workers make canvases too
 
-canvas_vt := Object_VTable{
+canvas_vt := Object_VTable {
 	name = "Canvas",
 	destroy = proc(p: ^Page, data: rawptr) {
 		o := (^Canvas_Obj)(data)
@@ -144,12 +144,19 @@ canvas_of_kind :: proc(c: ^Call, h: u64, kind: Canvas_Kind) -> ^Canvas_Obj {
 }
 
 lookup_CanvasRenderingContext2D :: proc(c: ^Call, h: u64) -> ^Canvas_Obj { return canvas_of_kind(c, h, .Context) }
+
 lookup_CanvasGradient :: proc(c: ^Call, h: u64) -> ^Canvas_Obj { return canvas_of_kind(c, h, .Gradient) }
+
 lookup_CanvasPattern :: proc(c: ^Call, h: u64) -> ^Canvas_Obj { return canvas_of_kind(c, h, .Pattern) }
+
 lookup_Path2D :: proc(c: ^Call, h: u64) -> ^Canvas_Obj { return canvas_of_kind(c, h, .Path) }
+
 lookup_TextMetrics :: proc(c: ^Call, h: u64) -> ^Canvas_Obj { return canvas_of_kind(c, h, .Metrics) }
+
 lookup_OffscreenCanvas :: proc(c: ^Call, h: u64) -> ^Canvas_Obj { return canvas_of_kind(c, h, .Offscreen) }
+
 lookup_ImageBitmap :: proc(c: ^Call, h: u64) -> ^Canvas_Obj { return canvas_of_kind(c, h, .Bitmap) }
+
 lookup_ImageBitmapRenderingContext :: proc(c: ^Call, h: u64) -> ^Canvas_Obj { return canvas_of_kind(c, h, .Bitmap_Renderer) }
 
 lookup_CanvasPathTarget :: proc(c: ^Call, h: u64) -> ^Canvas_Obj {
@@ -167,22 +174,25 @@ lookup_HTMLCanvasElement :: proc(c: ^Call, h: u64) -> ^dom.Node {
 @(private)
 canvas_page :: proc(p: ^Page) -> ^Canvas_Page {
 	if p.canvases != nil { return p.canvases }
-	cp := (memory.new(Canvas_Page, context.allocator) or_else nil)
+	cp        := (memory.new(Canvas_Page, context.allocator) or_else nil)
 	p.canvases = cp
 	// runs before page_cleanup frees the objects (registered after it): the backings go first, and the objects that
 	// outlive them see their backing gone
 	base.on_close(p.scope, proc(data: rawptr) {
-		pg := (^Page)(data)
-		cp := pg.canvases
-		if cp == nil { return }
-		for cp.all.count > 0 { canvas_backing_free(cp.all.data[cp.all.count - 1]) }
-		for _me0 in cp.images.entries { if _me0.state != .Occupied do continue; im := _me0.value; canvas2d.bitmap_destroy(&im.bmp); memory.free_ptr(im, context.allocator) }
-		collections.map_destroy(&cp.images)
-		collections.map_destroy(&cp.backings)
-		collections.array_destroy(&cp.all)
-		memory.free_ptr(cp, context.allocator)
-		pg.canvases = nil
-	}, p)
+			pg := (^Page)(data)
+			cp := pg.canvases
+			if cp == nil { return }
+
+			for cp.all.count > 0 { canvas_backing_free(cp.all.data[cp.all.count - 1]) }
+
+			for _me0 in cp.images.entries { if _me0.state != .Occupied do continue; im := _me0.value; canvas2d.bitmap_destroy(&im.bmp); memory.free_ptr(im, context.allocator) }
+
+			collections.map_destroy(&cp.images)
+			collections.map_destroy(&cp.backings)
+			collections.array_destroy(&cp.all)
+			memory.free_ptr(cp, context.allocator)
+			pg.canvases = nil
+		}, p)
 	return cp
 }
 
@@ -195,9 +205,9 @@ canvas_bitmap :: proc(p: ^Page, w, h: int) -> (bmp: canvas2d.Bitmap, ok: bool) {
 	s := &p.settings.canvas
 	if w < 0 || h < 0 || w > s.max_dimension || h > s.max_dimension || w * h > s.max_pixels { return }
 	cp := canvas_page(p)
-	n := w * h * 4
+	n  := w * h * 4
 	if cp.bytes + n > s.max_page_bytes {
-		canvas_image_cache_trim(p, 0)   // the premultiplied copies of images go before a canvas is refused
+		canvas_image_cache_trim(p, 0) // the premultiplied copies of images go before a canvas is refused
 		if cp.bytes + n > s.max_page_bytes { return }
 	}
 	bmp, ok = canvas2d.bitmap_create(w, h, n)
@@ -208,7 +218,7 @@ canvas_bitmap :: proc(p: ^Page, w, h: int) -> (bmp: canvas2d.Bitmap, ok: bool) {
 @(private)
 canvas_bitmap_free :: proc(p: ^Page, bmp: ^canvas2d.Bitmap) {
 	if !p.closed {
-		if cp := p.canvases; cp != nil { cp.bytes -= bmp.accounted > 0 ? bmp.accounted : len(bmp.pix) }
+		if cp := p.canvases; cp != nil { cp.bytes -= bmp.accounted > 0 ?bmp.accounted: len(bmp.pix) }
 	}
 	canvas2d.bitmap_destroy(bmp)
 }
@@ -220,7 +230,7 @@ canvas_bitmap_virtual :: proc(p: ^Page, w, h: int) -> (bmp: canvas2d.Bitmap, ok:
 	s := &p.settings.canvas
 	if w < 0 || h < 0 || w > s.max_dimension || h > s.max_dimension || w * h > s.max_pixels { return }
 	cp := canvas_page(p)
-	n := w * h * 4
+	n  := w * h * 4
 	if cp.bytes + n > s.max_page_bytes {
 		canvas_image_cache_trim(p, 0)
 		if cp.bytes + n > s.max_page_bytes { return }
@@ -253,16 +263,20 @@ canvas_note :: proc(p: ^Page, b: ^Canvas_Backing, text: string) {
 parse_canvas_dim :: proc(s: string, fallback: int) -> int {
 	// HTML "rules for parsing non-negative integers": white space, an optional sign, digits (the rest is ignored); "-0" is 0
 	i := 0
+
 	for i < len(s) && (s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\r' || s[i] == '\f') { i += 1 }
+
 	negative := i < len(s) && s[i] == '-'
 	if i < len(s) && (s[i] == '+' || s[i] == '-') { i += 1 }
 	start := i
-	v := 0
+	v     := 0
+
 	for i < len(s) && s[i] >= '0' && s[i] <= '9' {
 		v = v * 10 + int(s[i] - '0')
-		if v > CANVAS_DIM_MAX { return fallback }   // (an unsigned long that does not fit: the default)
+		if v > CANVAS_DIM_MAX { return fallback } // (an unsigned long that does not fit: the default)
 		i += 1
 	}
+
 	if i == start || (negative && v != 0) { return fallback }
 	return v
 }
@@ -276,9 +290,9 @@ canvas_dims :: proc(d: ^dom.Document, node: base.Handle) -> (w, h: int) {
 @(private)
 canvas_backing_new :: proc(p: ^Page, node: base.Handle, w, h: int) -> ^Canvas_Backing {
 	cp := canvas_page(p)
-	b := (memory.new(Canvas_Backing, context.allocator) or_else nil)
+	b  := (memory.new(Canvas_Backing, context.allocator) or_else nil)
 	b.page, b.node, b.id = p, node, (intrinsics.atomic_add(&canvas_next_id, 1) + 1) | CANVAS_TEXTURE_BIT
-	b.width, b.height = w, h
+	b.width, b.height    = w, h
 	if p.doc != nil { b.seen = p.doc.mutations }
 	collections.array_append(&cp.all, b)
 	if node != base.NIL_HANDLE { collections.map_set(&cp.backings, node, b) }
@@ -290,10 +304,10 @@ canvas_backing_new :: proc(p: ^Page, node: base.Handle, w, h: int) -> ^Canvas_Ba
 canvas_backing_alloc :: proc(b: ^Canvas_Backing) -> bool {
 	p := b.page
 	bmp: canvas2d.Bitmap
-	ok := false
+	ok       := false
 	b.virtual = false
 	if canvas_gpu_wanted(b) {
-		bmp, ok = canvas_bitmap_virtual(p, b.width, b.height)
+		bmp, ok   = canvas_bitmap_virtual(p, b.width, b.height)
 		b.virtual = ok
 	}
 	if !ok { bmp, ok = canvas_bitmap(p, b.width, b.height) }
@@ -317,15 +331,16 @@ canvas_backing_free :: proc(b: ^Canvas_Backing) {
 	placeholder_forget(b)
 	if cp := p.canvases; cp != nil {
 		if b.node != base.NIL_HANDLE { collections.map_remove(&cp.backings, b.node) }
+
 		for x, i in collections.array_to_slice(&cp.all) { if x == b { collections.unordered_remove(&cp.all, i); break } }
 	}
 	if b.ctx_obj != nil {
-		o := b.ctx_obj
+		o        := b.ctx_obj
 		o.backing = nil
 		b.ctx_obj = nil
-		h := b.ctx_handle
+		h        := b.ctx_handle
 		b.ctx_handle = 0
-		object_release(p, h)   // (its destructor sees the backing gone)
+		object_release(p, h) // (its destructor sees the backing gone)
 	}
 	if b.owner != nil { b.owner.backing = nil }
 	canvas_bitmap_free(p, &b.bmp)
@@ -369,7 +384,7 @@ canvas_backing_resize :: proc(b: ^Canvas_Backing, w, h: int) {
 		canvas_backing_alloc(b)
 		webgl_resized(b.ctx_obj, w, h)
 	} else if b.ctx_obj != nil {
-		k := &b.ctx_obj.ctx
+		k   := &b.ctx_obj.ctx
 		had := k.gpu != nil
 		canvas_backing_alloc(b)
 		// (the state goes first: clips of a GPU canvas name masks of its Gpu)
@@ -390,7 +405,7 @@ canvas_backing_resize :: proc(b: ^Canvas_Backing, w, h: int) {
 cx :: proc(o: ^Canvas_Obj) -> ^canvas2d.Context {
 	if o == nil || o.backing == nil { return nil }
 	canvas_sync(o.backing)
-	canvas2d.gpu_check(&o.ctx)   // (a canvas the GPU gave up on goes back to software)
+	canvas2d.gpu_check(&o.ctx) // (a canvas the GPU gave up on goes back to software)
 	return &o.ctx
 }
 
@@ -399,13 +414,13 @@ cx :: proc(o: ^Canvas_Obj) -> ^canvas2d.Context {
 canvas_refresh_inherit :: proc(o: ^Canvas_Obj) {
 	b := o.backing
 	if b == nil { return }
-	inh := canvas2d.Inherited{font_size = CANVAS_DEFAULT_FONT_PX, color = {0, 0, 0, 1}}
-	p := b.page
+	inh := canvas2d.Inherited {font_size = CANVAS_DEFAULT_FONT_PX, color = {0, 0, 0, 1}}
+	p   := b.page
 	if b.node != base.NIL_HANDLE && p.styled != nil {
 		i := int(base.handle_index(b.node))
 		if i < p.styled.by_node.count {
 			if cs := p.styled.by_node.data[i]; cs != nil {
-				inh = canvas2d.Inherited{rtl = cs.direction == .Rtl, font_size = f64(cs.font_size), color = cs.color}
+				inh = canvas2d.Inherited {rtl = cs.direction == .Rtl, font_size = f64(cs.font_size), color = cs.color}
 			}
 		}
 	}
@@ -416,23 +431,23 @@ canvas_refresh_inherit :: proc(o: ^Canvas_Obj) {
 canvas_new_object :: proc(p: ^Page, owner: u32, kind: Canvas_Kind) -> (^Canvas_Obj, u64) {
 	o := (memory.new(Canvas_Obj, context.allocator) or_else nil)
 	o.kind, o.page = kind, p
-	o.self = object_create(p, &canvas_vt, o, owner)
+	o.self         = object_create(p, &canvas_vt, o, owner)
 	return o, o.self
 }
 
 // The 2D context object of a backing, made on first use.
 @(private)
 canvas_make_context :: proc(c: ^Call, b: ^Canvas_Backing, alpha, read_freq: bool) -> u64 {
-	if b.ctx_handle != 0 { return b.ctx_obj != nil && b.ctx_obj.kind == .Context ? b.ctx_handle : 0 }
-	p := c.page
+	if b.ctx_handle != 0 { return b.ctx_obj != nil && b.ctx_obj.kind == .Context ?b.ctx_handle: 0 }
+	p       := c.page
 	b.opaque = !alpha
-	b.read_freq = read_freq || b.placeholder != nil   // (what a placeholder shows is copied from the bitmap)
+	b.read_freq = read_freq || b.placeholder != nil // (what a placeholder shows is copied from the bitmap)
 	canvas_backing_alloc(b)
 	o, h := canvas_new_object(p, c.owner, .Context)
 	o.backing, o.alpha, o.read_freq = b, alpha, read_freq
 	canvas2d.context_init(&o.ctx, &b.bmp, canvas2d.options_of(&p.settings.canvas))
 	if b.virtual { canvas2d.context_enable_gpu(&o.ctx, the_pages.canvas_gpu_host) }
-	o.ctx.text = the_pages.canvas_text_engine
+	o.ctx.text      = the_pages.canvas_text_engine
 	o.ctx.text.user = p
 	b.ctx_obj, b.ctx_handle = o, h
 	canvas_refresh_inherit(o)
@@ -444,9 +459,9 @@ canvas_make_context :: proc(c: ^Call, b: ^Canvas_Backing, alpha, read_freq: bool
 
 Canvas_View :: struct {
 	ok:  bool,
-	id:  u64,                 // the texture key
-	bmp: ^canvas2d.Bitmap,    // premultiplied pixels; version and dirty rectangle say what to upload
-	gpu: ^canvas2d.Gpu,       // non-nil: the canvas is drawn on the GPU, mp only has its size (the shell shows the texture)
+	id:  u64, // the texture key
+	bmp: ^canvas2d.Bitmap, // premultiplied pixels; version and dirty rectangle say what to upload
+	gpu: ^canvas2d.Gpu, // non-nil: the canvas is drawn on the GPU, mp only has its size (the shell shows the texture)
 }
 
 // The pixels of a <canvas> element (ok = false: nothing to draw, no script asked for a context or the bitmap could not
@@ -458,26 +473,31 @@ canvas_view :: proc(p: ^Page, node: base.Handle) -> Canvas_View {
 	if !found || (b.ctx_obj == nil && b.placeholder == nil) { return {} }
 	canvas_sync(b)
 	if b.bmp.w == 0 || b.bmp.h == 0 { return {} }
-	if b.ctx_obj == nil { return Canvas_View{ok = true, id = b.id, bmp = &b.bmp} }
+	if b.ctx_obj == nil { return Canvas_View { ok = true, id = b.id, bmp = &b.bmp } }
 	canvas2d.gpu_check(&b.ctx_obj.ctx)
-	return Canvas_View{ok = true, id = b.id, bmp = &b.bmp, gpu = b.ctx_obj.ctx.gpu}
+	return Canvas_View {ok = true, id = b.id, bmp = &b.bmp, gpu = b.ctx_obj.ctx.gpu}
 }
 
 // Once per frame: backings of elements the document freed go (their textures with them).
 canvas_frame :: proc(p: ^Page) {
 	cp := p.canvases
 	if cp == nil { return }
+
 	for b in collections.array_to_slice(&cp.all) {
 		if b.ctx_obj != nil && b.ctx_obj.kind == .WebGL { webgl_frame(p, b.ctx_obj) }
 		if b.placeholder != nil {
 			if b.node != base.NIL_HANDLE { placeholder_take(b) } else { placeholder_commit(b) }
 		}
 	}
+
 	if cp.backings.count == 0 || p.doc == nil { return }
 	gone: collections.Array(^Canvas_Backing)
 	gone.allocator = context.temp_allocator
+
 	for _me0 in cp.backings.entries { if _me0.state != .Occupied do continue; node := _me0.key; b := _me0.value; if dom.get(p.doc, node) == nil { collections.array_append(&gone, b) } }
+
 	for b in collections.array_to_slice(&gone) { canvas_backing_free(b) }
+
 	canvas_image_cache_trim(p, p.settings.canvas.max_image_cache_bytes)
 }
 
@@ -486,11 +506,13 @@ canvas_generation :: proc(p: ^Page) -> u64 {
 	cp := p.canvases
 	if cp == nil { return 0 }
 	g: u64
+
 	for b in collections.array_to_slice(&cp.all) {
 		g += b.bmp.version
 		if b.ctx_obj != nil && b.ctx_obj.ctx.gpu != nil { g += b.ctx_obj.ctx.gpu.version }
 		if b.ctx_obj != nil && b.ctx_obj.gl != nil { g += b.ctx_obj.gl.version }
 	}
+
 	return g
 }
 
@@ -519,15 +541,15 @@ canvas_bytes :: proc(p: ^Page) -> int {
 @(private)
 canvas_parse_options :: proc(p: ^Page) -> css.Parse_Options {
 	if p.engine != nil { return style.parse_options(&p.engine.settings) }
-	return css.Parse_Options{}
+	return css.Parse_Options {}
 }
 
 // A CSS color: false when it does not parse (the API then ignores the assignment). `currentcolor` is the canvas
 // element's color.
 @(private)
 canvas_color :: proc(o: ^Canvas_Obj, s: string) -> (col: [4]f32, ok: bool) {
-	p := o.page
-	vals := css.parse_component_values(strings.trim_space(s), canvas_parse_options(p), context.temp_allocator)
+	p        := o.page
+	vals     := css.parse_component_values(strings.trim_space(s), canvas_parse_options(p), context.temp_allocator)
 	cv, good := css.parse_color(vals, nil)
 	if !good { return }
 	if cv.kind == .Current_Color {
@@ -544,7 +566,7 @@ canvas_color_text :: proc(c: [4]f32) -> string {
 	r, g, b, a := q(c.r), q(c.g), q(c.b), q(c.a)
 	if a == 255 { return fmt.temp("#{:02x}{:02x}{:02x}", r, g, b) }
 	buf: [32]u8
-	text := strings.trim_prefix((strconv.format_f64(buf[:], f64(a) / 255, .Fixed, 2) or_else ""), "+")
+	text    := strings.trim_prefix((strconv.format_f64(buf[:], f64(a) / 255, .Fixed, 2) or_else ""), "+")
 	back, _ := strconv.parse_f64(text)
 	if q(f32(back)) != a { text = strings.trim_prefix((strconv.format_f64(buf[:], f64(a) / 255, .Fixed, 3) or_else ""), "+") }
 	text = strings.trim_right(text, "0")

@@ -18,7 +18,7 @@ advapi32 :: #foreign "system:Advapi32.lib"
 @(default_calling_convention = "system", private = "file")
 #foreign advapi32 {
 	RegDeleteTreeW :: proc(key: win.HKEY, sub_key: win.LPCWSTR) -> win.LSTATUS ---
-	RegDeleteKeyW  :: proc(key: win.HKEY, sub_key: win.LPCWSTR) -> win.LSTATUS ---
+	RegDeleteKeyW :: proc(key: win.HKEY, sub_key: win.LPCWSTR) -> win.LSTATUS ---
 }
 
 // Under HKCU: every test's key is under this one, which goes with the last.
@@ -26,34 +26,34 @@ advapi32 :: #foreign "system:Advapi32.lib"
 @(private = "file") READ_KEY :: win.KEY_READ
 
 Desktop_Scratch :: struct {
-	env:       []string,   // what a program is started with so that these are its roots
-	root:      string,     // the key of the registry, under HKCU
+	env:  []string, // what a program is started with so that these are its roots
+	root: string, // the key of the registry, under HKCU
 	menu, desktop, install: string,
 }
 
 // `folder`: a test's folder. The strings stay for the test.
 desktop_scratch :: proc(t: ^testing.T, folder: string) -> Desktop_Scratch {
 	d: Desktop_Scratch
-	d.root = fmt.temp(`{}\{}`, REGISTRY_PARENT, e2e.unique())
+	d.root         = fmt.temp(`{}\{}`, REGISTRY_PARENT, e2e.unique())
 	win_folder, _ := strings.replace_all(folder, "/", `\`, context.temp_allocator)
-	d.menu = fmt.temp(`{}\StartMenu`, win_folder)
-	d.desktop = fmt.temp(`{}\Desktop`, win_folder)
-	d.install = fmt.temp(`{}\Programs\Wren Dev`, win_folder)
-	_ = os.make_directory_all(d.menu)
-	_ = os.make_directory_all(d.desktop)
-	env := (memory.make_slice(string, 5, context.temp_allocator) or_else nil)
+	d.menu         = fmt.temp(`{}\StartMenu`, win_folder)
+	d.desktop      = fmt.temp(`{}\Desktop`, win_folder)
+	d.install      = fmt.temp(`{}\Programs\Wren Dev`, win_folder)
+	_      = os.make_directory_all(d.menu)
+	_      = os.make_directory_all(d.desktop)
+	env   := (memory.make_slice(string, 5, context.temp_allocator) or_else nil)
 	env[0] = fmt.temp("WREN_DESKTOP_MENU_DIR={}", d.menu)
 	env[1] = fmt.temp("WREN_DESKTOP_DESKTOP_DIR={}", d.desktop)
 	env[2] = fmt.temp("WREN_DESKTOP_REGISTRY_ROOT={}", d.root)
 	env[3] = fmt.temp(`WREN_DESKTOP_ENVIRONMENT_ROOT={}\Environment`, d.root)
 	env[4] = fmt.temp("WREN_DESKTOP_INSTALL_DIR={}", d.install)
-	d.env = env
+	d.env  = env
 	testing.cleanup(t, proc(p: rawptr) {
-		root := string(cstring(p))
-		RegDeleteTreeW(win.HKEY_CURRENT_USER, wide(root))
-		RegDeleteKeyW(win.HKEY_CURRENT_USER, wide(REGISTRY_PARENT))   // (refused while another test's key is under it)
-		memory.free(([^]u8)(p)[:len(root) + 1], context.allocator)
-	}, rawptr((strings.clone_to_cstring(d.root, context.allocator) or_else nil)))
+			root := string(cstring(p))
+			RegDeleteTreeW(win.HKEY_CURRENT_USER, wide(root))
+			RegDeleteKeyW(win.HKEY_CURRENT_USER, wide(REGISTRY_PARENT)) // (refused while another test's key is under it)
+			memory.free(([^]u8)(p)[:len(root) + 1], context.allocator)
+		}, rawptr((strings.clone_to_cstring(d.root, context.allocator) or_else nil)))
 	return d
 }
 

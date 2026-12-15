@@ -8,8 +8,8 @@
 win :: #import "std:sys/windows"
 
 Process_Times :: struct {
-	user_ms, kernel_ms: f64,   // CPU time of all the process's threads
-	uptime_ms:          f64,   // wall time since the process was created
+	user_ms, kernel_ms: f64, // CPU time of all the process's threads
+	uptime_ms: f64, // wall time since the process was created
 }
 
 @(private = "file")
@@ -38,7 +38,7 @@ ntdll_pt :: #foreign "system:ntdll.lib"
 // What a thread handle of the walk may do: nothing is asked of it, the least the system grants.
 @(private = "file") THREAD_QUERY_LIMITED_INFORMATION :: 0x0800
 // NtGetNextThread past the last thread.
-@(private = "file") STATUS_NO_MORE_ENTRIES :: i32(-2147483622)   // 0x8000001A
+@(private = "file") STATUS_NO_MORE_ENTRIES :: i32(-2147483622) // 0x8000001A
 
 // Threads of this process, walked one by one (NtGetNextThread: each step a handle to the next thread of this process):
 // -1 when the system will not say. Never a snapshot of the system's processes or threads: a snapshot copies every
@@ -47,6 +47,7 @@ process_threads :: proc() -> int {
 	self := win.GetCurrentProcess()
 	at: win.HANDLE
 	n := 0
+
 	for {
 		next: win.HANDLE
 		status := pt_NtGetNextThread(self, at, THREAD_QUERY_LIMITED_INFORMATION, 0, 0, &next)

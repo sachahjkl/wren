@@ -20,13 +20,12 @@
 
 // The system clipboard, as the shell offers it. nil procs: the process's own variable (headless tools, tests).
 Clipboard_Embedder :: struct {
-	read:  proc() -> (text: string, ok: bool),   // the text, valid until the call returns (copied here)
+	read:  proc() -> (text: string, ok: bool), // the text, valid until the call returns (copied here)
 	write: proc(text: string) -> bool,
 }
 
-
 @(private = "file")
-fake_clipboard: string   // owned, process allocator
+fake_clipboard: string // owned, process allocator
 
 Clipboard_Verdict :: enum u8 { Allowed, Not_Focused, No_Gesture, Disabled }
 
@@ -34,19 +33,19 @@ Clipboard_Verdict :: enum u8 { Allowed, Not_Focused, No_Gesture, Disabled }
 clipboard_verdict :: proc(write, enabled, windowed, focused, gesture: bool) -> Clipboard_Verdict {
 	if !enabled { return .Disabled }
 	if !windowed { return .Allowed }
-	if write { return focused || gesture ? .Allowed : .Not_Focused }
+	if write { return focused || gesture ? .Allowed: .Not_Focused }
 	if !focused { return .Not_Focused }
-	return gesture ? .Allowed : .No_Gesture
+	return gesture ? .Allowed: .No_Gesture
 }
 
 @(private = "file")
 clipboard_check :: proc(p: ^Page, write: bool) -> Clipboard_Verdict {
-	s := &p.settings.js_web
-	enabled := write ? s.clipboard_write : s.clipboard_read
+	s       := &p.settings.js_web
+	enabled := write ?s.clipboard_write: s.clipboard_read
 	// a page of an extension (popup, tab, offscreen document) that has clipboardWrite / clipboardRead needs no focus
 	// and no gesture, as in Chrome: the person granted it at install (an offscreen document is never focused)
 	if x := p.ext; x != nil && x.kind != .Content && x.kind != .Background && enabled {
-		if extensions.manifest_has_permission(&x.image.manifest, write ? "clipboardWrite" : "clipboardRead") { return .Allowed }
+		if extensions.manifest_has_permission(&x.image.manifest, write ?"clipboardWrite": "clipboardRead") { return .Allowed }
 	}
 	windowed, focused := the_pages.webauthn_embedder.window != nil, true
 	if windowed { _, focused = the_pages.webauthn_embedder.window(p) }
@@ -56,10 +55,10 @@ clipboard_check :: proc(p: ^Page, write: bool) -> Clipboard_Verdict {
 @(private = "file")
 clipboard_denied :: proc(op: string, v: Clipboard_Verdict) -> string {
 	switch v {
-	case .Allowed:     return ""
-	case .Not_Focused: return (strings.concatenate([]string{"NotAllowedError: Failed to execute '", op, "' on 'Clipboard': Document is not focused."}, context.temp_allocator) or_else "")
-	case .No_Gesture:  return (strings.concatenate([]string{"NotAllowedError: Failed to execute '", op, "' on 'Clipboard': Read permission denied (reading needs a click or key press in the page)."}, context.temp_allocator) or_else "")
-	case .Disabled:    return (strings.concatenate([]string{"NotAllowedError: Failed to execute '", op, "' on 'Clipboard': ", op == "readText" ? "reading" : "writing", " the clipboard is turned off (navigator.clipboard_", op == "readText" ? "read" : "write", ")."}, context.temp_allocator) or_else "")
+	case .Allowed: return ""
+	case .Not_Focused: return (strings.concatenate([]string {"NotAllowedError: Failed to execute '", op, "' on 'Clipboard': Document is not focused."}, context.temp_allocator) or_else "")
+	case .No_Gesture: return (strings.concatenate([]string {"NotAllowedError: Failed to execute '", op, "' on 'Clipboard': Read permission denied (reading needs a click or key press in the page)."}, context.temp_allocator) or_else "")
+	case .Disabled: return (strings.concatenate([]string {"NotAllowedError: Failed to execute '", op, "' on 'Clipboard': ", op == "readText" ?"reading": "writing", " the clipboard is turned off (navigator.clipboard_", op == "readText" ?"read": "write", ")."}, context.temp_allocator) or_else "")
 	}
 	return ""
 }
@@ -88,7 +87,7 @@ clipboard_shutdown :: proc() {
 clipboard_fake_text :: proc() -> string { return fake_clipboard }
 
 Clipboard_writeText :: proc(c: ^Call, data: string) -> u64 {
-	p := c.page
+	p  := c.page
 	pr := promise_create(p, c.owner)
 	if v := clipboard_check(p, true); v != .Allowed {
 		reject_later(p, pr, i64(Api_Error.Not_Allowed), clipboard_denied("writeText", v))
@@ -103,7 +102,7 @@ Clipboard_writeText :: proc(c: ^Call, data: string) -> u64 {
 }
 
 Clipboard_readText :: proc(c: ^Call) -> u64 {
-	p := c.page
+	p  := c.page
 	pr := promise_create(p, c.owner)
 	if v := clipboard_check(p, false); v != .Allowed {
 		reject_later(p, pr, i64(Api_Error.Not_Allowed), clipboard_denied("readText", v))

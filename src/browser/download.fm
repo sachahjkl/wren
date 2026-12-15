@@ -46,7 +46,7 @@ DOWNLOAD_STALLED_MS :: 2500
 // How often a finished download's file is checked to still exist.
 DOWNLOAD_EXISTS_CHECK_MS :: 1500
 
-DOWNLOAD_PREFS := [7]config.Def{
+DOWNLOAD_PREFS := [7]config.Def {
 	{name = "browser.download.ask", kind = .Bool, default = {b = false},
 		description = "Ask where to save each download (the Save dialog of Windows). Off (the default): downloads go at once to browser.download.directory, the Downloads folder of Windows when it is empty, under a name that is free."},
 	{name = "browser.download.directory", kind = .String, default = {s = ""},
@@ -76,12 +76,12 @@ doc_action :: proc(mime: string, disposition: string, address: string) -> Doc_Ac
 	path := address
 	if i := strings.index_any(path, "?#"); i >= 0 { path = path[:i] }
 	switch {
-	case mime == "": return .Render   // sniffed as HTML (or a module) once the bytes are there
+	case mime == "": return .Render // sniffed as HTML (or a module) once the bytes are there
 	case mime == "text/html" || mime == "application/xhtml+xml": return .Render
 	case mime == "application/wasm": return .Wasm
 	case mime == "application/octet-stream" && base.ascii_has_suffix_fold(path, ".wasm"): return .Wasm
 	case strings.has_prefix(mime, "text/"), mime == "application/json", mime == "application/javascript", mime == "application/ecmascript",
-	     mime == "application/xml", strings.has_suffix(mime, "+xml") && !strings.has_prefix(mime, "image/"), strings.has_suffix(mime, "+json"):
+		mime == "application/xml", strings.has_suffix(mime, "+xml") && !strings.has_prefix(mime, "image/"), strings.has_suffix(mime, "+json"):
 		return .Text
 	case strings.has_prefix(mime, "image/") && images.format_of_mime(mime) != .Unknown: return .Image
 	}
@@ -98,24 +98,27 @@ parse_content_disposition :: proc(value: string, allocator: Allocator = context.
 	attachment = base.ascii_equal_fold(strings.trim_space(kind), "attachment")
 	plain, extended: string
 	has_ext := false
+
 	for len(s) > 0 {
-		s = strings.trim_left_space(s)
+		s   = strings.trim_left_space(s)
 		eq := strings.index_byte(s, '=')
 		if eq < 0 { break }
 		key := base.ascii_lower(strings.trim_space(s[:eq]))
-		s = strings.trim_left_space(s[eq + 1:])
+		s    = strings.trim_left_space(s[eq + 1:])
 		v: string
 		if len(s) > 0 && s[0] == '"' {
 			// quoted-string: backslash escapes
 			sb := strings.builder_make(0, context.temp_allocator)
-			i := 1
+			i  := 1
+
 			for i < len(s) && s[i] != '"' {
 				if s[i] == '\\' && i + 1 < len(s) { i += 1 }
 				strings.builder_write_byte(&sb, s[i])
 				i += 1
 			}
+
 			v = strings.to_string(&sb)
-			s = i < len(s) ? s[i + 1:] : ""
+			s = i < len(s) ?s[i + 1:]: ""
 			if j := strings.index_byte(s, ';'); j >= 0 { s = s[j + 1:] } else { s = "" }
 		} else {
 			j := strings.index_byte(s, ';')
@@ -127,7 +130,8 @@ parse_content_disposition :: proc(value: string, allocator: Allocator = context.
 			if d, ok := decode_ext_value(v); ok { extended, has_ext = d, true }
 		}
 	}
-	name = has_ext ? extended : plain
+
+	name = has_ext ?extended: plain
 	return attachment, (strings.clone(name, allocator) or_else "")
 }
 
@@ -137,11 +141,12 @@ decode_ext_value :: proc(v: string) -> (string, bool) {
 	q1 := strings.index_byte(v, '\'')
 	if q1 < 0 { return "", false }
 	rest := v[q1 + 1:]
-	q2 := strings.index_byte(rest, '\'')
+	q2   := strings.index_byte(rest, '\'')
 	if q2 < 0 { return "", false }
 	charset := base.ascii_lower(v[:q1])
-	enc := rest[q2 + 1:]
-	raw := collections.array_make(u8, len(enc), context.temp_allocator)
+	enc     := rest[q2 + 1:]
+	raw     := collections.array_make(u8, len(enc), context.temp_allocator)
+
 	for i := 0; i < len(enc); i += 1 {
 		if enc[i] == '%' {
 			if i + 2 >= len(enc) { return "", false }
@@ -151,11 +156,14 @@ decode_ext_value :: proc(v: string) -> (string, bool) {
 			i += 2
 		} else { collections.append(&raw, enc[i]) }
 	}
+
 	switch charset {
 	case "utf-8": return string(collections.to_slice(&raw)), true
 	case "iso-8859-1":
 		sb := strings.builder_make(0, context.temp_allocator)
+
 		for b in collections.to_slice(&raw) { strings.builder_write_rune(&sb, rune(u32(rune(b)))) }
+
 		return strings.to_string(&sb), true
 	}
 	return "", false
@@ -175,23 +183,25 @@ download_file_name :: proc(suggested, address, mime: string, max_bytes := DOWNLO
 	// only the last component: a name never chooses the folder
 	if i := strings.last_index_any(name, "/\\"); i >= 0 { name = name[i + 1:] }
 	sb := strings.builder_make(0, context.temp_allocator)
+
 	for r in name {
 		switch r {
 		case '<', '>', ':', '"', '|', '?', '*': strings.builder_write_rune(&sb, rune(u32('_')))
-		case 0 ..< 32, 0x7f, 0x202e, 0x202d, 0x200e, 0x200f: // controls and bidi overrides (a name could pretend another extension)
+		case 0..<32, 0x7f, 0x202e, 0x202d, 0x200e, 0x200f: // controls and bidi overrides (a name could pretend another extension)
 		case: strings.builder_write_rune(&sb, rune(u32(r)))
 		}
 	}
+
 	out := strings.trim(strings.to_string(&sb), " .")
 	if out == "" { out = "download" }
 	ext := filepath.extension(out)
 	if ext == "" || len(ext) > 12 {
-		if e := extension_of_mime(mime); e != "" { out = (strings.concatenate([]string{out, e}, context.temp_allocator) or_else ""); ext = e }
+		if e := extension_of_mime(mime); e != "" { out = (strings.concatenate([]string { out, e }, context.temp_allocator) or_else ""); ext = e }
 	}
 	out = fit_file_name(out, max_bytes)
 	// device names, with or without extensions (Windows reads the part before the first dot: con.tar.gz is CON); the prefix
 	// is one byte more, and what it makes cannot be a device
-	if is_device_name(out) { out = fit_file_name((strings.concatenate([]string{"_", out}, context.temp_allocator) or_else ""), max_bytes) }
+	if is_device_name(out) { out = fit_file_name((strings.concatenate([]string { "_", out }, context.temp_allocator) or_else ""), max_bytes) }
 	return (strings.clone(out, allocator) or_else "")
 }
 
@@ -204,11 +214,13 @@ fit_file_name :: proc(name: string, max_bytes: int) -> string {
 	ext := filepath.extension(name)
 	if len(ext) >= limit { ext = "" }
 	stem := name[:len(name) - len(ext)]
-	cut := min(limit - len(ext), len(stem))
+	cut  := min(limit - len(ext), len(stem))
+
 	for cut > 0 && cut < len(stem) && (stem[cut] & 0xC0) == 0x80 { cut -= 1 }
+
 	head := strings.trim_right(stem[:cut], " .")
 	if head == "" && ext == "" { return "_" }
-	return (strings.concatenate([]string{head, ext}, context.temp_allocator) or_else "")
+	return (strings.concatenate([]string {head, ext}, context.temp_allocator) or_else "")
 }
 
 // CON, PRN, AUX, NUL, CONIN$, CONOUT$, COM0-9 and LPT0-9 (also with the superscript digits ¹ ² ³), whatever follows the first dot.
@@ -259,7 +271,7 @@ extension_of_mime :: proc(mime: string) -> string {
 // Chrome (the page loads it again through the image cache). Once decoded it is a viewer: zoom, pan, rotation
 // (page/image_document.odin, its input: image_document_shell.odin).
 show_image_document :: proc(app: ^App, load: ^Doc_Load) {
-	t := load.tab
+	t    := load.tab
 	name := download_file_name("", t.url, "", allocator = context.temp_allocator)
 	// (style attributes, not a <style> sheet: a sheet of a document written with load_html into a page of a web origin
 	// is not applied, see the report of the chrome branch)
@@ -269,7 +281,7 @@ show_image_document :: proc(app: ^App, load: ^Doc_Load) {
 		load.page = page.page_create(&app.loop, &app.loader, &app.page_settings, t.nav, load.final_url, console_sink, t)
 		nav_adopt(app, t, load.page)
 	}
-	page.load_html(load.page, transmute([]byte)html)
+	page.load_html(load.page, transmute([]byte) html)
 	page.image_document_begin(load.page)
 	set_status(t, fmt.temp("HTTP {}, image", load.status))
 }
@@ -289,10 +301,10 @@ show_image_document :: proc(app: ^App, load: ^Doc_Load) {
 // it (at once, or when the write out comes back).
 
 Download_State :: enum u8 {
-	Receiving,       // the body streams in; full chunks go to the temporary file
-	Flushing,        // the body is all here; what is left goes to the temporary file
-	Awaiting_Path,   // all of it is in the temporary file; the Save dialog has not answered yet
-	Moving,          // the temporary file goes to its place (a job of the blocking pool)
+	Receiving, // the body streams in; full chunks go to the temporary file
+	Flushing, // the body is all here; what is left goes to the temporary file
+	Awaiting_Path, // all of it is in the temporary file; the Save dialog has not answered yet
+	Moving, // the temporary file goes to its place (a job of the blocking pool)
 	Done,
 	Failed,
 	Cancelled,
@@ -302,56 +314,56 @@ Download_State :: enum u8 {
 Download_Work :: enum u8 { Open, Write, Dialog, Move }
 
 Download :: struct {
-	app:       ^App,
-	id:        u64,
-	url:       string,          // owned
-	name:      string,          // owned: the file name suggested
-	dir:       string,          // owned: the folder of the temporary file
-	temp:      string,          // owned: the temporary file ("" once moved or removed)
-	path:      string,          // owned: the destination ("" until known)
-	handle:    os.File,         // the open temporary file (.Closed: none)
-	task:      base.Handle,
-	scope:     ^base.Scope,     // the request's (child of the process scope)
-	total:     i64,             // Content-Length, -1 unknown
-	received:  i64,
-	queued:    i64,             // offset of the next chunk handed to the disk
-	pending:   collections.Array(byte),   // received, not handed to the disk yet
-	state:     Download_State,
-	out:       bit_set[Download_Work],
-	error:     string,          // owned
+	app:      ^App,
+	id:       u64,
+	url:      string, // owned
+	name:     string, // owned: the file name suggested
+	dir:      string, // owned: the folder of the temporary file
+	temp:     string, // owned: the temporary file ("" once moved or removed)
+	path:     string, // owned: the destination ("" until known)
+	handle:   os.File, // the open temporary file (.Closed: none)
+	task:     base.Handle,
+	scope:    ^base.Scope, // the request's (child of the process scope)
+	total:    i64, // Content-Length, -1 unknown
+	received: i64,
+	queued:   i64, // offset of the next chunk handed to the disk
+	pending:  collections.Array(byte), // received, not handed to the disk yet
+	state:    Download_State,
+	out:      bit_set[Download_Work],
+	error:    string, // owned
 	// what the list and the progress bars show (downloads_ui.odin)
-	started_ms: i64,            // unix ms
-	done_ms:   i64,             // unix ms of the end (Done, Failed, Cancelled)
-	size:      i64,             // the file's size once Done
-	speed:     f64,             // bytes per second, smoothed while Receiving
-	sample_ms: i64,             // when `speed` was last measured, and the bytes received then
+	started_ms:   i64, // unix ms
+	done_ms:      i64, // unix ms of the end (Done, Failed, Cancelled)
+	size:         i64, // the file's size once Done
+	speed:        f64, // bytes per second, smoothed while Receiving
+	sample_ms:    i64, // when `speed` was last measured, and the bytes received then
 	sample_bytes: i64,
-	restored:  bool,            // read from the profile's list: no connection, file or scope of its own
-	unseen:    bool,            // ended since the downloads were last looked at (the button's dot)
-	missing:   bool,            // the file is no longer where it was saved
-	checked_ms: i64,            // when `missing` was last asked for (downloads_check_files)
+	restored:     bool, // read from the profile's list: no connection, file or scope of its own
+	unseen:       bool, // ended since the downloads were last looked at (the button's dot)
+	missing:      bool, // the file is no longer where it was saved
+	checked_ms:   i64, // when `missing` was last asked for (downloads_check_files)
 }
 
 Download_Settings :: struct {
 	ask:       bool,
-	dir:       string,   // owned
+	dir:       string, // owned
 	max_bytes: int,
 	flush:     int,
 	list_max:  int,
-	suffix:    string,   // owned
-	button:    string,   // owned
+	suffix:    string, // owned
+	button:    string, // owned
 }
 
 download_settings_from_prefs :: proc(p: ^config.Prefs) -> Download_Settings {
 	suffix := config.string_of(p, "browser.download.temp_suffix")
 	return {
-		button = (strings.clone(config.string_of(p, "browser.download.button"), context.allocator) or_else ""),
-		ask = config.bool_of(p, "browser.download.ask"),
-		dir = (strings.clone(config.string_of(p, "browser.download.directory"), context.allocator) or_else ""),
+		button    = (strings.clone(config.string_of(p, "browser.download.button"), context.allocator) or_else ""),
+		ask       = config.bool_of(p, "browser.download.ask"),
+		dir       = (strings.clone(config.string_of(p, "browser.download.directory"), context.allocator) or_else ""),
 		max_bytes = int(config.int_of(p, "browser.download.max_bytes")),
-		flush = int(config.int_of(p, "browser.download.flush_bytes")),
-		list_max = int(config.int_of(p, "browser.download.list_max")),
-		suffix = (strings.clone(suffix != "" ? suffix : ".wrenpart", context.allocator) or_else ""),
+		flush     = int(config.int_of(p, "browser.download.flush_bytes")),
+		list_max  = int(config.int_of(p, "browser.download.list_max")),
+		suffix    = (strings.clone(suffix != "" ?suffix: ".wrenpart", context.allocator) or_else ""),
 	}
 }
 
@@ -363,25 +375,25 @@ download_settings_destroy :: proc(s: ^Download_Settings) {
 }
 
 Downloads :: struct {
-	list:  collections.Array(^Download),
-	ids:   u64,
-	cfg:   Download_Settings,
+	list: collections.Array(^Download),
+	ids:  u64,
+	cfg:  Download_Settings,
 	// the applications that open the file of the download whose menu is open (downloads_ui.odin "Open with"): read once
 	// when its menu shows them, not at every frame
 	handlers_for: u64,
 	handlers:     []desktop.Handler,
-	file:         host.Profile_File,   // downloads.txt (profile_writes.odin)
-	checking:     bool,           // a job looks whether saved files are still there
-	closing:      bool,           // downloads_shutdown runs: the list is no longer written at each end
+	file:         host.Profile_File, // downloads.txt (profile_writes.odin)
+	checking:     bool, // a job looks whether saved files are still there
+	closing:      bool, // downloads_shutdown runs: the list is no longer written at each end
 }
 
 // Whether a download may go from `from` to `to` (pure: download_test.odin).
 download_transition_ok :: proc(from, to: Download_State) -> bool {
 	switch from {
-	case .Receiving:     return to == .Flushing || to == .Failed || to == .Cancelled
-	case .Flushing:      return to == .Awaiting_Path || to == .Moving || to == .Failed || to == .Cancelled
+	case .Receiving: return to == .Flushing || to == .Failed || to == .Cancelled
+	case .Flushing: return to == .Awaiting_Path || to == .Moving || to == .Failed || to == .Cancelled
 	case .Awaiting_Path: return to == .Moving || to == .Failed || to == .Cancelled
-	case .Moving:        return to == .Done || to == .Failed
+	case .Moving: return to == .Done || to == .Failed
 	case .Done, .Failed, .Cancelled:
 	}
 	return false
@@ -395,28 +407,28 @@ download_pick_folder :: proc(app: ^App) {
 	if app.dl_picking { return }
 	job := (memory.new(Folder_Job, context.allocator) or_else nil)
 	job.app, job.start = app, (strings.clone(download_dir(app), context.allocator) or_else "")
-	job.owner = active_window(app).win   // (read here: the dialog's thread does not touch the App)
+	job.owner = active_window(app).win // (read here: the dialog's thread does not touch the App)
 	// (a thread of its own, host.run_dialog: the dialog holds it until the user answers)
 	started := host.run_dialog(&app.dialogs, proc(data: rawptr) {
-		j := (^Folder_Job)(data)
-		dlg := platform.File_Dialog{owner = j.owner, title = "Folder for the downloads", start_dir = j.start, start_known = .Downloads, remember_id = "download_dir"}
-		res := platform.pick_folder_dialog(dlg, context.allocator)
-		defer platform.dialog_result_destroy(&res, context.allocator)
-		if res.status == .Chosen && len(res.paths) > 0 { j.chosen = (strings.clone(res.paths[0], context.allocator) or_else "") }
-	}, proc(data: rawptr) {
-		j := (^Folder_Job)(data)
-		j.app.dl_picking = false
-		if j.chosen != "" {
-			if err := config.set_from_string(&j.app.prefs, "browser.download.directory", j.chosen, .User); err != .None {
-				announce(j.app, .Warn, fmt.temp("browser.download.directory: {}", config.set_error_text(err)))
+			j   := (^Folder_Job)(data)
+			dlg := platform.File_Dialog {owner = j.owner, title = "Folder for the downloads", start_dir = j.start, start_known = .Downloads, remember_id = "download_dir"}
+			res := platform.pick_folder_dialog(dlg, context.allocator)
+			defer platform.dialog_result_destroy(&res, context.allocator)
+			if res.status == .Chosen && len(res.paths) > 0 { j.chosen = (strings.clone(res.paths[0], context.allocator) or_else "") }
+		}, proc(data: rawptr) {
+			j := (^Folder_Job)(data)
+			j.app.dl_picking = false
+			if j.chosen != "" {
+				if err := config.set_from_string(&j.app.prefs, "browser.download.directory", j.chosen, .User); err != .None {
+					announce(j.app, .Warn, fmt.temp("browser.download.directory: {}", config.set_error_text(err)))
+				}
 			}
-		}
-		app_invalidate(j.app, .Chrome)
-		memory.free(j.start, context.allocator); memory.free(j.chosen, context.allocator); memory.free(j, context.allocator)
-	}, job, proc(data: rawptr) {   // (the browser ended before the answer was read)
-		j := (^Folder_Job)(data)
-		memory.free(j.start, context.allocator); memory.free(j.chosen, context.allocator); memory.free(j, context.allocator)
-	})
+			app_invalidate(j.app, .Chrome)
+			memory.free(j.start, context.allocator); memory.free(j.chosen, context.allocator); memory.free(j, context.allocator)
+		}, job, proc(data: rawptr) { // (the browser ended before the answer was read)
+			j := (^Folder_Job)(data)
+			memory.free(j.start, context.allocator); memory.free(j.chosen, context.allocator); memory.free(j, context.allocator)
+		})
 	if !started {
 		announce(app, .Bad, "The folder dialog could not be opened")
 		memory.free(job.start, context.allocator); memory.free(job, context.allocator)
@@ -449,29 +461,29 @@ download_dir :: proc(app: ^App) -> string {
 // The navigation `load` got an answer to save rather than show (`task` is its request, `r` the answer).
 download_from_navigation :: proc(app: ^App, load: ^Doc_Load, task: base.Handle, r: ^fetch.Response, disposition: string) {
 	if app.dls.cfg.suffix == "" { download_cfg(app) }
-	downloads_prune(app)   // (only here: no download is being worked on)
+	downloads_prune(app) // (only here: no download is being worked on)
 	_, suggested := parse_content_disposition(disposition)
-	mime := r.has_mime ? http.mime_essence(r.mime) : ""
+	mime         := r.has_mime ?http.mime_essence(r.mime): ""
 	d := (memory.new(Download, context.allocator) or_else nil)
-	app.dls.ids += 1
+	app.dls.ids         += 1
 	d.app, d.id, d.total = app, app.dls.ids, -1
-	d.started_ms = dl_now_ms()
+	d.started_ms         = dl_now_ms()
 	d.sample_ms = d.started_ms
-	d.url = (strings.clone(r.url, context.allocator) or_else "")
-	d.name = download_file_name(suggested, r.url, mime, allocator = context.allocator)
+	d.url       = (strings.clone(r.url, context.allocator) or_else "")
+	d.name      = download_file_name(suggested, r.url, mime, allocator = context.allocator)
 	if v, ok := http.get_header(r.headers, "content-length"); ok {
 		if n, nok := strconv.parse_i64(strings.trim_space(v)); nok && n >= 0 { d.total = n }
 	}
-	d.scope = base.scope_make("download", app.process)
-	d.task = task
-	max_body := app.dls.cfg.max_bytes > 0 ? app.dls.cfg.max_bytes : max(int)
+	d.scope   = base.scope_make("download", app.process)
+	d.task    = task
+	max_body := app.dls.cfg.max_bytes > 0 ?app.dls.cfg.max_bytes: max(int)
 	fetch.task_hand_over(&app.loader, task, d.scope, download_event, d, collect = false, max_body = max_body)
 	base.on_close(d.scope, proc(data: rawptr) {
-		dl := (^Download)(data)
-		dl.task, dl.scope = base.NIL_HANDLE, nil   // the scope's own cleanup cancels the request
-		// (the process ends, or the download is freed: a download still running is cancelled the usual way)
-		if dl.state == .Receiving || dl.state == .Flushing || dl.state == .Awaiting_Path { download_to(dl, .Cancelled) }
-	}, d)
+			dl := (^Download)(data)
+			dl.task, dl.scope = base.NIL_HANDLE, nil // the scope's own cleanup cancels the request
+			// (the process ends, or the download is freed: a download still running is cancelled the usual way)
+			if dl.state == .Receiving || dl.state == .Flushing || dl.state == .Awaiting_Path { download_to(dl, .Cancelled) }
+		}, d)
 	collections.append(&app.dls.list, d)
 	load.task = base.NIL_HANDLE
 
@@ -479,30 +491,30 @@ download_from_navigation :: proc(app: ^App, load: ^Doc_Load, task: base.Handle, 
 	d.dir = (strings.clone(download_dir(app), context.allocator) or_else "")
 	download_open_start(app, d)
 	if !download_finished(d) {
-		window_ask(app, .Downloads_Panel)   // the button's drop-down shows it running (downloads_ui.odin)
+		window_ask(app, .Downloads_Panel) // the button's drop-down shows it running (downloads_ui.odin)
 		if app.dls.cfg.button == "never" { announce(app, .Info, fmt.temp("Downloading {}", d.name)) }
 		if app.dls.cfg.ask { download_dialog_open(app, d) }
 	}
-	nav_cancel(app, load.tab, load, .Downloaded)   // `load` is gone after this
+	nav_cancel(app, load.tab, load, .Downloaded) // `load` is gone after this
 	app_invalidate(app, .Chrome)
 }
 
 @(private = "file")
 Open_Job :: struct {
 	d:      ^Download,
-	dir:    string,     // process_allocator
-	name:   string,     // process_allocator
-	suffix: string,     // process_allocator
-	temp:   string,     // process_allocator (set by worker on success)
-	handle: os.File,    // set by worker on success
+	dir:    string, // process_allocator
+	name:   string, // process_allocator
+	suffix: string, // process_allocator
+	temp:   string, // process_allocator (set by worker on success)
+	handle: os.File, // set by worker on success
 }
 
 // Opens the temporary file for `d` on the blocking pool (falling back to synchronous only when no pool runs).
 @(private)
 download_open_start :: proc(app: ^App, d: ^Download) {
-	pa := base.process_allocator()
-	suffix := app.dls.cfg.suffix != "" ? app.dls.cfg.suffix : ".wrenpart"
-	job := (memory.new(Open_Job, pa) or_else nil)
+	pa     := base.process_allocator()
+	suffix := app.dls.cfg.suffix != "" ?app.dls.cfg.suffix: ".wrenpart"
+	job    := (memory.new(Open_Job, pa) or_else nil)
 	job^ = {
 		d      = d,
 		dir    = (strings.clone(d.dir, pa) or_else ""),
@@ -520,20 +532,20 @@ download_open_start :: proc(app: ^App, d: ^Download) {
 
 @(private = "file")
 download_open_work :: proc(data: rawptr) {
-	j := (^Open_Job)(data)
-	pa := base.process_allocator()
-	temp_name := (strings.concatenate([]string{j.name, j.suffix}, context.temp_allocator) or_else "")
+	j         := (^Open_Job)(data)
+	pa        := base.process_allocator()
+	temp_name := (strings.concatenate([]string {j.name, j.suffix}, context.temp_allocator) or_else "")
 	if h, path, ok := fsx.create_unique(j.dir, temp_name, allocator = pa); ok {
 		j.handle = h
-		j.temp = path
+		j.temp   = path
 	}
 }
 
 @(private = "file")
 download_open_discard :: proc(data: rawptr) {
-	j := (^Open_Job)(data)
+	j  := (^Open_Job)(data)
 	pa := base.process_allocator()
-	if j.d != nil { j.d.out -= {.Open} }
+	if j.d != nil { j.d.out -= { .Open } }
 	if j.handle.kind != .Closed { _ = os.close(j.handle); j.handle = {} }
 	memory.free(j.dir, pa)
 	memory.free(j.name, pa)
@@ -544,8 +556,8 @@ download_open_discard :: proc(data: rawptr) {
 
 @(private = "file")
 download_open_done :: proc(data: rawptr) {
-	j := (^Open_Job)(data)
-	d := j.d
+	j  := (^Open_Job)(data)
+	d  := j.d
 	pa := base.process_allocator()
 	defer {
 		if j.handle.kind != .Closed { _ = os.close(j.handle); j.handle = {} }
@@ -558,7 +570,7 @@ download_open_done :: proc(data: rawptr) {
 	d.out -= {.Open}
 	if download_finished(d) {
 		// Cancelled or failed while opening: close and delete the temp file off the UI thread.
-		h := j.handle
+		h       := j.handle
 		j.handle = {}
 		download_close_and_remove(d.app, h, j.temp)
 		download_temp_drop(d)
@@ -588,8 +600,8 @@ download_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
 		d.received += i64(len(ev.data))
 		// the speed: measured over at least a third of a second, smoothed (a steady figure for the bar and the time left)
 		if now := dl_now_ms(); now - d.sample_ms >= DOWNLOAD_SPEED_SAMPLE_MS {
-			inst := f64(d.received - d.sample_bytes) * 1000 / f64(now - d.sample_ms)
-			d.speed = d.speed > 0 ? d.speed * 0.65 + inst * 0.35 : inst
+			inst   := f64(d.received - d.sample_bytes) * 1000 / f64(now - d.sample_ms)
+			d.speed = d.speed > 0 ?d.speed * 0.65 + inst * 0.35: inst
 			d.sample_ms, d.sample_bytes = now, d.received
 		}
 	case .Done:
@@ -607,7 +619,7 @@ download_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
 Write_Job :: struct {
 	d:      ^Download,
 	handle: os.File,
-	buf:    []byte,   // owned
+	buf:    []byte, // owned
 	offset: i64,
 	ok:     bool,
 	err:    os.Error,
@@ -618,11 +630,13 @@ Write_Job :: struct {
 @(private = "file")
 write_at :: proc(h: os.File, buf: []byte, offset: i64) -> (ok: bool, err: os.Error) {
 	done := 0
+
 	for done < len(buf) {
 		n, werr := os.write_at(h, buf[done:], offset + i64(done))
 		if werr != .None || n <= 0 { return false, werr }
 		done += n
 	}
+
 	return true, .None
 }
 
@@ -632,11 +646,11 @@ write_at :: proc(h: os.File, buf: []byte, offset: i64) -> (ok: bool, err: os.Err
 download_to :: proc(d: ^Download, to: Download_State, why: string = "") {
 	if !download_transition_ok(d.state, to) { return }
 	d.state = to
-	app := d.app
+	app    := d.app
 	switch to {
 	case .Receiving, .Flushing, .Awaiting_Path:
 	case .Moving:
-		pa := base.process_allocator()
+		pa  := base.process_allocator()
 		job := (memory.new(Move_Job, pa) or_else nil)
 		job^ = {
 			d      = d,
@@ -647,7 +661,7 @@ download_to :: proc(d: ^Download, to: Download_State, why: string = "") {
 			path   = (strings.clone(d.path, pa) or_else ""),
 		}
 		d.handle = {}
-		d.out += {.Move}
+		d.out   += {.Move}
 		if profile_pool_ready(app) {
 			host.run_blocking(&app.blocking, download_move_work, download_move_done, job, download_move_discard)
 		} else {
@@ -657,7 +671,7 @@ download_to :: proc(d: ^Download, to: Download_State, why: string = "") {
 	case .Done:
 		d.size = d.received
 		if profile_can_tell(app) { announce(app, .Good, fmt.temp("Saved {}", filepath.base_name(d.path))) }
-		notification_download(app, d)   // notification_shell.odin: told by the system when Wren is not in front
+		notification_download(app, d) // notification_shell.odin: told by the system when Wren is not in front
 		download_ended(d)
 	case .Failed, .Cancelled:
 		if d.task != base.NIL_HANDLE { fetch.cancel(&app.loader, d.task); d.task = base.NIL_HANDLE }
@@ -674,12 +688,12 @@ download_to :: proc(d: ^Download, to: Download_State, why: string = "") {
 // What comes next for a download that receives or writes: a chunk to the disk, the bound on memory, the next state.
 @(private)
 download_advance :: proc(d: ^Download) {
-	app := d.app
+	app      := d.app
 	flush_at := max(app.dls.cfg.flush, 1)
 	#partial switch d.state {
 	case .Receiving, .Flushing:
 		if .Open not_in d.out && .Write not_in d.out && d.handle.kind != .Closed && d.pending.count > 0 && (d.pending.count >= flush_at || d.state == .Flushing) {
-			pa := base.process_allocator()
+			pa  := base.process_allocator()
 			job := (memory.new(Write_Job, pa) or_else nil)
 			job.d, job.handle, job.offset = d, d.handle, d.queued
 			job.buf = (memory.make_slice(byte, d.pending.count, pa) or_else nil)
@@ -689,13 +703,13 @@ download_advance :: proc(d: ^Download) {
 			d.out += {.Write}
 			if profile_pool_ready(app) {
 				host.run_blocking(&app.blocking, proc(data: rawptr) {
-					j := (^Write_Job)(data)
-					j.ok, j.err = write_at(j.handle, j.buf, j.offset)
-				}, write_done, job, write_discard)
+						j := (^Write_Job)(data)
+						j.ok, j.err = write_at(j.handle, j.buf, j.offset)
+					}, write_done, job, write_discard)
 			} else {
 				job.ok, job.err = write_at(job.handle, job.buf, job.offset)
 				write_done(job)
-				return   // (write_done advanced it)
+				return // (write_done advanced it)
 			}
 		}
 		// the request waits while a chunk is written (or while opening once pending reaches the flush watermark):
@@ -703,7 +717,7 @@ download_advance :: proc(d: ^Download) {
 		if d.task != base.NIL_HANDLE { fetch.task_pause(&app.loader, d.task, .Write in d.out || (.Open in d.out && d.pending.count >= flush_at)) }
 		if d.state == .Flushing && .Open not_in d.out && .Write not_in d.out && d.pending.count == 0 {
 			// (no place yet and no dialog: the move job picks a free name in the folder)
-			download_to(d, d.path == "" && .Dialog in d.out ? .Awaiting_Path : .Moving)
+			download_to(d, d.path == "" && .Dialog in d.out ? .Awaiting_Path: .Moving)
 		}
 	case .Awaiting_Path:
 		if d.path != "" { download_to(d, .Moving) }
@@ -712,22 +726,22 @@ download_advance :: proc(d: ^Download) {
 
 @(private = "file")
 write_discard :: proc(data: rawptr) {
-	j := (^Write_Job)(data)
+	j  := (^Write_Job)(data)
 	pa := base.process_allocator()
-	if j.d != nil { j.d.out -= {.Write} }
+	if j.d != nil { j.d.out -= { .Write } }
 	memory.free(j.buf, pa)
 	memory.free(j, pa)
 }
 
 @(private = "file")
 write_done :: proc(data: rawptr) {
-	j := (^Write_Job)(data)
-	d := j.d
+	j  := (^Write_Job)(data)
+	d  := j.d
 	pa := base.process_allocator()
 	defer { memory.free(j.buf, pa); memory.free(j, pa) }
 	d.out -= {.Write}
 	if !j.ok { download_to(d, .Failed, fmt.temp("cannot write {} ({})", d.temp, int(j.err))) }
-	if download_finished(d) { download_temp_drop(d); return }   // (it ended while the write was out)
+	if download_finished(d) { download_temp_drop(d); return } // (it ended while the write was out)
 	download_advance(d)
 	app_invalidate(d.app, .Chrome)
 }
@@ -735,13 +749,13 @@ write_done :: proc(data: rawptr) {
 // The temporary file of a download that ended without it goes (once no open or write holds its handle; again later is nothing).
 @(private = "file")
 download_temp_drop :: proc(d: ^Download) {
-	if .Open in d.out || .Write in d.out { return }   // (open_done / write_done calls it again)
+	if .Open in d.out || .Write in d.out { return } // (open_done / write_done calls it again)
 	collections.clear(&d.pending)
 	collections.shrink(&d.pending)
-	h := d.handle
+	h       := d.handle
 	d.handle = {}
-	temp := d.temp
-	d.temp = ""
+	temp    := d.temp
+	d.temp   = ""
 	download_close_and_remove(d.app, h, temp)
 	memory.free(temp, context.allocator)
 }
@@ -749,12 +763,12 @@ download_temp_drop :: proc(d: ^Download) {
 @(private = "file")
 Close_Remove_Job :: struct {
 	handle: os.File,
-	path:   string,   // process_allocator
+	path:   string, // process_allocator
 }
 
 @(private = "file")
 close_remove_discard :: proc(data: rawptr) {
-	j := (^Close_Remove_Job)(data)
+	j  := (^Close_Remove_Job)(data)
 	pa := base.process_allocator()
 	if j.handle.kind != .Closed { _ = os.close(j.handle); j.handle = {} }
 	memory.free(j.path, pa)
@@ -773,13 +787,13 @@ download_close_and_remove :: proc(app: ^App, handle: os.File, path: string) {
 		return
 	}
 	pa := base.process_allocator()
-	j := (memory.new(Close_Remove_Job, pa) or_else nil)
-	j^ = {handle = handle, path = (strings.clone(path, pa) or_else "")}
+	j  := (memory.new(Close_Remove_Job, pa) or_else nil)
+	j^  = {handle = handle, path = (strings.clone(path, pa) or_else "")}
 	host.run_blocking(&app.blocking, proc(data: rawptr) {
-		j := (^Close_Remove_Job)(data)
-		if j.handle.kind != .Closed { _ = os.close(j.handle); j.handle = {} }
-		if j.path != "" { _ = os.remove(j.path) }
-	}, close_remove_discard, j, close_remove_discard)
+			j := (^Close_Remove_Job)(data)
+			if j.handle.kind != .Closed { _ = os.close(j.handle); j.handle = {} }
+			if j.path != "" { _ = os.remove(j.path) }
+		}, close_remove_discard, j, close_remove_discard)
 }
 
 // Removes a file of a download on the blocking pool: a slow disk or share never holds the interface. At the end of the
@@ -794,18 +808,18 @@ download_remove_file :: proc(app: ^App, path: string) {
 // the lookups and closing the temporary handle are the disk's, off the interface thread.
 @(private = "file")
 Move_Job :: struct {
-	d:                     ^Download,
-	handle:                os.File,    // closed on the worker before moving
-	temp, dir, name, path: string,     // process_allocator; `path` "": a free name in `dir`
-	error:                 string,     // process_allocator: why it failed ("": moved)
+	d:      ^Download,
+	handle: os.File, // closed on the worker before moving
+	temp, dir, name, path: string, // process_allocator; `path` "": a free name in `dir`
+	error: string, // process_allocator: why it failed ("": moved)
 }
 
 @(private = "file")
 download_move_work :: proc(data: rawptr) {
-	j := (^Move_Job)(data)
+	j  := (^Move_Job)(data)
 	pa := base.process_allocator()
 	if j.handle.kind != .Closed {
-		err := os.close(j.handle)
+		err     := os.close(j.handle)
 		j.handle = {}
 		if err != .None {
 			j.error = fmt.to_string("cannot close {} ({})", j.temp, int(err), allocator = pa)
@@ -820,8 +834,8 @@ download_move_work :: proc(data: rawptr) {
 			j.error = fmt.to_string("cannot create {} in {}", j.name, j.dir, allocator = pa)
 			return
 		}
-		_ = os.close(f)
-		j.path = path
+		_        = os.close(f)
+		j.path   = path
 		reserved = true
 	}
 	if ok, why := download_move(j.temp, j.path); !ok {
@@ -832,9 +846,9 @@ download_move_work :: proc(data: rawptr) {
 
 @(private = "file")
 download_move_discard :: proc(data: rawptr) {
-	j := (^Move_Job)(data)
+	j  := (^Move_Job)(data)
 	pa := base.process_allocator()
-	if j.d != nil { j.d.out -= {.Move} }
+	if j.d != nil { j.d.out -= { .Move } }
 	if j.handle.kind != .Closed { _ = os.close(j.handle); j.handle = {} }
 	memory.free(j.temp, pa); memory.free(j.dir, pa); memory.free(j.name, pa); memory.free(j.path, pa); memory.free(j.error, pa)
 	memory.free(j, pa)
@@ -842,8 +856,8 @@ download_move_discard :: proc(data: rawptr) {
 
 @(private = "file")
 download_move_done :: proc(data: rawptr) {
-	j := (^Move_Job)(data)
-	d := j.d
+	j  := (^Move_Job)(data)
+	d  := j.d
 	pa := base.process_allocator()
 	defer {
 		if j.handle.kind != .Closed { _ = os.close(j.handle); j.handle = {} }
@@ -856,7 +870,7 @@ download_move_done :: proc(data: rawptr) {
 		download_to(d, .Failed, j.error)
 	} else {
 		memory.free(d.temp, context.allocator)
-		d.temp = ""   // (it is the file now)
+		d.temp = "" // (it is the file now)
 		download_to(d, .Done)
 	}
 	app_invalidate(d.app, .Chrome)
@@ -866,8 +880,8 @@ download_move_done :: proc(data: rawptr) {
 @(private = "file")
 download_ended :: proc(d: ^Download) {
 	d.done_ms = dl_now_ms()
-	d.speed = 0
-	d.unseen = true
+	d.speed   = 0
+	d.unseen  = true
 	if d.app.dls.closing { return }
 	downloads_save(d.app)
 	app_invalidate(d.app, .Chrome)
@@ -885,9 +899,9 @@ download_cancel :: proc(d: ^Download) {
 Dialog_Job :: struct {
 	d:      ^Download,
 	owner:  ^platform.Window,
-	name:   string,   // owned
-	dir:    string,   // owned
-	chosen: string,   // owned: the answer ("": cancelled)
+	name:   string, // owned
+	dir:    string, // owned
+	chosen: string, // owned: the answer ("": cancelled)
 }
 
 @(private = "file")
@@ -896,7 +910,7 @@ download_dialog_open :: proc(app: ^App, d: ^Download) {
 	job^ = {d = d, owner = active_window(app).win, name = (strings.clone(d.name, context.allocator) or_else ""), dir = (strings.clone(d.dir, context.allocator) or_else "")}
 	if !host.run_dialog(&app.dialogs, download_dialog_work, download_dialog_done, job, download_dialog_discard) {
 		download_dialog_discard(job)
-		return   // (no dialog: it goes to the folder under a free name, as with browser.download.ask off)
+		return // (no dialog: it goes to the folder under a free name, as with browser.download.ask off)
 	}
 	d.out += {.Dialog}
 }
@@ -904,8 +918,8 @@ download_dialog_open :: proc(app: ^App, d: ^Download) {
 @(private = "file")
 download_dialog_work :: proc(data: rawptr) {
 	j := (^Dialog_Job)(data)
-	dlg := platform.File_Dialog{
-		owner            = j.owner,
+	dlg := platform.File_Dialog {
+		owner = j.owner,
 		suggested_name   = j.name,
 		start_dir        = j.dir,
 		start_known      = .Downloads,
@@ -917,9 +931,9 @@ download_dialog_work :: proc(data: rawptr) {
 	filters: [1]platform.File_Filter
 	if len(ext) > 1 {
 		dlg.default_ext = ext[1:]
-		label := (strings.concatenate([]string{(strings.to_upper(ext[1:], context.temp_allocator) or_else ""), " file"}, context.temp_allocator) or_else "")
-		patterns := [1]string{(strings.concatenate([]string{"*", ext}, context.temp_allocator) or_else "")}
-		filters[0] = {name = label, patterns = patterns[:]}
+		label      := (strings.concatenate([]string {(strings.to_upper(ext[1:], context.temp_allocator) or_else ""), " file"}, context.temp_allocator) or_else "")
+		patterns   := [1]string {(strings.concatenate([]string {"*", ext}, context.temp_allocator) or_else "")}
+		filters[0]  = {name = label, patterns = patterns[:]}
 		dlg.filters = filters[:]
 	}
 	res := platform.save_file_dialog(dlg, context.allocator)
@@ -940,7 +954,7 @@ download_dialog_done :: proc(data: rawptr) {
 	d := j.d
 	defer download_dialog_discard(j)
 	d.out -= {.Dialog}
-	if download_finished(d) { return }   // (it ended meanwhile: failed, or cancelled from the list)
+	if download_finished(d) { return } // (it ended meanwhile: failed, or cancelled from the list)
 	if j.chosen == "" { download_to(d, .Cancelled); app_invalidate(d.app, .Chrome); return }
 	memory.free(d.path, context.allocator)
 	d.path, j.chosen = j.chosen, ""
@@ -956,7 +970,9 @@ download_running :: proc(d: ^Download) -> bool { return !download_finished(d) }
 
 downloads_active :: proc(app: ^App) -> int {
 	n := 0
+
 	for d in collections.to_slice(&app.dls.list) { if download_running(d) { n += 1 } }
+
 	return n
 }
 
@@ -969,8 +985,11 @@ downloads_cancel_all :: proc(app: ^App) {
 @(private = "file")
 downloads_prune :: proc(app: ^App) {
 	finished := 0
+
 	for d in collections.to_slice(&app.dls.list) { if download_finished(d) { finished += 1 } }
+
 	k := 0
+
 	for d in collections.to_slice(&app.dls.list) {
 		if finished > app.dls.cfg.list_max && downloads_removable(d) {
 			download_free(d)
@@ -980,15 +999,16 @@ downloads_prune :: proc(app: ^App) {
 		app.dls.list.data[k] = d
 		k += 1
 	}
+
 	_ = collections.resize(&app.dls.list, k)
 }
 
 @(private = "file")
 download_free :: proc(d: ^Download) {
-	if d.scope != nil { base.scope_close(d.scope) }   // (nil once the process scope closed it; a running one is cancelled)
-	h := d.handle
+	if d.scope != nil { base.scope_close(d.scope) } // (nil once the process scope closed it; a running one is cancelled)
+	h       := d.handle
 	d.handle = {}
-	download_close_and_remove(d.app, h, d.state != .Done ? d.temp : "")
+	download_close_and_remove(d.app, h, d.state != .Done ?d.temp: "")
 	memory.free(d.url, context.allocator); memory.free(d.name, context.allocator); memory.free(d.dir, context.allocator); memory.free(d.temp, context.allocator); memory.free(d.path, context.allocator); memory.free(d.error, context.allocator)
 	collections.destroy(&d.pending)
 	memory.free(d, context.allocator)
@@ -1005,7 +1025,9 @@ downloads_removable :: proc(d: ^Download) -> bool { return download_finished(d) 
 // Takes a finished download off the list (the file stays where it is).
 download_remove :: proc(app: ^App, d: ^Download) {
 	if !downloads_removable(d) { return }
+
 	for x, i in collections.to_slice(&app.dls.list) { if x == d { collections.ordered_remove(&app.dls.list, i); break } }
+
 	download_free(d)
 	downloads_save(app)
 	app_invalidate(app, .Chrome)
@@ -1014,11 +1036,13 @@ download_remove :: proc(app: ^App, d: ^Download) {
 // "Clear list": every finished download goes off the list (the files stay).
 download_clear_finished :: proc(app: ^App) {
 	k := 0
+
 	for d in collections.to_slice(&app.dls.list) {
 		if downloads_removable(d) { download_free(d); continue }
 		app.dls.list.data[k] = d
 		k += 1
 	}
+
 	_ = collections.resize(&app.dls.list, k)
 	downloads_save(app)
 	app_invalidate(app, .Chrome)
@@ -1036,7 +1060,7 @@ download_file_present :: proc(d: ^Download) -> bool {
 Exists_Job :: struct {
 	app:     ^App,
 	ids:     []u64,
-	paths:   []string,   // owned
+	paths:   []string, // owned
 	missing: []bool,
 }
 
@@ -1044,17 +1068,19 @@ Exists_Job :: struct {
 @(private = "file")
 downloads_check_files :: proc(app: ^App) {
 	if app.dls.checking { return }
-	now := dl_now_ms()
-	ids := collections.array_make(u64, 0, context.temp_allocator)
+	now   := dl_now_ms()
+	ids   := collections.array_make(u64, 0, context.temp_allocator)
 	paths := collections.array_make(string, 0, context.temp_allocator)
+
 	for d in collections.to_slice(&app.dls.list) {
 		if d.state != .Done || d.path == "" || now - d.checked_ms <= DOWNLOAD_EXISTS_CHECK_MS { continue }
 		d.checked_ms = now
 		collections.append(&ids, d.id)
 		collections.append(&paths, (strings.clone(d.path, context.allocator) or_else ""))
 	}
+
 	if ids.count == 0 { return }
-	job := (memory.new(Exists_Job, context.allocator) or_else nil)
+	job    := (memory.new(Exists_Job, context.allocator) or_else nil)
 	job.app = app
 	job.ids = (memory.make_slice(u64, ids.count, context.allocator) or_else nil)
 	copy(job.ids, collections.to_slice(&ids))
@@ -1063,13 +1089,16 @@ downloads_check_files :: proc(app: ^App) {
 	job.missing = (memory.make_slice(bool, ids.count, context.allocator) or_else nil)
 	work :: proc(data: rawptr) {
 		j := (^Exists_Job)(data)
+
 		for p, i in j.paths { j.missing[i] = !os.exists(p) }
 	}
+
 	done :: proc(data: rawptr) {
-		j := (^Exists_Job)(data)
+		j   := (^Exists_Job)(data)
 		app := j.app
 		app.dls.checking = false
-		changed := false
+		changed         := false
+
 		for id, i in j.ids {
 			for d in collections.to_slice(&app.dls.list) {
 				if d.id != id { continue }
@@ -1077,7 +1106,9 @@ downloads_check_files :: proc(app: ^App) {
 				break
 			}
 		}
+
 		for p in j.paths { memory.free(p, context.allocator) }
+
 		memory.free(j.ids, context.allocator); memory.free(j.paths, context.allocator); memory.free(j.missing, context.allocator); memory.free(j, context.allocator)
 		if changed { app_invalidate(app, .Chrome) } else { host.quiet_note(&app.loop) }
 	}
@@ -1091,7 +1122,7 @@ download_open_file :: proc(d: ^Download) {
 }
 
 download_reveal :: proc(d: ^Download) {
-	ui.open(d.path, .Reveal)   // (the folder, when the file is gone)
+	ui.open(d.path, .Reveal) // (the folder, when the file is gone)
 }
 
 // Deletes the saved file (it does not go to the recycle bin); the row stays, saying so.
@@ -1103,17 +1134,19 @@ download_delete_file :: proc(app: ^App, d: ^Download) {
 	drop :: proc(data: rawptr) { j := (^Delete_Job)(data); memory.free(j.path, context.allocator); memory.free(j, context.allocator) }
 	// (on the blocking pool: a file on a slow disk or a share; the row is found again by its id, it may have gone meanwhile)
 	host.run_blocking(&app.blocking, proc(data: rawptr) {
-		j := (^Delete_Job)(data)
-		if err := os.remove(j.path); err != .None && os.exists(j.path) { j.failed = true }
-	}, proc(data: rawptr) {
-		j := (^Delete_Job)(data)
-		defer drop(j)
-		app := j.app
-		if j.failed { announce(app, .Bad, fmt.temp("Could not delete {}", filepath.base_name(j.path))); return }
-		for d in collections.to_slice(&app.dls.list) { if d.id == j.id { d.missing, d.checked_ms = true, dl_now_ms() } }
-		announce(app, .Info, fmt.temp("Deleted {}", filepath.base_name(j.path)))
-		app_invalidate(app, .Chrome)
-	}, j, drop)
+			j := (^Delete_Job)(data)
+			if err := os.remove(j.path); err != .None && os.exists(j.path) { j.failed = true }
+		}, proc(data: rawptr) {
+			j := (^Delete_Job)(data)
+			defer drop(j)
+			app := j.app
+			if j.failed { announce(app, .Bad, fmt.temp("Could not delete {}", filepath.base_name(j.path))); return }
+
+			for d in collections.to_slice(&app.dls.list) { if d.id == j.id { d.missing, d.checked_ms = true, dl_now_ms() } }
+
+			announce(app, .Info, fmt.temp("Deleted {}", filepath.base_name(j.path)))
+			app_invalidate(app, .Chrome)
+		}, j, drop)
 }
 
 // The address again, in a new tab: the server answers with the file as before.
@@ -1131,13 +1164,15 @@ downloads_mark_seen :: proc(app: ^App) {
 downloads_progress :: proc(app: ^App) -> (active: int, frac: f32, known: bool, speed: f64) {
 	got, of: i64
 	known = true
+
 	for d in collections.to_slice(&app.dls.list) {
 		if !download_running(d) { continue }
 		active += 1
 		// (past Receiving everything is here: the bar is full)
-		if d.state == .Receiving && d.total <= 0 { known = false } else { got += d.state == .Receiving ? d.received : max(d.total, d.received); of += max(d.total, d.received) }
+		if d.state == .Receiving && d.total <= 0 { known = false } else { got += d.state == .Receiving ?d.received: max(d.total, d.received); of += max(d.total, d.received) }
 		if d.state == .Receiving && dl_now_ms() - d.sample_ms < DOWNLOAD_STALLED_MS { speed += d.speed }
 	}
+
 	if active > 0 && known && of > 0 { frac = clamp(f32(f64(got) / f64(of)), 0, 1) }
 	return
 }
@@ -1154,8 +1189,8 @@ DOWNLOADS_HEADER :: "wren-downloads 1"
 @(private = "file")
 download_state_code :: proc(s: Download_State) -> int {
 	#partial switch s {
-	case .Done:      return 2
-	case .Failed:    return 3
+	case .Done: return 2
+	case .Failed: return 3
 	case .Cancelled: return 4
 	}
 	return 0
@@ -1181,7 +1216,9 @@ downloads_path :: proc(app: ^App) -> string {
 line_safe :: proc(s: string) -> string {
 	if !strings.contains_any(s, "\t\r\n") { return s }
 	out := (memory.make_slice(byte, len(s), context.temp_allocator) or_else nil)
-	for i in 0 ..< len(s) { out[i] = s[i] == '\t' || s[i] == '\r' || s[i] == '\n' ? ' ' : s[i] }
+
+	for i in 0..<len(s) { out[i] = s[i] == '\t' || s[i] == '\r' || s[i] == '\n' ?' ': s[i] }
+
 	return string(out)
 }
 
@@ -1191,10 +1228,12 @@ downloads_save :: proc(app: ^App) {
 	if path == "" { return }
 	sb := strings.builder_make(0, context.temp_allocator)
 	fmt.write(&sb, "{}\n", DOWNLOADS_HEADER)
+
 	for d in collections.to_slice(&app.dls.list) {
 		if !download_finished(d) { continue }
 		fmt.write(&sb, "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n", download_state_code(d.state), d.started_ms, d.done_ms, d.size, line_safe(d.url), line_safe(d.path), line_safe(d.name), line_safe(d.error))
 	}
+
 	host.profile_file_init(&app.dls.file, &app.writer, path, flush = true)
 	host.profile_file_write(&app.dls.file, strings.to_string(&sb))
 }
@@ -1206,14 +1245,15 @@ downloads_load :: proc(app: ^App) {
 	if err != .None { return }
 	lines := (strings.split_lines(string(data), context.temp_allocator) or_else nil)
 	if len(lines) == 0 || lines[0] != DOWNLOADS_HEADER { return }
+
 	for line in lines[1:] {
 		f := (strings.split(line, "\t", context.temp_allocator) or_else nil)
 		if len(f) < 8 { continue }
-		code, ok := strconv.parse_int(f[0])
+		code, ok     := strconv.parse_int(f[0])
 		started, ok1 := strconv.parse_i64(f[1])
-		ended, ok2 := strconv.parse_i64(f[2])
-		size, ok3 := strconv.parse_i64(f[3])
-		st, sok := download_state_of_code(code)
+		ended, ok2   := strconv.parse_i64(f[2])
+		size, ok3    := strconv.parse_i64(f[3])
+		st, sok      := download_state_of_code(code)
 		if !ok || !ok1 || !ok2 || !ok3 || !sok || f[6] == "" { continue }
 		d := (memory.new(Download, context.allocator) or_else nil)
 		app.dls.ids += 1
@@ -1229,6 +1269,7 @@ downloads_load :: proc(app: ^App) {
 // What a download-less profile shows on its button: nothing, until one happens (restored ones do not count).
 downloads_session_started :: proc(app: ^App) -> bool {
 	for d in collections.to_slice(&app.dls.list) { if !d.restored { return true } }
+
 	return false
 }
 
@@ -1252,8 +1293,10 @@ downloads_shutdown :: proc(app: ^App) {
 		host.discard_posted(&app.loop, download_move_done, download_move_discard)
 		host.discard_posted(&app.loop, close_remove_discard, close_remove_discard)
 	}
-	host.profile_file_flush(&app.dls.file)   // (written on this thread from now on)
+	host.profile_file_flush(&app.dls.file) // (written on this thread from now on)
+
 	for d in collections.to_slice(&app.dls.list) { download_free(d) }
+
 	collections.destroy(&app.dls.list)
 	host.profile_file_destroy(&app.dls.file)
 	desktop.handlers_destroy(app.dls.handlers, base.process_allocator())

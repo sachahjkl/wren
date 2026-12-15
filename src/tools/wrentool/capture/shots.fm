@@ -38,12 +38,12 @@ Shot :: struct {
 	name, url: string,
 	actions:   string,
 	prefs:     []string,
-	demo:      string,   // a demo state of the interface, entered over the toolkit's endpoint after the page rests ("": none)
-	click:     string,   // then the box of that name clicked over the same endpoint ("vault_icon": the Vault's panel)
+	demo:      string, // a demo state of the interface, entered over the toolkit's endpoint after the page rests ("": none)
+	click:     string, // then the box of that name clicked over the same endpoint ("vault_icon": the Vault's panel)
 }
 
 SITE :: "site:"
-SHOTS := []Shot{
+SHOTS := []Shot {
 	{name = "home", url = "about:home"},
 	{name = "demos", url = "about:demos"},
 	{name = "css-effects", url = "site:effects.html"},
@@ -72,7 +72,7 @@ SHOTS := []Shot{
 	{name = "vault-unlock-pin", url = "https://example.org/", demo = "vault.pin"},
 }
 
-HERO_PAGES := [][2]string{{"hero-css", "site:effects.html"}, {"hero-js", "site:js.html"}, {"hero-shadow", "site:shadow-dom.html"}, {"hero-config", "about:config"}}
+HERO_PAGES := [][2]string {{"hero-css", "site:effects.html"}, {"hero-js", "site:js.html"}, {"hero-shadow", "site:shadow-dom.html"}, {"hero-config", "about:config"}}
 
 // -Site http://wren.localhost/site/ (the local test server behind a name, e.g. through portless: docs/testing.md): the demo pages are taken from
 // there, and the address bar shows that name, not the path of a checkout.
@@ -109,12 +109,13 @@ run_actions :: proc(s: ^api.Session, actions: string) -> bool {
 			if len(xy) != 2 { _ = os.write_standard_error(fmt.to_string("{} is not a point\n", arg)); return false }
 			x, _ := strconv.parse_f64(xy[0])
 			y, _ := strconv.parse_f64(xy[1])
-			e = api.click_at(s, {x, y}, .Window, what == "rclick" ? .Right : .Left, what == "dclick" ? 2 : 1)
+			e     = api.click_at(s, {x, y}, .Window, what == "rclick" ? .Right: .Left, what == "dclick" ?2: 1)
 		case: _ = os.write_standard_error(fmt.to_string("no action {}\n", what)); return false
 		}
 		if e != .None { _ = os.write_standard_error(fmt.to_string("{}: {}\n", a, api.last_failure().message)); return false }
 		_ = at_rest(s)
 	}
+
 	return true
 }
 
@@ -124,21 +125,21 @@ absolute :: proc(path: string) -> string {
 	return fmt.temp("{}/{}", cwd, path)
 }
 
-take :: proc(s: ^api.Session, path: string, o: api.Shot_Options = api.Shot_Options{}) -> bool {
+take :: proc(s: ^api.Session, path: string, o: api.Shot_Options = api.Shot_Options {}) -> bool {
 	if _, e := api.screenshot(s, absolute(path), o); e != .None { _ = os.write_standard_error(fmt.to_string("{}: {}\n", path, api.last_failure().message)); return false }
 	return true
 }
 
 run_capture :: proc(args: []string) -> int {
-	f, ok := tooling.parse_flags(args, "-Url= -Out= -Width= -Height= -Actions= -Exe= -Pref= -Page -Site=")
+	f, ok    := tooling.parse_flags(args, "-Url= -Out= -Width= -Height= -Actions= -Exe= -Pref= -Page -Site=")
 	site_base = tooling.flag(f, "-Site")
 	if !ok || !tooling.flag_has(f, "-Url") || !tooling.flag_has(f, "-Out") { _ = os.write_standard_error("wrentool capture -Url u -Out shot.png [-Width n] [-Height n] [-Actions a] [-Exe path] [-Pref a=b] [-Page] [-Site url]\n"); return EXIT_USAGE }
 	w: bench.Wren
-	if !bench.start(&w, {exe = tooling.flag(f, "-Exe", bench.WREN_EXE), size = {tooling.flag_int(f, "-Width", bench.DEFAULT_SIZE.x), tooling.flag_int(f, "-Height", bench.DEFAULT_SIZE.y)}, prefs = tooling.flag_list(f, "-Pref"), url = address(tooling.flag(f, "-Url"))}) { return 1 }
+	if !bench.start(&w, { exe = tooling.flag(f, "-Exe", bench.WREN_EXE), size = { tooling.flag_int(f, "-Width", bench.DEFAULT_SIZE.x), tooling.flag_int(f, "-Height", bench.DEFAULT_SIZE.y) }, prefs = tooling.flag_list(f, "-Pref"), url = address(tooling.flag(f, "-Url")) }) { return 1 }
 	defer bench.stop(&w)
 	_ = at_rest(&w.session)
 	if !run_actions(&w.session, tooling.flag(f, "-Actions")) { return 1 }
-	if !take(&w.session, tooling.flag(f, "-Out"), {target = tooling.flag_has(f, "-Page") ? .Page : .Window}) { return 1 }
+	if !take(&w.session, tooling.flag(f, "-Out"), { target = tooling.flag_has(f, "-Page") ? .Page: .Window }) { return 1 }
 	_ = os.write_standard_output(fmt.to_string("{}\n", tooling.flag(f, "-Out")))
 	return 0
 }
@@ -147,13 +148,14 @@ run_shots :: proc(args: []string) -> int {
 	f, ok := tooling.parse_flags(args, "-Only= -Width= -Height= -NoConvert -Exe= -Site=")
 	if !ok { return EXIT_USAGE }
 	site_base = tooling.flag(f, "-Site")
-	exe := tooling.flag(f, "-Exe", bench.WREN_EXE)
-	only := tooling.flag_list(f, "-Only")
-	size := [2]int{tooling.flag_int(f, "-Width", SHOT_WIDTH), tooling.flag_int(f, "-Height", SHOT_HEIGHT)}
-	convert := !tooling.flag_has(f, "-NoConvert")
-	_ = os.make_directory_all(RAW_DIR)
-	_ = os.make_directory_all("docs/screenshots")
-	missing := 0
+	exe      := tooling.flag(f, "-Exe", bench.WREN_EXE)
+	only     := tooling.flag_list(f, "-Only")
+	size     := [2]int {tooling.flag_int(f, "-Width", SHOT_WIDTH), tooling.flag_int(f, "-Height", SHOT_HEIGHT)}
+	convert  := !tooling.flag_has(f, "-NoConvert")
+	_         = os.make_directory_all(RAW_DIR)
+	_         = os.make_directory_all("docs/screenshots")
+	missing  := 0
+
 	for s in SHOTS {
 		if len(only) > 0 && !slice.contains(only, s.name) { continue }
 		png := fmt.temp("{}/{}.png", RAW_DIR, s.name)
@@ -170,20 +172,21 @@ run_shots :: proc(args: []string) -> int {
 			collections.append(&prefs, "vault.test.remote=true")
 			collections.append(&env, fmt.temp("TRAME_DEVTOOLS={}", SHOT_DEVTOOLS_PORT))
 		}
-		if !bench.start(&w, {exe = exe, size = size, dpi = SHOT_DPI, prefs = collections.to_slice(&prefs), env = collections.to_slice(&env), url = address(s.url)}) { return 1 }
+		if !bench.start(&w, { exe = exe, size = size, dpi = SHOT_DPI, prefs = collections.to_slice(&prefs), env = collections.to_slice(&env), url = address(s.url) }) { return 1 }
 		good := at_rest(&w.session) && enter_demo(s) && run_actions(&w.session, s.actions) && take(&w.session, png)
 		bench.stop(&w)
-		_ = os.write_standard_output(fmt.to_string("{} {}\n", good ? "shot" : "MISSING", s.name))
+		_ = os.write_standard_output(fmt.to_string("{} {}\n", good ?"shot": "MISSING", s.name))
 		if !good { missing += 1; continue }
 		if convert {
 			_ = os.copy_file(png, fmt.temp("docs/screenshots/{}.png", s.name))
-			if !magick({png, "-quality", WEBP_QUALITY, fmt.temp("site/img/{}.webp", s.name)}) || !magick({png, "-resize", WEBP_SMALL_WIDTH, "-quality", WEBP_SMALL_QUALITY, fmt.temp("site/img/{}-640.webp", s.name)}) { return 1 }
+			if !magick({ png, "-quality", WEBP_QUALITY, fmt.temp("site/img/{}.webp", s.name) }) || !magick({ png, "-resize", WEBP_SMALL_WIDTH, "-quality", WEBP_SMALL_QUALITY, fmt.temp("site/img/{}-640.webp", s.name) }) { return 1 }
 		}
 	}
+
 	if len(only) == 0 || slice.contains(only, "hero") {
 		if !hero_shots(exe, size, convert) { return 1 }
 	}
-	return missing > 0 ? 1 : 0
+	return missing > 0 ?1: 0
 }
 
 // The shot's demo state over the toolkit's endpoint, then its click, until the window rests. A build without the
@@ -193,7 +196,7 @@ enter_demo :: proc(s: Shot) -> bool {
 	c, ok, _ := cdp.connect_wait(SHOT_DEVTOOLS_PORT, SHOT_DEVTOOLS_LIMIT)
 	if !ok { _ = os.write_standard_error(fmt.to_string("{}: no interface endpoint on port {} (a build without -debug has none)\n", s.name, SHOT_DEVTOOLS_PORT)); return false }
 	defer cdp.close(&c)
-	if !cdp.demo_state(&c, s.demo) { return false }   // (the client said why)
+	if !cdp.demo_state(&c, s.demo) { return false } // (the client said why)
 	if s.click != "" && !cdp.click_name(&c, s.click) { return false }
 	_, _ = cdp.wait_idle(&c, SHOT_DEVTOOLS_LIMIT)
 	return true
@@ -209,23 +212,27 @@ magick :: proc(args: []string) -> bool {
 // The four pictures of the home page's hero: one window with the same four tabs open, each picture with another tab in front: index.html puts clickable zones over the tabs of the picture.
 hero_shots :: proc(exe: string, size: [2]int, convert: bool) -> bool {
 	w: bench.Wren
-	if !bench.start(&w, {exe = exe, size = size, dpi = api.DPI_ONE, url = address(HERO_PAGES[0][1])}) { return false }
+	if !bench.start(&w, { exe = exe, size = size, dpi = api.DPI_ONE, url = address(HERO_PAGES[0][1]) }) { return false }
 	defer bench.stop(&w)
 	s := &w.session
-	_ = at_rest(s)
+	_  = at_rest(s)
+
 	for p in HERO_PAGES[1:] {
 		if _, e := api.new_tab(s, address(p[1]), .Load); e != .None { _ = os.write_standard_error(fmt.to_string("{}\n", api.last_failure().message)); return false }
 		_ = at_rest(s)
 	}
+
 	list, e := api.targets(s)
 	if e != .None || len(list.tabs) != len(HERO_PAGES) { _ = os.write_standard_error(fmt.to_string("expected {} tabs, got {}\n", len(HERO_PAGES), len(list.tabs))); return false }
+
 	for p, i in HERO_PAGES {
 		if api.activate_tab(s, list.tabs[i].id) != .None { _ = os.write_standard_error(fmt.to_string("{}\n", api.last_failure().message)); return false }
-		_ = at_rest(s)
+		_    = at_rest(s)
 		png := fmt.temp("{}/{}.png", RAW_DIR, p[0])
-		if !take(s, png, {settle = HERO_SETTLE_FRAMES, has_settle = true}) { return false }
+		if !take(s, png, { settle = HERO_SETTLE_FRAMES, has_settle = true }) { return false }
 		_ = os.write_standard_output(fmt.to_string("shot {}\n", p[0]))
-		if convert && !magick({png, "-quality", WEBP_QUALITY, fmt.temp("site/img/{}.webp", p[0])}) { return false }
+		if convert && !magick({ png, "-quality", WEBP_QUALITY, fmt.temp("site/img/{}.webp", p[0]) }) { return false }
 	}
+
 	return true
 }

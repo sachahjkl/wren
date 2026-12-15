@@ -22,8 +22,8 @@ i18n :: #import "trame:i18n"
 
 BASE_LIST_TEXT :: #load("base_list.txt", string)
 
-BASE_LIST_ID   :: u8(0)
-MY_FILTERS_ID  :: u8(255)
+BASE_LIST_ID :: u8(0)
+MY_FILTERS_ID :: u8(255)
 
 // The real index is not there yet: only the small base list is in force. A request let through now would escape every rule of the
 // lists (the first page of a session, the YouTube player data in it, loaded unfiltered), so the loader parks the requests to the
@@ -33,45 +33,45 @@ BOOT_HOLD_MS :: 20_000
 // How many texts of filters are kept: once past this the cache starts over.
 FILTER_TEXTS_CACHE_MAX :: 20000
 // A job at start-up holds the network: it runs at the priority of the browser. A later compile does not: it yields.
-BOOT_JOB_PRIORITY    :: host.Thread_Priority.Normal
+BOOT_JOB_PRIORITY :: host.Thread_Priority.Normal
 REBUILD_JOB_PRIORITY :: host.Thread_Priority.Below_Normal
 // The files of the cache, under <profile>/blocker/cache.
 CACHE_KEY_FILE :: "engine.key"
-CACHE_PREFIX   :: "engine-"
+CACHE_PREFIX :: "engine-"
 // The hash of a list's text in the key (text_hash): FNV's 64-bit prime and offset, and a rotation that spreads each step's high bits down.
-TEXT_HASH_PRIME  :: u64(0x100000001b3)
+TEXT_HASH_PRIME :: u64(0x100000001b3)
 TEXT_HASH_OFFSET :: u64(0xcbf29ce484222325)
 TEXT_HASH_ROTATE :: 29
 
 Job_List :: struct {
-	id:       string,       // owned
+	id:       string, // owned
 	lid:      u8,
-	name:     string,       // owned
-	path:     string,       // owned
-	new_body: []byte,       // owned: a download to validate and store
-	etag, last_modified: string,   // owned: what came with the download
+	name:     string, // owned
+	path:     string, // owned
+	new_body: []byte, // owned: a download to validate and store
+	etag, last_modified: string, // owned: what came with the download
 	// results
 	accepted: bool,
-	error:    string,       // owned
+	error:    string, // owned
 	size:     int,
 }
 
 Job_Kind :: enum u8 {
-	Boot,      // the profile's index when it is the lists', else a compile; the network waits for it (boot_hold_begin)
-	Rebuild,   // a compile of what changed; the engine in force stays until it is done
+	Boot, // the profile's index when it is the lists', else a compile; the network waits for it (boot_hold_begin)
+	Rebuild, // a compile of what changed; the engine in force stays until it is done
 }
 
 // What a job ended with.
 Job_Outcome :: enum u8 {
-	Failed,     // no engine: the one in force stays (j.failed says why, when it is said)
-	Loaded,     // the index the profile kept, mapped
-	Compiled,   // the lists compiled now
+	Failed, // no engine: the one in force stays (j.failed says why, when it is said)
+	Loaded, // the index the profile kept, mapped
+	Compiled, // the lists compiled now
 }
 
 Job :: struct {
 	kind:       Job_Kind,
 	loop:       ^host.Loop,
-	writer:     ^host.File_Writer,   // the profile's: the lists and the cache (this job's thread is never the interface's)
+	writer:     ^host.File_Writer, // the profile's: the lists and the cache (this job's thread is never the interface's)
 	dir:        string,
 	persist:    bool,
 	cache:      bool,
@@ -83,11 +83,11 @@ Job :: struct {
 	// results
 	outcome:    Job_Outcome,
 	engine:     ^adblock.Engine,
-	mapping:    base.File_Map,   // the file the engine reads, when it was loaded from the cache
+	mapping:    base.File_Map, // the file the engine reads, when it was loaded from the cache
 	src_path:   string,
 	compile_ms: f64,
 	failed:     string,
-	user:       rawptr,     // the blocker (only compared and passed back on the loop thread)
+	user:       rawptr, // the blocker (only compared and passed back on the loop thread)
 }
 
 // Called on the job's thread before its work: a test holds the job there to see what the browser does meanwhile. Unset in the browser.
@@ -99,7 +99,6 @@ Job_Gate :: struct {
 ////////////////////////////////
 // Files
 
-
 read_text :: proc(path: string, allocator: Allocator = context.allocator) -> (text: []byte, ok: bool) {
 	data, err := os.read_entire_file(path, allocator)
 	return data, err == .None
@@ -107,7 +106,7 @@ read_text :: proc(path: string, allocator: Allocator = context.allocator) -> (te
 
 // `n` bytes of a file from `offset` (short at the end of the file).
 read_at :: proc(path: string, offset: i64, n: int, allocator: Allocator = context.temp_allocator) -> []byte {
-	buf := (memory.make_slice(byte, n, allocator) or_else nil)
+	buf     := (memory.make_slice(byte, n, allocator) or_else nil)
 	got, ok := base.file_read_at(path, offset, buf)
 	if !ok { return nil }
 	return buf[:got]
@@ -123,7 +122,7 @@ file_stat :: proc(path: string) -> (size: i64, mtime: i64, ok: bool) { return ba
 rule_text :: proc(b: ^Blocker, e: ^Engine_Ref, fid: u32) -> string {
 	if e == nil || fid == adblock.NO_FILTER { return "" }
 	if t, ok := collections.get(&e.texts, fid); ok { return t }
-	ref := adblock.filter_ref(e.engine, fid)
+	ref  := adblock.filter_ref(e.engine, fid)
 	text := ""
 	if e.src_path != "" {
 		for s in e.sources {
@@ -142,6 +141,7 @@ rule_text :: proc(b: ^Blocker, e: ^Engine_Ref, fid: u32) -> string {
 	if (e.texts.entries == nil) { e.texts = collections.map_make(u32, string, 0, context.allocator) }
 	if e.texts.count > FILTER_TEXTS_CACHE_MAX {
 		for _me0 in e.texts.entries { if _me0.state != .Occupied do continue; v := _me0.value; memory.free(v, context.allocator) }
+
 		collections.clear(&e.texts)
 	}
 	owned := (strings.clone(text, context.allocator) or_else "")
@@ -151,7 +151,9 @@ rule_text :: proc(b: ^Blocker, e: ^Engine_Ref, fid: u32) -> string {
 
 list_name :: proc(e: ^Engine_Ref, lid: u8) -> string {
 	if e == nil { return "" }
+
 	for s in e.sources { if s.id == lid { return s.name } }
+
 	return ""
 }
 
@@ -163,10 +165,10 @@ list_name :: proc(e: ^Engine_Ref, lid: u8) -> string {
 engine_boot :: proc(b: ^Blocker) {
 	assign_list_ids(b)
 	if b.persist {
-		make_dirs((strings.concatenate([]string{b.dir, "/lists"}, context.temp_allocator) or_else ""))
-		make_dirs((strings.concatenate([]string{b.dir, "/cache"}, context.temp_allocator) or_else ""))
+		make_dirs((strings.concatenate([]string {b.dir, "/lists"}, context.temp_allocator) or_else ""))
+		make_dirs((strings.concatenate([]string {b.dir, "/cache"}, context.temp_allocator) or_else ""))
 	}
-	lists := [2]adblock.List_Text{{BASE_LIST_ID, i18n.tr("Wren base list"), BASE_LIST_TEXT}, {MY_FILTERS_ID, i18n.tr("My filters"), b.conf.my_filters}}
+	lists := [2]adblock.List_Text {{BASE_LIST_ID, i18n.tr("Wren base list"), BASE_LIST_TEXT}, {MY_FILTERS_ID, i18n.tr("My filters"), b.conf.my_filters}}
 	if blob := adblock.compile(lists[:], allocator = base.process_allocator()); blob != nil {
 		if e, err := adblock.engine_load(blob, true, false, base.process_allocator()); err == .None {
 			engine_install(b, make_ref(b, e, "", {}))
@@ -201,19 +203,22 @@ boot_hold_end :: proc(b: ^Blocker) {
 
 @(private)
 make_ref :: proc(b: ^Blocker, e: ^adblock.Engine, src_path: string, mapping: base.File_Map) -> ^Engine_Ref {
-	r := (memory.new(Engine_Ref, context.allocator) or_else nil)
-	r.engine = e
-	r.mapping = mapping
+	r         := (memory.new(Engine_Ref, context.allocator) or_else nil)
+	r.engine   = e
+	r.mapping  = mapping
 	r.src_path = (strings.clone(src_path, context.allocator) or_else "")
-	r.sources = adblock.engine_sources(e)
-	r.texts = collections.map_make(u32, string, 0, context.allocator)
+	r.sources  = adblock.engine_sources(e)
+	r.texts    = collections.map_make(u32, string, 0, context.allocator)
+
 	for s in r.sources { r.rules += int(s.net + s.cosmetic) }
+
 	return r
 }
 
 @(private)
 assign_list_ids :: proc(b: ^Blocker) {
 	n := u8(1)
+
 	for &l in collections.to_slice(&b.conf.lists) {
 		if l.enabled { l.lid = n; n += 1 } else { l.lid = 0 }
 		if n >= MY_FILTERS_ID { break }
@@ -224,6 +229,7 @@ assign_list_ids :: proc(b: ^Blocker) {
 apply_source_stats :: proc(b: ^Blocker, ref: ^Engine_Ref) {
 	for &l in collections.to_slice(&b.conf.lists) {
 		if !l.enabled || l.lid == 0 { continue }
+
 		for s in ref.sources {
 			if s.id == l.lid { l.rules = int(s.net + s.cosmetic); l.invalid = int(s.invalid); break }
 		}
@@ -252,11 +258,14 @@ key_digest :: proc(sb: ^strings.Builder, id: string, text: []byte) {
 text_hash :: proc "contextless" (data: []byte) -> u64 {
 	h := TEXT_HASH_OFFSET ~ u64(len(data))
 	i := 0
-	for ; i + 8 <= len(data); i += 8 {
+
+	for; i + 8 <= len(data); i += 8 {
 		v := (h ~ intrinsics.unaligned_load((^u64)(&data[i]))) * TEXT_HASH_PRIME
-		h = (v << uint(TEXT_HASH_ROTATE)) | (v >> uint(64 - TEXT_HASH_ROTATE))
+		h  = (v << uint(TEXT_HASH_ROTATE)) | (v >> uint(64 - TEXT_HASH_ROTATE))
 	}
-	for ; i < len(data); i += 1 { h = (h ~ u64(data[i])) * TEXT_HASH_PRIME }
+
+	for; i < len(data); i += 1 { h = (h ~ u64(data[i])) * TEXT_HASH_PRIME }
+
 	return h
 }
 
@@ -265,40 +274,45 @@ text_hash :: proc "contextless" (data: []byte) -> u64 {
 key_from_files :: proc(j: ^Job) -> string {
 	sb := strings.builder_make(0, context.temp_allocator)
 	strings.builder_write_string(&sb, key_head(j))
+
 	for l in j.lists {
 		if l.lid == 0 { continue }
 		text, _ := read_text(l.path, context.temp_allocator)
 		key_digest(&sb, l.id, text)
 	}
+
 	return strings.to_string(&sb)
 }
 
 @(private)
 key_stamps :: proc(j: ^Job) -> string {
 	sb := strings.builder_make(0, context.temp_allocator)
+
 	for l in j.lists {
 		if l.lid == 0 { continue }
 		size, mtime, ok := file_stat(l.path)
 		if !ok { size, mtime = -1, 0 }
 		fmt.write(&sb, "{}:{}:{}|", l.id, size, mtime)
 	}
+
 	return strings.to_string(&sb)
 }
 
 @(private)
 key_write :: proc(j: ^Job, gen, made_of: string) {
-	content := (strings.concatenate([]string{gen, "\n", made_of, "\n", key_stamps(j)}, context.temp_allocator) or_else "")
-	_ = host.file_put(j.writer, (strings.concatenate([]string{j.dir, "/cache/", CACHE_KEY_FILE}, context.temp_allocator) or_else ""), transmute([]byte)content)
+	content := (strings.concatenate([]string {gen, "\n", made_of, "\n", key_stamps(j)}, context.temp_allocator) or_else "")
+	_        = host.file_put(j.writer, (strings.concatenate([]string {j.dir, "/cache/", CACHE_KEY_FILE}, context.temp_allocator) or_else ""), transmute([]byte) content)
 }
 
 // Deletes the generations that are not `gen`. (An older one still mapped by documents that hold its engine goes when they let it go:
 // the mapping shares delete.)
 @(private)
 cache_cleanup :: proc(writer: ^host.File_Writer, dir, gen: string) {
-	cache := (strings.concatenate([]string{dir, "/cache"}, context.temp_allocator) or_else "")
+	cache      := (strings.concatenate([]string {dir, "/cache"}, context.temp_allocator) or_else "")
 	infos, err := os.read_directory(cache, context.temp_allocator)
 	if err != .None { return }
-	keep := (strings.concatenate([]string{CACHE_PREFIX, gen, "."}, context.temp_allocator) or_else "")
+	keep := (strings.concatenate([]string {CACHE_PREFIX, gen, "."}, context.temp_allocator) or_else "")
+
 	for fi in infos {
 		if !strings.has_prefix(fi.name, CACHE_PREFIX) || strings.has_prefix(fi.name, keep) { continue }
 		_ = host.file_drop(writer, fi.fullpath)
@@ -317,44 +331,51 @@ rebuild :: proc(b: ^Blocker) {
 start_job :: proc(b: ^Blocker, downloads: []Download, kind: Job_Kind) {
 	if b.upd.job != nil {
 		b.upd.rebuild_pending = true
+
 		// downloads that arrive while a job runs wait for the next one
 		for d in downloads { collections.append(&b.upd.held, d) }
+
 		return
 	}
 	assign_list_ids(b)
-	j := (memory.new(Job, base.process_allocator()) or_else nil)
+	j     := (memory.new(Job, base.process_allocator()) or_else nil)
 	j.kind = kind
 	j.loop, j.writer = b.loop, b.writer
-	j.persist = b.persist
-	j.cache = b.cfg.engine_cache
-	j.gate = b.job_gate
-	j.dir = (strings.clone(b.dir, base.process_allocator()) or_else "")
+	j.persist        = b.persist
+	j.cache      = b.cfg.engine_cache
+	j.gate       = b.job_gate
+	j.dir        = (strings.clone(b.dir, base.process_allocator()) or_else "")
 	j.my_filters = (strings.clone(b.conf.my_filters, base.process_allocator()) or_else "")
-	j.gen = u64(unix_ms())
-	j.user = b
-	lists := collections.array_make(Job_List, b.conf.lists.count, base.process_allocator())
+	j.gen        = u64(unix_ms())
+	j.user       = b
+	lists       := collections.array_make(Job_List, b.conf.lists.count, base.process_allocator())
 	all_downloads := collections.array_make(Download, 0, context.temp_allocator)
 	collections.append_slice(&all_downloads, collections.to_slice(&b.upd.held))
 	collections.append_slice(&all_downloads, downloads)
 	collections.clear(&b.upd.held)
+
 	for &l in collections.to_slice(&b.conf.lists) {
-		jl := Job_List{id = (strings.clone(l.id, base.process_allocator()) or_else ""), lid = l.lid, name = (strings.clone(l.title, base.process_allocator()) or_else "")}
+		jl     := Job_List {id = (strings.clone(l.id, base.process_allocator()) or_else ""), lid = l.lid, name = (strings.clone(l.title, base.process_allocator()) or_else "")}
 		jl.path = (strings.clone(list_path(b, l.id), base.process_allocator()) or_else "")
+
 		for d in collections.to_slice(&all_downloads) {
 			if d.id == l.id {
 				jl.new_body = d.body
-				jl.etag = (strings.clone(d.etag, base.process_allocator()) or_else "")
+				jl.etag     = (strings.clone(d.etag, base.process_allocator()) or_else "")
 				jl.last_modified = (strings.clone(d.last_modified, base.process_allocator()) or_else "")
 			}
 		}
+
 		if !l.enabled && jl.new_body == nil { memory.free(jl.id, base.process_allocator()); memory.free(jl.name, base.process_allocator()); memory.free(jl.path, base.process_allocator()); continue }
 		collections.append(&lists, jl)
 		if kind == .Rebuild { l.state = .Compiling }
 	}
+
 	for d in collections.to_slice(&all_downloads) { memory.free(d.id, context.allocator); memory.free(d.etag, context.allocator); memory.free(d.last_modified, context.allocator) }
-	j.lists = collections.to_slice(&lists)
+
+	j.lists   = collections.to_slice(&lists)
 	b.upd.job = j
-	j.thread = host.thread_start(job_thread, j, 0, kind == .Boot ? BOOT_JOB_PRIORITY : REBUILD_JOB_PRIORITY, "wren-blocker-compile")
+	j.thread  = host.thread_start(job_thread, j, 0, kind == .Boot ?BOOT_JOB_PRIORITY: REBUILD_JOB_PRIORITY, "wren-blocker-compile")
 	if j.thread == nil { job_thread(j) }
 	touch(b)
 }
@@ -379,22 +400,22 @@ job_thread :: proc(data: rawptr) {
 // The index the profile kept, when it was made from the lists in force: mapped, checked, its tables of hashes built.
 @(private)
 job_load_cache :: proc(j: ^Job) -> bool {
-	data, ok := read_text((strings.concatenate([]string{j.dir, "/cache/", CACHE_KEY_FILE}, context.temp_allocator) or_else ""), context.temp_allocator)
+	data, ok := read_text((strings.concatenate([]string {j.dir, "/cache/", CACHE_KEY_FILE}, context.temp_allocator) or_else ""), context.temp_allocator)
 	if !ok { return false }
 	lines := (strings.split_lines(string(data), context.temp_allocator) or_else nil)
 	if len(lines) < 3 || !strings.has_prefix(lines[1], key_head(j)) { return false }
 	gen, made_of, stamps := lines[0], lines[1], lines[2]
 	if stamps != key_stamps(j) {
 		if made_of != key_from_files(j) { return false }
-		key_write(j, gen, made_of)   // the same text under other times: the quick check passes next time
+		key_write(j, gen, made_of) // the same text under other times: the quick check passes next time
 	}
-	m, mapped := base.file_map((strings.concatenate([]string{j.dir, "/cache/", CACHE_PREFIX, gen, ".bin"}, context.temp_allocator) or_else ""))
+	m, mapped := base.file_map((strings.concatenate([]string {j.dir, "/cache/", CACHE_PREFIX, gen, ".bin"}, context.temp_allocator) or_else ""))
 	if !mapped { return false }
 	e, err := adblock.engine_load(m.data, false, true, base.process_allocator())
 	if err != .None { base.file_unmap(&m); return false }
 	j.engine, j.mapping, j.outcome = e, m, .Loaded
-	j.src_path = (strings.concatenate([]string{j.dir, "/cache/", CACHE_PREFIX, gen, ".src"}, base.process_allocator()) or_else "")
-	cache_cleanup(j.writer, j.dir, gen)   // (what a compile cut short left)
+	j.src_path = (strings.concatenate([]string {j.dir, "/cache/", CACHE_PREFIX, gen, ".src"}, base.process_allocator()) or_else "")
+	cache_cleanup(j.writer, j.dir, gen) // (what a compile cut short left)
 	return true
 }
 
@@ -406,6 +427,7 @@ job_compile :: proc(j: ^Job) {
 	adblock.builder_add(&builder, BASE_LIST_ID, i18n.tr("Wren base list"), BASE_LIST_TEXT)
 	made_of := strings.builder_make(0, context.temp_allocator)
 	strings.builder_write_string(&made_of, key_head(j))
+
 	for &l in j.lists {
 		text: string
 		if l.new_body != nil {
@@ -414,7 +436,7 @@ job_compile :: proc(j: ^Job) {
 				l.error = (strings.clone(i18n.tr("the answer is not a filter list"), context.allocator) or_else "")
 			} else {
 				l.accepted = true
-				text = string(l.new_body)
+				text       = string(l.new_body)
 				if j.persist { _ = host.file_put(j.writer, l.path, l.new_body) }
 			}
 		}
@@ -423,21 +445,24 @@ job_compile :: proc(j: ^Job) {
 			if data, ok := read_text(l.path, context.allocator); ok { collections.append(&bodies, data); text = string(data) }
 		}
 		l.size = len(text)
-		if enabled { key_digest(&made_of, l.id, transmute([]byte)text) }
+		if enabled { key_digest(&made_of, l.id, transmute([]byte) text) }
 		if enabled && text != "" { adblock.builder_add(&builder, l.lid, l.name, text) }
 	}
+
 	adblock.builder_add(&builder, MY_FILTERS_ID, i18n.tr("My filters"), j.my_filters)
 	blob := adblock.builder_build(&builder, base.process_allocator())
 
 	if j.persist && j.cache {
-		cache := (strings.concatenate([]string{j.dir, "/cache"}, context.temp_allocator) or_else "")
+		cache := (strings.concatenate([]string {j.dir, "/cache"}, context.temp_allocator) or_else "")
 		make_dirs(cache)
-		gen := fmt.temp("{}", j.gen)
-		src_path := (strings.concatenate([]string{cache, "/", CACHE_PREFIX, gen, ".src"}, context.temp_allocator) or_else "")
+		gen      := fmt.temp("{}", j.gen)
+		src_path := (strings.concatenate([]string {cache, "/", CACHE_PREFIX, gen, ".src"}, context.temp_allocator) or_else "")
 		// the lists' text in the order the index knows it (the builder's own order)
 		all := strings.builder_make(0, context.temp_allocator)
+
 		for s in adblock.builder_sources(&builder) { strings.builder_write_string(&all, s.text) }
-		if host.file_put(j.writer, src_path, transmute([]byte)strings.to_string(&all)) && host.file_put(j.writer, (strings.concatenate([]string{cache, "/", CACHE_PREFIX, gen, ".bin"}, context.temp_allocator) or_else ""), blob) {
+
+		if host.file_put(j.writer, src_path, transmute([]byte) strings.to_string(&all)) && host.file_put(j.writer, (strings.concatenate([]string { cache, "/", CACHE_PREFIX, gen, ".bin" }, context.temp_allocator) or_else ""), blob) {
 			j.src_path = (strings.clone(src_path, base.process_allocator()) or_else "")
 			key_write(j, gen, strings.to_string(&made_of))
 			cache_cleanup(j.writer, j.dir, gen)
@@ -450,6 +475,7 @@ job_compile :: proc(j: ^Job) {
 	} else {
 		j.engine, j.outcome = e, .Compiled
 	}
+
 	for d in collections.to_slice(&bodies) { memory.free(d, context.allocator) }
 }
 
@@ -464,8 +490,9 @@ compile_done :: proc(data: rawptr) {
 	}
 	if j.thread != nil { host.thread_join(j.thread) }
 	b.upd.job = nil
-	defer boot_hold_end(b)   // after the engine is installed below: the requests parked since start-up go through the real rules
+	defer boot_hold_end(b) // after the engine is installed below: the requests parked since start-up go through the real rules
 	now_s := unix_ms() / 1000
+
 	for jl in j.lists {
 		l := list_by_id(&b.conf, jl.id)
 		if l == nil { continue }
@@ -480,6 +507,7 @@ compile_done :: proc(data: rawptr) {
 		}
 		if jl.size > 0 { l.size = jl.size }
 	}
+
 	b.upd.last_outcome = j.outcome
 	switch j.outcome {
 	case .Loaded, .Compiled:
@@ -491,17 +519,19 @@ compile_done :: proc(data: rawptr) {
 	case .Failed:
 		if j.failed != "" { memory.free(b.upd.status, context.allocator); b.upd.status = (strings.clone(j.failed, context.allocator) or_else "") }
 	}
-	if j.outcome != .Loaded { conf_save(b) }   // (a load changed nothing the configuration says)
+	if j.outcome != .Loaded { conf_save(b) } // (a load changed nothing the configuration says)
 	job_free(j)
 	if b.upd.rebuild_pending { b.upd.rebuild_pending = false; rebuild(b) }
-	if b.on_event != nil { ev := Event{kind = .Lists}; b.on_event(b.event_user, &ev) }
+	if b.on_event != nil { ev := Event { kind = .Lists }; b.on_event(b.event_user, &ev) }
 	touch(b)
 }
 
 @(private)
 job_free :: proc(j: ^Job) {
 	a := base.process_allocator()
+
 	for l in j.lists { memory.free(l.id, a); memory.free(l.name, a); memory.free(l.path, a); memory.free(l.new_body, a); memory.free(l.etag, a); memory.free(l.last_modified, a); memory.free(l.error, a) }
+
 	memory.free(j.lists, a)
 	memory.free(j.dir, a); memory.free(j.my_filters, a); memory.free(j.src_path, a); memory.free(j.failed, a)
 	if j.engine != nil { adblock.engine_destroy(j.engine) }

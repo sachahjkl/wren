@@ -29,7 +29,7 @@ REPLAY_DIR :: "build/replay"
 // The lists a user has (`replay lists`), under -Dir: every arm loads with them unless -NoLists or -ListArms says otherwise. Without them a measure
 // optimizes work most users never run (round 56: three quarters of theverge.com's script).
 REPLAY_LISTS_DIR :: "lists"
-REPLAY_WORLD_FILE :: "world.txt"   // "<seed>,<unix ms>\n<url>\n"
+REPLAY_WORLD_FILE :: "world.txt" // "<seed>,<unix ms>\n<url>\n"
 REPLAY_SEED :: 51
 REPLAY_RUNS :: 7
 REPLAY_WARMUP :: 1
@@ -62,22 +62,22 @@ REPLAY_HEADER :: "site\tarm\trun\tfcp\tready\tsettled\tcpu_settled\tload\tdcl\tc
 Replay_Load :: struct {
 	fcp, ready, settled, cpu_settled, load, dcl, cpu_load, guest, process_cpu: f64,
 	requests, failed, exact, near, unknown, frames: int,
-	moving, others, page_clock: f64,   // page_clock: performance.now() at the end, against `settled`: how the test world's clock kept up
+	moving, others, page_clock: f64, // page_clock: performance.now() at the end, against `settled`: how the test world's clock kept up
 }
 
 Replay_Arm :: struct { name, exe, lists: string, prefs: []string }
 
 // The columns a series is summed up on: the first three decide (measure.verdict), the rest are said beside them.
 Replay_Metric :: struct { name: string, of: proc(l: Replay_Load) -> f64 }
-REPLAY_METRICS :: [8]Replay_Metric{
-	{"visually ready", proc(l: Replay_Load) -> f64 { return l.ready }},
-	{"settled", proc(l: Replay_Load) -> f64 { return l.settled }},
-	{"CPU to settled", proc(l: Replay_Load) -> f64 { return l.cpu_settled }},
-	{"FCP", proc(l: Replay_Load) -> f64 { return l.fcp }},
-	{"load", proc(l: Replay_Load) -> f64 { return l.load }},
-	{"DCL", proc(l: Replay_Load) -> f64 { return l.dcl }},
-	{"CPU to load", proc(l: Replay_Load) -> f64 { return l.cpu_load }},
-	{"Guest to load", proc(l: Replay_Load) -> f64 { return l.guest }},
+REPLAY_METRICS :: [8]Replay_Metric {
+	{ "visually ready", proc(l: Replay_Load) -> f64 { return l.ready } },
+	{ "settled", proc(l: Replay_Load) -> f64 { return l.settled } },
+	{ "CPU to settled", proc(l: Replay_Load) -> f64 { return l.cpu_settled } },
+	{ "FCP", proc(l: Replay_Load) -> f64 { return l.fcp } },
+	{ "load", proc(l: Replay_Load) -> f64 { return l.load } },
+	{ "DCL", proc(l: Replay_Load) -> f64 { return l.dcl } },
+	{ "CPU to load", proc(l: Replay_Load) -> f64 { return l.cpu_load } },
+	{ "Guest to load", proc(l: Replay_Load) -> f64 { return l.guest } },
 }
 
 run_replay :: proc(args: []string) -> int {
@@ -86,8 +86,8 @@ run_replay :: proc(args: []string) -> int {
 	if !ok { return EXIT_USAGE }
 	switch args[0] {
 	case "record": return replay_record(f)
-	case "run":    return replay_run(f)
-	case "lists":  return replay_lists(f)
+	case "run": return replay_run(f)
+	case "lists": return replay_lists(f)
 	}
 	return replay_usage()
 }
@@ -118,15 +118,16 @@ sampler_start :: proc(s: ^Sampler, window_thread: int) -> bool {
 	s.started = time.monotonic_now()
 	s.samples = collections.array_make(measure.Sample, 0, context.allocator)
 	s.thread = thread.create_and_start_with_data(rawptr(s), proc(data: rawptr) {
-		s := (^Sampler)(data)
-		for !s.stop.load(.Acquire) {
-			one := measure.Sample{time.duration_milliseconds(time.monotonic_since(s.started)), bench.thread_read(s.reader)}
-			sync.mutex_lock(&s.lock)
-			collections.append(&s.samples, one)
-			sync.mutex_unlock(&s.lock)
-			thread.sleep(time.Duration(i64(REPLAY_SAMPLE_EVERY) / 1_000_000) * time.Millisecond)
-		}
-	})
+			s := (^Sampler)(data)
+
+			for !s.stop.load(.Acquire) {
+				one := measure.Sample {time.duration_milliseconds(time.monotonic_since(s.started)), bench.thread_read(s.reader)}
+				sync.mutex_lock(&s.lock)
+				collections.append(&s.samples, one)
+				sync.mutex_unlock(&s.lock)
+				thread.sleep(time.Duration(i64(REPLAY_SAMPLE_EVERY) / 1_000_000) * time.Millisecond)
+			}
+		})
 	return true
 }
 
@@ -143,6 +144,7 @@ sampler_stop :: proc(s: ^Sampler) {
 @(private = "file")
 sampler_settled :: proc(s: ^Sampler, from_ms, cycles_per_ms: f64) -> (index: int, ok: bool) {
 	limit := time.monotonic_now()
+
 	for time.monotonic_since(limit) < REPLAY_SETTLE_LIMIT {
 		sync.mutex_lock(&s.lock)
 		index, ok = measure.settled_find(collections.to_slice(&s.samples), from_ms, cycles_per_ms)
@@ -150,6 +152,7 @@ sampler_settled :: proc(s: ^Sampler, from_ms, cycles_per_ms: f64) -> (index: int
 		if ok { return }
 		thread.sleep(time.Duration(i64(REPLAY_SETTLE_LOOK_EVERY) / 1_000_000) * time.Millisecond)
 	}
+
 	return
 }
 
@@ -162,27 +165,28 @@ cycles_per_ms :: proc() -> f64 {
 replay_record :: proc(f: tooling.Flags) -> int {
 	urls := tooling.flag_list(f, "-Urls")
 	if len(urls) == 0 { return replay_usage() }
-	exe := tooling.flag(f, "-Exe", bench.WREN_EXE)
-	dir := tooling.flag(f, "-Dir", REPLAY_DIR)
+	exe  := tooling.flag(f, "-Exe", bench.WREN_EXE)
+	dir  := tooling.flag(f, "-Dir", REPLAY_DIR)
 	seed := tooling.flag_int(f, "-Seed", REPLAY_SEED)
 	rate := cycles_per_ms()
+
 	for url in urls {
 		site := fmt.temp("{}/{}", dir, compare_slug(url))
 		base.remove_tree(site)
-		_ = os.make_directory_all(site)
+		_         = os.make_directory_all(site)
 		start_ms := f64(i64(time.instant_to_unix_nanoseconds(time.instant_now())) / 1_000_000)
-		world := fmt.temp("{},{:.0f}", seed, start_ms)
-		profile := fmt.temp("{}_profile", site)
+		world    := fmt.temp("{},{:.0f}", seed, start_ms)
+		profile  := fmt.temp("{}_profile", site)
 		base.remove_tree(profile)
 		// (no blocker: the recording holds all a page asks for, whatever a list later refuses)
-		prefs := []string{"blocker.enabled=false", "blocker.update.enabled=false", "blocker.welcome_toast=false"}
-		env := []string{fmt.temp("{}={}", base.TEST_WORLD_ENV, world), fmt.temp("WREN_TEST_RECORD={}", site)}
+		prefs := []string {"blocker.enabled=false", "blocker.update.enabled=false", "blocker.welcome_toast=false"}
+		env   := []string {fmt.temp("{}={}", base.TEST_WORLD_ENV, world), fmt.temp("WREN_TEST_RECORD={}", site)}
 		w: bench.Wren
-		if !bench.start(&w, {exe = exe, profile = profile, window = .Headless, size = SWEEP_SIZE, prefs = prefs, env = env}) { return 1 }
+		if !bench.start(&w, { exe = exe, profile = profile, window = .Headless, size = SWEEP_SIZE, prefs = prefs, env = env }) { return 1 }
 		stats, _ := api.stats(&w.session)
 		s: Sampler
 		if !sampler_start(&s, stats.window_thread) { bench.stop(&w); _ = os.write_standard_error("the window thread cannot be read\n"); return 1 }
-		e := api.navigate(&w.session, url, .Load, REPLAY_LOAD_LIMIT)
+		e    := api.navigate(&w.session, url, .Load, REPLAY_LOAD_LIMIT)
 		n, _ := api.network(&w.session)
 		_, settled := sampler_settled(&s, n.doc.load, rate)
 		thread.sleep(time.Duration(i64(REPLAY_RECORD_TAIL) / 1_000_000) * time.Millisecond)
@@ -190,9 +194,10 @@ replay_record :: proc(f: tooling.Flags) -> int {
 		bench.stop(&w)
 		base.remove_tree(profile)
 		_ = os.write_entire_file(fmt.temp("{}/{}", site, REPLAY_WORLD_FILE), transmute([]u8)(fmt.temp("{}\n{}\n", world, url)))
-		_ = os.write_standard_output(fmt.to_string("{}: {} requests, load {:.0f} ms{}{} -> {}\n", url, len(n.requests), n.doc.load, e != .None ? " (no load event)" : "", settled ? "" : ", did not settle", site))
+		_ = os.write_standard_output(fmt.to_string("{}: {} requests, load {:.0f} ms{}{} -> {}\n", url, len(n.requests), n.doc.load, e != .None ?" (no load event)": "", settled ?"": ", did not settle", site))
 		memory.free_all(context.temp_allocator)
 	}
+
 	return 0
 }
 
@@ -200,34 +205,38 @@ replay_record :: proc(f: tooling.Flags) -> int {
 // says when: the compile writes the engine's key after the last list came.
 @(private = "file")
 replay_lists :: proc(f: tooling.Flags) -> int {
-	dir := tooling.flag(f, "-Dir", REPLAY_DIR)
+	dir     := tooling.flag(f, "-Dir", REPLAY_DIR)
 	profile := fmt.temp("{}/lists_profile", dir)
 	base.remove_tree(profile)
 	defer base.remove_tree(profile)
-	prefs := []string{"blocker.update.enabled=true", "blocker.update.start_delay_s=1", "blocker.welcome_toast=false"}
+	prefs := []string {"blocker.update.enabled=true", "blocker.update.start_delay_s=1", "blocker.welcome_toast=false"}
 	w: bench.Wren
-	if !bench.start(&w, {exe = tooling.flag(f, "-Exe", bench.WREN_EXE), profile = profile, window = .Headless, size = SWEEP_SIZE, prefs = prefs}) { return 1 }
-	key := fmt.temp("{}/blocker/cache/engine.key", profile)
+	if !bench.start(&w, { exe = tooling.flag(f, "-Exe", bench.WREN_EXE), profile = profile, window = .Headless, size = SWEEP_SIZE, prefs = prefs }) { return 1 }
+	key      := fmt.temp("{}/blocker/cache/engine.key", profile)
 	list_dir := fmt.temp("{}/blocker/lists", profile)
-	started := time.monotonic_now()
-	done := false
+	started  := time.monotonic_now()
+	done     := false
+
 	for !done && time.monotonic_since(started) < REPLAY_LISTS_LIMIT {
 		thread.sleep(time.Duration(i64(REPLAY_LISTS_LOOK_EVERY) / 1_000_000) * time.Millisecond)
-		lists, _ := os.read_directory(list_dir, context.temp_allocator)
+		lists, _  := os.read_directory(list_dir, context.temp_allocator)
 		made, err := os.stat(key, context.temp_allocator)
 		if len(lists) == 0 || err != .None { continue }
 		newest := lists[0].modification_time
+
 		for l in lists { if time.instant_difference(newest, l.modification_time) > 0 { newest = l.modification_time } }
+
 		// (quiet for a while, and compiled since: a list that comes later starts it again)
 		done = time.instant_difference(newest, made.modification_time) > 0 && time.instant_difference(made.modification_time, time.instant_now()) > REPLAY_LISTS_QUIET
 	}
+
 	bench.stop(&w)
 	if !done { _ = os.write_standard_error("the lists did not come\n"); return 1 }
 	out := fmt.temp("{}/{}", dir, REPLAY_LISTS_DIR)
 	base.remove_tree(out)
 	if err := copy_keeping_times(out, fmt.temp("{}/blocker", profile)); err != .None { _ = os.write_standard_error(fmt.to_string("cannot copy to {}: {}\n", out, int(err))); return 1 }
 	lists, _ := os.read_directory(fmt.temp("{}/lists", out), context.temp_allocator)
-	_ = os.write_standard_output(fmt.to_string("{} lists -> {}\n", len(lists), out))
+	_         = os.write_standard_output(fmt.to_string("{} lists -> {}\n", len(lists), out))
 	return 0
 }
 
@@ -238,14 +247,16 @@ copy_keeping_times :: proc(dst, src: string) -> os.Error {
 	if err := os.copy_directory_all(src, dst); err != .None { return err }
 	infos, err := os.read_directory(src, context.temp_allocator)
 	if err != .None { return err }
+
 	for fi in infos {
 		to := fmt.temp("{}/{}", dst, fi.name)
 		if fi.type == .Directory {
 			if e := copy_keeping_times(to, fi.fullpath); e != .None { return e }
-		} else if e := (proc(_p: string, _a: time.Instant, _m: time.Instant) -> os.Error { #if target.OS == .Linux { _cp := (strings.clone_to_cstring(_p, context.allocator) or_else nil); defer memory.free((^u8)(rawptr(_cp)), context.allocator); _a_s, _a_n := time.instant_to_unix_seconds(_a); _m_s, _m_n := time.instant_to_unix_seconds(_m); _ts := [2]linux.Time_Specification{{seconds = _a_s, nanoseconds = i64(_a_n)}, {seconds = _m_s, nanoseconds = i64(_m_n)}}; _st := i64(intrinsics.syscall(uintptr(280), uintptr(i64(linux.AT_FDCWD)), uintptr(_cp), uintptr(&_ts[0]), 0)); return .None if _st >= 0 else .IO_Error } else { return .Unsupported } })(to, fi.access_time, fi.modification_time); e != .None {
+		} else if e := (proc(_p: string, _a: time.Instant, _m: time.Instant) -> os.Error { #if target.OS == .Linux { _cp := (strings.clone_to_cstring(_p, context.allocator) or_else nil); defer memory.free((^u8)(rawptr(_cp)), context.allocator); _a_s, _a_n := time.instant_to_unix_seconds(_a); _m_s, _m_n := time.instant_to_unix_seconds(_m); _ts := [2]linux.Time_Specification { { seconds = _a_s, nanoseconds = i64(_a_n) }, { seconds = _m_s, nanoseconds = i64(_m_n) } }; _st := i64(intrinsics.syscall(uintptr(280), uintptr(i64(linux.AT_FDCWD)), uintptr(_cp), uintptr(&_ts[0]), 0)); return .None if _st >= 0 else .IO_Error } else { return .Unsupported } })(to, fi.access_time, fi.modification_time); e != .None {
 			return e
 		}
 	}
+
 	return .None
 }
 
@@ -263,22 +274,28 @@ replay_site :: proc(folder: string) -> (world, url: string, ok: bool) {
 replay_arms :: proc(f: tooling.Flags) -> []Replay_Arm {
 	arms := collections.array_make(Replay_Arm, 0, context.allocator)
 	list := tooling.flag_list(f, "-Arms")
+
 	for spec in list {
 		eq := strings.index_byte(spec, '=')
-		if eq > 0 { collections.append(&arms, Replay_Arm{name = spec[:eq], exe = spec[eq + 1:]}) }
+		if eq > 0 { collections.append(&arms, Replay_Arm { name = spec[:eq], exe = spec[eq + 1:] }) }
 	}
-	if arms.count == 0 { collections.append_slice(&arms, []Replay_Arm{Replay_Arm{name = "a", exe = bench.WREN_EXE}, Replay_Arm{name = "b", exe = bench.WREN_EXE}}) }
+
+	if arms.count == 0 { collections.append_slice(&arms, []Replay_Arm { Replay_Arm { name = "a", exe = bench.WREN_EXE }, Replay_Arm { name = "b", exe = bench.WREN_EXE } }) }
+
 	for &arm in collections.to_slice(&arms) {
 		mine := collections.array_make(string, 0, context.allocator)
+
 		for spec in tooling.flag_list(f, "-ArmPref") {
 			if strings.has_prefix(spec, fmt.temp("{}:", arm.name)) { collections.append(&mine, spec[len(arm.name) + 1:]) }
 		}
+
 		arm.prefs = collections.to_slice(&mine)
-		chosen := tooling.flag_list(f, "-ListArms")
+		chosen   := tooling.flag_list(f, "-ListArms")
 		if !tooling.flag_has(f, "-NoLists") && (len(chosen) == 0 || slice.contains(chosen, arm.name)) {
 			arm.lists = tooling.flag(f, "-Lists", fmt.temp("{}/{}", tooling.flag(f, "-Dir", REPLAY_DIR), REPLAY_LISTS_DIR))
 		}
 	}
+
 	return collections.to_slice(&arms)
 }
 
@@ -307,44 +324,49 @@ replay_lists_prepare :: proc(arm: ^Replay_Arm, out_dir, url, world: string, pref
 replay_run :: proc(f: tooling.Flags) -> int {
 	sites := tooling.flag_list(f, "-Sites")
 	if len(sites) == 0 { return replay_usage() }
-	dir := tooling.flag(f, "-Dir", REPLAY_DIR)
-	arms := replay_arms(f)
-	runs := tooling.flag_int(f, "-Runs", REPLAY_RUNS)
+	dir    := tooling.flag(f, "-Dir", REPLAY_DIR)
+	arms   := replay_arms(f)
+	runs   := tooling.flag_int(f, "-Runs", REPLAY_RUNS)
 	warmup := tooling.flag_int(f, "-Warmup", REPLAY_WARMUP)
 	frames := !tooling.flag_has(f, "-NoFrames")
 	second := tooling.flag_has(f, "-Second")
-	rate := cycles_per_ms()
+	rate   := cycles_per_ms()
 	if _, why := testserver.start(); why != "" { _ = os.write_standard_error(fmt.to_string("{}\n", why)); return 1 }
 	out_dir, _ := os.absolute_path(fmt.temp("{}/out", dir), context.allocator)
-	_ = os.make_directory_all(out_dir)
+	_   = os.make_directory_all(out_dir)
 	ca := fmt.to_string("{}/testca.pem", out_dir)
-	if os.write_entire_file(ca, transmute([]u8)testserver.ca_pem(context.temp_allocator)) != .None { _ = os.write_standard_error(fmt.to_string("cannot write {}\n", ca)); return 1 }
+	if os.write_entire_file(ca, transmute([]u8) testserver.ca_pem(context.temp_allocator)) != .None { _ = os.write_standard_error(fmt.to_string("cannot write {}\n", ca)); return 1 }
 	table := strings.builder_make(0, context.allocator)
 	fmt.write(&table, "{}\n", REPLAY_HEADER)
-	_ = os.write_standard_output(fmt.to_string("{}\n", REPLAY_HEADER))
+	_        = os.write_standard_output(fmt.to_string("{}\n", REPLAY_HEADER))
 	summary := strings.builder_make(0, context.allocator)
 	lists_ready := false
+
 	for spec in sites {
-		folder := fmt.to_string("{}/{}", dir, compare_slug(spec))
-		abs_folder, _ := os.absolute_path(folder, context.allocator)
+		folder         := fmt.to_string("{}/{}", dir, compare_slug(spec))
+		abs_folder, _  := os.absolute_path(folder, context.allocator)
 		world, url, ok := replay_site(folder)
 		if !ok { _ = os.write_standard_error(fmt.to_string("{} holds no recording (wrentool replay record -Urls ...)\n", folder)); return 1 }
 		world, url = (strings.clone(world, context.allocator) or_else ""), (strings.clone(url, context.allocator) or_else "")
 		port, why := testserver.replay_start(abs_folder)
 		if port == 0 { _ = os.write_standard_error(fmt.to_string("{}\n", why)); return 1 }
 		common := collections.array_make(string, 0, context.allocator)
-		collections.append_slice(&common, []string{fmt.to_string("network.hosts=*=127.0.0.1:{}", port), fmt.to_string("network.tls.extra_ca_file={}", ca), "network.loopback_only=true", "network.http3.enabled=false", "network.proxy.mode=none", "blocker.update.enabled=false", "blocker.welcome_toast=false"})
+		collections.append_slice(&common, []string {fmt.to_string("network.hosts=*=127.0.0.1:{}", port), fmt.to_string("network.tls.extra_ca_file={}", ca), "network.loopback_only=true", "network.http3.enabled=false", "network.proxy.mode=none", "blocker.update.enabled=false", "blocker.welcome_toast=false"})
+
 		for p in tooling.flag_list(f, "-Pref") { collections.append(&common, p) }
+
 		if !lists_ready {
 			for &arm in arms { if !replay_lists_prepare(&arm, out_dir, url, world, collections.to_slice(&common)) { return 1 } }
+
 			lists_ready = true
 		}
 		results := (memory.make_slice(collections.Array(Replay_Load), len(arms), context.allocator) or_else nil)
-		for run in -warmup ..< runs {
-			for i in 0 ..< len(arms) {
+
+		for run in -warmup..<runs {
+			for i in 0..<len(arms) {
 				// (the order turns: what the machine does in the first half of a pair falls on each arm in turn)
-				at := (i + max(run, 0)) % len(arms)
-				arm := arms[at]
+				at    := (i + max(run, 0)) % len(arms)
+				arm   := arms[at]
 				prefs := collections.array_make(string, 0, context.temp_allocator)
 				collections.append_slice(&prefs, collections.to_slice(&common))
 				collections.append_slice(&prefs, arm.prefs)
@@ -352,7 +374,7 @@ replay_run :: proc(f: tooling.Flags) -> int {
 				if !loaded { _ = os.write_standard_error(fmt.to_string("{} {} run {}: no load\n", spec, arm.name, run)); continue }
 				if frames { replay_frames(&l, arm.exe, out_dir, url, world, collections.to_slice(&prefs), arm.lists, second) }
 				line := fmt.temp("{}\t{}\t{}\t{:.0f}\t{:.0f}\t{:.0f}\t{:.1f}\t{:.0f}\t{:.0f}\t{:.1f}\t{:.1f}\t{:.0f}\t{}\t{}\t{}\t{}\t{}\t{}\t{:.3f}\t{:.3f}\t{:.0f}", spec, arm.name, run, l.fcp, l.ready, l.settled, l.cpu_settled, l.load, l.dcl, l.cpu_load, l.guest, l.process_cpu, l.requests, l.failed, l.exact, l.near, l.unknown, l.frames, l.moving, l.others, l.page_clock)
-				_ = os.write_standard_output(fmt.to_string("{}\n", line))
+				_     = os.write_standard_output(fmt.to_string("{}\n", line))
 				if run >= 0 {
 					fmt.write(&table, "{}\n", line)
 					collections.append(&results[at], l)
@@ -360,8 +382,10 @@ replay_run :: proc(f: tooling.Flags) -> int {
 				memory.free_all(context.temp_allocator)
 			}
 		}
+
 		replay_summary(&summary, spec, arms, results)
 	}
+
 	_ = os.write_standard_output(strings.to_string(&summary))
 	if out := tooling.flag(f, "-Out"); out != "" {
 		_ = os.write_entire_file(out, transmute([]u8)(strings.to_string(&table)))
@@ -380,8 +404,8 @@ replay_open :: proc(w: ^bench.Wren, exe, profile, world: string, prefs: []string
 		if err := copy_keeping_times(fmt.temp("{}/blocker", profile), lists); err != .None { _ = os.write_standard_error(fmt.to_string("cannot copy {}: {}\n", lists, int(err))); return false }
 	}
 	testserver.replay_rewind()
-	env := []string{fmt.temp("{}={}", base.TEST_WORLD_ENV, world)}
-	if !bench.start(w, {exe = exe, profile = profile, window = .Headless, size = SWEEP_SIZE, prefs = prefs, env = env}) { return false }
+	env := []string {fmt.temp("{}={}", base.TEST_WORLD_ENV, world)}
+	if !bench.start(w, { exe = exe, profile = profile, window = .Headless, size = SWEEP_SIZE, prefs = prefs, env = env }) { return false }
 	if !second { return true }
 	if api.navigate(&w.session, url, .Load, REPLAY_LOAD_LIMIT) != .None || api.navigate(&w.session, "about:blank", .Load, REPLAY_LOAD_LIMIT) != .None {
 		_ = os.write_standard_error("the first load of a -Second did not end\n")
@@ -400,7 +424,7 @@ replay_load :: proc(exe, out_dir, url, world: string, prefs: []string, lists: st
 	w: bench.Wren
 	if !replay_open(&w, exe, profile, world, prefs, lists, url, second) { return }
 	defer bench.stop(&w)
-	session := &w.session
+	session   := &w.session
 	before, _ := api.stats(session)
 	s: Sampler
 	if !sampler_start(&s, before.window_thread) { _ = os.write_standard_error("the window thread cannot be read\n"); return }
@@ -411,24 +435,26 @@ replay_load :: proc(exe, out_dir, url, world: string, prefs: []string, lists: st
 	index, settled := sampler_settled(&s, n.doc.load, rate)
 	if settled {
 		sync.mutex_lock(&s.lock)
-		l.settled = s.samples.data[index].ms
+		l.settled     = s.samples.data[index].ms
 		l.cpu_settled = f64(s.samples.data[index].cycles - s.samples.data[0].cycles) / rate
 		sync.mutex_unlock(&s.lock)
 	}
 	n, _ = api.network(session)
 	samples_dump(&s, out_dir, site, rate)
-	after, _ := api.stats(session)
+	after, _       := api.stats(session)
 	l.page_clock, _ = api.eval_f64(session, "performance.now()")
 	l.fcp, l.load, l.dcl = n.doc.contentful, n.doc.load, n.doc.dcl
-	l.cpu_load, l.guest = n.doc.load_cycles / rate, n.doc.load_guest
-	l.process_cpu = after.cpu_time_ms - before.cpu_time_ms
+	l.cpu_load, l.guest  = n.doc.load_cycles / rate, n.doc.load_guest
+	l.process_cpu        = after.cpu_time_ms - before.cpu_time_ms
+
 	for q in n.requests {
 		l.requests += 1
 		if q.failed { l.failed += 1 }
 	}
+
 	exact, near, unknown, missed := testserver.replay_counts(context.temp_allocator)
-	l.exact, l.near, l.unknown = exact, near, unknown
-	_ = os.write_entire_file(fmt.temp("{}/missed_{}.txt", out_dir, compare_slug(site)), transmute([]u8)missed)
+	l.exact, l.near, l.unknown    = exact, near, unknown
+	_ = os.write_entire_file(fmt.temp("{}/missed_{}.txt", out_dir, compare_slug(site)), transmute([]u8) missed)
 	return l, true
 }
 
@@ -450,7 +476,7 @@ replay_frames :: proc(l: ^Replay_Load, exe, out_dir, url, world: string, prefs: 
 	file := fmt.temp("{}/frames.bin", out_dir)
 	defer os.remove(file)
 	if api.timeline_frames(session, file) != .None { return }
-	list := read_frames(file)
+	list    := read_frames(file)
 	l.frames = len(list)
 	l.ready, l.moving = measure.visual_ready(list, l.load)
 }
@@ -462,15 +488,17 @@ read_frames :: proc(file: string) -> []measure.Frame {
 	if err != .None { return nil }
 	out := collections.array_make(measure.Frame, 0, context.temp_allocator)
 	HEAD :: size_of(f64) + 2 * size_of(i32)
+
 	for at := 0; at + HEAD <= len(data); {
-		ms := (^f64)(&data[at])^
-		size := (^[2]i32)(&data[at + size_of(f64)])^
+		ms    := (^f64)(&data[at])^
+		size  := (^[2]i32)(&data[at + size_of(f64)])^
 		bytes := int(size.x) * int(size.y) * 4
-		at += HEAD
+		at    += HEAD
 		if at + bytes > len(data) { break }
-		collections.append(&out, measure.Frame{ms, data[at:at + bytes]})
+		collections.append(&out, measure.Frame {ms, data[at:at + bytes]})
 		at += bytes
 	}
+
 	return collections.to_slice(&out)
 }
 
@@ -478,37 +506,44 @@ read_frames :: proc(file: string) -> []measure.Frame {
 replay_summary :: proc(b: ^strings.Builder, site: string, arms: []Replay_Arm, results: []collections.Array(Replay_Load)) {
 	of :: proc(loads: []Replay_Load, m: Replay_Metric) -> measure.Spread {
 		v := (memory.make_slice(f64, len(loads), context.temp_allocator) or_else nil)
+
 		for l, i in loads { v[i] = m.of(l) }
+
 		return measure.spread(v)
 	}
 	fmt.write(b, "{} (median, range; floor: % of the median, measure.noise_floor between the first two arms)\n", site)
 	metrics := REPLAY_METRICS
+
 	for m in metrics {
 		fmt.write(b, "  {:<15}", m.name)
+
 		for arm, i in arms {
 			s := of(collections.to_slice(&results[i]), m)
 			fmt.write(b, "  {} {:.0f} ({:.0f}-{:.0f})", arm.name, s.median, s.least, s.most)
 		}
+
 		if len(arms) >= 2 {
 			a, c := of(collections.to_slice(&results[0]), m), of(collections.to_slice(&results[1]), m)
-			fmt.write(b, "  medians {:+.1f} %  floor {:.1f} %", a.median > 0 ? 100 * (c.median - a.median) / a.median : 0, measure.noise_floor(a, c))
+			fmt.write(b, "  medians {:+.1f} %  floor {:.1f} %", a.median > 0 ?100 * (c.median - a.median) / a.median: 0, measure.noise_floor(a, c))
 		}
 		fmt.write(b, "\n")
 	}
+
 	if len(arms) >= 2 {
 		a, c := collections.to_slice(&results[0]), collections.to_slice(&results[1])
-		v := measure.verdict(of(a, metrics[0]), of(c, metrics[0]), of(a, metrics[1]), of(c, metrics[1]), of(a, metrics[2]), of(c, metrics[2]))
+		v    := measure.verdict(of(a, metrics[0]), of(c, metrics[0]), of(a, metrics[1]), of(c, metrics[1]), of(a, metrics[2]), of(c, metrics[2]))
 		fmt.write(b, "  {} against {}: {}\n", arms[1].name, arms[0].name, int(v))
 	}
 }
-
 
 // The last load's counter, as a curve: `settled` is read from it.
 @(private = "file")
 samples_dump :: proc(s: ^Sampler, out_dir, site: string, rate: f64) {
 	b := strings.builder_make(0, context.temp_allocator)
 	sync.mutex_lock(&s.lock)
+
 	for x in collections.to_slice(&s.samples) { fmt.write(&b, "{:.1f}\t{:.3f}\n", x.ms, f64(x.cycles - s.samples.data[0].cycles) / rate) }
+
 	sync.mutex_unlock(&s.lock)
 	_ = os.write_entire_file(fmt.temp("{}/samples_{}.tsv", out_dir, compare_slug(site)), transmute([]u8)(strings.to_string(&b)))
 }
@@ -520,29 +555,32 @@ machine_share :: proc(busy0, total0, busy1, total1: i64) -> f64 { return f64(bus
 @(private = "file")
 replay_wait_quiet :: proc() {
 	started := time.monotonic_now()
+
 	for time.monotonic_since(started) < REPLAY_QUIET_LIMIT {
 		busy0, total0 := bench.machine_times()
 		thread.sleep(time.Duration(i64(REPLAY_QUIET_LOOK) / 1_000_000) * time.Millisecond)
 		busy1, total1 := bench.machine_times()
 		if machine_share(busy0, total0, busy1, total1) <= REPLAY_QUIET_SHARE { return }
 	}
+
 	_ = os.write_standard_error("the machine did not go quiet\n")
 }
 
 // The measured load, made again when others took the machine during it.
 @(private = "file")
 replay_watched :: proc(arm: Replay_Arm, out_dir, url, world: string, prefs: []string, rate: f64, site: string, loaded, second: bool) -> (l: Replay_Load, ok: bool) {
-	for try in 0 ..= REPLAY_RETRIES {
+	for try in 0..=REPLAY_RETRIES {
 		if !loaded { replay_wait_quiet() }
 		busy0, total0 := bench.machine_times()
 		l, ok = replay_load(arm.exe, out_dir, url, world, prefs, arm.lists, rate, site, second)
 		busy1, total1 := bench.machine_times()
 		// (a tick of the system is 100 ns: process_cpu is in ms)
-		own := l.process_cpu * 10_000 / f64(max(total1 - total0, 1))
+		own     := l.process_cpu * 10_000 / f64(max(total1 - total0, 1))
 		l.others = max(machine_share(busy0, total0, busy1, total1) - own, 0)
 		if !ok || loaded || l.others <= REPLAY_OTHERS_MOST { return }
 		ok = false
-		_ = os.write_standard_error(fmt.to_string("{} {}: others took {:.0f} % of the machine, try {}\n", site, arm.name, 100 * l.others, try))
+		_  = os.write_standard_error(fmt.to_string("{} {}: others took {:.0f} % of the machine, try {}\n", site, arm.name, 100 * l.others, try))
 	}
+
 	return
 }

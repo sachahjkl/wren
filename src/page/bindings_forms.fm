@@ -27,10 +27,10 @@
 // What the embedder (the shell) provides. Every callback runs from a loop task, never inside guest code.
 Forms_Embedder :: struct {
 	user:       rawptr,
-	navigate:   proc(user: rawptr, p: ^Page, s: ^forms.Submission),   // takes ownership of s
+	navigate:   proc(user: rawptr, p: ^Page, s: ^forms.Submission), // takes ownership of s
 	pick_files: proc(user: rawptr, p: ^Page, input: base.Handle),
 	pick_color: proc(user: rawptr, p: ^Page, input: base.Handle),
-	changed:    proc(user: rawptr, p: ^Page),                          // something to repaint
+	changed:    proc(user: rawptr, p: ^Page), // something to repaint
 	// A form is being sent (forms.Host.submitting): called at once, inside the submission, so that the shell reads what
 	// it sends before a listener clears it. The shell only copies values there.
 	submitting: proc(user: rawptr, p: ^Page, form: base.Handle),
@@ -57,33 +57,33 @@ page_login_left_soon :: proc(p: ^Page) {
 	pf := p.formctl
 	if pf == nil || pf.left_timer != base.NIL_HANDLE { return }
 	pf.left_timer = host.set_timer(p.loop, 0, 0, proc(data: rawptr) {
-		p := (^Page)(data)
-		if p.closed || p.formctl == nil { return }
-		pf := p.formctl
-		pf.left_timer = base.NIL_HANDLE
-		h := pf.model.typed_password
-		if h != base.NIL_HANDLE && !forms.is_connected(pf.model, h) { page_login_left(p) }
-	}, p, p.scope)
+			p := (^Page)(data)
+			if p.closed || p.formctl == nil { return }
+			pf := p.formctl
+			pf.left_timer = base.NIL_HANDLE
+			h := pf.model.typed_password
+			if h != base.NIL_HANDLE && !forms.is_connected(pf.model, h) { page_login_left(p) }
+		}, p, p.scope)
 }
 
 // A form submission planned as a navigation (HTML "plan to navigate"): each target has its own, a newer submission to
 // it replacing it (two forms submitted to two frames at once both go).
 Planned_Navigation :: struct {
 	s:         ^forms.Submission,
-	replace:   bool,   // planned before the document completely loaded: it replaces the entry (HTML)
-	announced: bool,   // its navigate event fired: it only waits for the embedder
+	replace:   bool, // planned before the document completely loaded: it replaces the entry (HTML)
+	announced: bool, // its navigate event fired: it only waits for the embedder
 }
 
 Page_Forms :: struct {
-	model:     ^forms.Forms,
-	embedder:  Forms_Embedder,
-	pending:   collections.Array(Planned_Navigation),   // the planned navigations, one per target (a newer submission replaces it)
-	timer:     base.Handle,
-	picker:    base.Handle,         // input waiting for its picker
+	model:        ^forms.Forms,
+	embedder:     Forms_Embedder,
+	pending:      collections.Array(Planned_Navigation), // the planned navigations, one per target (a newer submission replaces it)
+	timer:        base.Handle,
+	picker:       base.Handle, // input waiting for its picker
 	picker_color: bool,
 	picker_timer: base.Handle,
-	left_timer: base.Handle,        // page_login_left_soon: the look at a typed password's field that left the document
-	popover:   Popover_State,      // the showing popovers (popover.odin)
+	left_timer:   base.Handle, // page_login_left_soon: the look at a typed password's field that left the document
+	popover:      Popover_State, // the showing popovers (popover.odin)
 }
 
 page_forms :: proc(p: ^Page) -> ^forms.Forms {
@@ -99,56 +99,58 @@ set_forms_embedder :: proc(p: ^Page, e: Forms_Embedder) {
 
 @(private)
 forms_attach :: proc(p: ^Page) {
-	pf := (memory.new(Page_Forms, context.allocator) or_else nil)
+	pf       := (memory.new(Page_Forms, context.allocator) or_else nil)
 	p.formctl = pf
-	pf.model = forms.forms_create(p.doc, &p.settings.forms, forms.Host{
-		user = p,
-		dispatch = proc(user: rawptr, target: base.Handle, ev: dom.Event) -> bool {
-			p := (^Page)(user)
-			if p.closed { return true }
-			return dispatch_event(p, target, ev)
-		},
-		document_url = proc(user: rawptr) -> string { return (^Page)(user).env.location.href },
-		document_encoding = proc(user: rawptr) -> string { return document_encoding((^Page)(user)) },
-		navigate = forms_plan_navigation,
-		style_changed = proc(user: rawptr, h: base.Handle) {
-			p := (^Page)(user)
-			if p.engine != nil { style.engine_control_changed(p.engine, h) }
-		},
-		formdata = formdata_event,
-		face_callback = forms_face_callback,
-		now_ms = proc(user: rawptr) -> f64 { return f64(host.now_ns((^Page)(user).loop)) / 1e6 },
-		focus_changed = proc(user: rawptr, focus: base.Handle, by_keyboard: bool) {
-			p := (^Page)(user)
-			st := p.style_state
-			st.focus = focus
-			set_style_state(p, st)
-		},
-		pick_files = proc(user: rawptr, input: base.Handle) { forms_plan_picker((^Page)(user), input, false) },
-		pick_color = proc(user: rawptr, input: base.Handle) { forms_plan_picker((^Page)(user), input, true) },
-		popover_invoke = proc(user: rawptr, invoker: base.Handle) { popover_invoke((^Page)(user), invoker) },
-		popover_dismiss = proc(user: rawptr, target: base.Handle) { popover_light_dismiss((^Page)(user), target) },
-		close_request = proc(user: rawptr) -> bool { return popover_close_request((^Page)(user)) || dialog_close_request((^Page)(user)) },
-		dialog_closing = proc(user: rawptr, dialog: base.Handle) { dialog_closing((^Page)(user), dialog) },
-		dialog_closed = proc(user: rawptr, dialog: base.Handle) { dialog_closed((^Page)(user), dialog) },
-		queue_close = proc(user: rawptr, dialog: base.Handle) { dialog_queue_close((^Page)(user), dialog) },
-		inert = proc(user: rawptr, h: base.Handle) -> bool { return node_inert((^Page)(user), h) },
-		follow_link = proc(user: rawptr, link: base.Handle) { navigation_follow_script_link((^Page)(user), link) },
-		submitting = proc(user: rawptr, form: base.Handle) {
-			p := (^Page)(user)
-			if p.closed || p.formctl == nil { return }
-			if e := p.formctl.embedder; e.submitting != nil { e.submitting(e.user, p, form) }
-		},
-	})
-	p.style_state.controls = style.Control_Provider{query = forms_style_query, settle = forms_style_settle, user = p}
+	pf.model = forms.forms_create(p.doc, &p.settings.forms, forms.Host {
+			user = p,
+			dispatch = proc(user: rawptr, target: base.Handle, ev: dom.Event) -> bool {
+				p := (^Page)(user)
+				if p.closed { return true }
+				return dispatch_event(p, target, ev)
+			},
+			document_url      = proc(user: rawptr) -> string { return (^Page)(user).env.location.href },
+			document_encoding = proc(user: rawptr) -> string { return document_encoding((^Page)(user)) },
+			navigate = forms_plan_navigation,
+			style_changed = proc(user: rawptr, h: base.Handle) {
+				p := (^Page)(user)
+				if p.engine != nil { style.engine_control_changed(p.engine, h) }
+			},
+			formdata      = formdata_event,
+			face_callback = forms_face_callback,
+			now_ms        = proc(user: rawptr) -> f64 { return f64(host.now_ns((^Page)(user).loop)) / 1e6 },
+			focus_changed = proc(user: rawptr, focus: base.Handle, by_keyboard: bool) {
+				p       := (^Page)(user)
+				st      := p.style_state
+				st.focus = focus
+				set_style_state(p, st)
+			},
+			pick_files      = proc(user: rawptr, input: base.Handle) { forms_plan_picker((^Page)(user), input, false) },
+			pick_color      = proc(user: rawptr, input: base.Handle) { forms_plan_picker((^Page)(user), input, true) },
+			popover_invoke  = proc(user: rawptr, invoker: base.Handle) { popover_invoke((^Page)(user), invoker) },
+			popover_dismiss = proc(user: rawptr, target: base.Handle) { popover_light_dismiss((^Page)(user), target) },
+			close_request   = proc(user: rawptr) -> bool { return popover_close_request((^Page)(user)) || dialog_close_request((^Page)(user)) },
+			dialog_closing  = proc(user: rawptr, dialog: base.Handle) { dialog_closing((^Page)(user), dialog) },
+			dialog_closed   = proc(user: rawptr, dialog: base.Handle) { dialog_closed((^Page)(user), dialog) },
+			queue_close     = proc(user: rawptr, dialog: base.Handle) { dialog_queue_close((^Page)(user), dialog) },
+			inert       = proc(user: rawptr, h: base.Handle) -> bool { return node_inert((^Page)(user), h) },
+			follow_link = proc(user: rawptr, link: base.Handle) { navigation_follow_script_link((^Page)(user), link) },
+			submitting = proc(user: rawptr, form: base.Handle) {
+				p := (^Page)(user)
+				if p.closed || p.formctl == nil { return }
+				if e := p.formctl.embedder; e.submitting != nil { e.submitting(e.user, p, form) }
+			},
+		})
+	p.style_state.controls = style.Control_Provider {query = forms_style_query, settle = forms_style_settle, user = p}
 }
 
 @(private)
 forms_detach :: proc(p: ^Page) {
 	pf := p.formctl
 	if pf == nil { return }
-	page_login_left(p)   // (a tab closed: no unload ran before)
+	page_login_left(p) // (a tab closed: no unload ran before)
+
 	for e in collections.array_to_slice(&pf.pending) { forms.submission_destroy(e.s) }
+
 	collections.array_destroy(&pf.pending)
 	forms.forms_destroy(pf.model)
 	popover_state_destroy(p, &pf.popover)
@@ -160,22 +162,24 @@ forms_detach :: proc(p: ^Page) {
 // guest listener that is still running).
 @(private)
 forms_plan_navigation :: proc(user: rawptr, s: ^forms.Submission) {
-	p := (^Page)(user)
+	p  := (^Page)(user)
 	pf := p.formctl
 	if i := planned_for(pf, s.target); i >= 0 {
 		forms.submission_destroy(pf.pending.data[i].s)
 		collections.ordered_remove(&pf.pending, i)
 	}
-	collections.array_append(&pf.pending, Planned_Navigation{s = s, replace = p.scripts != nil && p.scripts.timing.load_end_ms == 0})
+	collections.array_append(&pf.pending, Planned_Navigation {s = s, replace = p.scripts != nil && p.scripts.timing.load_end_ms == 0})
 	forms_navigation_soon(p)
 }
 
 // The planned navigation to `target` (a form's target: "" and _self are one), -1 when there is none.
 @(private = "file")
 planned_for :: proc(pf: ^Page_Forms, target: string) -> int {
-	key :: proc(target: string) -> string { t := strings.trim_space(target); return base.ascii_equal_fold(t, "_self") ? "" : t }
+	key :: proc(target: string) -> string { t := strings.trim_space(target); return base.ascii_equal_fold(t, "_self") ?"": t }
 	k := key(target)
+
 	for e, i in collections.array_to_slice(&pf.pending) { if key(e.s.target) == k { return i } }
+
 	return -1
 }
 
@@ -187,49 +191,51 @@ forms_navigation_soon :: proc(p: ^Page) {
 	pf := p.formctl
 	if pf.timer != base.NIL_HANDLE { host.clear_timer(p.loop, pf.timer) }
 	pf.timer = host.set_timer(p.loop, 0, 0, proc(data: rawptr) {
-		p := (^Page)(data)
-		p.formctl.timer = base.NIL_HANDLE
-		waiting := 0   // the planned navigations of the tab first in the list, waiting for an embedder
-		for p.formctl != nil && waiting < p.formctl.pending.count {
-			pf := p.formctl
-			e := pf.pending.data[waiting]
-			if !e.announced {
+			p := (^Page)(data)
+			p.formctl.timer = base.NIL_HANDLE
+			waiting        := 0 // the planned navigations of the tab first in the list, waiting for an embedder
+
+			for p.formctl != nil && waiting < p.formctl.pending.count {
+				pf := p.formctl
+				e  := pf.pending.data[waiting]
+				if !e.announced {
+					collections.ordered_remove(&pf.pending, waiting)
+					if !navigation_form(p, e.s, e.replace) { forms.submission_destroy(e.s); continue } // the navigate event took it (navigation.odin)
+					if p.closed || p.formctl == nil { forms.submission_destroy(e.s); return }
+					pf = p.formctl
+					if planned_for(pf, e.s.target) >= 0 { forms.submission_destroy(e.s); continue } // the event's listener submitted again there: that one goes
+					e.announced = true
+					collections.insert(&pf.pending, waiting, e)
+				}
+				// (a frame of the tab: neither the tab's concern nor its embedder's)
+				s      := e.s
+				target := strings.trim_space(s.target)
+				rel, _ := dom.get_attribute(p.doc, s.form, "rel")
+				feat   := link_open_features(rel, target)
+				n      := frames_find_target(p, target, feat.noopener)
+				// a GET to a new window (_blank, a name nothing has) opens it as a link would (auxiliary.odin); a POST is the shell's
+				if n == nil && s.method != .Post && !s.mailto {
+					collections.ordered_remove(&pf.pending, waiting)
+					auxiliary_open(p, s.url, target, feat)
+					forms.submission_destroy(s)
+					if p.closed { return }
+					continue
+				}
+				if n != nil && n.parent != nil && !s.mailto {
+					collections.ordered_remove(&pf.pending, waiting)
+					forms_navigate_frame(p, n, s, e.replace)
+					forms.submission_destroy(s)
+					if p.closed { return }
+					continue
+				}
+				if pf.embedder.navigate == nil { waiting += 1; continue }
 				collections.ordered_remove(&pf.pending, waiting)
-				if !navigation_form(p, e.s, e.replace) { forms.submission_destroy(e.s); continue }   // the navigate event took it (navigation.odin)
-				if p.closed || p.formctl == nil { forms.submission_destroy(e.s); return }
-				pf = p.formctl
-				if planned_for(pf, e.s.target) >= 0 { forms.submission_destroy(e.s); continue }   // the event's listener submitted again there: that one goes
-				e.announced = true
-				collections.insert(&pf.pending, waiting, e)
+				pf.embedder.navigate(pf.embedder.user, p, s)
+				return // (the tab goes elsewhere)
 			}
-			// (a frame of the tab: neither the tab's concern nor its embedder's)
-			s := e.s
-			target := strings.trim_space(s.target)
-			rel, _ := dom.get_attribute(p.doc, s.form, "rel")
-			feat := link_open_features(rel, target)
-			n := frames_find_target(p, target, feat.noopener)
-			// a GET to a new window (_blank, a name nothing has) opens it as a link would (auxiliary.odin); a POST is the shell's
-			if n == nil && s.method != .Post && !s.mailto {
-				collections.ordered_remove(&pf.pending, waiting)
-				auxiliary_open(p, s.url, target, feat)
-				forms.submission_destroy(s)
-				if p.closed { return }
-				continue
-			}
-			if n != nil && n.parent != nil && !s.mailto {
-				collections.ordered_remove(&pf.pending, waiting)
-				forms_navigate_frame(p, n, s, e.replace)
-				forms.submission_destroy(s)
-				if p.closed { return }
-				continue
-			}
-			if pf.embedder.navigate == nil { waiting += 1; continue }
-			collections.ordered_remove(&pf.pending, waiting)
-			pf.embedder.navigate(pf.embedder.user, p, s)
-			return   // (the tab goes elsewhere)
-		}
-	}, p, p.scope)
+		}, p, p.scope)
 }
+
 @(private = "file")
 forms_navigate_frame :: proc(p: ^Page, n: ^Navigable, s: ^forms.Submission, replace: bool) {
 	if sb := page_sandbox(p); sb.active && .Forms not_in sb.allow {
@@ -255,7 +261,7 @@ forms_navigate_frame :: proc(p: ^Page, n: ^Navigable, s: ^forms.Submission, repl
 		frame_navigate(n, s.url, replace, method, s.body, ctype)
 		return
 	}
-	source := s.submitter != base.NIL_HANDLE ? s.submitter : s.form
+	source := s.submitter != base.NIL_HANDLE ?s.submitter: s.form
 	form, submitter := base.NIL_HANDLE, base.NIL_HANDLE
 	if s.method == .Post { form, submitter = s.form, s.submitter }
 	if why := frames_navigate_from(p, n, s.url, false, method, s.body, ctype, source, form, submitter); why != "" { log(p, .Error, why) }
@@ -267,18 +273,18 @@ forms_plan_picker :: proc(p: ^Page, input: base.Handle, color: bool) {
 	pf.picker, pf.picker_color = input, color
 	if pf.picker_timer != base.NIL_HANDLE { return }
 	pf.picker_timer = host.set_timer(p.loop, 0, 0, proc(data: rawptr) {
-		p := (^Page)(data)
-		pf := p.formctl
-		pf.picker_timer = base.NIL_HANDLE
-		input := pf.picker
-		pf.picker = base.NIL_HANDLE
-		if dom.get(p.doc, input) == nil { return }
-		if pf.picker_color {
-			if pf.embedder.pick_color != nil { pf.embedder.pick_color(pf.embedder.user, p, input) }
-		} else if pf.embedder.pick_files != nil {
-			pf.embedder.pick_files(pf.embedder.user, p, input)
-		}
-	}, p, p.scope)
+			p  := (^Page)(data)
+			pf := p.formctl
+			pf.picker_timer = base.NIL_HANDLE
+			input    := pf.picker
+			pf.picker = base.NIL_HANDLE
+			if dom.get(p.doc, input) == nil { return }
+			if pf.picker_color {
+				if pf.embedder.pick_color != nil { pf.embedder.pick_color(pf.embedder.user, p, input) }
+			} else if pf.embedder.pick_files != nil {
+				pf.embedder.pick_files(pf.embedder.user, p, input)
+			}
+		}, p, p.scope)
 }
 
 // Before a parallel style pass, on its thread: every query of every control answered once, so that what the forms
@@ -289,8 +295,10 @@ forms_style_settle :: proc(user: rawptr) {
 	p := (^Page)(user)
 	if p.formctl == nil { return }
 	it: u32
-	for h, n in base.pool_next(&p.doc.nodes, &it) {   // every node, shadow trees' too: the threads style them
+
+	for h, n in base.pool_next(&p.doc.nodes, &it) { // every node, shadow trees' too: the threads style them
 		if n.kind != .Element || (forms.kind_of(n) == .None && n.name != "progress") { continue }
+
 		for q in style.Control_Query { _, _ = forms_style_query(user, h, q) }
 	}
 }
@@ -303,8 +311,8 @@ forms_style_query :: proc(user: rawptr, el: base.Handle, q: style.Control_Query)
 	f := p.formctl.model
 	n := dom.get(p.doc, el)
 	if n == nil || n.kind != .Element { return false, false }
-	if q == .Popover_Open { return popover_showing(p, el), true }   // (popover.odin)
-	if q == .Modal { return dialog_is_modal(p, el), true }           // (dialog_modal.odin)
+	if q == .Popover_Open { return popover_showing(p, el), true } // (popover.odin)
+	if q == .Modal { return dialog_is_modal(p, el), true } // (dialog_modal.odin)
 	if q == .Modal_Active { return dialog_top_modal(p) != base.NIL_HANDLE, true }
 	k := forms.kind(f, el)
 	if k == .None && n.name != "progress" { return false, false }
@@ -323,15 +331,15 @@ forms_style_query :: proc(user: rawptr, el: base.Handle, q: style.Control_Query)
 	case .Valid, .Invalid:
 		v, applies := forms.matches_valid(f, el)
 		if !applies { return false, true }
-		return q == .Valid ? v : !v, true
+		return q == .Valid ?v: !v, true
 	case .User_Valid, .User_Invalid:
 		v, applies := forms.matches_user_valid(f, el)
 		if !applies { return false, true }
-		return q == .User_Valid ? v : !v, true
+		return q == .User_Valid ?v: !v, true
 	case .In_Range, .Out_Of_Range:
 		v, applies := forms.matches_in_range(f, el)
 		if !applies { return false, true }
-		return q == .In_Range ? v : !v, true
+		return q == .In_Range ?v: !v, true
 	}
 	return false, false
 }
@@ -346,12 +354,12 @@ F :: proc(c: ^Call) -> ^forms.Forms { return page_forms(c.page) }
 @(private)
 E :: proc(c: ^Call, e: forms.Error) -> Api_Error {
 	switch e {
-	case .None:          return .None
+	case .None: return .None
 	case .Invalid_Handle: return .Invalid_Handle
 	case .Not_Supported: return fail(c, .Not_Supported, "NotSupportedError: this does not apply to this control")
 	case .Invalid_State: return fail(c, .Invalid_State, "InvalidStateError")
-	case .Index_Size:    return fail(c, .Index_Size, "IndexSizeError")
-	case .Not_Allowed:   return fail(c, .Not_Allowed, "NotAllowedError")
+	case .Index_Size: return fail(c, .Index_Size, "IndexSizeError")
+	case .Not_Allowed: return fail(c, .Not_Allowed, "NotAllowedError")
 	}
 	return .Invalid_Argument
 }
@@ -370,15 +378,25 @@ has_attr :: proc(c: ^Call, el: Api_Element, name: string) -> bool {
 }
 
 forms_value :: proc(c: ^Call, control: Api_Element) -> string { return forms.value(F(c), H(control.handle)) }
+
 forms_setValue :: proc(c: ^Call, control: Api_Element, value: string) -> Api_Error { return E(c, forms.set_value(F(c), H(control.handle), value)) }
+
 forms_defaultValue :: proc(c: ^Call, control: Api_Element) -> string { return forms.default_value(F(c), H(control.handle)) }
+
 forms_setDefaultValue :: proc(c: ^Call, control: Api_Element, value: string) -> Api_Error { return E(c, forms.set_default_value(F(c), H(control.handle), value)) }
+
 forms_checked :: proc(c: ^Call, control: Api_Element) -> bool { return forms.checked(F(c), H(control.handle)) }
+
 forms_setChecked :: proc(c: ^Call, control: Api_Element, checked: bool) -> Api_Error { return E(c, forms.set_checked(F(c), H(control.handle), checked)) }
+
 forms_defaultChecked :: proc(c: ^Call, control: Api_Element) -> bool { return forms.default_checked(F(c), H(control.handle)) }
+
 forms_setDefaultChecked :: proc(c: ^Call, control: Api_Element, checked: bool) { forms.set_default_checked(F(c), H(control.handle), checked) }
+
 forms_indeterminate :: proc(c: ^Call, control: Api_Element) -> bool { return forms.indeterminate(F(c), H(control.handle)) }
+
 forms_setIndeterminate :: proc(c: ^Call, control: Api_Element, indeterminate: bool) { forms.set_indeterminate(F(c), H(control.handle), indeterminate) }
+
 forms_type :: proc(c: ^Call, control: Api_Element) -> string { return forms.type_name(F(c), H(control.handle)) }
 
 forms_name :: proc(c: ^Call, control: Api_Element) -> string {
@@ -387,16 +405,27 @@ forms_name :: proc(c: ^Call, control: Api_Element) -> string {
 }
 
 forms_form :: proc(c: ^Call, control: Api_Element) -> u64 { return u64(forms.form_owner(F(c), H(control.handle))) }
+
 forms_disabled :: proc(c: ^Call, control: Api_Element) -> bool { return has_attr(c, control, "disabled") }
+
 forms_setDisabled :: proc(c: ^Call, control: Api_Element, disabled: bool) { bool_attr(c, control, "disabled", disabled) }
+
 forms_readOnly :: proc(c: ^Call, control: Api_Element) -> bool { return has_attr(c, control, "readonly") }
+
 forms_setReadOnly :: proc(c: ^Call, control: Api_Element, read_only: bool) { bool_attr(c, control, "readonly", read_only) }
+
 forms_required :: proc(c: ^Call, control: Api_Element) -> bool { return has_attr(c, control, "required") }
+
 forms_setRequired :: proc(c: ^Call, control: Api_Element, required: bool) { bool_attr(c, control, "required", required) }
+
 forms_willValidate :: proc(c: ^Call, control: Api_Element) -> bool { return forms.will_validate(F(c), H(control.handle)) }
-forms_validity :: proc(c: ^Call, control: Api_Element) -> Api_ValidityState { return transmute(Api_ValidityState)u32(transmute(u32)forms.validity(F(c), H(control.handle))) }
+
+forms_validity :: proc(c: ^Call, control: Api_Element) -> Api_ValidityState { return transmute(Api_ValidityState) u32(transmute(u32) forms.validity(F(c), H(control.handle))) }
+
 forms_validationMessage :: proc(c: ^Call, control: Api_Element) -> string { return forms.validation_message(F(c), H(control.handle)) }
+
 forms_setCustomValidity :: proc(c: ^Call, control: Api_Element, message: string) { forms.set_custom_validity(F(c), H(control.handle), message) }
+
 forms_checkValidity :: proc(c: ^Call, control: Api_Element) -> bool { return forms.check_validity(F(c), H(control.handle)) }
 
 forms_reportValidity :: proc(c: ^Call, control: Api_Element) -> bool {
@@ -409,12 +438,12 @@ forms_select :: proc(c: ^Call, control: Api_Element) -> Api_Error { return E(c, 
 
 forms_selectionStart :: proc(c: ^Call, control: Api_Element) -> i32 {
 	s, _, _, ok := forms.selection_utf16(F(c), H(control.handle))
-	return ok ? i32(s) : -1
+	return ok ?i32(s): -1
 }
 
 forms_selectionEnd :: proc(c: ^Call, control: Api_Element) -> i32 {
 	_, e, _, ok := forms.selection_utf16(F(c), H(control.handle))
-	return ok ? i32(e) : -1
+	return ok ?i32(e): -1
 }
 
 forms_selectionDirection :: proc(c: ^Call, control: Api_Element) -> (string, Api_Error) {
@@ -451,10 +480,15 @@ forms_setRangeText :: proc(c: ^Call, control: Api_Element, text: string, start, 
 }
 
 forms_maxLength :: proc(c: ^Call, control: Api_Element) -> i32 { return i32(forms.max_length(F(c), H(control.handle))) }
+
 forms_minLength :: proc(c: ^Call, control: Api_Element) -> i32 { return i32(forms.min_length(F(c), H(control.handle))) }
+
 forms_stepUp :: proc(c: ^Call, control: Api_Element, count: i32) -> Api_Error { return E(c, forms.step(F(c), H(control.handle), int(count))) }
+
 forms_stepDown :: proc(c: ^Call, control: Api_Element, count: i32) -> Api_Error { return E(c, forms.step(F(c), H(control.handle), -int(count))) }
+
 forms_valueAsNumber :: proc(c: ^Call, control: Api_Element) -> f64 { return forms.value_as_number(F(c), H(control.handle)) }
+
 forms_setValueAsNumber :: proc(c: ^Call, control: Api_Element, value: f64) -> Api_Error { return E(c, forms.set_value_as_number(F(c), H(control.handle), value)) }
 
 forms_valueAsDate :: proc(c: ^Call, control: Api_Element) -> f64 {
@@ -506,18 +540,22 @@ HTMLSelectElement_item :: proc(c: ^Call, select: Api_Element, index: i32) -> u64
 HTMLSelectElement_selectedOptions_length :: proc(c: ^Call, select: Api_Element) -> i32 {
 	f := F(c)
 	n: i32
+
 	for o in forms.select_options_synced(f, H(select.handle)) { if forms.option_selected(f, o) { n += 1 } }
+
 	return n
 }
 
 HTMLSelectElement_selectedOptions_item :: proc(c: ^Call, select: Api_Element, index: i32) -> u64 {
 	f := F(c)
 	k: i32
+
 	for o in forms.select_options_synced(f, H(select.handle)) {
 		if !forms.option_selected(f, o) { continue }
 		if k == index { return u64(o) }
 		k += 1
 	}
+
 	return 0
 }
 
@@ -539,7 +577,9 @@ HTMLOptionElement_setDefaultSelected :: proc(c: ^Call, option: Api_Element, sele
 }
 
 HTMLOptionElement_index :: proc(c: ^Call, option: Api_Element) -> i32 { return i32(forms.option_index(F(c), H(option.handle))) }
+
 HTMLOptionElement_text :: proc(c: ^Call, option: Api_Element) -> string { return forms.option_text(F(c), H(option.handle)) }
+
 HTMLOptionElement_label :: proc(c: ^Call, option: Api_Element) -> string { return forms.option_label(F(c), H(option.handle)) }
 
 // form
@@ -570,10 +610,12 @@ HTMLFormElement_elements :: proc(c: ^Call, form: Api_Element, index: i32) -> u64
 // namedItem: the first owned element whose id or name is `name`.
 HTMLFormElement_namedItem :: proc(c: ^Call, form: Api_Element, name: string) -> u64 {
 	p := c.page
+
 	for e in forms.form_elements(F(c), H(form.handle)) {
 		if v, ok := dom.get_attribute(p.doc, e, "id"); ok && v == name { return u64(e) }
 		if v, ok := dom.get_attribute(p.doc, e, "name"); ok && v == name { return u64(e) }
 	}
+
 	return 0
 }
 
@@ -625,10 +667,11 @@ Element_setFormValue :: proc(c: ^Call, element: Api_Element, kind: u32, value: s
 	switch kind {
 	case FACE_VALUE_NULL:
 	case FACE_VALUE_STRING:
-		collections.array_append(&list, forms.Entry{name = (strings.clone("", context.allocator) or_else ""), value = (strings.clone(value, context.allocator) or_else "")})
+		collections.array_append(&list, forms.Entry {name = (strings.clone("", context.allocator) or_else ""), value = (strings.clone(value, context.allocator) or_else "")})
 	case FACE_VALUE_ENTRIES, FACE_VALUE_FILE:
 		fd := formdata_get(c.page, entries)
 		if fd == nil { break }
+
 		for e in collections.array_to_slice(&fd.entries) {
 			collections.array_append(&list, forms.entry_clone(e))
 			if kind == FACE_VALUE_FILE { break }
@@ -638,5 +681,5 @@ Element_setFormValue :: proc(c: ^Call, element: Api_Element, kind: u32, value: s
 }
 
 Element_setFormValidity :: proc(c: ^Call, element: Api_Element, flags: u32, message: string) {
-	forms.face_set_validity(F(c), H(element.handle), transmute(forms.Validity)flags, message)
+	forms.face_set_validity(F(c), H(element.handle), transmute(forms.Validity) flags, message)
 }

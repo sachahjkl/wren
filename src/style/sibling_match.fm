@@ -35,7 +35,7 @@ SIB_FAMILY_KINDS :: 8
 @(private)
 Sib_Hit :: struct {
 	ent:     ^Entry,
-	slot:    Entry_List,   // which of Pass.lists
+	slot:    Entry_List, // which of Pass.lists
 	matched: bool,
 }
 
@@ -62,10 +62,10 @@ Sib_Level :: struct {
 
 @(private)
 Sib_Match :: struct {
-	levels:  collections.Array(Sib_Level),   // by depth below the start of the walk
-	kinds:   collections.Array(Sib_Kind),    // the levels' kinds, one level after the other
-	hits:    collections.Array(Sib_Hit),     // the kinds' hits, one after the other
-	classes: u32,                  // classes made so far (0: none)
+	levels:  collections.Array(Sib_Level), // by depth below the start of the walk
+	kinds:   collections.Array(Sib_Kind), // the levels' kinds, one level after the other
+	hits:    collections.Array(Sib_Hit), // the kinds' hits, one after the other
+	classes: u32, // classes made so far (0: none)
 }
 
 @(private)
@@ -98,15 +98,19 @@ match_element :: proc(p: ^Pass, h: base.Handle, n: ^dom.Node, ancestors: ^Bloom,
 			if !same_match_inputs(k.node, n) { continue }
 			// (the levels below stay: this element's children are cousins of those met there)
 			cousin := k.parent != n.parent
+
 			for &l in p.lists { collections.array_clear(&l) }
+
 			p.own_depth = ctx.depth
+
 			for hit in collections.array_to_slice(&m.hits)[k.hits[0]:k.hits[1]] {
 				again := hit.ent.own || (cousin && hit.ent.above)
-				if again ? !matches_complex(&p.mc, h, hit.ent.complex) : !hit.matched { continue }
-				x := hit.ent^
+				if again ?!matches_complex(&p.mc, h, hit.ent.complex): !hit.matched { continue }
+				x    := hit.ent^
 				x.ctx = p.own_depth
 				collections.array_append(&p.lists[hit.slot], x)
 			}
+
 			lv.class = k.class
 			return
 		}
@@ -117,9 +121,9 @@ match_element :: proc(p: ^Pass, h: base.Handle, n: ^dom.Node, ancestors: ^Bloom,
 	start := m.hits.count
 	collect_entries(p, h, n, ancestors, ctx, &m.hits)
 	m.classes += 1
-	collections.array_append(&m.kinds, Sib_Kind{node = n, parent = n.parent, hits = {start, m.hits.count}, class = m.classes})
+	collections.array_append(&m.kinds, Sib_Kind {node = n, parent = n.parent, hits = {start, m.hits.count}, class = m.classes})
 	lv.kinds[1] += 1
-	lv.class = m.classes
+	lv.class     = m.classes
 }
 
 // An element at `depth` that the walk passes without matching it (a partial restyle): its children are a family of
@@ -132,7 +136,7 @@ sib_pass_by :: proc(p: ^Pass, n: ^dom.Node, depth: int) {
 	if lv == nil { lv = sib_family_new(m, n, depth) }
 	sib_truncate(m, depth)
 	m.classes += 1
-	lv.class = m.classes
+	lv.class   = m.classes
 }
 
 // The family of `n` at `depth`, if the walk has it there: the children of n's parent, or of a parent alike to theirs.
@@ -140,7 +144,7 @@ sib_pass_by :: proc(p: ^Pass, n: ^dom.Node, depth: int) {
 sib_family :: proc(m: ^Sib_Match, n: ^dom.Node, depth: int) -> ^Sib_Level {
 	if depth >= m.levels.count { return nil }
 	lv := &m.levels.data[depth]
-	if depth > 0 ? lv.parent_class != m.levels.data[depth - 1].class : lv.parent != n.parent { return nil }
+	if depth > 0 ?lv.parent_class != m.levels.data[depth - 1].class: lv.parent != n.parent { return nil }
 	return lv
 }
 
@@ -155,32 +159,34 @@ sib_family_new :: proc(m: ^Sib_Match, n: ^dom.Node, depth: int) -> ^Sib_Level {
 	}
 	_ = collections.array_resize(&m.kinds, kinds)
 	_ = collections.array_resize(&m.hits, hits)
-	collections.array_append(&m.levels, Sib_Level{parent = n.parent, parent_class = parent_class, kinds = {kinds, kinds}, hits = hits})
+	collections.array_append(&m.levels, Sib_Level {parent = n.parent, parent_class = parent_class, kinds = {kinds, kinds}, hits = hits})
 	return &m.levels.data[depth]
 }
 
 // Drops the levels below `depth`, their kinds and hits.
 @(private = "file")
 sib_truncate :: proc(m: ^Sib_Match, depth: int) {
-	_ = collections.array_resize(&m.levels, depth + 1)
+	_   = collections.array_resize(&m.levels, depth + 1)
 	lv := &m.levels.data[depth]
-	_ = collections.array_resize(&m.kinds, lv.kinds[1])
-	_ = collections.array_resize(&m.hits, sib_hits_end(m, lv))
+	_   = collections.array_resize(&m.kinds, lv.kinds[1])
+	_   = collections.array_resize(&m.hits, sib_hits_end(m, lv))
 }
 
 @(private = "file")
 sib_hits_end :: proc(m: ^Sib_Match, lv: ^Sib_Level) -> int {
-	return lv.kinds[1] > lv.kinds[0] ? m.kinds.data[lv.kinds[1] - 1].hits[1] : lv.hits
+	return lv.kinds[1] > lv.kinds[0] ?m.kinds.data[lv.kinds[1] - 1].hits[1]: lv.hits
 }
 
 // The same tag and the same attributes: everything matching reads of an element, besides what `own` entries ask.
 @(private)
 same_match_inputs :: proc(a, b: ^dom.Node) -> bool {
 	if a.name != b.name || a.ns != b.ns || a.xml != b.xml || len(a.attrs) != len(b.attrs) { return false }
+
 	for x, i in a.attrs {
 		y := b.attrs[i]
 		if x.name != y.name || x.value != y.value { return false }
 	}
+
 	return true
 }
 
@@ -191,14 +197,17 @@ same_match_inputs :: proc(a, b: ^dom.Node) -> bool {
 selector_deps :: proc(c: ^css.Complex, depth: int = 0) -> (own, above: bool) {
 	if c.relative || len(c.compounds) == 0 { return true, true }
 	last := len(c.compounds) - 1
+
 	for comb, i in c.combinators {
 		if comb == .Child || comb == .Descendant { continue }
 		if i == last - 1 { own = true } else { above = true }
 	}
+
 	for comp, k in c.compounds {
 		o, a := compound_deps(comp, depth)
 		if k == last { own ||= o; above ||= a } else { above ||= o || a }
 	}
+
 	return
 }
 
@@ -206,11 +215,13 @@ selector_deps :: proc(c: ^css.Complex, depth: int = 0) -> (own, above: bool) {
 list_deps :: proc(list: ^css.Selector_List, depth: int) -> (own, above: bool) {
 	if list == nil { return false, false }
 	if depth >= BLOOM_MAX_LIST_DEPTH { return true, true }
+
 	for &c in list^ {
-		o, a := selector_deps(&c, depth + 1)
-		own ||= o
+		o, a   := selector_deps(&c, depth + 1)
+		own   ||= o
 		above ||= a
 	}
+
 	return
 }
 
@@ -219,28 +230,29 @@ compound_deps :: proc(comp: css.Compound, depth: int) -> (own, above: bool) {
 	for s in comp.simples {
 		#partial switch s.kind {
 		case .Nesting:
-			if s.list == nil { own = true; continue }   // (alone: :scope, the element itself)
-			o, a := list_deps(s.list, depth)
-			own ||= o
+			if s.list == nil { own = true; continue } // (alone: :scope, the element itself)
+			o, a   := list_deps(s.list, depth)
+			own   ||= o
 			above ||= a
 		case .Pseudo_Class:
 			switch s.pseudo {
 			// what the element's tag, attributes and ancestors decide, or nothing
 			case .None, .Root, .Target, .Required, .Optional, .Lang, .Dir, .Open, .Autofill, .Never,
-			     .Before, .After, .First_Line, .First_Letter, .Selection, .Highlight, .Placeholder, .Marker, .Backdrop, .Slotted, .Part, .Other_Element:
+				.Before, .After, .First_Line, .First_Letter, .Selection, .Highlight, .Placeholder, .Marker, .Backdrop, .Slotted, .Part, .Other_Element:
 			case .Not, .Is, .Where:
-				o, a := list_deps(s.list, depth)
-				own ||= o
+				o, a   := list_deps(s.list, depth)
+				own   ||= o
 				above ||= a
-			// its position, state, content or identity
+				// its position, state, content or identity
 			case .Scope, .Empty, .First_Child, .Last_Child, .Only_Child, .First_Of_Type, .Last_Of_Type, .Only_Of_Type,
-			     .Nth_Child, .Nth_Last_Child, .Nth_Of_Type, .Nth_Last_Of_Type, .Has, .Hover, .Active, .Focus, .Focus_Visible,
-			     .Focus_Within, .Host, .Host_Context, .State, .Has_Slotted, .Link, .Any_Link, .Visited, .Fullscreen, .Checked,
-			     .Disabled, .Enabled, .Read_Write, .Read_Only, .Valid, .Invalid, .User_Valid, .User_Invalid, .In_Range,
-			     .Out_Of_Range, .Indeterminate, .Default, .Modal, .Modal_Active, .Popover_Open, .Placeholder_Shown, .Defined:
+				.Nth_Child, .Nth_Last_Child, .Nth_Of_Type, .Nth_Last_Of_Type, .Has, .Hover, .Active, .Focus, .Focus_Visible,
+				.Focus_Within, .Host, .Host_Context, .State, .Has_Slotted, .Link, .Any_Link, .Visited, .Fullscreen, .Checked,
+				.Disabled, .Enabled, .Read_Write, .Read_Only, .Valid, .Invalid, .User_Valid, .User_Invalid, .In_Range,
+				.Out_Of_Range, .Indeterminate, .Default, .Modal, .Modal_Active, .Popover_Open, .Placeholder_Shown, .Defined:
 				own = true
 			}
 		}
 	}
+
 	return
 }

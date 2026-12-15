@@ -19,15 +19,15 @@ set_audio_backend :: proc(b: Audio_Backend) { (^Atomic(u8))(rawptr(&audio_backen
 
 // Applies the media.audio.backend preference (settings_from_prefs; neutral name, a no-op on Windows).
 apply_audio_backend_pref :: proc(name: string) {
-	set_audio_backend(name == "null" ? .Null : .Cpal)
+	set_audio_backend(name == "null" ? .Null: .Cpal)
 }
 
 backend_name :: proc() -> string { return "built-in" }
 
 backend_video_decoder :: proc(t: Track, prefer_gpu: bool) -> ^Video_Decoder {
 	#partial switch t.codec {
-	case .AV1:  if software_av1_enabled() { return av1_soft_create(t) }
-	case .VP9:  if software_vp9_enabled() { return vp9_soft_create(t) }
+	case .AV1: if software_av1_enabled() { return av1_soft_create(t) }
+	case .VP9: if software_vp9_enabled() { return vp9_soft_create(t) }
 	case .H264: return h264_create(t, prefer_gpu)
 	}
 	return nil
@@ -45,8 +45,8 @@ backend_audio_output :: proc(rate: int) -> ^Audio_Output {
 
 backend_video_support :: proc(c: Codec) -> Decoder_Support {
 	#partial switch c {
-	case .AV1:  if software_av1_enabled() { return av1_soft_supported() }
-	case .VP9:  if software_vp9_enabled() { return vp9_soft_supported() }
+	case .AV1: if software_av1_enabled() { return av1_soft_supported() }
+	case .VP9: if software_vp9_enabled() { return vp9_soft_supported() }
 	case .H264: return h264_supported()
 	}
 	return {}

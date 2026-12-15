@@ -20,30 +20,33 @@ test_settings :: proc() -> Settings {
 @(private = "file")
 temp_dir :: proc(name: string) -> string {
 	dir := fmt.temp("build/httpcache_test_{}_{}", name, i128(time.instant_now()))
-	_ = os.make_directory_all(dir)
+	_    = os.make_directory_all(dir)
 	return dir
 }
 
 @(private = "file")
 wipe :: proc(dir: string) {
-	for f in list_dir(dir) { delete_file((strings.concatenate([]string{dir, SEP, f.name}, context.temp_allocator) or_else "")) }
-	_ = os.remove(dir)   // (empty now)
+	for f in list_dir(dir) { delete_file((strings.concatenate([]string { dir, SEP, f.name }, context.temp_allocator) or_else "")) }
+
+	_ = os.remove(dir) // (empty now)
 }
 
 @(private = "file")
 pump_until :: proc(l: ^host.Loop, cond: proc(data: rawptr) -> bool, data: rawptr, ms: int = 5000) -> bool {
 	start := time.monotonic_now()
+
 	for !cond(data) {
 		if time.duration_milliseconds(time.monotonic_since(start)) > f64(ms) { return false }
 		host.loop_wait(l, 10)
 	}
+
 	return true
 }
 
 @(private = "file")
 put :: proc(c: ^Cache, key, block: string, body: string) -> ^Entry {
 	h := http.parse_header_block(block, context.temp_allocator)
-	return store(c, Store_Desc{key = key, url = key, status = 200, headers = h, body = transmute([]byte)body, request_time = now_s(), response_time = now_s(), fresh_until = now_s() + 60})
+	return store(c, Store_Desc {key = key, url = key, status = 200, headers = h, body = transmute([]byte) body, request_time = now_s(), response_time = now_s(), fresh_until = now_s() + 60})
 }
 
 @(test)
@@ -64,7 +67,7 @@ test_memory_store_and_lru :: proc(t: ^testing.T) {
 	// stored without cookies and hop-by-hop fields, with a Date
 	testing.expect(t, !strings.contains(e.meta.headers, "Set-Cookie") && !strings.contains(e.meta.headers, "Connection"))
 	testing.expect(t, strings.contains(e.meta.headers, "Date: "))
-	touch(c, e)   // b is now the least recently used
+	touch(c, e) // b is now the least recently used
 	put(c, "c", "Cache-Control: max-age=60\r\n", "cccc")
 	testing.expect(t, find(c, "b") == nil)
 	testing.expect(t, find(c, "a") != nil && find(c, "c") != nil)
@@ -92,13 +95,15 @@ test_invalidate_url_in_every_partition :: proc(t: ^testing.T) {
 	c := create(&l, s, "")
 	defer destroy(c)
 	h := http.parse_header_block("Cache-Control: max-age=60\r\n", context.temp_allocator)
-	for key in ([]string{"p1 u", "p2 u", "p3 u", "p1 other"}) {
+
+	for key in ([]string { "p1 u", "p2 u", "p3 u", "p1 other" }) {
 		u := key[3:]
-		store(c, Store_Desc{key = key, url = u, status = 200, headers = h, body = transmute([]byte)string("x"), response_time = now_s()})
+		store(c, Store_Desc {key = key, url = u, status = 200, headers = h, body = transmute([]byte) string("x"), response_time = now_s()})
 	}
-	remove_key(c, "p2 u")   // a middle one goes: the list stays whole
+
+	remove_key(c, "p2 u") // a middle one goes: the list stays whole
 	owned := (memory.make_slice(byte, 3, base.process_allocator()) or_else nil)
-	e := store(c, Store_Desc{key = "p4 u", url = "u", status = 200, headers = h, body = owned, body_owned = true, response_time = now_s()})
+	e     := store(c, Store_Desc {key = "p4 u", url = "u", status = 200, headers = h, body = owned, body_owned = true, response_time = now_s()})
 	testing.expect(t, e != nil && raw_data(e.body.data) == raw_data(owned), "an owned body is not copied")
 	testing.expect_value(t, invalidate_url(c, "u"), 3)
 	testing.expect_value(t, c.entries.count, 1)
@@ -110,8 +115,8 @@ test_invalidate_url_in_every_partition :: proc(t: ^testing.T) {
 // The writer seals the head of an entry: what it writes reads back, and a damaged body does not.
 @(test)
 test_entry_head_sealed_off_the_loop :: proc(t: ^testing.T) {
-	m := Meta{key = "k", url = "u", status = 200, headers = "A: b\r\n", vary = "", request_time = 1, response_time = 2, stored_ms = 3}
-	body := transmute([]byte)string("hello")
+	m    := Meta {key = "k", url = "u", status = 200, headers = "A: b\r\n", vary = "", request_time = 1, response_time = 2, stored_ms = 3}
+	body := transmute([]byte) string("hello")
 	head := encode_entry_head(m, 9, len(body))
 	defer memory.free(head, base.process_allocator())
 	seal_entry_head(head, body)
@@ -121,7 +126,7 @@ test_entry_head_sealed_off_the_loop :: proc(t: ^testing.T) {
 	got, _, blen, fresh, ok := decode_entry(file, true)
 	defer meta_destroy(&got)
 	testing.expect(t, ok && blen == 5 && fresh == 9 && got.key == "k" && got.headers == "A: b\r\n")
-	file[len(file) - 1] = 'X'
+	file[len(file) - 1]   = 'X'
 	bad, _, _, _, bad_ok := decode_entry(file, true)
 	defer meta_destroy(&bad)
 	testing.expect(t, !bad_ok, "the body's checksum catches a damaged body")
@@ -136,10 +141,10 @@ test_refresh_304 :: proc(t: ^testing.T) {
 	defer settings_destroy(&s)
 	c := create(&l, s, "")
 	defer destroy(c)
-	e := put(c, "k", "ETag: \"1\"\r\nCache-Control: max-age=1\r\nContent-Type: text/plain\r\n", "body")
+	e     := put(c, "k", "ETag: \"1\"\r\nCache-Control: max-age=1\r\nContent-Type: text/plain\r\n", "body")
 	fresh := http.parse_header_block("ETag: \"1\"\r\nCache-Control: max-age=100\r\nContent-Type: text/html\r\n", context.temp_allocator)
 	refresh(c, e, fresh, 5, 6, 106)
-	h := headers_of(e)
+	h    := headers_of(e)
 	v, _ := http.get_header(h, "cache-control")
 	testing.expect_value(t, v, "max-age=100")
 	v, _ = http.get_header(h, "content-type")
@@ -156,7 +161,9 @@ Load_State :: struct { done, ok: bool }
 @(private = "file")
 writes_done :: proc(data: rawptr) -> bool {
 	c := (^Cache)(data)
+
 	for _me0 in c.entries.entries { if _me0.state != .Occupied do continue; e := _me0.value; if e.disk == .Writing { return false } }
+
 	return true
 }
 
@@ -173,7 +180,7 @@ load_sync :: proc(t: ^testing.T, l: ^host.Loop, c: ^Cache, key: string) -> bool 
 	e := find(c, key)
 	if e == nil { return false }
 	st: Load_State
-	_, pending := load(c, e, proc(user: rawptr, ok: bool) { s := (^Load_State)(user); s.done, s.ok = true, ok }, rawptr(&st))   // (until done, waited for below)
+	_, pending := load(c, e, proc(user: rawptr, ok: bool) { s := (^Load_State)(user); s.done, s.ok = true, ok }, rawptr(&st)) // (until done, waited for below)
 	if !pending { return true }
 	testing.expect(t, pump_until(l, proc(d: rawptr) -> bool { return (^Load_State)(d).done }, &st))
 	return st.ok
@@ -195,7 +202,7 @@ test_disk_round_trip :: proc(t: ^testing.T) {
 	testing.expect(t, pump_until(&l, writes_done, c))
 	// a new start: the index has both, not resident; reading gives the response back
 	destroy(c)
-	testing.expect(t, os.exists((strings.concatenate([]string{dir, SEP, INDEX_NAME}, context.temp_allocator) or_else "")))
+	testing.expect(t, os.exists((strings.concatenate([]string {dir, SEP, INDEX_NAME}, context.temp_allocator) or_else "")))
 	c = create(&l, s, dir)
 	testing.expect(t, pump_until(&l, is_ready_proc, c))
 	testing.expect_value(t, c.entries.count, 2)
@@ -208,7 +215,7 @@ test_disk_round_trip :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(find(c, "two").body.data), 100_000)
 	// the index lost (a crash before it was written): rebuilt from the files
 	destroy(c)
-	delete_file((strings.concatenate([]string{dir, SEP, INDEX_NAME}, context.temp_allocator) or_else ""))
+	delete_file((strings.concatenate([]string {dir, SEP, INDEX_NAME}, context.temp_allocator) or_else ""))
 	c = create(&l, s, dir)
 	testing.expect(t, pump_until(&l, is_ready_proc, c))
 	testing.expect_value(t, c.entries.count, 2)
@@ -232,15 +239,15 @@ test_disk_damage :: proc(t: ^testing.T) {
 	put(c, "good", "Cache-Control: max-age=60\r\n", "0123456789abcdef")
 	testing.expect(t, pump_until(&l, writes_done, c))
 	trunc := entry_path(c.disk, find(c, "trunc").serial, "wce", context.allocator)
-	flip := entry_path(c.disk, find(c, "flip").serial, "wce", context.allocator)
+	flip  := entry_path(c.disk, find(c, "flip").serial, "wce", context.allocator)
 	defer { memory.free(trunc, context.allocator); memory.free(flip, context.allocator) }
 	destroy(c)
 	// truncate one file, damage a byte of another's body, leave a temporary file behind, damage the index
-	if b, ok := read_file(trunc); ok { write_file(trunc, {b[:len(b) - 3]}, false); memory.free(b, heap()) }
-	if b, ok := read_file(flip); ok { b[len(b) - 1] ~= 0xFF; write_file(flip, {b}, false); memory.free(b, heap()) }
-	write_file((strings.concatenate([]string{dir, "\\00000000000000ff.tmp"}, context.temp_allocator) or_else ""), {transmute([]byte)string("half")}, false)
-	idx := (strings.concatenate([]string{dir, SEP, INDEX_NAME}, context.temp_allocator) or_else "")
-	if b, ok := read_file(idx); ok { b[10] ~= 0xFF; write_file(idx, {b}, false); memory.free(b, heap()) }
+	if b, ok := read_file(trunc); ok { write_file(trunc, { b[:len(b) - 3] }, false); memory.free(b, heap()) }
+	if b, ok := read_file(flip); ok { b[len(b) - 1] ~= 0xFF; write_file(flip, { b }, false); memory.free(b, heap()) }
+	write_file((strings.concatenate([]string {dir, "\\00000000000000ff.tmp"}, context.temp_allocator) or_else ""), {transmute([]byte) string("half")}, false)
+	idx := (strings.concatenate([]string {dir, SEP, INDEX_NAME}, context.temp_allocator) or_else "")
+	if b, ok := read_file(idx); ok { b[10] ~= 0xFF; write_file(idx, { b }, false); memory.free(b, heap()) }
 	c = create(&l, s, dir)
 	testing.expect(t, pump_until(&l, is_ready_proc, c))
 	// the truncated file does not match its size: dropped at start-up (rebuilt index); the damaged body when read
@@ -250,7 +257,9 @@ test_disk_damage :: proc(t: ^testing.T) {
 	testing.expect(t, find(c, "flip") == nil)
 	testing.expect_value(t, c.stats.disk_failures, 1)
 	testing.expect(t, load_sync(t, &l, c, "good"))
+
 	for f in list_dir(dir) { testing.expect(t, !strings.has_suffix(f.name, ".tmp")) }
+
 	destroy(c)
 }
 
@@ -263,24 +272,27 @@ test_disk_eviction :: proc(t: ^testing.T) {
 	defer wipe(dir)
 	s := test_settings()
 	defer settings_destroy(&s)
-	s.disk_max_bytes = 3000
+	s.disk_max_bytes   = 3000
 	s.memory_max_bytes = 1500
 	c := create(&l, s, dir)
 	defer destroy(c)
 	testing.expect(t, pump_until(&l, is_ready_proc, c))
-	for i in 0 ..< 10 {
+
+	for i in 0..<10 {
 		put(c, fmt.temp("k{}", i), "Cache-Control: max-age=60\r\n", (strings.repeat("z", 500, context.temp_allocator) or_else ""))
 		pump_until(&l, writes_done, c)
 	}
+
 	testing.expect(t, c.disk_bytes <= 3000)
 	testing.expect(t, c.resident_bytes <= 1500)
 	testing.expect(t, find(c, "k9") != nil && find(c, "k0") == nil)
 	testing.expect(t, c.stats.evicted > 0)
 	// files of evicted entries are deleted
 	Evicted :: struct { c: ^Cache, dir: string }
-	evicted := Evicted{c, dir}
+	evicted := Evicted {c, dir}
 	count :: proc(dir: string) -> (n: int) {
 		for f in list_dir(dir) { if strings.has_suffix(f.name, ".wce") { n += 1 } }
+
 		return
 	}
 	pump_until(&l, proc(d: rawptr) -> bool { e := (^Evicted)(d); return count(e.dir) == e.c.entries.count }, &evicted)

@@ -36,7 +36,7 @@ MINIMIZE_RUNS :: 2000
 ASAN_OPTIONS :: "detect_leaks=0:abort_on_error=1"
 
 Outcome :: enum { Pass, Setup, Leak, Hang, Crash }
-OUTCOME_NAME := [Outcome]string{.Pass = "pass", .Setup = "setup", .Leak = "leak", .Hang = "hang", .Crash = "crash"}
+OUTCOME_NAME := [Outcome]string {.Pass = "pass", .Setup = "setup", .Leak = "leak", .Hang = "hang", .Crash = "crash"}
 
 usage :: proc() {
 	_ = os.write_standard_error("wrentool fuzz [-Target name|a,b|all] [-Seconds n] [-Iterations n] [-Seed n] [-HangSeconds n] [-Asan] [-Speed]\n")
@@ -63,22 +63,24 @@ run :: proc(args: []string) -> int {
 		return tooling.run({command = {worker, "-List"}})
 	}
 	target := tooling.flag(f, "-Target", "all")
-	hang := max(tooling.flag_int(f, "-HangSeconds", DEFAULT_HANG_SECONDS), 1)
+	hang   := max(tooling.flag_int(f, "-HangSeconds", DEFAULT_HANG_SECONDS), 1)
 	if file := tooling.flag(f, "-Repro"); file != "" { return repro(worker, target, file, hang) }
 	if file := tooling.flag(f, "-Minimize"); file != "" { return minimize(worker, target, file, hang) }
 
 	names := target_names(worker, target)
 	if len(names) == 0 { _ = os.write_standard_error(fmt.to_string("wrentool fuzz: no target {} (-List names them)\n", target)); return EXIT_USAGE }
 	seconds := max(tooling.flag_int(f, "-Seconds", DEFAULT_SECONDS), 1)
-	failed := collections.array_make(string, 0, context.temp_allocator)
+	failed  := collections.array_make(string, 0, context.temp_allocator)
+
 	for name in names {
-		command := []string{worker, "-Target", name, "-Seed", tooling.flag(f, "-Seed", "1"), "-Seconds", fmt.temp("{}", seconds), "-HangSeconds", fmt.temp("{}", hang),
+		command := []string {worker, "-Target", name, "-Seed", tooling.flag(f, "-Seed", "1"), "-Seconds", fmt.temp("{}", seconds), "-HangSeconds", fmt.temp("{}", hang),
 			"-Iterations", tooling.flag(f, "-Iterations", "0")}
 		outcome := run_worker(command, time.Duration(seconds + hang) * time.Second + GRACE)
 		if outcome == .Pass { continue }
 		collections.append(&failed, name)
 		report(name, outcome)
 	}
+
 	if failed.count > 0 {
 		_ = os.write_standard_output(fmt.to_string("wrentool fuzz: {} target(s) of {} failed: {}\n", failed.count, len(names), (strings.join(collections.to_slice(&failed), ", ", context.temp_allocator) or_else "")))
 		return 1
@@ -89,22 +91,22 @@ run :: proc(args: []string) -> int {
 
 // Built unless newer than its sources (tooling.formula_build_if_stale): the tracker with the poison, or the tracker with ASan.
 build_worker :: proc(asan, speed: bool) -> (worker: string, ok: bool) {
-	worker = (strings.concatenate([]string{asan ? WORKER_ASAN : WORKER, tooling.EXE_SUFFIX}, context.allocator) or_else "")
-	defs := collections.array_make(string, 4, context.temp_allocator)
-	collections.append_slice(&defs, []string{"DEBUG=true", "WREN_TRACK_MEMORY=true"})
+	worker = (strings.concatenate([]string {asan ?WORKER_ASAN: WORKER, tooling.EXE_SUFFIX}, context.allocator) or_else "")
+	defs  := collections.array_make(string, 4, context.temp_allocator)
+	collections.append_slice(&defs, []string {"DEBUG=true", "WREN_TRACK_MEMORY=true"})
 	if !asan { collections.append(&defs, "WREN_POISON_MEMORY=true") }
-	lflags := asan ? []string{"-fsanitize=address"} : nil
+	lflags    := asan ? []string {"-fsanitize=address"}: nil
 	stamp_key := fmt.temp("fuzz|asan={}|speed={}", asan, speed)
 	if !tooling.formula_build_if_stale({
-		pkg              = "src/tools/fuzz",
-		out              = worker,
-		defines          = collections.to_slice(&defs),
-		release          = speed,
-		link_native      = true,
-		link_lexbor      = true,
-		stack_bytes      = tooling.JS_THREAD_STACK_BYTES,
-		extra_link_flags = lflags,
-	}, stamp_key) { _ = os.write_standard_error("wrentool fuzz: the worker did not build\n"); return "", false }
+			pkg         = "src/tools/fuzz",
+			out         = worker,
+			defines     = collections.to_slice(&defs),
+			release     = speed,
+			link_native = true,
+			link_lexbor = true,
+			stack_bytes = tooling.JS_THREAD_STACK_BYTES,
+			extra_link_flags = lflags,
+		}, stamp_key) {_ = os.write_standard_error("wrentool fuzz: the worker did not build\n"); return "", false}
 	return worker, true
 }
 
@@ -114,9 +116,11 @@ target_names :: proc(worker, target: string) -> []string {
 	text, code := tooling.capture({worker, "-List"})
 	if code != 0 { _ = os.write_standard_error(fmt.to_string("{}", text)); return nil }
 	names := collections.array_make(string, 0, context.allocator)
+
 	for line in (strings.split(text, "\n", context.allocator) or_else nil) {
 		if tab := strings.index_byte(line, '\t'); tab > 0 { collections.append(&names, line[:tab]) }
 	}
+
 	return collections.to_slice(&names)
 }
 
@@ -126,11 +130,11 @@ run_worker :: proc(command: []string, limit: time.Duration) -> Outcome {
 	code, timed_out := tooling.wait(&p, limit)
 	tooling.release(&p)
 	switch {
-	case timed_out:             return .Hang
-	case code == WORKER_PASS:   return .Pass
-	case code == WORKER_SETUP:  return .Setup
-	case code == WORKER_LEAK:   return .Leak
-	case code == WORKER_HANG:   return .Hang
+	case timed_out: return .Hang
+	case code == WORKER_PASS: return .Pass
+	case code == WORKER_SETUP: return .Setup
+	case code == WORKER_LEAK: return .Leak
+	case code == WORKER_HANG: return .Hang
 	}
 	return .Crash
 }
@@ -143,8 +147,8 @@ replay :: proc(worker, target, path: string, hang: int) -> Outcome {
 // The input the worker was running when it ended, kept under a name its bytes give, and the commands that use it.
 report :: proc(name: string, outcome: Outcome) {
 	if outcome == .Setup { _ = os.write_standard_output(fmt.to_string("fuzz {}: the worker could not run (its message is above)\n", name)); return }
-	kind := OUTCOME_NAME[outcome]
-	current := fmt.temp("{}/{}/current", FUZZ_DIR, name)
+	kind      := OUTCOME_NAME[outcome]
+	current   := fmt.temp("{}/{}/current", FUZZ_DIR, name)
 	data, err := os.read_entire_file(current, context.temp_allocator)
 	if err != .None { _ = os.write_standard_output(fmt.to_string("fuzz {}: {}, and {} cannot be read\n", name, kind, current)); return }
 	kept := fmt.temp("{}/{}/{}-{:016x}", FUZZ_DIR, name, kind, hash.fnv64a(data))
@@ -158,7 +162,7 @@ repro :: proc(worker, target, file: string, hang: int) -> int {
 	if target == "all" || strings.contains(target, ",") { _ = os.write_standard_error("wrentool fuzz: -Repro takes one -Target\n"); return EXIT_USAGE }
 	outcome := replay(worker, target, file, hang)
 	switch outcome {
-	case .Pass:  _ = os.write_standard_output(fmt.to_string("fuzz {}: {} passes\n", target, file)); return 0
+	case .Pass: _ = os.write_standard_output(fmt.to_string("fuzz {}: {} passes\n", target, file)); return 0
 	case .Setup: return EXIT_USAGE
 	case .Leak, .Hang, .Crash: _ = os.write_standard_output(fmt.to_string("fuzz {}: {}: {}\n", target, file, OUTCOME_NAME[outcome]))
 	}
@@ -176,11 +180,13 @@ minimize :: proc(worker, target, file: string, hang: int) -> int {
 	if want == .Pass { _ = os.write_standard_output(fmt.to_string("fuzz {}: {} passes: nothing to shrink\n", target, file)); return 0 }
 
 	try_file := fmt.temp("{}/{}/minimize", FUZZ_DIR, target)
-	data := original
-	runs := 0
-	chunk := max(len(data) / 2, 1)
+	data     := original
+	runs     := 0
+	chunk    := max(len(data) / 2, 1)
+
 	for len(data) > 0 && runs < MINIMIZE_RUNS {
 		removed := false
+
 		for at := 0; at < len(data) && runs < MINIMIZE_RUNS; {
 			candidate := collections.array_make(u8, len(data), context.allocator)
 			collections.append_slice(&candidate, data[:at])
@@ -188,19 +194,21 @@ minimize :: proc(worker, target, file: string, hang: int) -> int {
 			if os.write_entire_file(try_file, collections.to_slice(&candidate)) != .None { _ = os.write_standard_error(fmt.to_string("wrentool fuzz: cannot write {}\n", try_file)); return 1 }
 			runs += 1
 			if replay(worker, target, try_file, hang) == want {
-				data = collections.to_slice(&candidate)
+				data    = collections.to_slice(&candidate)
 				removed = true
 			} else {
 				collections.destroy(&candidate)
 				at += chunk
 			}
 		}
+
 		// (a pass that removed something is tried again at the same size: a removal can make another possible)
 		if !removed {
 			if chunk == 1 { break }
 			chunk = max(chunk / 2, 1)
 		}
 	}
+
 	out := fmt.temp("{}.min", file)
 	if os.write_entire_file(out, data) != .None { _ = os.write_standard_error(fmt.to_string("wrentool fuzz: cannot write {}\n", out)); return 1 }
 	_ = os.write_standard_output(fmt.to_string("fuzz {}: {} of {} bytes still end in {} ({} runs), in {}\n", target, len(data), len(original), OUTCOME_NAME[want], runs, out))

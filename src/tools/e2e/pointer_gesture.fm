@@ -17,25 +17,25 @@ fmt :: #import "std:format"
 #import "wb:e2e"
 #import "std:os"
 
-@(private = "file") SIZE :: [2]int{800, 600}
+@(private = "file") SIZE :: [2]int {800, 600}
 @(private = "file") WIDTH_PREF :: "layout.scrollbar.classic.width_px"
 @(private = "file") DOUBLE_MS_PREF :: "forms.click.double_ms"
-@(private = "file") DOUBLE_MS :: "60000"              // no test is slower than this: two clicks are a series unless forgotten
-@(private = "file") THUMB_AT :: 1.5                   // how far down the bar a point of its thumb is, in widths of the bar
-@(private = "file") TRACK_UP :: 2                     // a point of the track, in widths of the bar above its end (past the down arrow)
-@(private = "file") THUMB_MOVE :: 120                 // how far a thumb is dragged (CSS px)
-@(private = "file") NEVER_MS :: 60000                 // the test server's longest delay: this answer does not come in a test
-@(private = "file") TEXT_AT :: e2e.Point{30, 30}      // on the first line of the pages below
-@(private = "file") TEXT_FAR :: e2e.Point{300, 30}
-@(private = "file") PAST_THRESHOLD :: 40              // a press moved this far is a drag (CSS px)
+@(private = "file") DOUBLE_MS :: "60000" // no test is slower than this: two clicks are a series unless forgotten
+@(private = "file") THUMB_AT :: 1.5 // how far down the bar a point of its thumb is, in widths of the bar
+@(private = "file") TRACK_UP :: 2 // a point of the track, in widths of the bar above its end (past the down arrow)
+@(private = "file") THUMB_MOVE :: 120 // how far a thumb is dragged (CSS px)
+@(private = "file") NEVER_MS :: 60000 // the test server's longest delay: this answer does not come in a test
+@(private = "file") TEXT_AT :: e2e.Point {30, 30} // on the first line of the pages below
+@(private = "file") TEXT_FAR :: e2e.Point {300, 30}
+@(private = "file") PAST_THRESHOLD :: 40 // a press moved this far is a drag (CSS px)
 @(private = "file") LINE :: `<p style="margin:20px;font:20px monospace">some words to select with the pointer, a whole line of them</p>`
 @(private = "file") TALL :: `<!doctype html><style>body{margin:0} #tall{height:3000px}</style><div id=tall></div>`
 @(private = "file") LOG :: "window.log = []; for (const k of ['mousedown', 'mouseup', 'click', 'dragstart', 'dragend', 'drop']) addEventListener(k, e => log.push(k)); 1"
 @(private = "file") LINK_PAGE :: `<!doctype html><style>body{margin:0} a{position:absolute;left:20px;top:20px;width:200px;height:40px;font:20px monospace}</style><a id=link href="#away">a link to drag</a>`
-@(private = "file") LINK_AT :: e2e.Point{60, 35}
-@(private = "file") BOX_AT :: e2e.Point{50, 50}       // in the box of the page with :active
-@(private = "file") FIELD_AT :: e2e.Point{60, 40}     // on a word of the field's text
-@(private = "file") OVER_FRAME :: e2e.Point{380, 200}  // inside the frame of the page that has one, right of TEXT_FAR
+@(private = "file") LINK_AT :: e2e.Point {60, 35}
+@(private = "file") BOX_AT :: e2e.Point {50, 50} // in the box of the page with :active
+@(private = "file") FIELD_AT :: e2e.Point {60, 40} // on a word of the field's text
+@(private = "file") OVER_FRAME :: e2e.Point {380, 200} // inside the frame of the page that has one, right of TEXT_FAR
 
 @(private = "file")
 write_page :: proc(s: ^e2e.Session, html: string) {
@@ -58,7 +58,7 @@ pref_f64 :: proc(s: ^e2e.Session, name: string) -> f64 {
 // The tab of the test, and one more to switch to.
 @(private = "file")
 two_tabs :: proc(s: ^e2e.Session) -> (here, other: int) {
-	here = e2e.targets(s).tabs[0].id
+	here  = e2e.targets(s).tabs[0].id
 	other = e2e.new_tab(s, "about:blank", background = true)
 	return
 }
@@ -68,7 +68,7 @@ two_tabs :: proc(s: ^e2e.Session) -> (here, other: int) {
 @(test)
 a_press_waiting_for_a_layout_ends_with_its_page :: proc(t: ^testing.T) {
 	server := e2e.test_server(t)
-	s := e2e.start(t, {size = SIZE, dpi = e2e.DPI_ONE, url = "about:blank"})
+	s      := e2e.start(t, {size = SIZE, dpi = e2e.DPI_ONE, url = "about:blank"})
 	write_page(s, `<!doctype html>` + LINE)
 	away := e2e.url(server, fmt.temp("/firstpaint/f/none.html?delay={}", NEVER_MS))
 	e2e.eval(s, fmt.temp("addEventListener('mousedown', () => {{ document.body.append('more'); location = {:q} }}); 1", away))
@@ -88,8 +88,8 @@ a_thumb_drag_ends_with_a_tab_switch :: proc(t: ^testing.T) {
 	s := e2e.start(t, {size = SIZE, dpi = e2e.DPI_ONE, url = "about:blank"})
 	write_page(s, TALL)
 	here, other := two_tabs(s)
-	bar := pref_f64(s, WIDTH_PREF)
-	thumb := e2e.Point{e2e.eval_f64(s, "innerWidth") - bar / 2, bar * THUMB_AT}
+	bar         := pref_f64(s, WIDTH_PREF)
+	thumb       := e2e.Point {e2e.eval_f64(s, "innerWidth") - bar / 2, bar * THUMB_AT}
 	e2e.press(s, thumb)
 	e2e.activate_tab(s, other)
 	e2e.release(s, thumb)
@@ -105,8 +105,8 @@ an_arrow_held_ends_with_a_tab_switch :: proc(t: ^testing.T) {
 	s := e2e.start(t, {size = SIZE, dpi = e2e.DPI_ONE, url = "about:blank"})
 	write_page(s, TALL)
 	here, other := two_tabs(s)
-	bar := pref_f64(s, WIDTH_PREF)
-	down := e2e.Point{e2e.eval_f64(s, "innerWidth") - bar / 2, e2e.eval_f64(s, "innerHeight") - bar / 2}
+	bar         := pref_f64(s, WIDTH_PREF)
+	down        := e2e.Point {e2e.eval_f64(s, "innerWidth") - bar / 2, e2e.eval_f64(s, "innerHeight") - bar / 2}
 	e2e.press(s, down)
 	e2e.activate_tab(s, other)
 	e2e.release(s, down)
@@ -120,8 +120,8 @@ active_ends_with_a_tab_switch :: proc(t: ^testing.T) {
 	s := e2e.start(t, {size = SIZE, dpi = e2e.DPI_ONE, url = "about:blank"})
 	write_page(s, `<!doctype html><style>body{margin:0} #b{width:200px;height:200px;background:#00f} #b:active{background:#f00}</style><div id=b></div>`)
 	here, other := two_tabs(s)
-	style := "getComputedStyle(document.getElementById('b')).backgroundColor"
-	at_rest := e2e.eval(s, style)
+	style       := "getComputedStyle(document.getElementById('b')).backgroundColor"
+	at_rest     := e2e.eval(s, style)
 	e2e.press(s, BOX_AT)
 	e2e.wait_frames(s)
 	testing.expect(t, e2e.eval(s, style) != at_rest, ":active while the button is held")
@@ -129,7 +129,7 @@ active_ends_with_a_tab_switch :: proc(t: ^testing.T) {
 	s.tab = other
 	e2e.eval(s, LOG)
 	e2e.release(s, BOX_AT)
-	testing.expect_value(t, log_of(s), "")   // (its release is no mouseup in the other tab)
+	testing.expect_value(t, log_of(s), "") // (its release is no mouseup in the other tab)
 	s.tab = 0
 	e2e.activate_tab(s, here)
 	e2e.wait_frames(s)
@@ -206,8 +206,8 @@ a_page_drag_is_its_windows :: proc(t: ^testing.T) {
 	e2e.eval(s, LOG + "; addEventListener('dragover', e => e.preventDefault()); 1")
 	first := e2e.windows(s)[0].id
 	e2e.run_command(s, "window.new")
-	wins := e2e.windows(s)
-	second := wins[0].id != first ? wins[0].id : wins[1].id
+	wins   := e2e.windows(s)
+	second := wins[0].id != first ?wins[0].id: wins[1].id
 	; {
 		e2e.in_window(s, first)
 		e2e.press(s, LINK_AT)
@@ -234,8 +234,8 @@ a_press_on_a_track_is_the_bars_to_its_release :: proc(t: ^testing.T) {
 	s := e2e.start(t, {size = SIZE, dpi = e2e.DPI_ONE, url = "about:blank"})
 	write_page(s, TALL)
 	e2e.eval(s, LOG)
-	bar := pref_f64(s, WIDTH_PREF)
-	track := e2e.Point{e2e.eval_f64(s, "innerWidth") - bar / 2, e2e.eval_f64(s, "innerHeight") - TRACK_UP * bar}
+	bar   := pref_f64(s, WIDTH_PREF)
+	track := e2e.Point {e2e.eval_f64(s, "innerWidth") - bar / 2, e2e.eval_f64(s, "innerHeight") - TRACK_UP * bar}
 	e2e.click_at(s, track)
 	testing.expect_value(t, log_of(s), "")
 }

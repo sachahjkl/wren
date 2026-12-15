@@ -23,8 +23,8 @@ time :: #import "std:temporal"
 #import "std:sys/linux"
 
 @(private) DISK_KEY_FILE :: "cache-key.dpapi"
-@(private) DISK_FLUSH_POLL :: time.Millisecond   // disk_flush looks at the writer this often
-@(private) DISK_STALE_TMP_AGE :: time.Hour       // a temporary file older than this was left by a run that ended; it is removed
+@(private) DISK_FLUSH_POLL :: time.Millisecond // disk_flush looks at the writer this often
+@(private) DISK_STALE_TMP_AGE :: time.Hour // a temporary file older than this was left by a run that ended; it is removed
 // A trim makes this share of the limit free. Down to the limit only, the next write was over it: a full cache read its folder at each write, a second with thirty thousand files, the queue never ended
 // and every window waited for it at its close (DISK_STOP_BUDGET).
 @(private) DISK_TRIM_ROOM :: 8
@@ -34,26 +34,26 @@ time :: #import "std:temporal"
 
 Disk_Cache :: struct {
 	// set before disk_start
-	magic:           string,          // the first bytes of every file
-	ext:             string,          // the files' extension
-	max_bytes:       i64,
-	max_queue:       int,             // optional cap on queued jobs (0: DISK_QUEUE_MAX)
-	max_queue_bytes: i64,             // optional cap on queued payload bytes (0: DISK_QUEUE_MAX_BYTES)
-	stop_budget:     time.Duration,   // when stopping, the writes still queued after this are dropped (0: every one is written)
-	warn:            string,          // the prefix of the message printed when the folder cannot be used ("": none)
+	magic:     string, // the first bytes of every file
+	ext:       string, // the files' extension
+	max_bytes: i64,
+	max_queue: int, // optional cap on queued jobs (0: DISK_QUEUE_MAX)
+	max_queue_bytes: i64, // optional cap on queued payload bytes (0: DISK_QUEUE_MAX_BYTES)
+	stop_budget:     time.Duration, // when stopping, the writes still queued after this are dropped (0: every one is written)
+	warn: string, // the prefix of the message printed when the folder cannot be used ("": none)
 
-	dir:         string,
-	key:         [32]u8,
-	writes, rejects, evictions, drops: int,   // files written, refused (and deleted), trimmed, dropped when full (atomic)
-	scans:       int,    // the folder read by disk_trim (atomic)
-	known_bytes: i64,    // what it held at that time and what was written since (the writer's)
-	qlock:       sync.Mutex,
-	qcond:       sync.Cond,
-	queue:       collections.Array(Disk_Job),
-	queued_bytes: i64,   // bytes held in queue (under qlock)
-	writing:     bool,   // a job is taken off the queue and not finished (under qlock)
-	stop:        bool,   // under qlock
-	writer:      ^host.Thread,
+	dir: string,
+	key: [32]u8,
+	writes, rejects, evictions, drops: int, // files written, refused (and deleted), trimmed, dropped when full (atomic)
+	scans:        int, // the folder read by disk_trim (atomic)
+	known_bytes:  i64, // what it held at that time and what was written since (the writer's)
+	qlock:        sync.Mutex,
+	qcond:        sync.Cond,
+	queue:        collections.Array(Disk_Job),
+	queued_bytes: i64, // bytes held in queue (under qlock)
+	writing:      bool, // a job is taken off the queue and not finished (under qlock)
+	stop:         bool, // under qlock
+	writer:       ^host.Thread,
 }
 
 @(private)
@@ -68,11 +68,11 @@ Disk_Job :: struct {
 disk_start :: proc(d: ^Disk_Cache, dir: string) -> bool {
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
 	_ = os.make_directory_all(dir)
-	path, perr := strings.join([]string{dir, DISK_KEY_FILE}, "/", context.temp_allocator)
+	path, perr := strings.join([]string {dir, DISK_KEY_FILE}, "/", context.temp_allocator)
 	if perr != .None { return false }
 	if !disk_key_load(d, path) { return false }
-	d.dir = strings.clone(dir, context.allocator) or_else ""
-	d.stop = false
+	d.dir    = strings.clone(dir, context.allocator) or_else ""
+	d.stop   = false
 	d.writer = host.thread_start(disk_writer_main, d, priority = .Below_Normal, name = "wren-wasm-cache")
 	if d.writer == nil {
 		if d.warn != "" { _ = os.write_standard_error(fmt.temp("{} disabled: cannot start writer thread\n", d.warn)) }
@@ -99,7 +99,7 @@ disk_key_load :: proc(d: ^Disk_Cache, path: string) -> bool {
 	if !random_fill(d.key[:]) { return fail(d, path, "no random key for") }
 	blob, ok := protect(d.key[:], context.temp_allocator)
 	if !ok { return fail(d, path, "the system cannot protect") }
-	tmp := (strings.concatenate([]string{path, ".tmp"}, context.temp_allocator) or_else "")
+	tmp := (strings.concatenate([]string {path, ".tmp"}, context.temp_allocator) or_else "")
 	if werr := os.write_entire_file(tmp, blob); werr != .None { return fail(d, tmp, "cannot write", werr) }
 	if err := os.rename(tmp, path); err != .None { _ = os.remove(tmp); return fail(d, path, "cannot create", err) }
 	return true
@@ -115,7 +115,9 @@ disk_stop :: proc(d: ^Disk_Cache) {
 		sync.mutex_unlock(&d.qlock)
 		host.thread_join(d.writer)
 	}
+
 	for j in collections.to_slice(&d.queue) { memory.free(j.path, context.allocator); memory.free(j.payload, context.allocator) }
+
 	collections.destroy(&d.queue)
 	memory.free(d.dir, context.allocator)
 	d^ = {}
@@ -135,16 +137,18 @@ disk_flush :: proc(d: ^Disk_Cache) {
 // The file of `key` (the process heap).
 disk_path :: proc(d: ^Disk_Cache, key: Digest) -> string {
 	hex := strings.builder_make(allocator = context.temp_allocator)
+
 	for b in key { fmt.write(&hex, "{:02x}", b) }
+
 	strings.builder_write_string(&hex, d.ext)
-	p, _ := strings.join([]string{d.dir, strings.to_string(&hex)}, "/", base.process_allocator())
+	p, _ := strings.join([]string {d.dir, strings.to_string(&hex)}, "/", base.process_allocator())
 	return p
 }
 
 @(private)
 disk_mac :: proc(d: ^Disk_Cache, key: Digest, payload: []byte) -> (Digest, bool) {
 	key := key
-	return sha256(transmute([]byte)d.magic, key[:], payload, key = d.key[:])
+	return sha256(transmute([]byte) d.magic, key[:], payload, key = d.key[:])
 }
 
 // The file at `path` (the process heap: free `data`) and its payload, nil when missing or refused (then deleted).
@@ -162,7 +166,7 @@ disk_read :: proc(d: ^Disk_Cache, path: string, key: Digest) -> (data, payload: 
 		return nil, nil
 	}
 	now := time.instant_now()
-	_ = (proc(_p: string, _a: time.Instant, _m: time.Instant) -> os.Error { #if target.OS == .Linux { _cp, _ := strings.clone_to_cstring(_p, context.allocator); defer memory.free((^u8)(rawptr(_cp)), context.allocator); _ts := [2]linux.Time_Specification{{seconds = i64(_a) / 1_000_000_000, nanoseconds = i64(_a) % 1_000_000_000}, {seconds = i64(_m) / 1_000_000_000, nanoseconds = i64(_m) % 1_000_000_000}}; _st := i64(intrinsics.syscall(uintptr(280), uintptr(i64(linux.AT_FDCWD)), uintptr(_cp), uintptr(&_ts[0]), 0)); return .None if _st >= 0 else .IO_Error } else { return .Unsupported } })(path, now, now)   // least recently used order
+	_    = (proc(_p: string, _a: time.Instant, _m: time.Instant) -> os.Error { #if target.OS == .Linux { _cp, _ := strings.clone_to_cstring(_p, context.allocator); defer memory.free((^u8)(rawptr(_cp)), context.allocator); _ts := [2]linux.Time_Specification { { seconds = i64(_a) / 1_000_000_000, nanoseconds = i64(_a) % 1_000_000_000 }, { seconds = i64(_m) / 1_000_000_000, nanoseconds = i64(_m) % 1_000_000_000 } }; _st := i64(intrinsics.syscall(uintptr(280), uintptr(i64(linux.AT_FDCWD)), uintptr(_cp), uintptr(&_ts[0]), 0)); return .None if _st >= 0 else .IO_Error } else { return .Unsupported } })(path, now, now) // least recently used order
 	return data, data[head:]
 }
 
@@ -175,8 +179,8 @@ disk_reject :: proc(d: ^Disk_Cache, path: string) {
 // Queues `payload` (the process heap: the cache owns it from now) for the file at `path` (copied).
 // Drops the write and frees `payload` when stopped, unstarted, or past the queue cap.
 disk_queue :: proc(d: ^Disk_Cache, path: string, key: Digest, payload: []byte) {
-	limit := d.max_queue > 0 ? d.max_queue : DISK_QUEUE_MAX
-	byte_limit := d.max_queue_bytes > 0 ? d.max_queue_bytes : DISK_QUEUE_MAX_BYTES
+	limit      := d.max_queue > 0 ?d.max_queue: DISK_QUEUE_MAX
+	byte_limit := d.max_queue_bytes > 0 ?d.max_queue_bytes: DISK_QUEUE_MAX_BYTES
 	sync.mutex_lock(&d.qlock)
 	if d.stop || d.writer == nil || d.queue.count >= limit || (d.queue.count > 0 && d.queued_bytes + i64(len(payload)) > byte_limit) {
 		sync.mutex_unlock(&d.qlock)
@@ -184,7 +188,7 @@ disk_queue :: proc(d: ^Disk_Cache, path: string, key: Digest, payload: []byte) {
 		intrinsics.atomic_add(&d.drops, 1)
 		return
 	}
-	collections.append(&d.queue, Disk_Job{path = strings.clone(path, base.process_allocator()) or_else "", key = key, payload = payload})
+	collections.append(&d.queue, Disk_Job {path = strings.clone(path, base.process_allocator()) or_else "", key = key, payload = payload})
 	d.queued_bytes += i64(len(payload))
 	sync.cond_signal(&d.qcond)
 	sync.mutex_unlock(&d.qlock)
@@ -194,10 +198,13 @@ disk_queue :: proc(d: ^Disk_Cache, path: string, key: Digest, payload: []byte) {
 disk_writer_main :: proc(data: rawptr) {
 	d := (^Disk_Cache)(data)
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
-	stopped_at: time.Monotonic_Instant   // when the writer first saw the stop request
+	stopped_at: time.Monotonic_Instant // when the writer first saw the stop request
+
 	for {
 		sync.mutex_lock(&d.qlock)
+
 		for d.queue.count == 0 && !d.stop { sync.cond_wait(&d.qcond, &d.qlock) }
+
 		if d.queue.count == 0 {
 			sync.mutex_unlock(&d.qlock)
 			return
@@ -209,6 +216,7 @@ disk_writer_main :: proc(data: rawptr) {
 			if stopped_at == 0 { stopped_at = time.monotonic_now() }
 			if time.monotonic_since(stopped_at) > d.stop_budget {
 				for j in collections.to_slice(&d.queue) { memory.free(j.path, context.allocator); memory.free(j.payload, context.allocator) }
+
 				collections.clear(&d.queue)
 				d.queued_bytes = 0
 				sync.mutex_unlock(&d.qlock)
@@ -218,7 +226,7 @@ disk_writer_main :: proc(data: rawptr) {
 		job := d.queue.data[0]
 		collections.ordered_remove(&d.queue, 0)
 		d.queued_bytes -= i64(len(job.payload))
-		d.writing = true
+		d.writing       = true
 		sync.mutex_unlock(&d.qlock)
 
 		if disk_write(d, job) {
@@ -234,7 +242,7 @@ disk_writer_main :: proc(data: rawptr) {
 		memory.free(job.payload, context.allocator)
 		memory.free_all(context.temp_allocator)
 		sync.mutex_lock(&d.qlock)
-		d.writing = false   // after the counts: disk_flush returns once they are up to date
+		d.writing = false // after the counts: disk_flush returns once they are up to date
 		sync.mutex_unlock(&d.qlock)
 	}
 }
@@ -243,7 +251,7 @@ disk_writer_main :: proc(data: rawptr) {
 disk_write :: proc(d: ^Disk_Cache, job: Disk_Job) -> bool {
 	mac, ok := disk_mac(d, job.key, job.payload)
 	if !ok { return false }
-	head := len(d.magic) + size_of(Digest)
+	head   := len(d.magic) + size_of(Digest)
 	buf, _ := memory.make_slice(byte, int(head + len(job.payload)), context.allocator)
 	defer memory.free(buf, context.allocator)
 	copy(buf, d.magic)
@@ -251,7 +259,7 @@ disk_write :: proc(d: ^Disk_Cache, job: Disk_Job) -> bool {
 	copy(buf[head:], job.payload)
 	nonce: [8]u8
 	random_fill(nonce[:])
-	tmp := fmt.temp("{}.{:x}.tmp", job.path, transmute(u64)nonce)
+	tmp := fmt.temp("{}.{:x}.tmp", job.path, transmute(u64) nonce)
 	if we := os.write_entire_file(tmp, buf); we != .None { _ = os.remove(tmp); return false }
 	if re := os.rename(tmp, job.path); re != .None { _ = os.remove(tmp); return false }
 	return true
@@ -266,16 +274,19 @@ disk_trim :: proc(d: ^Disk_Cache) {
 	if err != .None { return }
 	entries := collections.array_make(os.File_Info, 0, context.temp_allocator)
 	total: i64
+
 	for fi in infos {
 		if strings.has_suffix(fi.name, ".tmp") && time.instant_difference(fi.modification_time, time.instant_now()) > DISK_STALE_TMP_AGE { _ = os.remove(fi.fullpath); continue }
 		if !strings.has_suffix(fi.name, d.ext) { continue }
 		collections.append(&entries, fi)
 		total += fi.size
 	}
+
 	defer d.known_bytes = total
 	if total <= d.max_bytes { return }
 	floor := d.max_bytes - d.max_bytes / DISK_TRIM_ROOM
 	slice.sort_by(collections.to_slice(&entries), proc(a, b: os.File_Info) -> bool { return time.instant_difference(a.modification_time, b.modification_time) > 0 })
+
 	for fi in collections.to_slice(&entries) {
 		if total <= floor { break }
 		if os.remove(fi.fullpath) == .None {

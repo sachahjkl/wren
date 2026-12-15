@@ -11,8 +11,8 @@ Channel_Interp :: enum i32 { Speakers, Discrete }
 
 Bus :: struct {
 	channels: int,
-	data:     []f32,    // channels * RENDER_QUANTUM, grown as needed (never shrunk: it comes back)
-	silent:   bool,     // known to be all zeros
+	data:     []f32, // channels * RENDER_QUANTUM, grown as needed (never shrunk: it comes back)
+	silent:   bool, // known to be all zeros
 }
 
 bus_destroy :: proc(b: ^Bus) {
@@ -30,7 +30,9 @@ bus_clear :: proc(b: ^Bus, channels: int) {
 		b.data, _ = memory.make_slice(f32, int(channels * RENDER_QUANTUM), context.allocator)
 	}
 	b.channels = channels
+
 	for &v in b.data[:channels * RENDER_QUANTUM] { v = 0 }
+
 	b.silent = true
 }
 
@@ -41,7 +43,7 @@ bus_prepare :: proc(b: ^Bus, channels: int) {
 		b.data, _ = memory.make_slice(f32, int(channels * RENDER_QUANTUM), context.allocator)
 	}
 	b.channels = channels
-	b.silent = false
+	b.silent   = false
 }
 
 bus_copy :: proc(dst, src: ^Bus) {
@@ -56,16 +58,18 @@ SQRT1_2 :: f32(math.SQRT_TWO / 2)
 bus_sum :: proc(dst, src: ^Bus, interp: Channel_Interp) {
 	if src.silent || src.channels == 0 { return }
 	dst.silent = false
-	n, m := dst.channels, src.channels
+	n, m      := dst.channels, src.channels
 	add :: #force_inline proc "contextless" (d, s: []f32, k: f32 = 1) {
-		for i in 0 ..< RENDER_QUANTUM { d[i] += s[i] * k }
+		for i in 0..<RENDER_QUANTUM { d[i] += s[i] * k }
 	}
 	if n == m {
-		for c in 0 ..< n { add(bus_ch(dst, c), bus_ch(src, c)) }
+		for c in 0..<n { add(bus_ch(dst, c), bus_ch(src, c)) }
+
 		return
 	}
 	if interp == .Discrete {
-		for c in 0 ..< min(n, m) { add(bus_ch(dst, c), bus_ch(src, c)) }
+		for c in 0..<min(n, m) { add(bus_ch(dst, c), bus_ch(src, c)) }
+
 		return
 	}
 	d := proc(b: ^Bus, c: int) -> []f32 { return bus_ch(b, c) }
@@ -82,11 +86,11 @@ bus_sum :: proc(dst, src: ^Bus, interp: Channel_Interp) {
 	case m == 4 && n == 6:
 		add(d(dst, 0), d(src, 0)); add(d(dst, 1), d(src, 1))
 		add(d(dst, 4), d(src, 2)); add(d(dst, 5), d(src, 3))
-	// down-mixing
+		// down-mixing
 	case n == 1 && m == 2:
 		add(d(dst, 0), d(src, 0), 0.5); add(d(dst, 0), d(src, 1), 0.5)
 	case n == 1 && m == 4:
-		for c in 0 ..< 4 { add(d(dst, 0), d(src, c), 0.25) }
+		for c in 0..<4 { add(d(dst, 0), d(src, c), 0.25) }
 	case n == 1 && m == 6:
 		add(d(dst, 0), d(src, 0), SQRT1_2); add(d(dst, 0), d(src, 1), SQRT1_2)
 		add(d(dst, 0), d(src, 2)); add(d(dst, 0), d(src, 4), 0.5); add(d(dst, 0), d(src, 5), 0.5)
@@ -101,6 +105,6 @@ bus_sum :: proc(dst, src: ^Bus, interp: Channel_Interp) {
 		add(d(dst, 1), d(src, 1)); add(d(dst, 1), d(src, 2), SQRT1_2)
 		add(d(dst, 2), d(src, 4)); add(d(dst, 3), d(src, 5))
 	case:
-		for c in 0 ..< min(n, m) { add(bus_ch(dst, c), bus_ch(src, c)) }
+		for c in 0..<min(n, m) { add(bus_ch(dst, c), bus_ch(src, c)) }
 	}
 }

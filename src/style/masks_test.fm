@@ -31,7 +31,7 @@ mask_longhands_and_layers :: proc(t: ^testing.T) {
 		testing.expect(t, ls[0].origin == .Content_Box && ls[0].clip == .No_Clip && ls[1].clip == .Padding_Box)
 		testing.expect(t, ls[0].composite == .Subtract && ls[1].composite == .Intersect)
 	}
-	b := el(d, "b")
+	b  := el(d, "b")
 	lb := mask_layers(b)
 	testing.expect(t, has_mask(b) && len(lb) == 1 && lb[0].image.url == "icon.svg" && lb[0].size.kind == .Cover, "-webkit-mask-*")
 	testing.expect(t, lb[0].composite == .Intersect && lb[0].repeat[0] == .No_Repeat && lb[0].position[0] == pct(50), "-webkit-mask-composite: source-in")

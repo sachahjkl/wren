@@ -18,12 +18,12 @@
 
 Keyboard_Owner :: enum u8 { Chrome, Chrome_Field, Chrome_Lent, Page, Frame }
 
-Frame_Document :: ^page.Page   // (the name for a struct with a field `page`: Tab)
+Frame_Document :: ^page.Page // (the name for a struct with a field `page`: Tab)
 
 Keyboard :: struct {
 	owner: Keyboard_Owner,
-	frame: ^page.Page,   // Frame, and Chrome_Lent from a frame: that document
-	seen:  ui.Key,       // the toolkit's focus when keyboard_follow last looked
+	frame: ^page.Page, // Frame, and Chrome_Lent from a frame: that document
+	seen:  ui.Key, // the toolkit's focus when keyboard_follow last looked
 }
 
 keyboard_of :: proc(app: ^App) -> ^Keyboard { return &window_own(app).keyboard }
@@ -31,12 +31,12 @@ keyboard_of :: proc(app: ^App) -> ^Keyboard { return &window_own(app).keyboard }
 // The one transition.
 keyboard_to :: proc(k: ^Keyboard, to: Keyboard_Owner, frame: ^page.Page = nil) {
 	k.owner = to
-	k.frame = to == .Frame || to == .Chrome_Lent ? frame : nil
+	k.frame = to == .Frame || to == .Chrome_Lent ?frame: nil
 }
 
 // The toolkit's focus moved: what that makes of the owner.
 keyboard_follow :: proc(app: ^App) {
-	k := keyboard_of(app)
+	k   := keyboard_of(app)
 	now := ui.focus_key()
 	if now == k.seen { return }
 	k.seen = now
@@ -45,9 +45,9 @@ keyboard_follow :: proc(app: ^App) {
 		keyboard_to(k, .Chrome_Field)
 	case now != 0:
 		page_side := k.owner == .Page || k.owner == .Frame || k.owner == .Chrome_Lent
-		keyboard_to(k, page_side ? .Chrome_Lent : .Chrome, k.frame)
+		keyboard_to(k, page_side ? .Chrome_Lent: .Chrome, k.frame)
 	case k.owner == .Chrome_Lent:
-		keyboard_to(k, k.frame != nil ? .Frame : .Page, k.frame)
+		keyboard_to(k, k.frame != nil ? .Frame: .Page, k.frame)
 	case k.owner == .Chrome_Field:
 		keyboard_to(k, .Chrome)
 	}
@@ -73,23 +73,23 @@ keyboard_take :: proc(app: ^App, to: Keyboard_Owner = Keyboard_Owner.Page, frame
 
 // A press a chrome frame sorts out, before the page's turn: the keys after it follow it. (A press that closes a menu gives nothing.)
 keyboard_press :: proc(app: ^App, over_page: bool) {
-	if !ui.menu_any_open() { keyboard_move(app, over_page ? .Page : .Chrome) }
+	if !ui.menu_any_open() { keyboard_move(app, over_page ? .Page: .Chrome) }
 }
 
 // A document came to the window (a load, the tab `t` shown): it has the keyboard, or gets it when the chrome's widget lets go. The address field keeps it:
 // a home page that arrives under Ctrl+T, a page under what is being typed. A frame's document that had it stays its tab's: the keyboard goes back there with the tab.
 keyboard_document :: proc(app: ^App, t: ^Tab) {
-	k := keyboard_of(app)
+	k     := keyboard_of(app)
 	owner := keyboard_owner(app)
 	if fv := frame_view_of(k.frame); fv != nil && fv.host != nil && fv.host != t { fv.host.keyboard_frame = k.frame }
 	back := t.keyboard_frame
 	t.keyboard_frame = nil
 	if fv := frame_view_of(back); fv == nil || fv.host != t { back = nil }
-	to := back != nil ? Keyboard_Owner.Frame : .Page
+	to := back != nil ?Keyboard_Owner.Frame: .Page
 	switch owner {
 	case .Chrome_Field:
-	case .Chrome, .Chrome_Lent: keyboard_to(k, ui.focus_key() != 0 ? .Chrome_Lent : to, back)
-	case .Page, .Frame:         keyboard_to(k, to, back)
+	case .Chrome, .Chrome_Lent: keyboard_to(k, ui.focus_key() != 0 ? .Chrome_Lent: to, back)
+	case .Page, .Frame: keyboard_to(k, to, back)
 	}
 }
 
@@ -100,7 +100,7 @@ keyboard_leave_page :: proc(app: ^App) {
 
 // A frame's document is gone.
 keyboard_frame_closed :: proc(k: ^Keyboard, p: ^page.Page) {
-	if k.frame == p { keyboard_to(k, k.owner == .Frame ? .Page : k.owner) }
+	if k.frame == p { keyboard_to(k, k.owner == .Frame ? .Page: k.owner) }
 }
 
 // The keys are the page's now. A dialog of the toolkit's views (the Vault's login, a confirmation, the Setup: views.odin)

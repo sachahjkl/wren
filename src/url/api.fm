@@ -17,7 +17,7 @@
 		"system:legacy_stdio_definitions.lib",
 	}
 } else {
-	lexbor_api :: #foreign { "../../build/lexbor-linux/liblexbor.a" }   // wrentool build lexbor
+	lexbor_api :: #foreign { "../../build/lexbor-linux/liblexbor.a" } // wrentool build lexbor
 }
 
 @(default_calling_convention = "c")
@@ -27,14 +27,14 @@
 
 Component :: enum i32 {
 	Href, Protocol, Username, Password, Host, Hostname, Port, Pathname, Search, Hash,
-	Origin,   // read-only
+	Origin, // read-only
 }
 
 // The value of a component as the URL interface's getter returns it.
 component :: proc(u: URL, c: Component, allocator: Allocator = context.allocator) -> string {
 	switch c {
-	case .Href:     return (strings.clone(u.href, allocator) or_else "")
-	case .Protocol: return (strings.concatenate([]string{u.scheme, ":"}, allocator) or_else "")
+	case .Href: return (strings.clone(u.href, allocator) or_else "")
+	case .Protocol: return (strings.concatenate([]string {u.scheme, ":"}, allocator) or_else "")
 	case .Username: return (strings.clone(u.username, allocator) or_else "")
 	case .Password: return (strings.clone(u.password, allocator) or_else "")
 	case .Host:
@@ -54,10 +54,10 @@ component :: proc(u: URL, c: Component, allocator: Allocator = context.allocator
 	case .Pathname: return (strings.clone(u.path, allocator) or_else "")
 	case .Search:
 		if !u.has_query || u.query == "" { return (strings.clone("", allocator) or_else "") }
-		return (strings.concatenate([]string{"?", u.query}, allocator) or_else "")
+		return (strings.concatenate([]string {"?", u.query}, allocator) or_else "")
 	case .Hash:
 		if !u.has_fragment || u.fragment == "" { return (strings.clone("", allocator) or_else "") }
-		return (strings.concatenate([]string{"#", u.fragment}, allocator) or_else "")
+		return (strings.concatenate([]string {"#", u.fragment}, allocator) or_else "")
 	case .Origin:
 		o := origin_of(u, context.temp_allocator)
 		return origin_serialize(o, allocator)
@@ -67,9 +67,9 @@ component :: proc(u: URL, c: Component, allocator: Allocator = context.allocator
 
 Set_Result :: enum u8 {
 	Ok,
-	Invalid,     // href setter: not a valid absolute URL (TypeError)
-	Read_Only,   // origin
-	Failed,      // out of memory in the parser
+	Invalid, // href setter: not a valid absolute URL (TypeError)
+	Read_Only, // origin
+	Failed, // out of memory in the parser
 }
 
 // Applies one setter and returns the resulting URL (a new value; `u` is not modified).
@@ -80,7 +80,7 @@ set_component :: proc(u: URL, c: Component, value: string, allocator: Allocator 
 	href := u.href
 	if href == "" { return {}, .Invalid }
 	empty := u8(0)
-	vptr := raw_data(value)
+	vptr  := raw_data(value)
 	if len(value) == 0 { vptr = &empty }
 	rc := wb_url_set(raw_data(href), uint(len(href)), i32(c), vptr, uint(len(value)), &out, &n)
 	switch rc {

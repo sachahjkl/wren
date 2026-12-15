@@ -9,10 +9,10 @@
 Target :: struct {
 	name, about: string,
 	run:         proc(data: []u8),
-	seeds:       []string,                      // inline seeds: the forms of the format no file of the repository shows
-	files:       []Seed_Files,                  // seeds from the repository
-	make_seeds:  proc(out: ^collections.Array([]u8)),     // seeds built at start (a zip with its checksums); nil: none
-	dictionary:  []string,                      // the format's tokens, inserted or written over by the mutations
+	seeds:       []string, // inline seeds: the forms of the format no file of the repository shows
+	files:       []Seed_Files, // seeds from the repository
+	make_seeds:  proc(out: ^collections.Array([]u8)), // seeds built at start (a zip with its checksums); nil: none
+	dictionary:  []string, // the format's tokens, inserted or written over by the mutations
 }
 
 Seed_Files :: struct {
@@ -20,7 +20,7 @@ Seed_Files :: struct {
 	suffixes: []string,
 }
 
-TARGETS := []Target{
+TARGETS := []Target {
 	{name = "html", about = "html.parse_into, html.parse_fragment (Lexbor and Wren's tree builder)", run = target_html, seeds = HTML_SEEDS, files = HTML_FILES, dictionary = HTML_TOKENS},
 	{name = "html_scan", about = "html.scan_feed (the preload scanner, whole and in chunks), html.decode_document", run = target_html_scan, seeds = HTML_SEEDS, files = HTML_FILES, dictionary = HTML_TOKENS},
 	{name = "css", about = "css.parse_stylesheet, css.parse_declarations", run = target_css, seeds = CSS_SEEDS, files = CSS_FILES, dictionary = CSS_TOKENS},

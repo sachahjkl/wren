@@ -12,7 +12,7 @@ fmt :: #import "std:format"
 // @property preludes, @import conditions, media features, selectors of other engines.
 
 @(private = "file")
-OPT :: Parse_Options{max_nesting_depth = 512, max_rules = 100_000, max_errors_kept = 100}
+OPT :: Parse_Options {max_nesting_depth = 512, max_rules = 100_000, max_errors_kept = 100}
 
 @(private = "file")
 calc_of :: proc(src: string, a: Arena_Alloc) -> ^Calc {
@@ -35,10 +35,10 @@ math_functions :: proc(t: ^testing.T) {
 	arena: base.Arena
 	_ = base.arena_init_growing(&arena)
 	defer base.arena_destroy(&arena)
-	a := base.arena_allocator(&arena)
-	lc := Length_Context{font_size = 10, root_font_size = 16, vw = 1000, vh = 500}
+	a  := base.arena_allocator(&arena)
+	lc := Length_Context {font_size = 10, root_font_size = 16, vw = 1000, vh = 500}
 	Case :: struct { src: string, want: f64, type: Calc_Type }
-	cases := [24]Case{
+	cases := [24]Case {
 		{"round(7.5)", 8, .Number}, {"round(up, 7.1px, 2px)", 8, .Length}, {"round(down, -7.1, 2)", -8, .Number},
 		{"round(to-zero, -7.9px, 2px)", -6, .Length}, {"mod(-7, 5)", 3, .Number}, {"rem(-7, 5)", -2, .Number},
 		{"sign(-3em)", -1, .Number}, {"abs(-4px)", 4, .Length}, {"pow(2, 10)", 1024, .Number}, {"sqrt(2)", math.SQRT_TWO, .Number},
@@ -48,6 +48,7 @@ math_functions :: proc(t: ^testing.T) {
 		{"clamp(1px, 50vw, 300px)", 300, .Length}, {"min(10px, 5%)", 5, .Length_Percent}, {"calc(e * 1)", 2.71828182845904523536028747135266250, .Number},
 		{"calc(2 / 4)", 0.5, .Number}, {"calc(infinity * 1px)", CALC_INFINITY, .Length},
 	}
+
 	for c in cases {
 		n := calc_of(c.src, a)
 		if n == nil { testing.expectf(t, false, "{}: did not parse", c.src); continue }
@@ -56,7 +57,8 @@ math_functions :: proc(t: ^testing.T) {
 		testing.expectf(t, near(eval_calc(n, lc2), c.want), "{} = {}, want {}", c.src, eval_calc(n, lc2), c.want)
 		testing.expectf(t, calc_type(n) == c.type, "{}: type {}, want {}", c.src, (proc "contextless" (_v: Calc_Type) -> string { #partial switch _v { case .Invalid: return "Invalid"; case .Number: return "Number"; case .Length: return "Length"; case .Percent: return "Percent"; case .Length_Percent: return "Length_Percent"; case .Angle: return "Angle"; case .Time: return "Time"; }; return "" })(calc_type(n)), (proc "contextless" (_v: Calc_Type) -> string { #partial switch _v { case .Invalid: return "Invalid"; case .Number: return "Number"; case .Length: return "Length"; case .Percent: return "Percent"; case .Length_Percent: return "Length_Percent"; case .Angle: return "Angle"; case .Time: return "Time"; }; return "" })(c.type))
 	}
-	for bad in ([6]string{"calc(1px + 2)", "calc(2px * 3px)", "calc(1s + 1px)", "calc(4px / 2px)", "pow(2px, 2)", "sin(1px)"}) {
+
+	for bad in ([6]string { "calc(1px + 2)", "calc(2px * 3px)", "calc(1s + 1px)", "calc(4px / 2px)", "pow(2px, 2)", "sin(1px)" }) {
 		n := calc_of(bad, a)
 		testing.expectf(t, n == nil || calc_type(n) == .Invalid, "{} is invalid", bad)
 	}
@@ -69,7 +71,7 @@ colors_in_every_space :: proc(t: ^testing.T) {
 	defer base.arena_destroy(&arena)
 	a := base.arena_allocator(&arena)
 	Case :: struct { src: string, r, g, b, alpha: f32 }
-	cases := [19]Case{
+	cases := [19]Case {
 		{"oklch(0.628 0.2577 29.23)", 255, 0, 0, 1},
 		{"oklab(0.52 -0.14 0.107)", 0, 128, 0, 1},
 		{"lab(54.29 80.82 69.91)", 255, 0, 0, 1},
@@ -90,18 +92,21 @@ colors_in_every_space :: proc(t: ^testing.T) {
 		{"color(from red srgb r g b / 0.5)", 255, 0, 0, 0.5},
 		{"lab(from #808080 l 0 0)", 128, 128, 128, 1},
 	}
+
 	for c in cases {
 		col, ok := color_of(c.src, a)
-		good := ok && math.absolute(col.r * 255 - c.r) < 2.5 && math.absolute(col.g * 255 - c.g) < 2.5 && math.absolute(col.b * 255 - c.b) < 2.5 && math.absolute(col.a - c.alpha) < 0.01
+		good    := ok && math.absolute(col.r * 255 - c.r) < 2.5 && math.absolute(col.g * 255 - c.g) < 2.5 && math.absolute(col.b * 255 - c.b) < 2.5 && math.absolute(col.a - c.alpha) < 0.01
 		testing.expectf(t, good, "{} = {}, want {} {} {} / {}", c.src, fmt.temp("[{}, {}, {}, {}]", (col * 255)[0], (col * 255)[1], (col * 255)[2], (col * 255)[3]), c.r, c.g, c.b, c.alpha)
 	}
+
 	// currentcolor inside a function needs the element's color
 	_, ok1 := color_of("color-mix(in srgb, currentcolor, red)", a)
 	testing.expect(t, !ok1, "without a known currentcolor, color-mix() of it is not computable here")
-	env := Color_Env{current = {0, 0, 1, 1}, has_current = true}
+	env      := Color_Env {current = {0, 0, 1, 1}, has_current = true}
 	col, ok2 := color_of("color-mix(in srgb, currentcolor, red)", a, &env)
 	testing.expect(t, ok2 && near(f64(col.r), 0.5, 0.01) && near(f64(col.b), 0.5, 0.01), "currentcolor known")
-	for bad in ([6]string{"color(lab 1 2 3)", "color-mix(in srgb, red)", "color-mix(in nowhere, red, blue)", "rgb(from red r g)", "oklch(1 2)", "color-mix(in srgb longer hue, red, blue)"}) {
+
+	for bad in ([6]string { "color(lab 1 2 3)", "color-mix(in srgb, red)", "color-mix(in nowhere, red, blue)", "rgb(from red r g)", "oklch(1 2)", "color-mix(in srgb longer hue, red, blue)" }) {
 		_, ok := color_of(bad, a)
 		testing.expectf(t, !ok, "{} is invalid", bad)
 	}
@@ -122,7 +127,9 @@ preludes_of_newer_at_rules :: proc(t: ^testing.T) {
 	`, OPT)
 	defer { stylesheet_destroy(s); memory.free(s, context.allocator) }
 	kinds := collections.array_make(Rule_Kind, 0, context.temp_allocator)
+
 	for r in s.rules { collections.append(&kinds, r.kind) }
+
 	testing.expectf(t, len(s.rules) == 6, "rules kept: {}", fmt.temp("[len={}]", len(collections.to_slice(&kinds))))
 	if len(s.rules) < 6 { return }
 	i1 := s.rules[0]
@@ -134,15 +141,15 @@ preludes_of_newer_at_rules :: proc(t: ^testing.T) {
 	testing.expect(t, c2.container.name == "" && c2.container.cond.kind == .Or && c2.container.cond.kids[1].kind == .Not, "or, not")
 	testing.expect(t, s.rules[4].kind == .Property && s.rules[4].name == "--a", "@property --a")
 	testing.expect(t, s.rules[5].kind == .Layer_Statement && len(s.rules[5].layer_names) == 2 && s.rules[5].layer_names[0] == "a.b", "@layer a.b, c")
-	sz := Container_Size{w = 500, h = 50, has_w = true, has_h = true}
+	sz := Container_Size {w = 500, h = 50, has_w = true, has_h = true}
 	testing.expect(t, cq_eval_size(c1.container.cond.kids[0].size, sz) == .True, "inline-size > 30em (480px) at 500px")
 }
 
 @(test)
 media_features_of_today :: proc(t: ^testing.T) {
-	env := Media_Env{type = .Screen, width = 1280, height = 800, dppx = 2, hover = true, pointer_fine = true, color_bits = 24}
+	env := Media_Env {type = .Screen, width = 1280, height = 800, dppx = 2, hover = true, pointer_fine = true, color_bits = 24}
 	Case :: struct { q: string, want: bool }
-	cases := [16]Case{
+	cases := [16]Case {
 		{"(color-gamut: srgb)", true}, {"(color-gamut: p3)", false}, {"(dynamic-range: standard)", true},
 		{"(inverted-colors: none)", true}, {"(prefers-reduced-transparency: reduce)", false}, {"(forced-colors: active)", false},
 		{"(-webkit-min-device-pixel-ratio: 2)", true}, {"(-webkit-max-device-pixel-ratio: 1.5)", false},
@@ -154,6 +161,7 @@ media_features_of_today :: proc(t: ^testing.T) {
 	_ = base.arena_init_growing(&arena)
 	defer base.arena_destroy(&arena)
 	a := base.arena_allocator(&arena)
+
 	for c in cases {
 		l := parse_media_query_list(parse_component_values(c.q, OPT, a), a)
 		testing.expectf(t, media_matches(l, env) == c.want, "{}: want {}", c.q, c.want)
@@ -166,16 +174,18 @@ selectors_of_other_engines :: proc(t: ^testing.T) {
 	_ = base.arena_init_growing(&arena)
 	defer base.arena_destroy(&arena)
 	a := base.arena_allocator(&arena)
-	valid := [15]string{
+	valid := [15]string {
 		":host", ":host(.x)", ":host-context(.dark) p", "::part(label)", "::slotted(span)", "::file-selector-button",
 		"input::-webkit-inner-spin-button", "::-webkit-scrollbar-thumb:hover", ":-webkit-any(a, b)", "details:open",
 		":popover-open", ":state(checked)", "::highlight(x)", "::view-transition-old(root)", ":where(:-moz-focusring, a)",
 	}
-	invalid := [6]string{":-moz-focusring", "::-moz-selection", "::nonsense", ":nonsense", ":host()", "::before::after"}
+	invalid := [6]string {":-moz-focusring", "::-moz-selection", "::nonsense", ":nonsense", ":host()", "::before::after"}
+
 	for s in valid {
 		_, ok := parse_selector_list(trim_values(parse_component_values(s, OPT, a)), a, nil)
 		testing.expectf(t, ok, "{} is valid", s)
 	}
+
 	for s in invalid {
 		_, ok := parse_selector_list(trim_values(parse_component_values(s, OPT, a)), a, nil)
 		testing.expectf(t, !ok, "{} is invalid", s)

@@ -12,16 +12,17 @@ fmt :: #import "std:format"
 #import "wb:e2e"
 #import "std:os"
 
-@(private = "file") PARTITION_SIZE :: [2]int{1000, 700}
+@(private = "file") PARTITION_SIZE :: [2]int {1000, 700}
 @(private = "file") THIRD_PARTY :: "http://localhost:{}/site/partition/t.html"
 @(private = "file") TOP_PAGE :: "http://127.0.0.1:{}/site/partition/top.html?t={}"
 // The port of a second origin of the same site (tools/testserver/ports.go).
 @(private = "file") SECOND_ORIGIN_OFFSET :: 2
 // A point in the frame: its button fills it.
-@(private = "file") IN_THE_FRAME :: e2e.Point{200, 100}
+@(private = "file") IN_THE_FRAME :: e2e.Point {200, 100}
 
 // What the embedded third party answers (its frame has loaded by then).
 @(private = "file") ask :: proc(m: string) -> string { return fmt.temp("loaded.then(() => ask({}))", m) }
+
 // What the page of the third party answers as a tab of its own.
 @(private = "file") run :: proc(m: string) -> string { return fmt.temp("run({})", m) }
 
@@ -35,12 +36,12 @@ open_tab :: proc(s: ^e2e.Session, address: string) -> int {
 @(test)
 storage_is_partitioned_by_top_level_site :: proc(t: ^testing.T) {
 	server := e2e.test_server(t)
-	third := fmt.temp(THIRD_PARTY, server.base)
-	s := e2e.start(t, {size = PARTITION_SIZE, url = third})
+	third  := fmt.temp(THIRD_PARTY, server.base)
+	s      := e2e.start(t, {size = PARTITION_SIZE, url = third})
 
 	// T as a tab of its own: its first-party data
 	tab_t := e2e.targets(s).tabs[0].id
-	s.tab = tab_t
+	s.tab  = tab_t
 	e2e.expect_eval(s, run(`{op: "write", v: "first"}`), "written", "the third party writes its first-party data")
 
 	tab_a := open_tab(s, fmt.temp(TOP_PAGE, server.base, third))

@@ -11,13 +11,15 @@
 remove_tree :: proc(path: string) -> (err: os.Error) {
 	if path == "" { return .None }
 	kind := fsx.path_kind(path)
-	if kind == .Absent { return .None }   // gone already
+	if kind == .Absent { return .None } // gone already
 	if kind != .Directory { return os.remove(path) }
 	infos, rerr := os.read_directory(path, context.temp_allocator)
 	if rerr != .None { return rerr }
+
 	for fi in infos {
 		if e := remove_tree(fi.fullpath); e != .None && err == .None { err = e }
 	}
+
 	if e := os.remove(path); e != .None && err == .None { err = e }
 	return
 }

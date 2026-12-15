@@ -18,11 +18,11 @@ DEV_PUBLIC_KEY :: "NLbdwv2jpoDIMu5pVxyjYBUMEu2Lvfd8StzxR0PGqs8"
 // A second pair, for "signed by somebody else" tests: "wren-other-license-key-0000002!!".
 OTHER_DEV_SEED :: "d3Jlbi1vdGhlci1saWNlbnNlLWtleS0wMDAwMDAyISE"
 
-WREN :: licence.Product{
-	name           = "wren",
-	title          = "Wren",
-	version_tag    = "WREN1",
-	sign_context   = "wren-license-v1\n",
+WREN :: licence.Product {
+	name         = "wren",
+	title        = "Wren",
+	version_tag  = "WREN1",
+	sign_context = "wren-license-v1\n",
 	file_extension = ".wrenlicense",
 	public_key     = PRODUCTION_PUBLIC_KEY,
 	dev_public_key = DEV_PUBLIC_KEY,

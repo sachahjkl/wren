@@ -32,7 +32,7 @@ OP_TEMP_END :: OP_TEMP_START + len(Temp_Op)
 OP_invalid :: 0
 
 // Commonly used real opcodes as ints, so phase-1 code reads like the C.
-O :: proc "contextless" (op: Opcode) -> int {return int(op)}
+O :: proc "contextless" (op: Opcode) -> int { return int(op) }
 
 OP_DEFINE_METHOD_METHOD :: 0
 OP_DEFINE_METHOD_GETTER :: 1
@@ -75,18 +75,21 @@ short_opcode_info :: #force_inline proc(op: int) -> Op_Info {
 get_u32 :: #force_inline proc(b: []u8, at: int) -> u32 {
 	return u32(b[at]) | u32(b[at + 1]) << 8 | u32(b[at + 2]) << 16 | u32(b[at + 3]) << 24
 }
+
 get_u16 :: #force_inline proc(b: []u8, at: int) -> u16 {
 	return u16(b[at]) | u16(b[at + 1]) << 8
 }
+
 put_u32 :: #force_inline proc(b: []u8, at: int, v: u32) {
 	b[at] = u8(v); b[at + 1] = u8(v >> 8); b[at + 2] = u8(v >> 16); b[at + 3] = u8(v >> 24)
 }
+
 put_u16 :: #force_inline proc(b: []u8, at: int, v: u16) {
 	b[at] = u8(v); b[at + 1] = u8(v >> 8)
 }
 
 get_prev_opcode :: proc(fd: ^Func_Def) -> int {
-	if fd.last_opcode_pos < 0 {return OP_invalid}
+	if fd.last_opcode_pos < 0 { return OP_invalid }
 	return int(fd.byte_code.data[fd.last_opcode_pos])
 }
 
@@ -102,19 +105,21 @@ js_is_live_code :: proc(s: ^Parse_State) -> bool {
 // append to a per-function table that most functions leave empty or short: the first room is for two entries, not the
 // eight a dynamic array starts with.
 append_small :: #force_inline proc(a: ^collections.Array($T), v: T) {
-	if a.capacity == 0 {collections.reserve(a, 2)}
+	if a.capacity == 0 { collections.reserve(a, 2) }
 	collections.append(a, v)
 }
 
-emit_u8 :: proc(s: ^Parse_State, v: u8) {collections.append(&s.cur_func.byte_code, v)}
-emit_u16 :: proc(s: ^Parse_State, v: u16) {collections.append_slice(&s.cur_func.byte_code, []u8{u8(v), u8(v >> 8)})}
-emit_u32 :: proc(s: ^Parse_State, v: u32) {collections.append_slice(&s.cur_func.byte_code, []u8{u8(v), u8(v >> 8), u8(v >> 16), u8(v >> 24)})}
+emit_u8 :: proc(s: ^Parse_State, v: u8) { collections.append(&s.cur_func.byte_code, v) }
+
+emit_u16 :: proc(s: ^Parse_State, v: u16) { collections.append_slice(&s.cur_func.byte_code, []u8 { u8(v), u8(v >> 8) }) }
+
+emit_u32 :: proc(s: ^Parse_State, v: u32) { collections.append_slice(&s.cur_func.byte_code, []u8 { u8(v), u8(v >> 8), u8(v >> 16), u8(v >> 24) }) }
 
 emit_source_loc_at :: proc(s: ^Parse_State, line_num, col_num: int) {
 	bc := &s.cur_func.byte_code
 	collections.append(bc, u8(OP_source_loc))
-	v := u32(line_num); collections.append_slice(bc, []u8{u8(v), u8(v >> 8), u8(v >> 16), u8(v >> 24)})
-	w := u32(col_num); collections.append_slice(bc, []u8{u8(w), u8(w >> 8), u8(w >> 16), u8(w >> 24)})
+	v := u32(line_num); collections.append_slice(bc, []u8 {u8(v), u8(v >> 8), u8(v >> 16), u8(v >> 24)})
+	w := u32(col_num); collections.append_slice(bc, []u8 {u8(w), u8(w >> 8), u8(w >> 16), u8(w >> 24)})
 }
 
 emit_source_loc :: proc(s: ^Parse_State) {
@@ -127,7 +132,7 @@ emit_op :: proc(s: ^Parse_State, op: int) {
 	collections.append(&fd.byte_code, u8(op))
 }
 
-emit_atom :: proc(s: ^Parse_State, name: Atom) {emit_u32(s, u32(name))}
+emit_atom :: proc(s: ^Parse_State, name: Atom) { emit_u32(s, u32(name)) }
 
 update_label :: proc(fd: ^Func_Def, label: int, delta: int) -> int {
 	ls := &fd.label_slots.data[label]
@@ -136,11 +141,11 @@ update_label :: proc(fd: ^Func_Def, label: int, delta: int) -> int {
 }
 
 new_label_fd :: proc(fd: ^Func_Def) -> int {
-	append_small(&fd.label_slots, Label_Slot{ref_count = 0, pos = -1, pos2 = -1, addr = -1})
+	append_small(&fd.label_slots, Label_Slot {ref_count = 0, pos = -1, pos2 = -1, addr = -1})
 	return fd.label_slots.count - 1
 }
 
-new_label :: proc(s: ^Parse_State) -> int {return new_label_fd(s.cur_func)}
+new_label :: proc(s: ^Parse_State) -> int { return new_label_fd(s.cur_func) }
 
 emit_label_raw :: proc(s: ^Parse_State, label: int) {
 	emit_u8(s, u8(OP_label))
@@ -161,7 +166,7 @@ emit_label :: proc(s: ^Parse_State, label: int) -> int {
 emit_goto :: proc(s: ^Parse_State, opcode: int, label0: int) -> int {
 	label := label0
 	if js_is_live_code(s) {
-		if label < 0 {label = new_label(s)}
+		if label < 0 { label = new_label(s) }
 		emit_op(s, opcode)
 		emit_u32(s, u32(label))
 		s.cur_func.label_slots.data[label].ref_count += 1
@@ -194,8 +199,9 @@ emit_push_const :: proc(s: ^Parse_State, val: JS_Value, as_atom: bool) {
 
 find_arg :: proc(fd: ^Func_Def, name: Atom) -> int {
 	for i := fd.args.count - 1; i >= 0; i -= 1 {
-		if fd.args.data[i].var_name == name {return i | ARGUMENT_VAR_OFFSET}
+		if fd.args.data[i].var_name == name { return i | ARGUMENT_VAR_OFFSET }
 	}
+
 	return -1
 }
 
@@ -209,7 +215,7 @@ NAME_INDEX_MIN_ENTRIES :: 64
 // set it, so what the table holds stays true.
 Name_Index :: struct {
 	names: collections.Map(Atom, i32),
-	upto:  int,  // entries of the list already in `names`
+	upto:  int, // entries of the list already in `names`
 	mixed: bool, // the table does not settle every search: a name given twice (vars), a name a search reports on its way (closure_var)
 }
 
@@ -217,24 +223,26 @@ Name_Index :: struct {
 @(private = "file")
 var_index_update :: proc(fd: ^Func_Def) -> ^Name_Index {
 	ix := &fd.var_index
-	if (ix.names.entries == nil) {ix.names = collections.map_make(Atom, i32, fd.vars.count * 2, context.allocator)}
-	for ; ix.upto < fd.vars.count; ix.upto += 1 {
+	if (ix.names.entries == nil) { ix.names = collections.map_make(Atom, i32, fd.vars.count * 2, context.allocator) }
+
+	for; ix.upto < fd.vars.count; ix.upto += 1 {
 		vd := &fd.vars.data[ix.upto]
-		if vd.scope_level != 0 {continue}
-		if collections.has(&ix.names, vd.var_name) {ix.mixed = true}
+		if vd.scope_level != 0 { continue }
+		if collections.has(&ix.names, vd.var_name) { ix.mixed = true }
 		collections.set(&ix.names, vd.var_name, i32(ix.upto))
 	}
+
 	return ix
 }
 
 // find_var: the function-scope ('var', scope_level 0) variable of that name, else the argument.
 find_var :: proc(fd: ^Func_Def, name: Atom) -> int {
 	if fd.vars.count >= NAME_INDEX_MIN_ENTRIES {
-		if i, ok := collections.get(&var_index_update(fd).names, name); ok {return int(i)}
+		if i, ok := collections.get(&var_index_update(fd).names, name); ok { return int(i) }
 	} else {
 		for i := fd.vars.count - 1; i >= 0; i -= 1 {
 			vd := &fd.vars.data[i]
-			if vd.var_name == name && vd.scope_level == 0 {return i}
+			if vd.var_name == name && vd.scope_level == 0 { return i }
 		}
 	}
 	return find_arg(fd, name)
@@ -242,18 +250,21 @@ find_var :: proc(fd: ^Func_Def, name: Atom) -> int {
 
 find_var_in_scope :: proc(fd: ^Func_Def, name: Atom, scope_level: int) -> int {
 	for scope_idx := fd.scopes.data[scope_level].first; scope_idx >= 0; scope_idx = fd.vars.data[scope_idx].scope_next {
-		if fd.vars.data[scope_idx].scope_level != scope_level {break}
-		if fd.vars.data[scope_idx].var_name == name {return scope_idx}
+		if fd.vars.data[scope_idx].scope_level != scope_level { break }
+		if fd.vars.data[scope_idx].var_name == name { return scope_idx }
 	}
+
 	return -1
 }
 
 is_child_scope :: proc(fd: ^Func_Def, scope0, parent_scope: int) -> bool {
 	scope := scope0
+
 	for scope >= 0 {
-		if scope == parent_scope {return true}
+		if scope == parent_scope { return true }
 		scope = fd.scopes.data[scope].parent
 	}
+
 	return false
 }
 
@@ -263,44 +274,51 @@ find_var_in_child_scope :: proc(fd: ^Func_Def, name: Atom, scope_level: int) -> 
 		// (a name given twice: this search answers the first that fits, the table knows the last)
 		if !ix.mixed {
 			i, ok := collections.get(&ix.names, name)
-			if ok && is_child_scope(fd, fd.vars.data[i].scope_next, scope_level) {return int(i)}
+			if ok && is_child_scope(fd, fd.vars.data[i].scope_next, scope_level) { return int(i) }
 			return -1
 		}
 	}
-	for i in 0 ..< fd.vars.count {
+
+	for i in 0..<fd.vars.count {
 		vd := &fd.vars.data[i]
 		if vd.var_name == name && vd.scope_level == 0 {
-			if is_child_scope(fd, vd.scope_next, scope_level) {return i}
+			if is_child_scope(fd, vd.scope_next, scope_level) { return i }
 		}
 	}
+
 	return -1
 }
 
 find_global_var :: proc(fd: ^Func_Def, name: Atom) -> ^Global_Var {
 	if fd.global_vars.count >= NAME_INDEX_MIN_ENTRIES {
 		ix := &fd.global_index
-		if (ix.names.entries == nil) {ix.names = collections.map_make(Atom, i32, fd.global_vars.count * 2, context.allocator)}
-		for ; ix.upto < fd.global_vars.count; ix.upto += 1 {
+		if (ix.names.entries == nil) { ix.names = collections.map_make(Atom, i32, fd.global_vars.count * 2, context.allocator) }
+
+		for; ix.upto < fd.global_vars.count; ix.upto += 1 {
 			n := fd.global_vars.data[ix.upto].var_name
-			if !collections.has(&ix.names, n) {collections.set(&ix.names, n, i32(ix.upto))}
+			if !collections.has(&ix.names, n) { collections.set(&ix.names, n, i32(ix.upto)) }
 		}
-		if i, ok := collections.get(&ix.names, name); ok {return &fd.global_vars.data[i]}
+
+		if i, ok := collections.get(&ix.names, name); ok { return &fd.global_vars.data[i] }
 		return nil
 	}
+
 	for &hf in collections.to_slice(&fd.global_vars) {
-		if hf.var_name == name {return &hf}
+		if hf.var_name == name { return &hf }
 	}
+
 	return nil
 }
 
 find_lexical_global_var :: proc(fd: ^Func_Def, name: Atom) -> ^Global_Var {
 	hf := find_global_var(fd, name)
-	if hf != nil && hf.is_lexical {return hf}
+	if hf != nil && hf.is_lexical { return hf }
 	return nil
 }
 
 find_lexical_decl :: proc(fd: ^Func_Def, name: Atom, scope_idx0: int, check_catch_var: bool) -> int {
 	scope_idx := scope_idx0
+
 	for scope_idx >= 0 {
 		vd := &fd.vars.data[scope_idx]
 		if vd.var_name == name && (vd.is_lexical || (vd.var_kind == .catch_ && check_catch_var)) {
@@ -308,17 +326,18 @@ find_lexical_decl :: proc(fd: ^Func_Def, name: Atom, scope_idx0: int, check_catc
 		}
 		scope_idx = vd.scope_next
 	}
+
 	if fd.is_eval && fd.eval_type == .global {
-		if find_lexical_global_var(fd, name) != nil {return GLOBAL_VAR_OFFSET}
+		if find_lexical_global_var(fd, name) != nil { return GLOBAL_VAR_OFFSET }
 	}
 	return -1
 }
 
 push_scope :: proc(s: ^Parse_State) -> int {
 	if s.cur_func != nil {
-		fd := s.cur_func
+		fd    := s.cur_func
 		scope := fd.scopes.count
-		collections.append(&fd.scopes, Var_Scope{parent = fd.scope_level, first = fd.scope_first, using_label_catch = -1, using_label_end = -1})
+		collections.append(&fd.scopes, Var_Scope {parent = fd.scope_level, first = fd.scope_first, using_label_catch = -1, using_label_end = -1})
 		emit_op(s, OP_enter_scope)
 		emit_u16(s, u16(scope))
 		fd.scope_level = scope
@@ -329,17 +348,19 @@ push_scope :: proc(s: ^Parse_State) -> int {
 
 get_first_lexical_var :: proc(fd: ^Func_Def, scope0: int) -> int {
 	scope := scope0
+
 	for scope >= 0 {
 		scope_idx := fd.scopes.data[scope].first
-		if scope_idx >= 0 {return scope_idx}
+		if scope_idx >= 0 { return scope_idx }
 		scope = fd.scopes.data[scope].parent
 	}
+
 	return -1
 }
 
 pop_scope :: proc(s: ^Parse_State) {
 	if s.cur_func != nil {
-		fd := s.cur_func
+		fd    := s.cur_func
 		scope := fd.scope_level
 		emit_op(s, OP_leave_scope)
 		emit_u16(s, u16(scope))
@@ -350,6 +371,7 @@ pop_scope :: proc(s: ^Parse_State) {
 
 close_scopes :: proc(s: ^Parse_State, scope0, scope_stop: int) {
 	scope := scope0
+
 	for scope > scope_stop {
 		emit_op(s, OP_leave_scope)
 		emit_u16(s, u16(scope))
@@ -362,17 +384,17 @@ add_var :: proc(s: ^Parse_State, fd: ^Func_Def, name: Atom) -> int {
 		js_parse_error(s, "too many variables declared (only 65534 allowed)")
 		return -1
 	}
-	append_small(&fd.vars, Var_Def{var_name = name, func_pool_idx = -1})
+	append_small(&fd.vars, Var_Def {var_name = name, func_pool_idx = -1})
 	return fd.vars.count - 1
 }
 
 add_scope_var :: proc(s: ^Parse_State, fd: ^Func_Def, name: Atom, var_kind: Var_Kind) -> int {
 	idx := add_var(s, fd, name)
 	if idx >= 0 {
-		vd := &fd.vars.data[idx]
+		vd         := &fd.vars.data[idx]
 		vd.var_kind = var_kind
 		vd.scope_level = fd.scope_level
-		vd.scope_next = fd.scope_first
+		vd.scope_next  = fd.scope_first
 		fd.scopes.data[fd.scope_level].first = idx
 		fd.scope_first = idx
 	}
@@ -386,7 +408,7 @@ add_func_var :: proc(s: ^Parse_State, fd: ^Func_Def, name: Atom) -> int {
 		if idx >= 0 {
 			fd.func_var_idx = idx
 			fd.vars.data[idx].var_kind = .function_name
-			if fd.is_strict_mode {fd.vars.data[idx].is_const = true}
+			if fd.is_strict_mode { fd.vars.data[idx].is_const = true }
 		}
 	}
 	return idx
@@ -396,7 +418,7 @@ add_arguments_var :: proc(s: ^Parse_State, fd: ^Func_Def) -> int {
 	idx := fd.arguments_var_idx
 	if idx < 0 {
 		idx = add_var(s, fd, A_arguments)
-		if idx >= 0 {fd.arguments_var_idx = idx}
+		if idx >= 0 { fd.arguments_var_idx = idx }
 	}
 	return idx
 }
@@ -406,12 +428,12 @@ add_arguments_arg :: proc(s: ^Parse_State, fd: ^Func_Def) -> int {
 		idx := find_var_in_scope(fd, A_arguments, ARG_SCOPE_INDEX)
 		if idx < 0 {
 			idx = add_var(s, fd, A_arguments)
-			if idx < 0 {return -1}
+			if idx < 0 { return -1 }
 			fd.vars.data[idx].scope_next = fd.scopes.data[ARG_SCOPE_INDEX].first
 			fd.scopes.data[ARG_SCOPE_INDEX].first = idx
-			fd.vars.data[idx].scope_level = ARG_SCOPE_INDEX
+			fd.vars.data[idx].scope_level         = ARG_SCOPE_INDEX
 			fd.vars.data[idx].is_lexical = true
-			fd.arguments_arg_idx = idx
+			fd.arguments_arg_idx         = idx
 		}
 	}
 	return 0
@@ -422,12 +444,12 @@ add_arg :: proc(s: ^Parse_State, fd: ^Func_Def, name: Atom) -> int {
 		js_parse_error(s, "too many parameters in function definition (only 65534 allowed)")
 		return -1
 	}
-	append_small(&fd.args, Var_Def{var_name = name, func_pool_idx = -1})
+	append_small(&fd.args, Var_Def {var_name = name, func_pool_idx = -1})
 	return fd.args.count - 1
 }
 
 add_global_var :: proc(fd: ^Func_Def, name: Atom) -> ^Global_Var {
-	append_small(&fd.global_vars, Global_Var{cpool_idx = -1, scope_level = fd.scope_level, var_name = name})
+	append_small(&fd.global_vars, Global_Var {cpool_idx = -1, scope_level = fd.scope_level, var_name = name})
 	return &fd.global_vars.data[fd.global_vars.count - 1]
 }
 
@@ -485,7 +507,7 @@ define_var :: proc(s: ^Parse_State, fd: ^Func_Def, name: Atom, var_def_type: Var
 		if fd.is_eval && (fd.eval_type == .global || fd.eval_type == .module) && fd.scope_level == fd.body_scope && var_def_type != .using_ {
 			hf := add_global_var(fd, name)
 			hf.is_lexical = true
-			hf.is_const = var_def_type == .const_
+			hf.is_const   = var_def_type == .const_
 			idx = GLOBAL_VAR_OFFSET
 		} else {
 			var_kind: Var_Kind
@@ -499,7 +521,7 @@ define_var :: proc(s: ^Parse_State, fd: ^Func_Def, name: Atom, var_def_type: Var
 			if idx >= 0 {
 				vd := &fd.vars.data[idx]
 				vd.is_lexical = true
-				vd.is_const = var_def_type == .const_ || var_def_type == .using_
+				vd.is_const   = var_def_type == .const_ || var_def_type == .using_
 			}
 		}
 	case .catch_:
@@ -519,7 +541,7 @@ define_var :: proc(s: ^Parse_State, fd: ^Func_Def, name: Atom, var_def_type: Var
 			idx = GLOBAL_VAR_OFFSET
 		} else {
 			idx = find_var(fd, name)
-			if idx >= 0 {break}
+			if idx >= 0 { break }
 			idx = add_var(s, fd, name)
 			if idx >= 0 {
 				if name == A_arguments && fd.has_arguments_binding {
@@ -534,10 +556,10 @@ define_var :: proc(s: ^Parse_State, fd: ^Func_Def, name: Atom, var_def_type: Var
 
 add_private_class_field :: proc(s: ^Parse_State, fd: ^Func_Def, name: Atom, var_kind: Var_Kind, is_static: bool) -> int {
 	idx := add_scope_var(s, fd, name, var_kind)
-	if idx < 0 {return idx}
+	if idx < 0 { return idx }
 	vd := &fd.vars.data[idx]
 	vd.is_lexical = true
-	vd.is_const = true
+	vd.is_const   = true
 	vd.is_static_private = is_static
 	return idx
 }

@@ -9,9 +9,9 @@ time :: #import "std:temporal"
 // it is refused. (The absolute path of the missing file failed, and every new key was refused.)
 @(test)
 a_new_key_is_refused_only_inside_a_work_tree :: proc(t: ^testing.T) {
-	root := fmt.temp("{}/wren-keygen-{}", os.temp_directory(context.temp_allocator) or_else "/tmp", i64(time.instant_to_unix_nanoseconds(time.instant_now())))
+	root    := fmt.temp("{}/wren-keygen-{}", os.temp_directory(context.temp_allocator) or_else "/tmp", i64(time.instant_to_unix_nanoseconds(time.instant_now())))
 	outside := fmt.temp("{}/outside", root)
-	inside := fmt.temp("{}/repo/keys", root)
+	inside  := fmt.temp("{}/repo/keys", root)
 	testing.expect(t, os.make_directory_all(outside) == .None && os.make_directory_all(inside) == .None, "the folders")
 	defer os.remove_all(root)
 	testing.expect(t, os.make_directory(fmt.temp("{}/repo/.git", root)) == .None, "a work tree's .git")

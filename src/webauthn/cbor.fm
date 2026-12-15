@@ -19,26 +19,28 @@ Cbor_Reader :: struct {
 
 Cbor_Head :: struct {
 	major: Cbor_Major,
-	arg:   u64,       // the value, a length, a count, a tag number, or the simple value / float bits
-	info:  u8,        // additional information (25, 26, 27: float widths for major 7)
+	arg:   u64, // the value, a length, a count, a tag number, or the simple value / float bits
+	info:  u8, // additional information (25, 26, 27: float widths for major 7)
 }
 
-cbor_reader :: proc(data: []byte) -> Cbor_Reader { return {data = data} }
+cbor_reader :: proc(data: []byte) -> Cbor_Reader { return { data = data } }
 
 cbor_head :: proc(r: ^Cbor_Reader) -> (h: Cbor_Head, ok: bool) {
 	if r.bad || r.pos >= len(r.data) { r.bad = true; return }
-	b := r.data[r.pos]
-	r.pos += 1
+	b      := r.data[r.pos]
+	r.pos  += 1
 	h.major = Cbor_Major(b >> 5)
-	h.info = b & 31
+	h.info  = b & 31
 	switch h.info {
-	case 0 ..= 23: h.arg = u64(h.info)
+	case 0..=23: h.arg = u64(h.info)
 	case 24, 25, 26, 27:
 		n := 1 << (h.info - 24)
 		if r.pos + n > len(r.data) { r.bad = true; return }
-		for i in 0 ..< n { h.arg = h.arg << 8 | u64(r.data[r.pos + i]) }
+
+		for i in 0..<n { h.arg = h.arg << 8 | u64(r.data[r.pos + i]) }
+
 		r.pos += n
-	case: r.bad = true; return   // reserved values and indefinite lengths
+	case: r.bad = true; return // reserved values and indefinite lengths
 	}
 	return h, true
 }
@@ -47,7 +49,7 @@ cbor_head :: proc(r: ^Cbor_Reader) -> (h: Cbor_Head, ok: bool) {
 @(private)
 cbor_payload :: proc(r: ^Cbor_Reader, h: Cbor_Head) -> ([]byte, bool) {
 	if h.arg > u64(len(r.data) - r.pos) { r.bad = true; return nil, false }
-	b := r.data[r.pos:][:int(h.arg)]
+	b     := r.data[r.pos:][:int(h.arg)]
 	r.pos += int(h.arg)
 	return b, true
 }
@@ -86,12 +88,14 @@ cbor_skip :: proc(r: ^Cbor_Reader, depth: int = 0) -> bool {
 	case .Unsigned, .Negative, .Simple: return true
 	case .Bytes, .Text: _, ok2 := cbor_payload(r, h); return ok2
 	case .Array:
-		for _ in 0 ..< h.arg { if !cbor_skip(r, depth + 1) { return false } }
+		for _ in 0..<h.arg { if !cbor_skip(r, depth + 1) { return false } }
+
 		return true
 	case .Map:
-		for _ in 0 ..< h.arg {
+		for _ in 0..<h.arg {
 			if !cbor_skip(r, depth + 1) || !cbor_skip(r, depth + 1) { return false }
 		}
+
 		return true
 	case .Tag: return cbor_skip(r, depth + 1)
 	}
@@ -133,4 +137,4 @@ cbor_write_text :: proc(b: ^strings.Builder, s: string) {
 	strings.builder_write_string(b, s)
 }
 
-cbor_write_bool :: proc(b: ^strings.Builder, v: bool) { strings.builder_write_byte(b, v ? 0xf5 : 0xf4) }
+cbor_write_bool :: proc(b: ^strings.Builder, v: bool) { strings.builder_write_byte(b, v ?0xf5: 0xf4) }

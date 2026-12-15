@@ -14,8 +14,8 @@ fmt :: #import "std:format"
 // Links are relative (the page works from any folder); the pages that need the test server link to it
 // (DEMOS_INDEX_SERVER), as about:demos does: they fetch its endpoints by absolute path.
 
-DEMOS_INDEX_PATH   :: "examples/site/index.html"
-DEMOS_INDEX_SERVER :: "http://127.0.0.1:8765/"   // the default of browser.demos.server_url
+DEMOS_INDEX_PATH :: "examples/site/index.html"
+DEMOS_INDEX_SERVER :: "http://127.0.0.1:8765/" // the default of browser.demos.server_url
 
 @(private = "file")
 DEMOS_INDEX_STYLE :: `
@@ -49,16 +49,16 @@ DEMOS_INDEX_STYLE :: `
 @(private = "file")
 theme_anchor :: proc(theme: Demo_Theme) -> string {
 	switch theme {
-	case .Css:         return "css"
-	case .Layout:      return "layout"
-	case .Rendering:   return "rendering"
-	case .Text:        return "text"
-	case .Images:      return "images"
-	case .Wasm:        return "wasm"
-	case .JavaScript:  return "javascript"
-	case .Network:     return "network"
+	case .Css: return "css"
+	case .Layout: return "layout"
+	case .Rendering: return "rendering"
+	case .Text: return "text"
+	case .Images: return "images"
+	case .Wasm: return "wasm"
+	case .JavaScript: return "javascript"
+	case .Network: return "network"
 	case .Performance: return "performance"
-	case .E2e:         return "tests"
+	case .E2e: return "tests"
 	}
 	return "x"
 }
@@ -68,8 +68,8 @@ theme_anchor :: proc(theme: Demo_Theme) -> string {
 demos_index_href :: proc(d: Demo, allocator: Allocator = context.temp_allocator) -> string {
 	switch {
 	case d.path == "" || d.perf: return ""
-	case strings.has_prefix(d.path, "/"): return (strings.concatenate([]string{strings.trim_right(DEMOS_INDEX_SERVER, "/"), d.path}, allocator) or_else "")
-	case d.server: return (strings.concatenate([]string{DEMOS_INDEX_SERVER, "site/", d.path}, allocator) or_else "")
+	case strings.has_prefix(d.path, "/"): return (strings.concatenate([]string {strings.trim_right(DEMOS_INDEX_SERVER, "/"), d.path}, allocator) or_else "")
+	case d.server: return (strings.concatenate([]string {DEMOS_INDEX_SERVER, "site/", d.path}, allocator) or_else "")
 	}
 	return (strings.clone(d.path, allocator) or_else "")
 }
@@ -84,12 +84,15 @@ demos_index_html :: proc(allocator: Allocator = context.temp_allocator) -> strin
 	strings.builder_write_string(&sb, "<p class=\"intro\">Every page that comes with the browser, by theme, with what it shows. The pages marked <span class=\"badge srv\">test server</span> load from <b>testserver.exe</b> (")
 	base.write_escaped(&sb, DEMOS_INDEX_SERVER, {.Quote})
 	strings.builder_write_string(&sb, "): start it first (<code>demo.bat</code> in the release, <code>build\\testserver.exe</code> from the repository). The same list is built into the browser: <a href=\"about:demos\">about:demos</a>.</p>\n<nav>")
+
 	for theme in Demo_Theme {
 		fmt.write(&sb, "<a href=\"#{}\">", theme_anchor(theme))
 		base.write_escaped(&sb, DEMO_THEME_TITLES[theme], {.Quote})
 		strings.builder_write_string(&sb, "</a>")
 	}
+
 	strings.builder_write_string(&sb, "</nav>\n</div>\n<div class=\"main\">\n")
+
 	for theme in Demo_Theme {
 		fmt.write(&sb, "<h2 id=\"{}\">", theme_anchor(theme))
 		base.write_escaped(&sb, DEMO_THEME_TITLES[theme], {.Quote})
@@ -97,6 +100,7 @@ demos_index_html :: proc(allocator: Allocator = context.temp_allocator) -> strin
 		if theme == .E2e {
 			strings.builder_write_string(&sb, "<p class=\"intro\">Run without a window by <code>src\\tools\\test_all</code> (from the repository, with the test server it starts itself).</p>\n")
 		}
+
 		for d in DEMOS {
 			if d.theme != theme { continue }
 			href := demos_index_href(d)
@@ -119,7 +123,7 @@ demos_index_html :: proc(allocator: Allocator = context.temp_allocator) -> strin
 				strings.builder_write_string(&sb, "</span>")
 			}
 			strings.builder_write_string(&sb, "</h3><p>")
-			strings.builder_write_string(&sb, d.about)   // (our own HTML)
+			strings.builder_write_string(&sb, d.about) // (our own HTML)
 			strings.builder_write_string(&sb, "</p>")
 			switch {
 			case d.tool != "" && href != "":
@@ -134,6 +138,7 @@ demos_index_html :: proc(allocator: Allocator = context.temp_allocator) -> strin
 			strings.builder_write_string(&sb, "</div>\n")
 		}
 	}
+
 	strings.builder_write_string(&sb, "</div>\n<p class=\"foot\">Wren &middot; WebAssembly only &middot; a folder opened in Wren shows its <code>index.html</code>, or the list of its files.</p>\n</body>\n</html>\n")
 	return strings.to_string(&sb)
 }

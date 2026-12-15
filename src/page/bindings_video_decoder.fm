@@ -16,21 +16,21 @@
 Video_Decoder_State :: enum u8 { Unconfigured, Configured, Closed }
 
 Video_Decoder_Obj :: struct {
-	page:       ^Page,
-	self:       u64,
-	state:      Video_Decoder_State,
-	dec:        ^media.Video_Decoder,
-	track:      media.Track,       // the configured track (owns config bytes, process allocator)
-	codec:      media.Codec,
-	output_cb:  u32,               // guest function-table index: (user, frame_handle)
-	error_cb:   u32,               // (user, code, message via a buffer) — we deliver (user, code) and log the message
+	page:        ^Page,
+	self:        u64,
+	state:       Video_Decoder_State,
+	dec:         ^media.Video_Decoder,
+	track:       media.Track, // the configured track (owns config bytes, process allocator)
+	codec:       media.Codec,
+	output_cb:   u32, // guest function-table index: (user, frame_handle)
+	error_cb:    u32, // (user, code, message via a buffer) — we deliver (user, code) and log the message
 	output_user: u32,
-	error_user: u32,
-	queue:      int,               // decodeQueueSize: chunks accepted but not yet output
-	owner:      u32,
+	error_user:  u32,
+	queue:       int, // decodeQueueSize: chunks accepted but not yet output
+	owner:       u32,
 }
 
-video_decoder_vt := Object_VTable{
+video_decoder_vt := Object_VTable {
 	name = "VideoDecoder",
 	destroy = proc(p: ^Page, data: rawptr) {
 		d := (^Video_Decoder_Obj)(data)
@@ -54,13 +54,13 @@ video_decoder_teardown :: proc(d: ^Video_Decoder_Obj) {
 VideoDecoder_create :: proc(c: ^Call, output_cb: u32, output_user: i32, error_cb: u32, error_user: i32) -> (u64, Api_Error) {
 	p := c.page
 	if !p.settings.webcodecs.enabled { return 0, fail(c, .Not_Supported, "WebCodecs is disabled.") }
-	d := (memory.new(Video_Decoder_Obj, context.allocator) or_else nil)
-	d.page = p
+	d      := (memory.new(Video_Decoder_Obj, context.allocator) or_else nil)
+	d.page  = p
 	d.owner = c.owner
 	d.output_cb, d.output_user = output_cb, u32(output_user)
-	d.error_cb, d.error_user = error_cb, u32(error_user)
+	d.error_cb, d.error_user   = error_cb, u32(error_user)
 	d.state = .Unconfigured
-	d.self = object_create(p, &video_decoder_vt, d, c.owner)
+	d.self  = object_create(p, &video_decoder_vt, d, c.owner)
 	return d.self, .None
 }
 
@@ -81,7 +81,7 @@ VideoDecoder_isConfigSupported :: proc(c: ^Call, codec: string) -> bool {
 VideoDecoder_configure :: proc(c: ^Call, dec: Api_VideoDecoder, codec: string, description: []u8, coded_w: u32, coded_h: u32) -> Api_Error {
 	d := dec.data
 	if d == nil || d.state == .Closed { return fail(c, .Invalid_State, "InvalidStateError: the VideoDecoder is closed.") }
-	cc := media.codec_of_string(codec)
+	cc        := media.codec_of_string(codec)
 	supported := false
 	#partial switch cc {
 	case .H264, .HEVC, .VP8, .VP9, .AV1: supported = media.backend_video_support(cc).supported
@@ -91,11 +91,11 @@ VideoDecoder_configure :: proc(c: ^Call, dec: Api_VideoDecoder, codec: string, d
 	// rebuild the track / decoder (reconfigure replaces the old one)
 	video_decoder_teardown(d)
 	t: media.Track
-	t.kind = .Video
-	t.codec = cc
+	t.kind         = .Video
+	t.codec        = cc
 	t.codec_string = clone_str_process(codec)
 	t.width, t.height = int(coded_w), int(coded_h)
-	t.timescale = 1_000_000   // WebCodecs timestamps are microseconds
+	t.timescale       = 1_000_000 // WebCodecs timestamps are microseconds
 	if len(description) > 0 { t.config = clone_bytes_process(description) }
 	d.track = t
 	d.codec = cc
@@ -137,10 +137,10 @@ VideoDecoder_decode :: proc(c: ^Call, dec: Api_VideoDecoder, key: bool, timestam
 	s: media.Sample
 	s.data = (memory.make_slice(u8, len(data), base.process_allocator()) or_else nil)
 	copy(s.data, data)
-	s.pts = media.Time(timestamp * 1000)       // microseconds -> nanoseconds
-	s.dts = s.pts
-	s.duration = has_duration ? media.Time(duration * 1000) : 0
-	if key { s.flags += {.Keyframe} }
+	s.pts      = media.Time(timestamp * 1000) // microseconds -> nanoseconds
+	s.dts      = s.pts
+	s.duration = has_duration ?media.Time(duration * 1000): 0
+	if key { s.flags += { .Keyframe } }
 	d.queue += 1
 
 	if !d.dec.push(d.dec, &s) {
@@ -161,6 +161,7 @@ VideoDecoder_decode :: proc(c: ^Call, dec: Api_VideoDecoder, key: bool, timestam
 @(private)
 video_decoder_drain :: proc(d: ^Video_Decoder_Obj) {
 	if d.dec == nil || d.dec.pull == nil { return }
+
 	for {
 		frame: media.Video_Frame
 		r := d.dec.pull(d.dec, &frame)
@@ -190,8 +191,8 @@ video_decoder_emit :: proc(d: ^Video_Decoder_Obj, frame: ^media.Video_Frame) {
 		video_decoder_error(d, .Not_Supported, "the decoder produced a GPU-only picture that cannot be read back; a software decoder is required")
 		return
 	}
-	ts := i64(media.time_seconds(frame.pts) * 1_000_000)
-	dur := i64(media.time_seconds(frame.duration) * 1_000_000)
+	ts     := i64(media.time_seconds(frame.pts) * 1_000_000)
+	dur    := i64(media.time_seconds(frame.duration) * 1_000_000)
 	handle := video_frame_new(d.page, d.owner, fp, ts, dur, frame.duration != 0)
 	video_decoder_deliver(d, handle)
 	video_decoder_fire_dequeue(d)
@@ -203,16 +204,16 @@ Video_Output :: struct { page: u64, callback, user, instance: u32, frame: u64 }
 
 @(private)
 video_decoder_deliver :: proc(d: ^Video_Decoder_Obj, frame: u64) {
-	gr := (proc(_alloc: Allocator, _val: Video_Output) -> ^Video_Output { _p := (memory.new(Video_Output, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Video_Output{page = page_id(d.page), callback = d.output_cb, user = d.output_user, instance = d.owner, frame = frame})
+	gr := (proc(_alloc: Allocator, _val: Video_Output) -> ^Video_Output { _p := (memory.new(Video_Output, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Video_Output { page = page_id(d.page), callback = d.output_cb, user = d.output_user, instance = d.owner, frame = frame })
 	post_page_task(d.page, proc(p: ^Page, data: rawptr) {
-		g := (^Video_Output)(data)
-		defer memory.free_ptr(g, context.allocator)
-		if p == nil || p.closed { if p != nil { object_release(p, g.frame) }; return }
-		inst := instance_by_index(p, g.instance)
-		if inst == nil { object_release(p, g.frame); return }
-		argv := [3]u32{g.user, u32(g.frame), u32(g.frame >> 32)}
-		call_guest(p, inst, g.callback, argv[:])
-	}, gr)
+			g := (^Video_Output)(data)
+			defer memory.free_ptr(g, context.allocator)
+			if p == nil || p.closed { if p != nil { object_release(p, g.frame) }; return }
+			inst := instance_by_index(p, g.instance)
+			if inst == nil { object_release(p, g.frame); return }
+			argv := [3]u32 {g.user, u32(g.frame), u32(g.frame >> 32)}
+			call_guest(p, inst, g.callback, argv[:])
+		}, gr)
 }
 
 // The dequeue event: fired at the decoder object when the queue shrinks (decodeQueueSize changed).
@@ -226,24 +227,24 @@ video_decoder_fire_dequeue :: proc(d: ^Video_Decoder_Obj) {
 @(private)
 video_decoder_error :: proc(d: ^Video_Decoder_Obj, code: Api_Error, msg: string) {
 	if d.error_cb == 0 { log(d.page, .Error, msg); return }
-	gr := (proc(_alloc: Allocator, _val: Video_Error) -> ^Video_Error { _p := (memory.new(Video_Error, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Video_Error{page = page_id(d.page), callback = d.error_cb, user = d.error_user, instance = d.owner, code = i32(code)})
+	gr := (proc(_alloc: Allocator, _val: Video_Error) -> ^Video_Error { _p := (memory.new(Video_Error, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Video_Error { page = page_id(d.page), callback = d.error_cb, user = d.error_user, instance = d.owner, code = i32(code) })
 	post_page_task(d.page, proc(p: ^Page, data: rawptr) {
-		g := (^Video_Error)(data)
-		defer memory.free_ptr(g, context.allocator)
-		if p == nil || p.closed { return }
-		inst := instance_by_index(p, g.instance)
-		if inst == nil { return }
-		argv := [2]u32{g.user, u32(g.code)}
-		call_guest(p, inst, g.callback, argv[:])
-	}, gr)
+			g := (^Video_Error)(data)
+			defer memory.free_ptr(g, context.allocator)
+			if p == nil || p.closed { return }
+			inst := instance_by_index(p, g.instance)
+			if inst == nil { return }
+			argv := [2]u32 {g.user, u32(g.code)}
+			call_guest(p, inst, g.callback, argv[:])
+		}, gr)
 }
 
 @(private)
 Video_Error :: struct { page: u64, callback, user, instance: u32, code: i32 }
 
-VideoDecoder_decodeQueueSize :: proc(c: ^Call, dec: Api_VideoDecoder) -> u32 { return dec.data == nil ? 0 : u32(max(dec.data.queue, 0)) }
+VideoDecoder_decodeQueueSize :: proc(c: ^Call, dec: Api_VideoDecoder) -> u32 { return dec.data == nil ?0: u32(max(dec.data.queue, 0)) }
 
-VideoDecoder_state :: proc(c: ^Call, dec: Api_VideoDecoder) -> i32 { return dec.data == nil ? 0 : i32(dec.data.state) }
+VideoDecoder_state :: proc(c: ^Call, dec: Api_VideoDecoder) -> i32 { return dec.data == nil ?0: i32(dec.data.state) }
 
 // flush(): drain everything still buffered in the decoder (its drain callback empties the pipeline), then the engine
 // resolves the flush promise. Synchronous here.
@@ -285,39 +286,49 @@ video_pixels_from_media :: proc(p: ^Page, frame: ^media.Video_Frame) -> (fp: Vid
 	case: return
 	}
 	fp, ok = frame_pixels_alloc(p, format, w, h)
-	if !ok { return Video_Pixels{}, false }
-	fp.color = frame_color_from_media(frame.color)
+	if !ok { return Video_Pixels {}, false }
+	fp.color  = frame_color_from_media(frame.color)
 	cx0, cy0 := frame.crop[0], frame.crop[1]
 	if format == .NV12 {
 		p10 := frame.format == .P010
-		for y in 0 ..< h {
+
+		for y in 0..<h {
 			src := frame.planes[0][(cy0 + y) * frame.strides[0]:]
 			dst := fp.pix[fp.offsets[0] + y * fp.strides[0]:]
-			for x in 0 ..< w { dst[x] = media_sample8(src, cx0 + x, 8, p10) }
+
+			for x in 0..<w { dst[x] = media_sample8(src, cx0 + x, 8, p10) }
 		}
+
 		ch := (h + 1) / 2
-		for y in 0 ..< ch {
+
+		for y in 0..<ch {
 			src := frame.planes[1][(cy0 / 2 + y) * frame.strides[1]:]
 			dst := fp.pix[fp.offsets[1] + y * fp.strides[1]:]
-			cw := (w + 1) / 2
-			for x in 0 ..< cw {
-				dst[x * 2] = media_sample8(src, (cx0 / 2 + x) * 2, 8, p10)
+			cw  := (w + 1) / 2
+
+			for x in 0..<cw {
+				dst[x * 2]     = media_sample8(src, (cx0 / 2 + x) * 2, 8, p10)
 				dst[x * 2 + 1] = media_sample8(src, (cx0 / 2 + x) * 2 + 1, 8, p10)
 			}
 		}
 	} else {
 		p10 := frame.format == .I420_10
-		for y in 0 ..< h {
+
+		for y in 0..<h {
 			src := frame.planes[0][(cy0 + y) * frame.strides[0]:]
 			dst := fp.pix[fp.offsets[0] + y * fp.strides[0]:]
-			for x in 0 ..< w { dst[x] = media_sample8(src, cx0 + x, 8, p10) }
+
+			for x in 0..<w { dst[x] = media_sample8(src, cx0 + x, 8, p10) }
 		}
+
 		cw, chh := (w + 1) / 2, (h + 1) / 2
-		for plane in 1 ..= 2 {
-			for y in 0 ..< chh {
+
+		for plane in 1..=2 {
+			for y in 0..<chh {
 				src := frame.planes[plane][(cy0 / 2 + y) * frame.strides[plane]:]
 				dst := fp.pix[fp.offsets[plane] + y * fp.strides[plane]:]
-				for x in 0 ..< cw { dst[x] = media_sample8(src, cx0 / 2 + x, 8, p10) }
+
+				for x in 0..<cw { dst[x] = media_sample8(src, cx0 / 2 + x, 8, p10) }
 			}
 		}
 	}

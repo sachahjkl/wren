@@ -13,12 +13,12 @@ i18n :: #import "trame:i18n"
 // "Alt+Left", the rest its description. A name the app gave stands; the id the toolkit falls back to does not.
 chrome_tip_a11y :: proc(b: ^ui.Box, tip_text: string) {
 	if b == nil || tip_text == "" { return }
-	text := (strings.clone(tip_text, ui.frame_allocator()) or_else "")   // (tips are often temporary strings: the tree is made at the end of the build)
+	text := (strings.clone(tip_text, ui.frame_allocator()) or_else "") // (tips are often temporary strings: the tree is made at the end of the build)
 	name, shortcut := tip_name(text)
 	cur := b.a11y
 	// (a box that shows text keeps it as its name: the tip only describes it)
 	if ui.a11y_box_text(b) == "" && (cur == nil || cur.name == "" || cur.name == b.name) {
-		info := ui.A11y_Info{name = name}
+		info := ui.A11y_Info {name = name}
 		if (cur == nil || cur.role == .Unknown) && .Clickable in b.flags { info.role = .Button }
 		ui.a11y_set(b, info)
 	}
@@ -31,18 +31,20 @@ chrome_tip_a11y :: proc(b: ^ui.Box, tip_text: string) {
 // ("Ctrl+T", "F5", "Escape").
 tip_name :: proc(text: string) -> (name, shortcut: string) {
 	end := len(text)
-	for sep in ([4]string{" (", ":", ";", "\n"}) {
+
+	for sep in ([4]string { " (", ":", ";", "\n" }) {
 		if i := strings.index_string(text, sep); i > 0 && i < end { end = i }
 	}
+
 	name = strings.trim_space(text[:end])
 	if lo := strings.index_string(text, "("); lo >= 0 {
 		if hi := strings.index_string(text[lo:], ")"); hi > 1 {
 			inner := text[lo + 1:][:hi - 1]
-			key := inner
+			key   := inner
 			if c := strings.index_string(key, ","); c > 0 { key = key[:c] }
 			key = strings.trim_space(key)
 			looks_like_key := strings.contains(key, "+") || key == "Escape" || key == "Enter" || key == "Shift+Enter" ||
-				(len(key) >= 2 && len(key) <= 3 && key[0] == 'F' && key[1] >= '0' && key[1] <= '9')
+			(len(key) >= 2 && len(key) <= 3 && key[0] == 'F' && key[1] >= '0' && key[1] <= '9')
 			if looks_like_key { shortcut = key }
 		}
 	}
@@ -53,14 +55,14 @@ tip_name :: proc(text: string) -> (name, shortcut: string) {
 // the page loads. Its close button stays reachable (no_children = false); its title is its name, not a child.
 tab_a11y :: proc(b: ^ui.Box, t: ^Tab, i, n: int, on: bool) {
 	// (a copy: the tree is made at the end of the build, and a built-in page writes its tab's title in the build, after the strip: the history page's name was a freed block)
-	title := (strings.clone(t.title != "" ? t.title : (t.url != "" ? t.url : i18n.tr("tab", "New tab")), ui.frame_allocator()) or_else "")
+	title := (strings.clone(t.title != "" ?t.title: (t.url != "" ?t.url: i18n.tr("tab", "New tab")), ui.frame_allocator()) or_else "")
 	ui.a11y_set(b, {role = .Tab, name = title, selected = on, position = i + 1, set_size = n, busy = tab_busy(t),
-		no_children = false, actions = {.Show_Context_Menu}})
+			no_children = false, actions = {.Show_Context_Menu}})
 }
 
 // The container of the tabs: a tab list (vertical in the sidebar).
 tab_list_a11y :: proc(b: ^ui.Box, vertical: bool) {
-	ui.a11y_set(b, {role = .Tab_List, name = i18n.tr("Tabs"), orientation = vertical ? ui.Axis.Y : ui.Axis.X})
+	ui.a11y_set(b, {role = .Tab_List, name = i18n.tr("Tabs"), orientation = vertical ?ui.Axis.Y: ui.Axis.X})
 }
 
 // What the chrome's caption buttons of the window of `s` are called (the toolkit's window_buttons).

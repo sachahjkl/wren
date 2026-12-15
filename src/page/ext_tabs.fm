@@ -22,12 +22,12 @@ Ext_Task_Op :: enum u8 { Tab_Create, Tab_Update, Tab_Remove, Window_Create, Wind
 
 Ext_Task :: struct {
 	op:        Ext_Task_Op,
-	ext:       string,              // owned
-	url:       string,              // owned
-	urls:      collections.Array(string),     // owned
+	ext:       string, // owned
+	url:       string, // owned
+	urls:      collections.Array(string), // owned
 	to:        Ext_Target,
-	answers:   bool,                // a call waits for the answer
-	undefined: bool,                // ... and it is undefined (runtime.openOptionsPage)
+	answers:   bool, // a call waits for the answer
+	undefined: bool, // ... and it is undefined (runtime.openOptionsPage)
 	tab:       i64,
 	tabs:      collections.Array(i64),
 	window:    i64,
@@ -56,7 +56,9 @@ ext_task_new :: proc(op: Ext_Task_Op, ext: string) -> ^Ext_Task {
 @(private = "file")
 ext_task_free :: proc(t: ^Ext_Task) {
 	memory.free_string(t.ext, context.allocator); memory.free_string(t.url, context.allocator)
+
 	for u in collections.array_to_slice(&t.urls) { memory.free_string(u, context.allocator) }
+
 	collections.array_destroy(&t.urls); collections.array_destroy(&t.tabs)
 	memory.free_ptr(t, context.allocator)
 }
@@ -75,7 +77,7 @@ ext_task_start :: proc(t: ^Ext_Task) {
 
 // A task with no answer (offscreen pages, runtime.reload).
 ext_task_post :: proc(op: Ext_Task_Op, ext, u: string) {
-	t := ext_task_new(op, ext)
+	t    := ext_task_new(op, ext)
 	t.url = (strings.clone(u, context.allocator) or_else "")
 	ext_task_start(t)
 }
@@ -85,7 +87,7 @@ ext_task_post :: proc(op: Ext_Task_Op, ext, u: string) {
 ext_task_for :: proc(x: ^Ext_Call, op: Ext_Task_Op) -> ^Ext_Task {
 	t := ext_task_new(op, x.e.id)
 	t.to, t.answers = x.to, true
-	x.answered = true
+	x.answered      = true
 	return t
 }
 
@@ -93,11 +95,11 @@ ext_task_for :: proc(x: ^Ext_Call, op: Ext_Task_Op) -> ^Ext_Task {
 ext_task_run :: proc(data: rawptr) {
 	t := (^Ext_Task)(data)
 	defer ext_task_free(t)
-	r := ext_router()
-	em := &r.embedder
+	r   := ext_router()
+	em  := &r.embedder
 	reg := ext_registry()
-	e := extensions.registry_running(reg, extensions.SCHEME_CHROME, t.ext)
-	fail :: proc(task: ^Ext_Task, message: string) { if task.answers { ext_answer(task.to, (strings.concatenate([]string{"!", message}, context.temp_allocator) or_else "")) } }
+	e   := extensions.registry_running(reg, extensions.SCHEME_CHROME, t.ext)
+	fail :: proc(task: ^Ext_Task, message: string) { if task.answers { ext_answer(task.to, (strings.concatenate([]string { "!", message }, context.temp_allocator) or_else "")) } }
 	switch t.op {
 	case .Offscreen_Open:
 		if e == nil || em.offscreen_open == nil || !em.offscreen_open(em.user, t.ext, t.url) { ext_offscreen_close(t.ext) }
@@ -107,7 +109,7 @@ ext_task_run :: proc(data: rawptr) {
 		if e != nil && em.reload != nil { em.reload(em.user, t.ext) }
 	case .Tab_Create:
 		if e == nil || em.tab_create == nil { fail(t, "tabs cannot be made now"); return }
-		id := em.tab_create(em.user, t.ext, Ext_Tab_Spec{url = t.url, window = t.window, index = t.index, active = t.activate})
+		id := em.tab_create(em.user, t.ext, Ext_Tab_Spec {url = t.url, window = t.window, index = t.index, active = t.activate})
 		if id < 0 { fail(t, "the tab could not be made"); return }
 		if t.undefined { ext_answer(t.to, ""); return }
 		ext_answer_tab(t.to, reg, e, id)
@@ -117,14 +119,16 @@ ext_task_run :: proc(data: rawptr) {
 		ext_answer_tab(t.to, reg, e, t.tab)
 	case .Tab_Remove:
 		if em.tab_remove == nil { fail(t, "tabs cannot be closed now"); return }
+
 		for id in collections.array_to_slice(&t.tabs) {
 			if !em.tab_remove(em.user, id) { fail(t, fmt.temp("No tab with id: {}.", id)); return }
 		}
+
 		if t.answers { ext_answer(t.to, "") }
 	case .Window_Create:
 		if e == nil || em.window_create == nil { fail(t, "windows cannot be made now"); return }
-		spec := Ext_Window_Spec{urls = collections.array_to_slice(&t.urls), popup = t.popup, width = t.width, height = t.height, left = t.left, top = t.top, has_position = t.move, focused = t.focus}
-		id := em.window_create(em.user, t.ext, spec)
+		spec := Ext_Window_Spec {urls = collections.array_to_slice(&t.urls), popup = t.popup, width = t.width, height = t.height, left = t.left, top = t.top, has_position = t.move, focused = t.focus}
+		id   := em.window_create(em.user, t.ext, spec)
 		if id < 0 { fail(t, "the window could not be made"); return }
 		ext_answer_window(t.to, reg, e, id)
 	case .Window_Update:
@@ -146,7 +150,8 @@ ext_answer_tab :: proc(to: Ext_Target, reg: ^extensions.Registry, e: ^extensions
 		ext_answer(to, strings.to_string(&b))
 		return
 	}
-	ext_answer(to, "")   // (it went at once: closed by a page in between)
+
+	ext_answer(to, "") // (it went at once: closed by a page in between)
 }
 
 @(private = "file")
@@ -158,6 +163,7 @@ ext_answer_window :: proc(to: Ext_Target, reg: ^extensions.Registry, e: ^extensi
 		ext_answer(to, strings.to_string(&b))
 		return
 	}
+
 	ext_answer(to, "")
 }
 
@@ -181,31 +187,35 @@ ext_open_url_ok :: proc(e: ^extensions.Extension, u: string) -> (string, bool) {
 // tabs
 
 ext_tabs_create :: proc(x: ^Ext_Call, a: Ext_Tabs_Create_Args) {
-	props := a.create_properties
-	u := props.url.? or_else ""
+	props    := a.create_properties
+	u        := props.url.? or_else ""
 	abs, uok := ext_open_url_ok(x.e, u)
 	if !uok { ext_fail(x, fmt.temp("Cannot navigate to {:q}: only web pages and the extension's own pages can be opened", u)); return }
-	t := ext_task_for(x, .Tab_Create)
-	t.url = (strings.clone(abs, context.allocator) or_else "")
+	t         := ext_task_for(x, .Tab_Create)
+	t.url      = (strings.clone(abs, context.allocator) or_else "")
 	t.activate = true
 	if v, has := props.active.?; has { t.activate = v }
 	if v, has := props.selected.?; has { t.activate = v }
-	if n, has := props.window_id.?; has { t.window = n == -2 ? ext_current_window(x) : n }
+	if n, has := props.window_id.?; has { t.window = n == -2 ?ext_current_window(x): n }
 	if n, has := props.index.?; has { t.index = n }
 	ext_task_start(t)
 }
 
 ext_tabs_update :: proc(x: ^Ext_Call, a: Ext_Tabs_Update_Args) {
 	props := a.update_properties
-	tab := a.tab_id.? or_else -1
+	tab   := a.tab_id.? or_else -1
 	if tab < 0 {
 		// no id: the selected tab of the current window
 		want := ext_current_window(x)
+
 		for t in ext_tabs_list() { if t.window == want && t.active { tab = t.id; break } }
+
 		if tab < 0 { ext_fail(x, "No current tab."); return }
 	}
 	found := false
+
 	for t in ext_tabs_list() { if t.id == tab { found = true; break } }
+
 	if !found { ext_fail(x, fmt.temp("No tab with id: {}.", tab)); return }
 	abs := ""
 	if u, has := props.url.?; has {
@@ -224,15 +234,19 @@ ext_tabs_remove :: proc(x: ^Ext_Call, a: Ext_Tabs_Remove_Args) {
 	ids := collections.array_make(i64, 4, context.temp_allocator)
 	switch v in a.tab_ids {
 	case nil:
-	case i64:   collections.array_append(&ids, v)
+	case i64: collections.array_append(&ids, v)
 	case []i64: collections.append_slice(&ids, v)
 	}
 	known := ext_tabs_list()
+
 	for id in collections.array_to_slice(&ids) {
 		found := false
+
 		for t in known { if t.id == id { found = true; break } }
+
 		if !found { ext_fail(x, fmt.temp("No tab with id: {}.", id)); return }
 	}
+
 	t := ext_task_for(x, .Tab_Remove)
 	collections.append_slice(&t.tabs, collections.array_to_slice(&ids))
 	ext_task_start(t)
@@ -240,10 +254,10 @@ ext_tabs_remove :: proc(x: ^Ext_Call, a: Ext_Tabs_Remove_Args) {
 
 // tabs.sendMessage: to the extension's content scripts in the tab (ext_router.odin: ext_send_to_tab).
 ext_tabs_send_message :: proc(x: ^Ext_Call, a: Ext_Tabs_Send_Message_Args) {
-	o, _ := a.options.?
-	frame := o.frame_id.? or_else -1
-	document := o.document_id.? or_else ""
-	x.answered = true   // (answered by the receivers, or at once when there is none)
+	o, _      := a.options.?
+	frame     := o.frame_id.? or_else -1
+	document  := o.document_id.? or_else ""
+	x.answered = true // (answered by the receivers, or at once when there is none)
 	ext_send_to_tab(x.c, a.tab_id, frame, document, extensions.json_text(a.message), x.to)
 }
 
@@ -252,16 +266,17 @@ ext_tabs_send_message :: proc(x: ^Ext_Call, a: Ext_Tabs_Send_Message_Args) {
 
 ext_windows_create :: proc(x: ^Ext_Call, a: Ext_Windows_Create_Args) {
 	data, _ := a.create_data.?
-	urls := collections.array_make(string, 2, context.temp_allocator)
+	urls    := collections.array_make(string, 2, context.temp_allocator)
 	switch u in data.url {
 	case nil:
-	case string:   collections.array_append(&urls, u)
+	case string: collections.array_append(&urls, u)
 	case []string: collections.append_slice(&urls, u)
 	}
 	if _, has := data.tab_id.?; has { ext_fail(x, "windows.create: moving a tab into the new window (tabId) is not supported"); return }
 	if v, has := data.incognito.?; has && v { ext_fail(x, "Incognito mode is not available."); return }
 	kind := data.type.? or_else ""
-	t := ext_task_for(x, .Window_Create)
+	t    := ext_task_for(x, .Window_Create)
+
 	for u in collections.array_to_slice(&urls) {
 		abs, ok := ext_open_url_ok(x.e, u)
 		if !ok {
@@ -272,12 +287,13 @@ ext_windows_create :: proc(x: ^Ext_Call, a: Ext_Windows_Create_Args) {
 		}
 		collections.array_append(&t.urls, (strings.clone(abs, context.allocator) or_else ""))
 	}
+
 	t.popup = kind == "popup" || kind == "panel"
 	t.focus = true
 	if v, has := data.focused.?; has { t.focus = v }
 	if n, has := data.width.?; has { t.width = int(n) }
 	if n, has := data.height.?; has { t.height = int(n) }
-	l, has_l := data.left.?
+	l, has_l  := data.left.?
 	tp, has_t := data.top.?
 	if has_l || has_t { t.left, t.top, t.move = int(l), int(tp), true }
 	ext_task_start(t)
@@ -288,7 +304,9 @@ ext_windows_create :: proc(x: ^Ext_Call, a: Ext_Windows_Create_Args) {
 ext_window_id_of :: proc(x: ^Ext_Call, n: i64) -> (i64, bool) {
 	id := n
 	if id == -2 { id = ext_current_window(x) }
+
 	for w in ext_windows_list() { if w.id == id { return id, true } }
+
 	return id, false
 }
 
@@ -296,11 +314,11 @@ ext_windows_update :: proc(x: ^Ext_Call, a: Ext_Windows_Update_Args) {
 	id, ok := ext_window_id_of(x, a.window_id)
 	if !ok { ext_fail(x, fmt.temp("No window with id: {}.", id)); return }
 	info, _ := a.update_info.?
-	t := ext_task_for(x, .Window_Update)
+	t       := ext_task_for(x, .Window_Update)
 	t.window = id
 	if v, has := info.focused.?; has && v { t.focus = true }
 	if s, has := info.state.?; has && s == "normal" { t.focus = true }
-	l, has_l := info.left.?
+	l, has_l  := info.left.?
 	tp, has_t := info.top.?
 	if has_l || has_t { t.left, t.top, t.move = int(l), int(tp), true }
 	ext_task_start(t)
@@ -309,7 +327,7 @@ ext_windows_update :: proc(x: ^Ext_Call, a: Ext_Windows_Update_Args) {
 ext_windows_remove :: proc(x: ^Ext_Call, a: Ext_Windows_Remove_Args) {
 	id, ok := ext_window_id_of(x, a.window_id)
 	if !ok { ext_fail(x, fmt.temp("No window with id: {}.", id)); return }
-	t := ext_task_for(x, .Window_Remove)
+	t       := ext_task_for(x, .Window_Remove)
 	t.window = id
 	ext_task_start(t)
 }
@@ -325,13 +343,13 @@ ext_runtime_reload :: proc(x: ^Ext_Call) {
 ext_runtime_open_options_page :: proc(x: ^Ext_Call) {
 	m := &x.e.image.manifest
 	if m.options_page == "" { ext_fail(x, "Could not create an options page."); return }
-	t := ext_task_for(x, .Tab_Create)
+	t    := ext_task_for(x, .Tab_Create)
 	t.url = (strings.clone(extensions.image_url(x.e.image, m.options_page), context.allocator) or_else "")
 	t.activate, t.undefined = true, true
 	ext_task_start(t)
 }
 
-EXT_CONTEXT_TYPES := [Ext_Kind]string{.Background = "BACKGROUND", .Popup = "POPUP", .Tab = "TAB", .Offscreen = "OFFSCREEN_DOCUMENT", .Content = ""}
+EXT_CONTEXT_TYPES := [Ext_Kind]string {.Background = "BACKGROUND", .Popup = "POPUP", .Tab = "TAB", .Offscreen = "OFFSCREEN_DOCUMENT", .Content = ""}
 
 // runtime.getContexts(filter): the extension's contexts, as the router knows them (the background only while it runs).
 ext_runtime_get_contexts :: proc(x: ^Ext_Call, a: Ext_Runtime_Get_Contexts_Args) {
@@ -339,20 +357,26 @@ ext_runtime_get_contexts :: proc(x: ^Ext_Call, a: Ext_Runtime_Get_Contexts_Args)
 	texts :: proc(list: Maybe([]string), text: string) -> bool {
 		l, has := list.?
 		if !has { return true }
+
 		for v in l { if v == text { return true } }
+
 		return false
 	}
+
 	numbers :: proc(list: Maybe([]i64), n: i64) -> bool {
 		l, has := list.?
 		if !has { return true }
+
 		for v in l { if v == n { return true } }
+
 		return false
 	}
 	if v, has := f.incognito.?; has && v { ext_ok(x, "[]"); return }
 	tabs := ext_tabs_list()
-	b := strings.builder_make(0, context.temp_allocator)
+	b    := strings.builder_make(0, context.temp_allocator)
 	strings.builder_write_byte(&b, '[')
 	first := true
+
 	for _me0 in ext_router().contexts.entries { if _me0.state != .Occupied do continue; c := _me0.value;
 		if c.ext != x.e.id || c.kind == .Content { continue }
 		tab_id, window_id, frame := i64(-1), i64(-1), i64(0)
@@ -363,13 +387,13 @@ ext_runtime_get_contexts :: proc(x: ^Ext_Call, a: Ext_Runtime_Get_Contexts_Args)
 		if c.kind == .Tab {
 			for t in tabs { if t.page == c.page { tab_id, window_id = t.id, t.window; break } }
 		}
-		type_name := EXT_CONTEXT_TYPES[c.kind]
+		type_name  := EXT_CONTEXT_TYPES[c.kind]
 		context_id := fmt.temp("{}", c.id)
-		origin := fmt.temp("{}://{}", extensions.SCHEME_CHROME, c.ext)
+		origin     := fmt.temp("{}://{}", extensions.SCHEME_CHROME, c.ext)
 		if !texts(f.context_types, type_name) || !texts(f.context_ids, context_id) ||
-		   !numbers(f.tab_ids, tab_id) || !numbers(f.window_ids, window_id) ||
-		   !numbers(f.frame_ids, frame) || !texts(f.document_urls, c.url) ||
-		   !texts(f.document_origins, origin) { continue }
+		!numbers(f.tab_ids, tab_id) || !numbers(f.window_ids, window_id) ||
+		!numbers(f.frame_ids, frame) || !texts(f.document_urls, c.url) ||
+		!texts(f.document_origins, origin) {continue}
 		if !first { strings.builder_write_byte(&b, ',') }
 		first = false
 		fmt.write(&b, `{{"contextType":{},"contextId":{},"tabId":{},"windowId":{},"frameId":{},"incognito":false`, extensions.json_quote(type_name), extensions.json_quote(context_id), tab_id, window_id, frame)
@@ -378,6 +402,7 @@ ext_runtime_get_contexts :: proc(x: ^Ext_Call, a: Ext_Runtime_Get_Contexts_Args)
 		}
 		strings.builder_write_byte(&b, '}')
 	}
+
 	strings.builder_write_byte(&b, ']')
 	ext_ok(x, strings.to_string(&b))
 }
@@ -390,12 +415,15 @@ ext_runtime_get_contexts :: proc(x: ^Ext_Call, a: Ext_Runtime_Get_Contexts_Args)
 ext_listening :: proc(event: string) -> []^extensions.Extension {
 	out := collections.array_make(^extensions.Extension, 4, context.temp_allocator)
 	reg := ext_registry()
+
 	for e in collections.array_to_slice(&reg.list) {
 		if !e.enabled || e.image == nil || !e.image.ok { continue }
+
 		for _me0 in ext_router().contexts.entries { if _me0.state != .Occupied do continue; c := _me0.value;
 			if c.ext == e.id && c.kind != .Content && ext_listens(c, event) { collections.array_append(&out, e); break }
 		}
 	}
+
 	return collections.array_to_slice(&out)
 }
 
@@ -413,7 +441,7 @@ ext_tab_event_created :: proc(t: Ext_Tab_Info) {
 ext_tab_event_updated :: proc(t: Ext_Tab_Info, loading: bool) {
 	for e in ext_listening("tabs.onUpdated") {
 		b := strings.builder_make(0, context.temp_allocator)
-		fmt.write(&b, `[{},{{"status":{}`, t.id, loading ? `"loading"` : `"complete"`)
+		fmt.write(&b, `[{},{{"status":{}`, t.id, loading ?`"loading"`: `"complete"`)
 		if loading && ext_may_see_of(ext_registry(), e, t.url) { fmt.write(&b, `,"url":{}`, extensions.json_quote(t.url)) }
 		strings.builder_write_string(&b, "},")
 		ext_tab_json_of(&b, ext_registry(), e, t)
@@ -426,9 +454,10 @@ ext_tab_event_updated :: proc(t: Ext_Tab_Info, loading: bool) {
 ext_tab_loaded :: proc(p: ^Page) {
 	if len(ext_listening("tabs.onUpdated")) == 0 { return }
 	id := page_id(p)
+
 	for t in ext_tabs_list() {
 		if t.page != id { continue }
-		info := t
+		info        := t
 		info.loading = false
 		ext_tab_event_updated(info, false)
 		return

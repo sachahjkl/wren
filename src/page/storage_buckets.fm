@@ -18,29 +18,28 @@ Bucket_Info :: struct {
 	origin:     string,
 	name:       string,
 	persisted:  bool,
-	durability: string,   // "strict" | "relaxed"
-	expires:    f64,      // ms since the epoch, -1: none
+	durability: string, // "strict" | "relaxed"
+	expires:    f64, // ms since the epoch, -1: none
 }
 
 @(private)
 Buckets_State :: struct {
 	loaded:    bool,
 	list:      collections.Array(Bucket_Info),
-	persisted: collections.Map(string, bool),   // the keys whose default bucket asked for persistence
+	persisted: collections.Map(string, bool), // the keys whose default bucket asked for persistence
 }
 
+@(private)
+buckets_path :: proc(m: ^Storage_Manager) -> string { return (strings.concatenate([]string { m.dir, "/buckets.txt" }, context.temp_allocator) or_else "") }
 
 @(private)
-buckets_path :: proc(m: ^Storage_Manager) -> string { return (strings.concatenate([]string{m.dir, "/buckets.txt"}, context.temp_allocator) or_else "") }
-
-@(private)
-persisted_path :: proc(m: ^Storage_Manager) -> string { return (strings.concatenate([]string{m.dir, "/persisted.txt"}, context.temp_allocator) or_else "") }
+persisted_path :: proc(m: ^Storage_Manager) -> string { return (strings.concatenate([]string { m.dir, "/persisted.txt" }, context.temp_allocator) or_else "") }
 
 @(private)
 buckets_load :: proc(m: ^Storage_Manager) {
 	s := &the_pages.buckets_state
 	if s.loaded { return }
-	s.loaded = true
+	s.loaded    = true
 	s.persisted = collections.map_make(string, bool, 0, context.allocator)
 	if m.dir == "" { return }
 	if data, err := os.read_entire_file(buckets_path(m), context.temp_allocator); err == .None {
@@ -48,9 +47,11 @@ buckets_load :: proc(m: ^Storage_Manager) {
 			f := (strings.split(line, "\t", context.temp_allocator) or_else nil)
 			if len(f) < 5 { continue }
 			exp := 0.0
+
 			for ch in f[4] { if ch >= '0' && ch <= '9' { exp = exp * 10 + f64(ch - '0') } }
+
 			if f[4] == "-1" { exp = -1 }
-			collections.array_append(&s.list, Bucket_Info{origin = (strings.clone(f[0], context.allocator) or_else ""), name = (strings.clone(f[1], context.allocator) or_else ""), persisted = f[2] == "1", durability = (strings.clone(f[3], context.allocator) or_else ""), expires = exp})
+			collections.array_append(&s.list, Bucket_Info {origin = (strings.clone(f[0], context.allocator) or_else ""), name = (strings.clone(f[1], context.allocator) or_else ""), persisted = f[2] == "1", durability = (strings.clone(f[3], context.allocator) or_else ""), expires = exp})
 		}
 	}
 	if data, err := os.read_entire_file(persisted_path(m), context.temp_allocator); err == .None {
@@ -63,12 +64,16 @@ buckets_save :: proc(m: ^Storage_Manager) {
 	if m.dir == "" { return }
 	s := &the_pages.buckets_state
 	b := strings.builder_make(0, context.temp_allocator)
+
 	for x in collections.array_to_slice(&s.list) { strings.builder_write_string(&b, x.origin); strings.builder_write_byte(&b, '\t'); strings.builder_write_string(&b, x.name); strings.builder_write_byte(&b, '\t')
 		strings.builder_write_string(&b, "1" if x.persisted else "0"); strings.builder_write_byte(&b, '\t'); strings.builder_write_string(&b, x.durability); strings.builder_write_byte(&b, '\t')
 		strings.builder_write_string(&b, int_text(i64(x.expires)) if x.expires >= 0 else "-1"); strings.builder_write_byte(&b, '\n') }
-	host.profile_post(m.writer, buckets_path(m), strings.to_string(&b))   // (any thread: under buckets_mu)
+
+	host.profile_post(m.writer, buckets_path(m), strings.to_string(&b)) // (any thread: under buckets_mu)
 	p := strings.builder_make(0, context.temp_allocator)
+
 	for _me0 in s.persisted.entries { if _me0.state != .Occupied do continue; k := _me0.key; v := _me0.value; if v { strings.builder_write_string(&p, k); strings.builder_write_byte(&p, '\n') } }
+
 	host.profile_post(m.writer, persisted_path(m), strings.to_string(&p))
 }
 
@@ -78,7 +83,9 @@ int_text :: proc(n: i64) -> string {
 	i := len(buf)
 	x := n
 	if x == 0 { return "0" }
+
 	for x > 0 { i -= 1; buf[i] = byte('0' + x % 10); x /= 10 }
+
 	return (strings.clone(string(buf[i:]), context.temp_allocator) or_else "")
 }
 
@@ -86,9 +93,13 @@ int_text :: proc(n: i64) -> string {
 buckets_destroy :: proc() {
 	sync.mutex_lock(&the_pages.buckets_mu); defer sync.mutex_unlock(&the_pages.buckets_mu)
 	s := &the_pages.buckets_state
+
 	for x in collections.array_to_slice(&s.list) { memory.free_string(x.origin, context.allocator); memory.free_string(x.name, context.allocator); memory.free_string(x.durability, context.allocator) }
+
 	collections.array_destroy(&s.list)
+
 	for _me0 in s.persisted.entries { if _me0.state != .Occupied do continue; k := _me0.key; memory.free_string(k, context.allocator) }
+
 	collections.map_destroy(&s.persisted)
 	s^ = {}
 }
@@ -96,12 +107,13 @@ buckets_destroy :: proc() {
 // The storage key of an origin's bucket (the manager's key for its IndexedDB).
 bucket_key :: proc(origin_key, bucket: string) -> string {
 	if bucket == "" { return origin_key }
-	return (strings.concatenate([]string{origin_key, "\x00bucket=", bucket}, context.temp_allocator) or_else "")
+	return (strings.concatenate([]string {origin_key, "\x00bucket=", bucket}, context.temp_allocator) or_else "")
 }
 
 @(private)
 bucket_find :: proc(origin, name: string) -> int {
 	for x, i in collections.array_to_slice(&the_pages.buckets_state.list) { if x.origin == origin && x.name == name { return i } }
+
 	return -1
 }
 
@@ -117,7 +129,7 @@ bucket_open :: proc(m: ^Storage_Manager, origin, name: string, persisted: bool, 
 		buckets_save(m)
 		return x^, false
 	}
-	x := Bucket_Info{origin = (strings.clone(origin, context.allocator) or_else ""), name = (strings.clone(name, context.allocator) or_else ""), persisted = persisted, durability = (strings.clone(durability if durability != "" else "relaxed", context.allocator) or_else ""), expires = expires}
+	x := Bucket_Info { origin = (strings.clone(origin, context.allocator) or_else ""), name = (strings.clone(name, context.allocator) or_else ""), persisted = persisted, durability = (strings.clone(durability if durability != "" else "relaxed", context.allocator) or_else ""), expires = expires }
 	collections.array_append(&the_pages.buckets_state.list, x)
 	buckets_save(m)
 	return x, true
@@ -134,7 +146,9 @@ bucket_names :: proc(m: ^Storage_Manager, origin: string) -> []string {
 	buckets_load(m)
 	out := collections.array_make(string, 0, context.temp_allocator)
 	collections.array_append(&out, "default")
+
 	for x in collections.array_to_slice(&the_pages.buckets_state.list) { if x.origin == origin { collections.array_append(&out, x.name) } }
+
 	return collections.array_to_slice(&out)
 }
 
@@ -148,7 +162,7 @@ bucket_delete :: proc(m: ^Storage_Manager, origin, name: string) {
 		collections.ordered_remove(&the_pages.buckets_state.list, i)
 	}
 	idb_clear_origin(m, bucket_key(origin, name))
-	opfs_clear(m.dir, bucket_key(origin, name))   // its origin private file system (fs_store.odin)
+	opfs_clear(m.dir, bucket_key(origin, name)) // its origin private file system (fs_store.odin)
 	if k, _, _ := collections.remove_kv(&the_pages.buckets_state.persisted, bucket_key(origin, name)); k != "" { memory.free_string(k, context.allocator) }
 	buckets_save(m)
 }
@@ -185,6 +199,7 @@ storage_estimate :: proc(m: ^Storage_Manager, key: string, bucket: string, idb_q
 			if bucket == "" { usage += s.local_bytes + s.session_bytes }
 		}
 	}
+
 	quota = idb_quota
 	if bucket == "" { quota += i64(local_quota_units) * 2 }
 	return

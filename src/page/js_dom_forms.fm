@@ -18,8 +18,11 @@ set_length_attr :: proc(c: ^Call, element: Api_Element, attr: string, value: i32
 }
 
 HTMLInputElement_set_maxLength :: proc(c: ^Call, element: Api_Element, value: i32) -> Api_Error { return set_length_attr(c, element, "maxlength", value) }
+
 HTMLInputElement_set_minLength :: proc(c: ^Call, element: Api_Element, value: i32) -> Api_Error { return set_length_attr(c, element, "minlength", value) }
+
 HTMLTextAreaElement_set_maxLength :: proc(c: ^Call, element: Api_Element, value: i32) -> Api_Error { return set_length_attr(c, element, "maxlength", value) }
+
 HTMLTextAreaElement_set_minLength :: proc(c: ^Call, element: Api_Element, value: i32) -> Api_Error { return set_length_attr(c, element, "minlength", value) }
 
 HTMLOptionElement_set_text :: proc(c: ^Call, element: Api_Element, value: string) -> Api_Error {

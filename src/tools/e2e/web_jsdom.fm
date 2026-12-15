@@ -29,16 +29,16 @@ lay :: #import "wb:layout"
 @(private = "file") VIEW_W :: 800
 @(private = "file") VIEW_H :: 600
 @(private = "file") BAND_H :: 256
-@(private = "file") PAGE_LIMIT_MS :: 60_000   // the one limit of a wait: it only ends a page that fails (matches DEFAULT_WAIT)
+@(private = "file") PAGE_LIMIT_MS :: 60_000 // the one limit of a wait: it only ends a page that fails (matches DEFAULT_WAIT)
 @(private = "file") BENCH_LIMIT_MS :: 600_000
 @(private = "file") TOUCH_POINTS :: 5
 @(private = "file") TOUCH_PAGE_POINTS :: 10
-@(private = "file") LEFT_NODES_MAX :: 500         // what stays of leaks.html's detached nodes after a collection
+@(private = "file") LEFT_NODES_MAX :: 500 // what stays of leaks.html's detached nodes after a collection
 @(private = "file") LEFT_HOST_OBJECTS_MAX :: 50
-@(private = "file") LAYOUT_MUTATIONS :: 50        // layout_cost_checks's script
+@(private = "file") LAYOUT_MUTATIONS :: 50 // layout_cost_checks's script
 @(private = "file") RESIZED_W :: 640
 @(private = "file") RESIZED_H :: 480
-@(private = "file") VIEW_EXTRA :: 100             // fullscreen_checks: how much the viewport widens
+@(private = "file") VIEW_EXTRA :: 100 // fullscreen_checks: how much the viewport widens
 @(private = "file") FRAME_MS :: 16
 @(private = "file") DND_CHECKS :: 98
 @(private = "file") TOUCH_CHECKS :: 6
@@ -48,44 +48,44 @@ lay :: #import "wb:layout"
 @(private = "file") EVENTS_PREFIX :: "EVENTS "
 @(private = "file") VALUE_PREFIX :: "VALUE "
 
-@(private = "file") view_extra: f64   // a test widens the viewport script sees (fullscreen: the resize event)
+@(private = "file") view_extra: f64 // a test widens the viewport script sees (fullscreen: the resize event)
 
 // The layout embedder: the page's styles and a layout of the test viewport with fixed text metrics.
 @(private = "file")
 Layout_Host :: struct {
-	l:        lay.Layout,
-	set:      lay.Settings,
-	scroll:   [2]f64,
-	view:     [2]f64,   // the viewport the embedder reports (0: VIEW_W x VIEW_H): the resize steps' check changes it
+	l:      lay.Layout,
+	set:    lay.Settings,
+	scroll: [2]f64,
+	view:   [2]f64, // the viewport the embedder reports (0: VIEW_W x VIEW_H): the resize steps' check changes it
 }
 
 @(private = "file")
 layout_update :: proc(user: rawptr, p: ^page.Page) -> ^lay.Layout {
 	lh := (^Layout_Host)(user)
 	st := page.styles(p, VIEW_W, VIEW_H, 1)
-	lay.run(&lh.l, lay.Input{doc = p.doc, styled = st, settings = &lh.set, text = FAKE_TEXT, viewport = {VIEW_W, VIEW_H}, scale = 1, band_h = BAND_H})
+	lay.run(&lh.l, lay.Input {doc = p.doc, styled = st, settings = &lh.set, text = FAKE_TEXT, viewport = {VIEW_W, VIEW_H}, scale = 1, band_h = BAND_H})
 	return &lh.l
 }
 
 @(private = "file")
 layout_viewport :: proc(user: rawptr, p: ^page.Page) -> page.Viewport {
-	lh := (^Layout_Host)(user)
-	w, h := lh.view[0] > 0 ? lh.view[0] : VIEW_W + view_extra, lh.view[1] > 0 ? lh.view[1] : VIEW_H
-	return page.Viewport{width = w, height = h, scale = 1, scroll_x = lh.scroll[0], scroll_y = lh.scroll[1]}
+	lh   := (^Layout_Host)(user)
+	w, h := lh.view[0] > 0 ?lh.view[0]: VIEW_W + view_extra, lh.view[1] > 0 ?lh.view[1]: VIEW_H
+	return page.Viewport {width = w, height = h, scale = 1, scroll_x = lh.scroll[0], scroll_y = lh.scroll[1]}
 }
 
 @(private = "file")
 layout_scroll :: proc(user: rawptr, p: ^page.Page, x, y: f64, smooth: bool) {
-	lh := (^Layout_Host)(user)
+	lh         := (^Layout_Host)(user)
 	lo_y, hi_y := lay.doc_scroll_y_range(&lh.l, VIEW_H)
-	lo, hi := lay.doc_scroll_x_range(&lh.l, lh.view[0] > 0 ? f32(lh.view[0]) : f32(VIEW_W + view_extra))
-	lh.scroll = {clamp(x, f64(lo), f64(hi)), clamp(y, f64(lo_y), f64(hi_y))}
+	lo, hi     := lay.doc_scroll_x_range(&lh.l, lh.view[0] > 0 ?f32(lh.view[0]): f32(VIEW_W + view_extra))
+	lh.scroll   = {clamp(x, f64(lo), f64(hi)), clamp(y, f64(lo_y), f64(hi_y))}
 	lay.set_doc_scroll_x(&lh.l, f32(lh.scroll[0]))
 }
 
 @(private = "file")
 layout_host_make :: proc() -> ^Layout_Host {
-	lh := (memory.new(Layout_Host, context.allocator) or_else nil)
+	lh    := (memory.new(Layout_Host, context.allocator) or_else nil)
 	lh.set = lay.settings_default()
 	return lh
 }
@@ -100,20 +100,22 @@ layout_host_destroy :: proc(lh: ^Layout_Host) {
 // page that fails: nothing checked depends on the machine's speed).
 @(private = "file")
 open_doc :: proc(t: ^testing.T, source: string, lh: ^Layout_Host, name: string, timeout_ms := PAGE_LIMIT_MS) -> ^Probe {
-	pr := page_make(t, name, (strings.concatenate([]string{ADDRESS, name}, context.temp_allocator) or_else ""))
+	pr := page_make(t, name, (strings.concatenate([]string {ADDRESS, name}, context.temp_allocator) or_else ""))
 	page.set_layout_embedder(pr.p, {user = lh, update = layout_update, viewport = layout_viewport, scroll_to = layout_scroll})
-	page.load_html(pr.p, transmute([]byte)source, strings.has_suffix(name, ".xhtml") ? "application/xhtml+xml" : "")
+	page.load_html(pr.p, transmute([]byte) source, strings.has_suffix(name, ".xhtml") ?"application/xhtml+xml": "")
 	harness, err := os.read_entire_file(PAGES_DIR + "/harness.js", context.allocator)
 	defer memory.free(harness, context.allocator)
 	testing.expect(t, err == .None, "cannot read examples/jsdom/harness.js (run from the repository root)")
 	page.js_run(pr.p, harness, "harness.js")
 	page.scripts_start(pr.p)
 	start := time.monotonic_now()
+
 	for !pr.section.finished && time.duration_milliseconds(time.monotonic_since(start)) < f64(timeout_ms) {
 		// rendering updates, as the shell runs them: animation frame callbacks, then intersection observations
 		if page.wants_animation_frame(pr.p) { page.run_animation_frames(pr.p, now_ms()) }
 		host.loop_wait(&world.loop, LOOP_LOOK_MS)
 	}
+
 	testhost.flush(&pr.section, t)
 	return pr
 }
@@ -128,7 +130,7 @@ said :: proc(pr: ^Probe, text: string) -> bool { return testhost.noted(&pr.secti
 @(private = "file")
 probe_checks :: proc(pr: ^Probe, probe: string, what: string, loc := #caller_location) {
 	before := pr.section.checks + pr.section.failures.count
-	page.js_run(pr.p, transmute([]byte)probe, "probe.js")
+	page.js_run(pr.p, transmute([]byte) probe, "probe.js")
 	reported := pr.section.checks + pr.section.failures.count - before
 	check(pr, reported > 0, fmt.temp("{}: the probe reported nothing", what), loc)
 	testhost.flush(&pr.section, pr.t, loc)
@@ -156,8 +158,8 @@ leak_checks :: proc(pr: ^Probe) {
 browser_event_checks :: proc(pr: ^Probe) {
 	p := pr.p
 	b := dom.find_by_id(p.doc, "b")
-	page.dispatch_event(p, b, dom.Event{type = "click", bubbles = true, cancelable = true, x = 15, y = 30, button = 0, mods = dom.MOD_CTRL})
-	page.dispatch_event(p, p.body, dom.Event{type = "keydown", bubbles = true, cancelable = true, key = 65, text = "A", mods = dom.MOD_SHIFT})
+	page.dispatch_event(p, b, dom.Event {type = "click", bubbles = true, cancelable = true, x = 15, y = 30, button = 0, mods = dom.MOD_CTRL})
+	page.dispatch_event(p, p.body, dom.Event {type = "keydown", bubbles = true, cancelable = true, key = 65, text = "A", mods = dom.MOD_SHIFT})
 	probe_checks(pr, `
 const b = document.getElementById("b"), r = b.getBoundingClientRect();
 const offx = 15 - r.left - b.clientLeft, offy = 30 - r.top - b.clientTop;
@@ -174,15 +176,16 @@ eq("a browser keydown reaches the window: key, code, keyCode", window.seen.key, 
 dialog_dismiss_checks :: proc(pr: ^Probe) {
 	p := pr.p
 	click_on :: proc(p: ^page.Page, h: base.Handle) {
-		page.dispatch_event(p, h, dom.Event{type = "pointerdown", bubbles = true, cancelable = true, composed = true})
-		page.dispatch_event(p, h, dom.Event{type = "pointerup", bubbles = true, cancelable = true, composed = true})
+		page.dispatch_event(p, h, dom.Event {type = "pointerdown", bubbles = true, cancelable = true, composed = true})
+		page.dispatch_event(p, h, dom.Event {type = "pointerup", bubbles = true, cancelable = true, composed = true})
 	}
+
 	state :: proc(pr: ^Probe, step: string) -> bool {
 		run(pr, fmt.temp(`wrenTest.note("{} " + document.getElementById("dlg").open)`, step))
 		return said(pr, fmt.temp("{} true", step))
 	}
-	dlg := dom.find_by_id(p.doc, "dlg")
-	inside := dom.get(p.doc, dlg).first_child
+	dlg     := dom.find_by_id(p.doc, "dlg")
+	inside  := dom.get(p.doc, dlg).first_child
 	outside := dom.find_by_id(p.doc, "tbl")
 	run(pr, `{ const d = document.getElementById("dlg"); d.setAttribute("closedby", "any"); d.show(); }`)
 	click_on(p, inside)
@@ -199,25 +202,26 @@ dialog_dismiss_checks :: proc(pr: ^Probe) {
 	forms.key_down(page.page_forms(p), .Escape, {})
 	check(pr, !state(pr, "ESC"), "Escape closes the dialog on top")
 }
+
 // Repeated readings of layout without mutations in between must not lay the page out again.
 @(private = "file")
 layout_cost_checks :: proc(pr: ^Probe) {
-	p := pr.p
+	p  := pr.p
 	n0 := page.layout_updates(p)
-	page.js_run(p, transmute([]byte)string(`
+	page.js_run(p, transmute([]byte) string(`
 const el = document.getElementById("box");
 let s = 0;
 for (let i = 0; i < 2000; i++) { s += el.offsetWidth + el.getBoundingClientRect().height; }`), "probe.js")
 	n1 := page.layout_updates(p)
 	check(pr, n1 - n0 <= 1, fmt.temp("readings without mutation reuse the layout ({} updates)", n1 - n0))
-	page.js_run(p, transmute([]byte)string(`
+	page.js_run(p, transmute([]byte) string(`
 const e2 = document.getElementById("box");
 for (let i = 0; i < 50; i++) { e2.style.width = (100 + i) + "px"; void e2.offsetWidth; }`), "probe.js")
 	n2 := page.layout_updates(p)
 	check(pr, n2 - n1 == LAYOUT_MUTATIONS, fmt.temp("a reading after a mutation brings the layout up to date ({} updates)", n2 - n1))
-	page.js_run(p, transmute([]byte)string(`window.scrollTo(0, 0); void document.getElementById("box").offsetWidth;`), "probe.js")
+	page.js_run(p, transmute([]byte) string(`window.scrollTo(0, 0); void document.getElementById("box").offsetWidth;`), "probe.js")
 	n3 := page.layout_updates(p)
-	page.js_run(p, transmute([]byte)string(`
+	page.js_run(p, transmute([]byte) string(`
 const e3 = document.getElementById("box");
 for (let i = 0; i < 50; i++) { e3.style.width = (200 + i) + "px"; void window.scrollY; void window.pageXOffset; }`), "probe.js")
 	check(pr, page.layout_updates(p) == n3, "the scroll offsets at the origin ask for no layout")
@@ -227,7 +231,9 @@ for (let i = 0; i < 50; i++) { e3.style.width = (200 + i) + "px"; void window.sc
 @(private = "file")
 said_times :: proc(pr: ^Probe, text: string, from: int = 0) -> int {
 	n := 0
+
 	for l in collections.to_slice(&pr.section.notes)[from:] { if l == text { n += 1 } }
+
 	return n
 }
 
@@ -252,13 +258,13 @@ resize_checks :: proc(pr: ^Probe, lh: ^Layout_Host) {
 @(private = "file")
 touch_page :: proc(t: ^testing.T, all: ^testhost.Section, on: bool) {
 	probe :: `<!doctype html><body><script>wrenTest.note(["ontouchstart" in window, "ontouchend" in document, "ontouchmove" in document.body, "ontouchcancel" in document.createElementNS("http://www.w3.org/2000/svg", "svg"), "onclick" in window, "Touch" in window, "TouchEvent" in window, "TouchList" in window, navigator.maxTouchPoints, matchMedia("(any-pointer: coarse)").matches, matchMedia("(pointer: fine)").matches, matchMedia("(hover: hover)").matches].join(" ")); wrenTest.done()</script>`
-	world.settings.js.touch_handlers, world.settings.js.touch_points = on, on ? TOUCH_PAGE_POINTS : 0
+	world.settings.js.touch_handlers, world.settings.js.touch_points = on, on ?TOUCH_PAGE_POINTS: 0
 	caps := style.get_pointer_caps()
-	if on { style.set_pointer_caps({fine = true, hover = true, any_fine = true, any_coarse = true, any_hover = true}) }
+	if on { style.set_pointer_caps({ fine = true, hover = true, any_fine = true, any_coarse = true, any_hover = true }) }
 	lh := layout_host_make()
 	pr := open_doc(t, probe, lh, "touch.html")
 	style.set_pointer_caps(caps)
-	want := on ? "true true true true true true true true 10 true true true" : "false false false false true false false false 0 false true true"
+	want := on ?"true true true true true true true true 10 true true true": "false false false false true false false false 0 false true true"
 	testhost.expect(all, t, said(pr, want), fmt.temp("touch handlers {}: {} ([len={}])", on, want, pr.section.notes.count))
 	page.page_close(pr.p)
 	pr.p = nil
@@ -275,7 +281,9 @@ touch_page :: proc(t: ^testing.T, all: ^testhost.Section, on: bool) {
 events_of :: proc(pr: ^Probe) -> string {
 	from := pr.section.notes.count
 	run(pr, "report()")
+
 	for l in collections.to_slice(&pr.section.notes)[from:] { if strings.has_prefix(l, EVENTS_PREFIX) { return l[len(EVENTS_PREFIX):] } }
+
 	return ""
 }
 
@@ -284,12 +292,13 @@ Value_Wait :: struct { pr: ^Probe, from: int, value: string }
 
 @(private = "file")
 wait_value :: proc(pr: ^Probe, expr: string) -> string {
-	w := Value_Wait{pr = pr, from = pr.section.notes.count, value = "(no value)"}
-	run(pr, (strings.concatenate([]string{`Promise.resolve(`, expr, `).then((v) => wrenTest.note("VALUE " + v), (e) => wrenTest.note("VALUE error " + e))`}, context.temp_allocator) or_else ""))
+	w := Value_Wait {pr = pr, from = pr.section.notes.count, value = "(no value)"}
+	run(pr, (strings.concatenate([]string {`Promise.resolve(`, expr, `).then((v) => wrenTest.note("VALUE " + v), (e) => wrenTest.note("VALUE error " + e))`}, context.temp_allocator) or_else ""))
 	wait_until(pr.t, expr, &w, proc(w: ^Value_Wait) -> bool {
-		for l in collections.to_slice(&w.pr.section.notes)[w.from:] { if strings.has_prefix(l, VALUE_PREFIX) { w.value = l[len(VALUE_PREFIX):]; return true } }
-		return false
-	})
+			for l in collections.to_slice(&w.pr.section.notes)[w.from:] { if strings.has_prefix(l, VALUE_PREFIX) { w.value = l[len(VALUE_PREFIX):]; return true } }
+
+			return false
+		})
 	return w.value
 }
 
@@ -334,10 +343,10 @@ dnd_checks :: proc(pr: ^Probe) {
 	check(pr, !strings.contains(ev, "drag@") || strings.index_string(ev, "drag@src") > strings.index_string(ev, "dragstart@src"), "drag at the source after dragstart")
 
 	// another application's drag with a file of this computer
-	_ = os.make_directory_all(DND_DIR)
-	_ = os.write_entire_file(DND_FILE, transmute([]byte)string("hello file"))
+	_       = os.make_directory_all(DND_DIR)
+	_       = os.write_entire_file(DND_FILE, transmute([]byte) string("hello file"))
 	abs, _ := os.absolute_path(DND_FILE, context.temp_allocator)
-	page.drag_external_begin(p, page.Drag_Payload{files = []string{abs}, text = "outside"}, {.Copy, .Link})
+	page.drag_external_begin(p, page.Drag_Payload {files = []string {abs}, text = "outside"}, {.Copy, .Link})
 	op, ok = page.drag_update(p, zone, 50, 120, 0)
 	check(pr, ok && op == .Copy, "an outside drag over the zone: copy")
 	res = page.drag_drop(p, zone, 50, 120, 0)
@@ -348,20 +357,20 @@ dnd_checks :: proc(pr: ^Probe) {
 	check(pr, strings.contains(ev, "dragenter@zone types=text/plain|Files data= files=0"), "outside drag: protected mode, Files in types, no file yet")
 	check(pr, strings.contains(ev, "drop@zone types=text/plain|Files data=outside files=1"), "outside drop: the text and the file")
 
-	page.drag_external_begin(p, page.Drag_Payload{files = []string{abs}}, {.Copy})
+	page.drag_external_begin(p, page.Drag_Payload {files = []string {abs}}, {.Copy})
 	op, _ = page.drag_update(p, plain, 50, 60, 0)
-	res = page.drag_drop(p, plain, 50, 60, 0)
+	res   = page.drag_drop(p, plain, 50, 60, 0)
 	page.drag_finish(p, res.op)
 	check(pr, op == .None && !res.handled, "dropped where nothing takes it: not handled (the browser opens the file)")
 	events_of(pr)
 
 	// pointer capture of the mouse
 	page.pointer_mouse_held(p, true)
-	proto := dom.Event{type = "pointerdown", bubbles = true, cancelable = true, composed = true, x = 5, y = 70, buttons = 1}
+	proto := dom.Event {type = "pointerdown", bubbles = true, cancelable = true, composed = true, x = 5, y = 70, buttons = 1}
 	page.pointer_capture_process(p, page.MOUSE_POINTER_ID, proto)
-	page.dispatch_event(p, plain, proto)   // its listener calls setPointerCapture
+	page.dispatch_event(p, plain, proto) // its listener calls setPointerCapture
 	check(pr, page.pointer_target(p, page.MOUSE_POINTER_ID, zone) == zone, "the capture waits for the pointer's next event")
-	mv := proto
+	mv     := proto
 	mv.type = "pointermove"
 	page.pointer_capture_process(p, page.MOUSE_POINTER_ID, mv)
 	check(pr, page.pointer_target(p, page.MOUSE_POINTER_ID, zone) == plain, "then the pointer's events go to the capturing element")
@@ -377,7 +386,7 @@ dnd_checks :: proc(pr: ^Probe) {
 	check(pr, strings.contains(ev, "lostpointercapture@plain"), "lostpointercapture after the release")
 
 	// a finger
-	t1 := page.Touch_Point{id = 9, target = zone, x = 30, y = 110}
+	t1 := page.Touch_Point {id = 9, target = zone, x = 30, y = 110}
 	check(pr, page.touch_dispatch(p, .Start, t1, 0, {}), "touchstart not cancelled")
 	t1.x = 40
 	page.touch_dispatch(p, .Move, t1, 0, {})
@@ -412,7 +421,7 @@ dnd_default_checks :: proc(pr: ^Probe, file_path: string) {
 	page.drag_set_source_field(p, text, 0, 5)
 	op, ok := page.drag_update(p, area, 20, 20, 0)
 	check(pr, ok && op == .Move, "selected text over another field: a move")
-	page.drag_set_caret(p, page.Drop_Caret{node = area, field = true, offset = 1})
+	page.drag_set_caret(p, page.Drop_Caret {node = area, field = true, offset = 1})
 	c, has := page.drag_caret(p)
 	check(pr, has && c.offset == 1, "the drop caret follows the pointer")
 	res := page.drag_drop(p, area, 20, 20, 0)
@@ -422,15 +431,17 @@ dnd_default_checks :: proc(pr: ^Probe, file_path: string) {
 	check(pr, field_value(p, area) == "[hello]", fmt.temp("inserted at the caret ({:q})", field_value(p, area)))
 	a, b, _ := forms.selection(f, area)
 	check(pr, a == 1 && b == 6, "the dropped text is selected")
-	ev := events_of(pr)
-	order := []string{"drop@area", "beforeinput@text deleteByDrag", "input@text deleteByDrag", "beforeinput@area insertFromDrop data=hello", "input@area insertFromDrop data=hello", "dragend@text"}
-	at := 0
+	ev      := events_of(pr)
+	order   := []string {"drop@area", "beforeinput@text deleteByDrag", "input@text deleteByDrag", "beforeinput@area insertFromDrop data=hello", "input@area insertFromDrop data=hello", "dragend@text"}
+	at      := 0
 	missing := ""
+
 	for s in order {
 		i := strings.index_string(ev[at:], s)
 		if i < 0 { missing = s; break }
 		at += i + len(s)
 	}
+
 	check(pr, missing == "", fmt.temp("drop, deleteByDrag at the source, insertFromDrop at the target, dragend last (missing {:q} in {})", missing, ev))
 
 	// Ctrl copies
@@ -446,21 +457,21 @@ dnd_default_checks :: proc(pr: ^Probe, file_path: string) {
 	events_of(pr)
 
 	// a cancelled beforeinput: nothing inserted
-	page.js_run(p, transmute([]byte)string("blockInsert = true"), "probe.js")
-	page.drag_external_begin(p, page.Drag_Payload{text = "zz"}, {.Copy})
+	page.js_run(p, transmute([]byte) string("blockInsert = true"), "probe.js")
+	page.drag_external_begin(p, page.Drag_Payload {text = "zz"}, {.Copy})
 	page.drag_update(p, area, 20, 20, 0)
 	res = page.drag_drop(p, area, 20, 20, 0)
 	page.drag_finish(p, res.op)
 	check(pr, field_value(p, area) == "abc" && res.op == .None, "beforeinput insertFromDrop cancelled: the field keeps its text")
-	page.js_run(p, transmute([]byte)string("blockInsert = false"), "probe.js")
+	page.js_run(p, transmute([]byte) string("blockInsert = false"), "probe.js")
 	events_of(pr)
 
 	// contenteditable: the text spliced in where the caret is
 	tn := dom.get(p.doc, ce).first_child
-	page.drag_external_begin(p, page.Drag_Payload{text = "XY"}, {.Copy, .Move})
+	page.drag_external_begin(p, page.Drag_Payload {text = "XY"}, {.Copy, .Move})
 	op, _ = page.drag_update(p, ce, 20, 20, 0)
 	check(pr, op == .Copy, "text from another application over contenteditable: a copy")
-	page.drag_set_caret(p, page.Drop_Caret{node = ce, pos = {tn, 2}})
+	page.drag_set_caret(p, page.Drop_Caret {node = ce, pos = {tn, 2}})
 	res = page.drag_drop(p, ce, 20, 20, 0)
 	page.drag_finish(p, res.op)
 	check(pr, dom.get(p.doc, tn).text == "abXYcd", fmt.temp("inserted into the editing host ({:q})", dom.get(p.doc, tn).text))
@@ -468,9 +479,9 @@ dnd_default_checks :: proc(pr: ^Probe, file_path: string) {
 	check(pr, strings.contains(ev, "beforeinput@ce insertFromDrop data=XY") && strings.contains(ev, "input@ce insertFromDrop"), "beforeinput / input insertFromDrop at the editing host")
 
 	// files: a .txt and a .bin onto an input that takes .txt and images, one file
-	bin := (strings.concatenate([]string{file_path[:len(file_path) - 4], ".bin"}, context.temp_allocator) or_else "")
-	_ = os.write_entire_file(bin, transmute([]byte)string("01"))
-	page.drag_external_begin(p, page.Drag_Payload{files = []string{bin, file_path}}, {.Copy})
+	bin := (strings.concatenate([]string {file_path[:len(file_path) - 4], ".bin"}, context.temp_allocator) or_else "")
+	_    = os.write_entire_file(bin, transmute([]byte) string("01"))
+	page.drag_external_begin(p, page.Drag_Payload {files = []string {bin, file_path}}, {.Copy})
 	op, _ = page.drag_update(p, file2, 20, 20, 0)
 	check(pr, op == .Copy, "files over a file input: copy (the copy cursor)")
 	res = page.drag_drop(p, file2, 20, 20, 0)
@@ -479,9 +490,9 @@ dnd_default_checks :: proc(pr: ^Probe, file_path: string) {
 	check(pr, res.handled && len(list) == 1 && list[0].name == "dnd_drop.txt", "the input took the file its accept allows")
 	ev = events_of(pr)
 	check(pr, strings.contains(ev, "input@file2") && strings.contains(ev, "change@file2"), "input and change at the file input")
-	page.drag_external_begin(p, page.Drag_Payload{files = []string{file_path}}, {.Copy})
+	page.drag_external_begin(p, page.Drag_Payload {files = []string {file_path}}, {.Copy})
 	op, _ = page.drag_update(p, filedis, 20, 20, 0)
-	res = page.drag_drop(p, filedis, 20, 20, 0)
+	res   = page.drag_drop(p, filedis, 20, 20, 0)
 	page.drag_finish(p, res.op)
 	check(pr, op == .None && len(forms.files(f, filedis)) == 0, "a disabled file input refuses the drop")
 	events_of(pr)
@@ -490,16 +501,16 @@ dnd_default_checks :: proc(pr: ^Probe, file_path: string) {
 // webkitGetAsEntry: a dropped folder walked from JavaScript (listed and read on the background pool).
 @(private = "file")
 dnd_entries_checks :: proc(pr: ^Probe) {
-	p := pr.p
-	_ = os.make_directory_all(DND_FOLDER + "/sub")
-	_ = os.write_entire_file(DND_FOLDER + "/a.txt", transmute([]byte)string("A"))
-	_ = os.write_entire_file(DND_FOLDER + "/sub/b.txt", transmute([]byte)string("B"))
+	p      := pr.p
+	_       = os.make_directory_all(DND_FOLDER + "/sub")
+	_       = os.write_entire_file(DND_FOLDER + "/a.txt", transmute([]byte) string("A"))
+	_       = os.write_entire_file(DND_FOLDER + "/sub/b.txt", transmute([]byte) string("B"))
 	dir, _ := os.absolute_path(DND_FOLDER, context.temp_allocator)
-	page.drag_external_begin(p, page.Drag_Payload{files = []string{dir}}, {.Copy})
+	page.drag_external_begin(p, page.Drag_Payload {files = []string {dir}}, {.Copy})
 	page.drag_update(p, el(p, "#zone"), 50, 120, 0)
 	res := page.drag_drop(p, el(p, "#zone"), 50, 120, 0)
 	page.drag_finish(p, res.op)
-	got := wait_value(pr, "window.entries")
+	got  := wait_value(pr, "window.entries")
 	want := "D /dnd_dir true | D /dnd_dir/sub true | F /dnd_dir/a.txt a.txt A | F /dnd_dir/sub/b.txt b.txt B"
 	check(pr, got == want, fmt.temp("a dropped folder: entries, full paths, readEntries, file() ({})", got))
 	check(pr, wait_value(pr, "window.escape") == "SecurityError", "a path out of what was dropped is refused")
@@ -511,13 +522,13 @@ dnd_entries_checks :: proc(pr: ^Probe) {
 // The pixels of a canvas for a drag image (straight RGBA at its size), and setDragImage's element and offset.
 @(private = "file")
 dnd_image_checks :: proc(pr: ^Probe) {
-	p := pr.p
+	p  := pr.p
 	cv := el(p, "#cv")
 	rgba, size, _, ok := page.drag_image_pixels(p, cv, context.temp_allocator)
 	check(pr, ok && size == {8, 6} && len(rgba) == 8 * 6 * 4 && rgba[0] == 255 && rgba[1] == 0 && rgba[3] == 255, "a canvas's pixels for the drag image")
 	_, _, _, ok2 := page.drag_image_pixels(p, el(p, "#plain"), context.temp_allocator)
 	check(pr, !ok2, "a plain element has no pixels of its own (the shell reads it from the frame)")
-	page.js_run(p, transmute([]byte)string(`document.getElementById("src").addEventListener("dragstart", (e) => e.dataTransfer.setDragImage(document.getElementById("cv"), 3, 2), { once: true })`), "probe.js")
+	page.js_run(p, transmute([]byte) string(`document.getElementById("src").addEventListener("dragstart", (e) => e.dataTransfer.setDragImage(document.getElementById("cv"), 3, 2), { once: true })`), "probe.js")
 	page.drag_start(p, el(p, "#src"), .Element, 10, 10, 0)
 	h, off := page.drag_session_image(p)
 	check(pr, h == cv && off == {3, 2}, "setDragImage: the element and the hot spot")
@@ -532,8 +543,8 @@ dnd_image_checks :: proc(pr: ^Probe) {
 popover_checks :: proc(pr: ^Probe) {
 	p := pr.p
 	f := page.page_forms(p)
-	click :: proc(f: ^forms.Forms, p: ^page.Page, id: string) { forms.click(f, dom.find_by_id(p.doc, id), forms.Click_Info{trusted = true}) }
-	page.js_run(p, transmute([]byte)string(`document.getElementById("a").showPopover(); document.getElementById("nested").showPopover(); document.getElementById("m").showPopover()`), "probe.js")
+	click :: proc(f: ^forms.Forms, p: ^page.Page, id: string) { forms.click(f, dom.find_by_id(p.doc, id), forms.Click_Info { trusted = true }) }
+	page.js_run(p, transmute([]byte) string(`document.getElementById("a").showPopover(); document.getElementById("nested").showPopover(); document.getElementById("m").showPopover()`), "probe.js")
 	click(f, p, "nested")
 	probe_checks(pr, `eq("a click inside the nested popover keeps both", ["a", "nested"].map((id) => document.getElementById(id).matches(":popover-open")).join(), "true,true")`, "light dismiss inside")
 	forms.key_down(f, .Escape, {})
@@ -552,12 +563,12 @@ popover_checks :: proc(pr: ^Probe) {
 
 @(private = "file")
 Window_Record :: struct {
-	is_on:   bool,
-	asked:   int,       // requests to fill the screen
-	left:    int,       // requests to go back
-	refuse:  bool,
-	nav:     page.Api_FullscreenNavigation,   // of the first request
-	top:     ^page.Page,
+	is_on:  bool,
+	asked:  int, // requests to fill the screen
+	left:   int, // requests to go back
+	refuse: bool,
+	nav:    page.Api_FullscreenNavigation, // of the first request
+	top:    ^page.Page,
 }
 
 @(private = "file") rec: Window_Record
@@ -567,27 +578,27 @@ Window_Record :: struct {
 @(private = "file")
 fullscreen_prepare :: proc() {
 	rec = {}
-	page.the_pages.fullscreen_embedder = {set = proc(top: ^page.Page, on: bool, nav: page.Api_FullscreenNavigation) -> bool {
-		if on {
-			if rec.refuse { return false }
-			if rec.asked == 0 { rec.nav = nav }
-			rec.asked += 1
-			rec.top = top
-		} else {
-			rec.left += 1
-		}
-		rec.is_on = on
-		return true
-	}}
+	page.the_pages.fullscreen_embedder = { set = proc(top: ^page.Page, on: bool, nav: page.Api_FullscreenNavigation) -> bool {
+			if on {
+				if rec.refuse { return false }
+				if rec.asked == 0 { rec.nav = nav }
+				rec.asked += 1
+				rec.top    = top
+			} else {
+				rec.left += 1
+			}
+			rec.is_on = on
+			return true
+		}}
 }
 
 // Runs `phase` of the page (an async function); its checks go to the section.
 @(private = "file")
 run_phase :: proc(pr: ^Probe, phase: string) {
 	over := fmt.temp("{} is over", phase)
-	code := (strings.concatenate([]string{`(async () => { await window.`, phase, `(); wrenTest.note("`, over, `"); })().catch((e) => { wrenTest.check(false, "`, phase,
-		` threw " + (e && e.name) + ": " + (e && e.message) + " " + (e && e.stack)); wrenTest.note("`, over, `"); })`}, context.temp_allocator) or_else "")
-	page.js_run(pr.p, transmute([]byte)code, "probe.js")
+	code := (strings.concatenate([]string {`(async () => { await window.`, phase, `(); wrenTest.note("`, over, `"); })().catch((e) => { wrenTest.check(false, "`, phase,
+				` threw " + (e && e.name) + ": " + (e && e.message) + " " + (e && e.stack)); wrenTest.note("`, over, `"); })`}, context.temp_allocator) or_else "")
+	page.js_run(pr.p, transmute([]byte) code, "probe.js")
 	check(pr, wait_note(pr, over), fmt.temp("{} finished", phase))
 	testhost.flush(&pr.section, pr.t)
 }
@@ -595,14 +606,15 @@ run_phase :: proc(pr: ^Probe, phase: string) {
 // A click of the user in a document: it gets transient activation.
 @(private = "file")
 click :: proc(p: ^page.Page) {
-	page.dispatch_event(p, p.body, dom.Event{type = "mousedown", bubbles = true, cancelable = true})
-	page.dispatch_event(p, p.body, dom.Event{type = "mouseup", bubbles = true, cancelable = true})
-	page.dispatch_event(p, p.body, dom.Event{type = "click", bubbles = true, cancelable = true})
+	page.dispatch_event(p, p.body, dom.Event {type = "mousedown", bubbles = true, cancelable = true})
+	page.dispatch_event(p, p.body, dom.Event {type = "mouseup", bubbles = true, cancelable = true})
+	page.dispatch_event(p, p.body, dom.Event {type = "click", bubbles = true, cancelable = true})
 }
 
 @(private = "file")
 said_prefix_from :: proc(pr: ^Probe, from: int, prefix: string) -> bool {
 	for l in collections.to_slice(&pr.section.notes)[from:] { if strings.has_prefix(l, prefix) { return true } }
+
 	return false
 }
 
@@ -635,12 +647,12 @@ fullscreen_checks :: proc(pr: ^Probe) {
 		// the frame goes while it is fullscreen
 		click(fa)
 		check(pr, page.fullscreen_active(fa), "the frame is fullscreen again")
-		page.js_run(p, transmute([]byte)string(`document.getElementById("fa").remove()`), "probe.js")
+		page.js_run(p, transmute([]byte) string(`document.getElementById("fa").remove()`), "probe.js")
 		check(pr, !page.fullscreen_active(p) && !rec.is_on, "removing the frame's container ends full screen and gives the window back")
 	}
 
 	// a window that refuses
-	drain()   // (the events of the exit above)
+	drain() // (the events of the exit above)
 	rec.refuse = true
 	click(p)
 	run_phase(pr, "phase4")
@@ -652,7 +664,7 @@ fullscreen_checks :: proc(pr: ^Probe) {
 	click(p)
 	run(pr, `document.addEventListener("fullscreenchange", () => wrenTest.note("CHG " + !!document.fullscreenElement));
 		document.getElementById("b").requestFullscreen().then(() => wrenTest.note("PROMISE"))`)
-	drain()   // (all the page's tasks ran: what is left waits for the shell)
+	drain() // (all the page's tasks ran: what is left waits for the shell)
 	check(pr, page.fullscreen_waiting(p) && !said(pr, "CHG true") && !said(pr, "PROMISE"), "a deferred change: no event and no promise before the shell says the window is ready")
 	check(pr, page.fullscreen_active(p), "... though the element is already the fullscreen element")
 	page.fullscreen_settled(p)
@@ -690,7 +702,7 @@ page_test :: proc(t: ^testing.T, name: string, checks: int, prepare: proc() = ni
 	begin(t, .Pages, loc)
 	defer end()
 	if prepare != nil { prepare() }
-	src, err := os.read_entire_file((strings.concatenate([]string{PAGES_DIR, "/", name}, context.temp_allocator) or_else ""), context.allocator)
+	src, err := os.read_entire_file((strings.concatenate([]string {PAGES_DIR, "/", name}, context.temp_allocator) or_else ""), context.allocator)
 	defer memory.free(src, context.allocator)
 	testing.expectf(t, err == .None, "cannot read {}", name, loc = loc)
 	lh := layout_host_make()
@@ -705,7 +717,7 @@ page_test :: proc(t: ^testing.T, name: string, checks: int, prepare: proc() = ni
 }
 
 @(private = "file")
-PAGES := [30]string{
+PAGES := [30]string {
 	"animations.html", "bench.html", "compat.html", "css-animations.html", "cssom.html", "custom.html", "dnd.html", "domparser-xml.html",
 	"elements.html", "events.html", "fullscreen.html", "highlight.html", "html.html", "intersection.html", "layout.html", "leaks.html", "navigation.html",
 	"observer.html", "popover.html", "resize.html", "scripts.html", "shadow.html", "style.html", "template_stamp.html", "traversal.html",
@@ -718,36 +730,61 @@ jsdom_every_page_has_a_test :: proc(t: ^testing.T) {
 	infos, err := os.read_directory(PAGES_DIR, context.allocator)
 	testing.expect(t, err == .None, "cannot read " + PAGES_DIR)
 	defer os.file_info_slice_destroy(infos, context.allocator)
+
 	for fi in infos {
 		if !strings.has_suffix(fi.name, ".html") && !strings.has_suffix(fi.name, ".xhtml") { continue }
 		found := false
+
 		for p in PAGES { if p == fi.name { found = true } }
+
 		testing.expectf(t, found, "{} has no test (jsdom.odin)", fi.name)
 	}
 }
 
 @(test) jsdom_animations :: proc(t: ^testing.T) { page_test(t, "animations.html", checks = 81) }
+
 @(test) jsdom_compat :: proc(t: ^testing.T) { page_test(t, "compat.html", checks = 39) }
+
 @(test) jsdom_highlight :: proc(t: ^testing.T) { page_test(t, "highlight.html", checks = 35) }
+
 @(test) jsdom_css_animations :: proc(t: ^testing.T) { page_test(t, "css-animations.html", checks = 28) }
+
 @(test) jsdom_cssom :: proc(t: ^testing.T) { page_test(t, "cssom.html", checks = 94) }
+
 @(test) jsdom_custom :: proc(t: ^testing.T) { page_test(t, "custom.html", checks = 43) }
+
 @(test) jsdom_domparser_xml :: proc(t: ^testing.T) { page_test(t, "domparser-xml.html", checks = 46) }
+
 @(test) jsdom_elements :: proc(t: ^testing.T) { page_test(t, "elements.html", checks = 193) }
+
 @(test) jsdom_html :: proc(t: ^testing.T) { page_test(t, "html.html", checks = 183, after = proc(pr: ^Probe, _: ^Layout_Host) { dialog_dismiss_checks(pr) }) }
+
 @(test) jsdom_intersection :: proc(t: ^testing.T) { page_test(t, "intersection.html", checks = 35) }
+
 @(test) jsdom_navigation :: proc(t: ^testing.T) { page_test(t, "navigation.html", checks = 85) }
+
 @(test) jsdom_observer :: proc(t: ^testing.T) { page_test(t, "observer.html", checks = 25) }
+
 @(test) jsdom_resize :: proc(t: ^testing.T) { page_test(t, "resize.html", checks = 32) }
+
 @(test) jsdom_scripts :: proc(t: ^testing.T) { page_test(t, "scripts.html", checks = 15) }
+
 @(test) jsdom_shadow :: proc(t: ^testing.T) { page_test(t, "shadow.html", checks = 130) }
+
 @(test) jsdom_styles :: proc(t: ^testing.T) { page_test(t, "style.html", checks = 62) }
+
 @(test) jsdom_template_stamp :: proc(t: ^testing.T) { page_test(t, "template_stamp.html", checks = 30) }
+
 @(test) jsdom_traversal :: proc(t: ^testing.T) { page_test(t, "traversal.html", checks = 50) }
+
 @(test) jsdom_tree :: proc(t: ^testing.T) { page_test(t, "tree.html", checks = 169) }
+
 @(test) jsdom_videoquality :: proc(t: ^testing.T) { page_test(t, "videoquality.html", checks = 9) }
+
 @(test) jsdom_xhtml :: proc(t: ^testing.T) { page_test(t, "xhtml.xhtml", checks = 10) }
+
 @(test) jsdom_xml :: proc(t: ^testing.T) { page_test(t, "xml.html", checks = 38) }
+
 @(test) jsdom_xmlserializer :: proc(t: ^testing.T) { page_test(t, "xmlserializer.html", checks = 11) }
 // Its many nodes are one long script: past the second of the hard stop on a machine at work, and what it measures is memory.
 @(private = "file") LEAKS_SLOW_SCRIPT_MS :: 120_000
@@ -766,9 +803,9 @@ jsdom_events :: proc(t: ^testing.T) { page_test(t, "events.html", checks = 37, a
 @(test)
 jsdom_fullscreen :: proc(t: ^testing.T) {
 	page_test(t, "fullscreen.html", checks = 83, prepare = fullscreen_prepare, after = proc(pr: ^Probe, _: ^Layout_Host) { fullscreen_checks(pr) }, closed = proc(pr: ^Probe) {
-		check(pr, !rec.is_on, "closing a document in full screen gives the window back")
-		page.the_pages.fullscreen_embedder = {}
-	})
+			check(pr, !rec.is_on, "closing a document in full screen gives the window back")
+			page.the_pages.fullscreen_embedder = {}
+		})
 }
 
 @(test)
@@ -795,12 +832,12 @@ jsdom_unseen_animation_reads_the_clock :: proc(t: ^testing.T) {
 	virtual_clock(t)
 	lh := layout_host_make()
 	defer layout_host_destroy(lh)
-	pr := page_make(t, "unseen.html", (strings.concatenate([]string{ADDRESS, "unseen.html"}, context.temp_allocator) or_else ""))
+	pr := page_make(t, "unseen.html", (strings.concatenate([]string {ADDRESS, "unseen.html"}, context.temp_allocator) or_else ""))
 	page.set_layout_embedder(pr.p, {user = lh, update = layout_update, viewport = layout_viewport, scroll_to = layout_scroll})
 	page_load(pr, UNSEEN_PAGE)
 	drain()
-	run(pr, `getComputedStyle(document.getElementById("s")).transform`)   // (the layout the probe reads)
-	_ = page.styles(pr.p, VIEW_W, VIEW_H, 1)   // a frame's style pass: nobody sees #s
+	run(pr, `getComputedStyle(document.getElementById("s")).transform`) // (the layout the probe reads)
+	_ = page.styles(pr.p, VIEW_W, VIEW_H, 1) // a frame's style pass: nobody sees #s
 	check(pr, page.animations_next_ms(pr.p) > 0 && !page.animations_active(pr.p), fmt.temp("the animation waits for its unseen tick: next in {} ms", page.animations_next_ms(pr.p)))
 	run(pr, `window.s = document.getElementById("s"); window.a = getComputedStyle(s).transform; window.c = document.getAnimations()[0].currentTime`)
 	host.clock_advance(&world.loop, UNSEEN_READ_GAP)
@@ -827,7 +864,7 @@ jsdom_a_frame_lays_out_once_for_an_unseen_animation :: proc(t: ^testing.T) {
 	virtual_clock(t)
 	lh := layout_host_make()
 	defer layout_host_destroy(lh)
-	pr := page_make(t, "unseen_frame.html", (strings.concatenate([]string{ADDRESS, "unseen_frame.html"}, context.temp_allocator) or_else ""))
+	pr := page_make(t, "unseen_frame.html", (strings.concatenate([]string {ADDRESS, "unseen_frame.html"}, context.temp_allocator) or_else ""))
 	slow_layout :: proc(user: rawptr, p: ^page.Page) -> ^lay.Layout {
 		l := layout_update(user, p)
 		host.clock_advance(&world.loop, UNSEEN_LAYOUT_TAKES)
@@ -836,8 +873,8 @@ jsdom_a_frame_lays_out_once_for_an_unseen_animation :: proc(t: ^testing.T) {
 	page.set_layout_embedder(pr.p, {user = lh, update = slow_layout, viewport = layout_viewport, scroll_to = layout_scroll})
 	page_load(pr, UNSEEN_FRAME_PAGE)
 	drain()
-	run(pr, UNSEEN_FRAME_SCRIPT)   // (its first reading lays the page out: the layout the probe reads)
-	_ = layout_update(lh, pr.p)   // a frame's style pass and layout: nobody sees #s
+	run(pr, UNSEEN_FRAME_SCRIPT) // (its first reading lays the page out: the layout the probe reads)
+	_ = layout_update(lh, pr.p) // a frame's style pass and layout: nobody sees #s
 	check(pr, page.animations_next_ms(pr.p) > 0, "the animation waits for its unseen tick")
 	host.clock_advance(&world.loop, UNSEEN_READ_GAP)
 	before := page.layout_updates(pr.p)
@@ -859,7 +896,7 @@ jsdom_touch_expose :: proc(t: ^testing.T) {
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
 	begin(t)
 	defer end()
-	all := testhost.Section{name = "browser.touch.expose", finished = true}
+	all := testhost.Section {name = "browser.touch.expose", finished = true}
 	// what the preference makes of the hardware
 	pts, on := js.touch_exposure("auto", 0)
 	testhost.expect(&all, t, pts == 0 && !on, "auto without a touch screen: nothing")

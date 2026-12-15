@@ -23,31 +23,31 @@ filepath :: #import "std:path"
 #import "std:collections"
 
 Target :: struct {
-	sources:          []string,   // .widl files or directories of them
-	host:             idl.Host_Config,
-	host_out:         string,
-	guest:            idl.Guest_Config,
-	guest_dir:        string,     // the collection: <package>/<module>.odin ("" = none)
-	guest_file:       string,     // or everything in one file
-	docs_dir:         string,
-	conf_guest:       string,
+	sources:    []string, // .widl files or directories of them
+	host:       idl.Host_Config,
+	host_out:   string,
+	guest:      idl.Guest_Config,
+	guest_dir:  string, // the collection: <package>/<module>.odin ("" = none)
+	guest_file: string, // or everything in one file
+	docs_dir:   string,
+	conf_guest: string,
 	conf_guest_pkg:   string,
 	conf_table:       string,
 	conf_table_pkg:   string,
-	odin_imports:     string,     // the imports of the JavaScript engine's glue ("" = none)
+	odin_imports:     string, // the imports of the JavaScript engine's glue ("" = none)
 	odin_imports_pkg: string,
-	ext_host:         string,     // the extension namespaces (api/ext_<namespace>.widl): tables and decoders ("" = none)
-	ext_cases:        string,     // their conformance cases (a _test file of the same package)
+	ext_host:         string, // the extension namespaces (api/ext_<namespace>.widl): tables and decoders ("" = none)
+	ext_cases:        string, // their conformance cases (a _test file of the same package)
 	ext_package:      string,
 	ext_docs_dir:     string,
 }
 
-PAGE_HOST :: idl.Host_Config{
+PAGE_HOST :: idl.Host_Config {
 	package_name = "page", wasm_import = "wb:wasm", call_type = "Call", begin = "api_begin", route = "api_route", unroute = "api_unroute", raise = "api_raise",
 	scrub = "utf8_scrub", invoke = "call_guest", call_export = "call_export", invoke_ctx = "^Page", collection = "wb:",
 }
 
-BENCH_HOST :: idl.Host_Config{
+BENCH_HOST :: idl.Host_Config {
 	package_name = "wasmbench", wasm_import = "wb:wasm", call_type = "Call", begin = "api_begin", raise = "api_raise",
 	scrub = "api_scrub", invoke = "api_invoke", call_export = "api_call_export", invoke_ctx = "rawptr", collection = "wb:",
 }
@@ -55,12 +55,12 @@ BENCH_HOST :: idl.Host_Config{
 // The Odin SDK's packages of several modules (every other module is a package of its own name): core is what every
 // package shares (errors, host objects, promises, buffers, event targets: the three modules name each other's types,
 // and Odin packages cannot import each other), webcodecs the modules of one specification.
-SDK_PACKAGES := [2]idl.Guest_Package{
+SDK_PACKAGES := [2]idl.Guest_Package {
 	{name = "core", modules = {"web", "async", "events"}},
 	{name = "webcodecs", modules = {"webcodecs", "webcodecs_audio_decoder", "webcodecs_codec", "webcodecs_encoders", "webcodecs_image", "webcodecs_video_decoder"}},
 }
 
-TARGETS := [2]Target{
+TARGETS := [2]Target {
 	{
 		sources = {"api"}, host = PAGE_HOST, host_out = "src/page/api_generated.fm",
 		guest = {collection = "wren", packages = SDK_PACKAGES[:]}, guest_dir = "sdk/odin", docs_dir = "docs/api",
@@ -89,11 +89,13 @@ main :: proc() {
 			os.exit(2)
 		}
 	}
+
 	for t, i in TARGETS {
 		api := run(t)
 		// the JavaScript bindings bind the browser API, not the benchmark's
 		if i == 0 { run_js(api) }
 	}
+
 	if problems > 0 {
 		if check_only { _ = os.write_standard_error(fmt.to_string("bindgen: {} generated file(s) out of date: run bindgen (or build.bat)\n", problems)) }
 		os.exit(1)
@@ -104,22 +106,27 @@ main :: proc() {
 collect :: proc(sources: []string) -> []idl.File_Source {
 	files := collections.array_make(idl.File_Source, 0, context.allocator)
 	paths := collections.array_make(string, 0, context.allocator)
+
 	for s in sources {
 		if os.is_dir(s) {
 			infos, err := os.read_directory(s, context.allocator)
 			if err != .None { _ = os.write_standard_error(fmt.to_string("bindgen: cannot read {}\n", s)); os.exit(1) }
-			for fi in infos { if strings.has_suffix(fi.name, ".widl") { collections.append(&paths, strings.join([]string{s, fi.name}, "/", context.allocator) or_else "") } }
+
+			for fi in infos { if strings.has_suffix(fi.name, ".widl") { collections.append(&paths, strings.join([]string { s, fi.name }, "/", context.allocator) or_else "") } }
 		} else {
 			collections.append(&paths, s)
 		}
 	}
+
 	slice.sort(collections.to_slice(&paths))
+
 	for p in collections.to_slice(&paths) {
 		data, err := os.read_entire_file(p, context.allocator)
 		if err != .None { _ = os.write_standard_error(fmt.to_string("bindgen: cannot read {}\n", p)); os.exit(1) }
 		name, _ := strings.replace_all(p, "\\", "/", context.allocator)
-		collections.append(&files, idl.File_Source{name = name, text = string(data)})
+		collections.append(&files, idl.File_Source {name = name, text = string(data)})
 	}
+
 	return collections.to_slice(&files)
 }
 
@@ -127,35 +134,43 @@ run :: proc(t: Target) -> ^idl.Api {
 	api := idl.load(collect(t.sources))
 	if api.diags.count > 0 {
 		for d in collections.to_slice(&api.diags) { _ = os.write_standard_error(fmt.to_string("{}:{}:{}: {}\n", d.pos.file, d.pos.line, d.pos.col, d.msg)) }
+
 		_ = os.write_standard_error(fmt.to_string("bindgen: {} error(s) in the description\n", api.diags.count))
 		os.exit(1)
 	}
 	emit(t.host_out, idl.emit_host(api, t.host))
 	if t.guest_dir != "" {
 		for c in idl.guest_name_clashes(api, t.guest) { _ = os.write_standard_error(fmt.to_string("bindgen: the Odin SDK: {}\n", c)); problems += 1 }
-		keep := collections.map_make(string, bool, 0, context.allocator)   // <package>/<module>.odin
+
+		keep := collections.map_make(string, bool, 0, context.allocator) // <package>/<module>.odin
+
 		for m in collections.to_slice(&api.modules) {
 			if m.partial { continue }
 			file := fmt.temp("{}/{}.odin", idl.guest_package_of(t.guest, m.name), m.name)
-			emit(strings.join([]string{t.guest_dir, file}, "/", context.allocator) or_else "", idl.emit_guest_module(api, t.guest, m))
+			emit(strings.join([]string {t.guest_dir, file}, "/", context.allocator) or_else "", idl.emit_guest_module(api, t.guest, m))
 			collections.set(&keep, file, true)
 		}
+
 		prune_packages(t.guest_dir, keep)
 	}
 	if t.guest_file != "" {
 		b := strings.builder_make(0, context.allocator)
+
 		for m in collections.to_slice(&api.modules) {
 			if m.partial { continue }
 			strings.builder_write_string(&b, idl.emit_guest_module(api, t.guest, m))
 		}
+
 		emit(t.guest_file, strings.to_string(&b))
 	}
 	if t.docs_dir != "" {
 		keep := collections.map_make(string, bool, 0, context.allocator)
+
 		for f in idl.emit_docs(api, t.host, t.guest) {
-			emit(strings.join([]string{t.docs_dir, f.name}, "/", context.allocator) or_else "", f.text)
+			emit(strings.join([]string {t.docs_dir, f.name}, "/", context.allocator) or_else "", f.text)
 			collections.set(&keep, f.name, true)
 		}
+
 		prune(t.docs_dir, ".md", keep)
 	}
 	if t.odin_imports != "" { emit(t.odin_imports, idl.emit_odin_imports(api, t.odin_imports_pkg)) }
@@ -168,10 +183,12 @@ run :: proc(t: Target) -> ^idl.Api {
 		emit(t.ext_host, idl.emit_ext_host(api, t.ext_package))
 		emit(t.ext_cases, idl.emit_ext_cases(api, t.ext_package))
 		keep := collections.map_make(string, bool, 0, context.allocator)
+
 		for f in idl.emit_ext_docs(api) {
-			emit(strings.join([]string{t.ext_docs_dir, f.name}, "/", context.allocator) or_else "", f.text)
+			emit(strings.join([]string {t.ext_docs_dir, f.name}, "/", context.allocator) or_else "", f.text)
 			collections.set(&keep, f.name, true)
 		}
+
 		prune(t.ext_docs_dir, ".md", keep)
 	}
 	return api
@@ -183,13 +200,17 @@ JS_IMPL_DIR :: "native/js/odin"
 
 run_js :: proc(api: ^idl.Api) {
 	model := load_webidl_model()
+
 	for d in collections.to_slice(&model.diags) {
-		if strings.contains(d.msg, "partial definitions only") || strings.contains(d.msg, "unknown") { continue }   // other specifications' partials
-		_ = os.write_standard_error(fmt.to_string("{}:{}: {}\n", d.pos.file, d.pos.line, d.msg))
+		if strings.contains(d.msg, "partial definitions only") || strings.contains(d.msg, "unknown") { continue } // other specifications' partials
+		_         = os.write_standard_error(fmt.to_string("{}:{}: {}\n", d.pos.file, d.pos.line, d.msg))
 		problems += 1
 	}
+
 	out := jsgen.generate(api, model, scan_raw_impls(JS_IMPL_DIR), "page", scan_used_dicts(JS_IMPL_DIR))
+
 	for pr in out.problems { _ = os.write_standard_error(fmt.to_string("bindgen: {}\n", pr)) }
+
 	emit("native/js/odin/bindings_gen.odin", out.odin_glue)
 	emit("src/page/js_interfaces_generated.fm", out.odin)
 	emit("docs/js/coverage.md", out.coverage)
@@ -197,18 +218,22 @@ run_js :: proc(api: ^idl.Api) {
 
 // Loads native/js/webref/*.idl into a webidl.Model.
 load_webidl_model :: proc() -> ^webidl.Model {
-	sources := collections.array_make(webidl.Source, 0, context.allocator)
+	sources    := collections.array_make(webidl.Source, 0, context.allocator)
 	infos, err := os.read_directory(WEBREF_DIR, context.allocator)
 	if err != .None { _ = os.write_standard_error(fmt.to_string("bindgen: cannot read {}\n", WEBREF_DIR)); os.exit(1) }
 	paths := collections.array_make(string, 0, context.allocator)
-	for fi in infos { if strings.has_suffix(fi.name, ".idl") { collections.append(&paths, strings.join([]string{WEBREF_DIR, fi.name}, "/", context.allocator) or_else "") } }
+
+	for fi in infos { if strings.has_suffix(fi.name, ".idl") { collections.append(&paths, strings.join([]string { WEBREF_DIR, fi.name }, "/", context.allocator) or_else "") } }
+
 	slice.sort(collections.to_slice(&paths))
+
 	for p in collections.to_slice(&paths) {
 		data, rerr := os.read_entire_file(p, context.allocator)
 		if rerr != .None { _ = os.write_standard_error(fmt.to_string("bindgen: cannot read {}\n", p)); os.exit(1) }
 		name, _ := strings.replace_all(p, "\\", "/", context.allocator)
-		collections.append(&sources, webidl.Source{name = name, text = string(data)})
+		collections.append(&sources, webidl.Source {name = name, text = string(data)})
 	}
+
 	return webidl.load(collections.to_slice(&sources))
 }
 
@@ -216,35 +241,43 @@ load_webidl_model :: proc() -> ^webidl.Model {
 // The glue used to be C files (native/js/runtime/*.c); it is Odin now, so this reads native/js/odin.
 scan_raw_impls :: proc(dir: string) -> []string {
 	if jsgen.raw_idents.entries == nil { jsgen.raw_idents = collections.map_make(string, string, 0, context.allocator) }
-	out := collections.array_make(string, 0, context.allocator)
+	out  := collections.array_make(string, 0, context.allocator)
 	seen := collections.map_make(string, bool, 0, context.allocator)
 	walk :: proc(dir: string, out: ^collections.Array(string), seen: ^collections.Map(string, bool)) {
 		infos, err := os.read_directory(dir, context.allocator)
 		if err != .None { return }
+
 		for fi in infos {
 			if fi.type == .Directory { walk(fi.fullpath, out, seen); continue }
 			if !strings.has_suffix(fi.name, ".odin") { continue }
 			data, rerr := os.read_entire_file(fi.fullpath, context.allocator)
 			if rerr != .None { continue }
 			text := string(data)
+
 			for {
 				i := strings.index_string(text, "link_name = \"wjr_")
 				if i < 0 { break }
 				text = text[i + len("link_name = \""):]
-				j := 0
+				j   := 0
+
 				for j < len(text) && text[j] != '"' { j += 1 }
+
 				name := text[:j]
 				if !collections.has(seen, name) { collections.set(seen, (strings.clone(name, context.allocator) or_else ""), true); collections.append(out, (strings.clone(name, context.allocator) or_else "")) }
 				// the identifier the symbol is declared with: the name before the next ::, on this line or the next
 				rest := text[j:]
 				if k := strings.index_string(rest, "::"); k > 0 {
 					e := k
+
 					for e > 0 && (rest[e - 1] == ' ' || rest[e - 1] == '\t') { e -= 1 }
+
 					s := e
+
 					for s > 0 && (rest[s - 1] == '_' || (rest[s - 1] >= 'a' && rest[s - 1] <= 'z') || (rest[s - 1] >= 'A' && rest[s - 1] <= 'Z') || (rest[s - 1] >= '0' && rest[s - 1] <= '9')) { s -= 1 }
+
 					if e > s {
 						in_wj := strings.contains(fi.fullpath, "\\wj\\") || strings.contains(fi.fullpath, "/wj/")
-						collections.set(&jsgen.raw_idents, (strings.clone(name, context.allocator) or_else ""), (strings.concatenate([]string{in_wj ? "wj." : "", rest[s:e]}, context.allocator) or_else ""))
+						collections.set(&jsgen.raw_idents, (strings.clone(name, context.allocator) or_else ""), (strings.concatenate([]string {in_wj ?"wj.": "", rest[s:e]}, context.allocator) or_else ""))
 					}
 				}
 				text = text[j:]
@@ -257,23 +290,27 @@ scan_raw_impls :: proc(dir: string) -> []string {
 
 // Names of the Web IDL dictionaries referenced by hand-written glue (`wjd_<Name>`).
 scan_used_dicts :: proc(dir: string) -> []string {
-	out := collections.array_make(string, 0, context.allocator)
+	out  := collections.array_make(string, 0, context.allocator)
 	seen := collections.map_make(string, bool, 0, context.allocator)
 	walk :: proc(dir: string, out: ^collections.Array(string), seen: ^collections.Map(string, bool)) {
 		infos, err := os.read_directory(dir, context.allocator)
 		if err != .None { return }
+
 		for fi in infos {
 			if fi.type == .Directory { walk(fi.fullpath, out, seen); continue }
 			if !strings.has_suffix(fi.name, ".odin") || fi.name == "bindings_gen.odin" { continue }
 			data, rerr := os.read_entire_file(fi.fullpath, context.allocator)
 			if rerr != .None { continue }
 			text := string(data)
+
 			for {
 				i := strings.index_string(text, "wjd_")
 				if i < 0 { break }
 				text = text[i + 4:]
-				j := 0
+				j   := 0
+
 				for j < len(text) && (text[j] == '_' || (text[j] >= 'a' && text[j] <= 'z') || (text[j] >= 'A' && text[j] <= 'Z') || (text[j] >= '0' && text[j] <= '9')) { j += 1 }
+
 				if j > 0 {
 					name := text[:j]
 					if strings.has_suffix(name, "_from") { name = name[:len(name) - 5] } else if strings.has_suffix(name, "_free") { name = name[:len(name) - 5] }
@@ -291,18 +328,19 @@ scan_used_dicts :: proc(dir: string) -> []string {
 	slice.sort(collections.to_slice(&out))
 	return collections.to_slice(&out)
 }
+
 // Writes `text` to `path` when it differs (or reports it with -check).
 emit :: proc(path, text: string) {
 	old, err := os.read_entire_file(path, context.allocator)
 	if err == .None && string(old) == text { return }
 	if check_only {
-		_ = os.write_standard_error(fmt.to_string("bindgen: {} is {}\n", path, err == .None ? "out of date" : "missing"))
+		_         = os.write_standard_error(fmt.to_string("bindgen: {} is {}\n", path, err == .None ?"out of date": "missing"))
 		problems += 1
 		return
 	}
 	_ = os.make_directory_all(filepath.parent(path))
-	if werr := os.write_entire_file(path, transmute([]u8)text); werr != .None {
-		_ = os.write_standard_error(fmt.to_string("bindgen: cannot write {}: {}\n", path, werr))
+	if werr := os.write_entire_file(path, transmute([]u8) text); werr != .None {
+		_         = os.write_standard_error(fmt.to_string("bindgen: cannot write {}: {}\n", path, werr))
 		problems += 1
 		return
 	}
@@ -313,11 +351,14 @@ emit :: proc(path, text: string) {
 prune_packages :: proc(root: string, keep: collections.Map(string, bool)) {
 	infos, err := os.read_directory(root, context.allocator)
 	if err != .None { return }
+
 	for fi in infos {
 		if fi.type != .Directory { continue }
 		in_dir := collections.map_make(string, bool, 0, context.temp_allocator)
 		prefix := fmt.temp("{}/", fi.name)
+
 		for _me0 in keep.entries { if _me0.state != .Occupied do continue; k := _me0.key; if strings.has_prefix(k, prefix) { collections.set(&in_dir, k[len(prefix):], true) } }
+
 		prune(fi.fullpath, ".odin", in_dir)
 		if check_only { continue }
 		if left, lerr := os.read_directory(fi.fullpath, context.temp_allocator); lerr == .None && len(left) == 0 { _ = os.remove(fi.fullpath) }
@@ -328,16 +369,17 @@ prune_packages :: proc(root: string, keep: collections.Map(string, bool)) {
 prune :: proc(dir, ext: string, keep: collections.Map(string, bool)) {
 	infos, err := os.read_directory(dir, context.allocator)
 	if err != .None { return }
+
 	for fi in infos {
 		if !strings.has_suffix(fi.name, ext) || collections.has(&keep, fi.name) { continue }
 		data, rerr := os.read_entire_file(fi.fullpath, context.allocator)
 		if rerr != .None || !strings.contains(string(data[:min(len(data), 200)]), idl.GENERATED_BY) { continue }
 		if check_only {
-			_ = os.write_standard_error(fmt.to_string("bindgen: {} is generated but no description produces it any more\n", fi.fullpath))
+			_         = os.write_standard_error(fmt.to_string("bindgen: {} is generated but no description produces it any more\n", fi.fullpath))
 			problems += 1
 			continue
 		}
-		_ = os.remove(fi.fullpath)
+		_        = os.remove(fi.fullpath)
 		written += 1
 	}
 }

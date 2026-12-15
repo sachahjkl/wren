@@ -38,10 +38,10 @@ body { font-family: Same, Cross, Notfont, serif }
 #d { animation: later 100ms linear 500ms }
 </style></head><body><p id=t>t</p><div id=d>d</div></body></html>`
 
-@(private = "file") ANIMATION_DELAY_MS :: 500           // (of `later`, above)
+@(private = "file") ANIMATION_DELAY_MS :: 500 // (of `later`, above)
 @(private = "file") NEXT_DEADLINE_ABOVE_MS :: 400
-@(private = "file") HOVER_AT_MS :: 100                  // the transition's start
-@(private = "file") FRAME_AT_MS :: 550                  // 45% of its 1000 ms; 50 ms into the animation, half of its 100 ms
+@(private = "file") HOVER_AT_MS :: 100 // the transition's start
+@(private = "file") FRAME_AT_MS :: 550 // 45% of its 1000 ms; 50 ms into the animation, half of its 100 ms
 @(private = "file") OPACITY_AT_FRAME :: 0.55
 @(private = "file") OPACITY_TOLERANCE :: 0.01
 @(private = "file") WIDTH_AT_FRAME :: 50
@@ -51,6 +51,7 @@ body { font-family: Same, Cross, Notfont, serif }
 @(private = "file")
 face :: proc(p: ^page.Page, family: string) -> ^page.Web_Font {
 	for f in page.fonts_all(p) { if f.family == family { return f } }
+
 	return nil
 }
 
@@ -64,16 +65,17 @@ style_web_fonts :: proc(t: ^testing.T) {
 	defer end()
 	serve(t)
 	pr := page_make(t, "web fonts", testenv.url(ADDRESS))
-	p := pr.p
-	page.load_html(p, transmute([]byte)testenv.url(FONTS_DOC))
+	p  := pr.p
+	page.load_html(p, transmute([]byte) testenv.url(FONTS_DOC))
 	page.set_frame_time(p, 0)
 	check(pr, styled(p) != nil, "styles computed")
 	check(pr, face(p, "Unused") == nil, "a face no element uses is not fetched")
 	check(pr, face(p, "Same") != nil && face(p, "Cross") != nil, "the faces in use are queued")
 	wait_until(t, "the fonts", p, proc(p: ^page.Page) -> bool {
-		for f in page.fonts_all(p) { if f.state == .Queued || f.state == .Loading { return false } }
-		return true
-	})
+			for f in page.fonts_all(p) { if f.state == .Queued || f.state == .Loading { return false } }
+
+			return true
+		})
 	same := face(p, "Same")
 	check(pr, same != nil && same.state == .Ready && len(same.data) > MIN_FONT_BYTES, "same-origin TrueType font loaded (after skipping the WOFF2 source)")
 	check(pr, same != nil && strings.has_suffix(same.url, "roboto.ttf"), "the first usable source was taken")
@@ -94,27 +96,27 @@ style_transitions_and_animations :: proc(t: ^testing.T) {
 	serve(t)
 	virtual_clock(t)
 	timers := world.loop.timers.count
-	pr := page_make(t, "transitions and animations", testenv.url(ADDRESS))
-	p := pr.p
-	page.load_html(p, transmute([]byte)string(ANIMATIONS_DOC))
+	pr     := page_make(t, "transitions and animations", testenv.url(ADDRESS))
+	p      := pr.p
+	page.load_html(p, transmute([]byte) string(ANIMATIONS_DOC))
 	page.set_frame_time(p, 0)
 	st := styled(p)
 	check(pr, st != nil, "styles computed")
 	tr := dom.find_by_id(p.doc, "t")
-	d := dom.find_by_id(p.doc, "d")
+	d  := dom.find_by_id(p.doc, "d")
 	check(pr, !page.animations_active(p), "the delayed animation needs no frame yet")
 	next := page.animations_next_ms(p)
 	check(pr, next > NEXT_DEADLINE_ABOVE_MS && next <= ANIMATION_DELAY_MS, fmt.temp("its start is the next deadline ({} ms)", next))
 	check(pr, p.anim.wake_timer != base.NIL_HANDLE, "a wake-up timer is armed for it")
 
-	state := p.style_state
+	state      := p.style_state
 	state.hover = tr
 	page.set_style_state(p, state)
 	page.set_frame_time(p, HOVER_AT_MS)
 	styled(p)
 	check(pr, page.animations_active(p), "a running transition asks for frames")
 	page.set_frame_time(p, FRAME_AT_MS)
-	st = styled(p)
+	st  = styled(p)
 	op := style.style_of(st, tr).opacity
 	check(pr, math.absolute(op - OPACITY_AT_FRAME) < OPACITY_TOLERANCE, fmt.temp("45% through the transition (opacity {})", op))
 	w := style.style_of(st, d).width
@@ -124,7 +126,9 @@ style_transitions_and_animations :: proc(t: ^testing.T) {
 	check(pr, style.style_of(st, tr).opacity == 0 && style.style_of(st, d).width.kind == .Auto, "both are over: cascaded values")
 	check(pr, !page.animations_active(p) && page.animations_next_ms(p) < 0, "idle: no frame, no deadline")
 	kinds: [style.Anim_Event_Kind]int
+
 	for e in collections.to_slice(&p.anim.pending) { kinds[e.kind] += 1 }
+
 	check(pr, kinds[.Transition_Run] == 1 && kinds[.Transition_Start] == 1 && kinds[.Transition_End] == 1, "transitionrun, transitionstart, transitionend queued")
 	check(pr, kinds[.Animation_Start] == 1 && kinds[.Animation_End] == 1, "animationstart and animationend queued")
 	check(pr, p.anim.flush_timer != base.NIL_HANDLE, "they are dispatched on the next turn of the loop")
@@ -167,7 +171,7 @@ style_the_document_time_holds_still_in_a_task :: proc(t: ^testing.T) {
 	begin(t)
 	defer end()
 	virtual_clock(t)
-	page.the_pages.embedder = {before_styles = proc(_: rawptr, _: ^page.Page) { host.clock_move(&world.loop, SLOW_PASS) }}
+	page.the_pages.embedder = { before_styles = proc(_: rawptr, _: ^page.Page) { host.clock_move(&world.loop, SLOW_PASS) } }
 	defer page.the_pages.embedder = {}
 	pr := open_page(t, "the document's time in a task", HELD_DOC, testenv.url(ADDRESS))
 	run(pr, HELD_SCRIPT)

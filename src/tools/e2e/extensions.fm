@@ -36,7 +36,7 @@ fmt :: #import "std:format"
 #import "wb:url"
 #import "std:collections"
 
-@(private = "file") EXT_SIZE :: [2]int{1000, 700}
+@(private = "file") EXT_SIZE :: [2]int {1000, 700}
 
 @(private = "file")
 ext_id_on_page :: proc(s: ^e2e.Session) -> string {
@@ -46,7 +46,7 @@ ext_id_on_page :: proc(s: ^e2e.Session) -> string {
 @(test)
 extensions_load_popup_background :: proc(t: ^testing.T) {
 	// a short idle: the background stops between the steps that need it stopped (what ends it is waited for)
-	s := e2e.start(t, {size = EXT_SIZE, prefs = {"extensions.background.idle_ms=1000", "extensions.background.port_keepalive_ms=0"}})
+	s   := e2e.start(t, {size = EXT_SIZE, prefs = {"extensions.background.idle_ms=1000", "extensions.background.port_keepalive_ms=0"}})
 	dir := fmt.temp("{}/examples/extensions/hello", e2e.repo_root())
 	e2e.navigate(s, fmt.temp("about:extensions?path={}", url.percent_encoded(dir, url.UNRESERVED + "/:")))
 	e2e.wait_js(s, `document.body.textContent.includes("Add Hello extension?")`)
@@ -58,9 +58,9 @@ extensions_load_popup_background :: proc(t: ^testing.T) {
 	e2e.wait_js(s, `document.body.textContent.includes("Hello extension is installed.")`)
 	; {
 		context = s.ctx
-		reg := &s.app.pages.extensions
-		e := extensions.registry_find(reg, id)
-		testing.expect(t, e != nil && e.enabled && e.image != nil && e.image.manifest.has_action)   // (its toolbar button: ext_toolbar_buttons)
+		reg    := &s.app.pages.extensions
+		e      := extensions.registry_find(reg, id)
+		testing.expect(t, e != nil && e.enabled && e.image != nil && e.image.manifest.has_action) // (its toolbar button: ext_toolbar_buttons)
 		testing.expect(t, e != nil && e.granted.count == 1 && collections.to_slice(&e.granted)[0] == "https://example.com/*")
 	}
 
@@ -104,12 +104,12 @@ extensions_load_popup_background :: proc(t: ^testing.T) {
 	// queues two messages at once. The background starts in between; the answers come in order, none is lost.
 	; {
 		Wait :: struct { id: string }
-		w := Wait{id = id}
+		w := Wait {id = id}
 		e2e.wait_until(s, &w, proc(s: ^e2e.Session, w: ^Wait) -> bool {
-			context = s.ctx
-			_, running, _ := page.ext_bg_state(w.id)
-			return !running
-		}, "the background to stop when idle (extensions.background.idle_ms)")
+				context        = s.ctx
+				_, running, _ := page.ext_bg_state(w.id)
+				return !running
+			}, "the background to stop when idle (extensions.background.idle_ms)")
 	}
 	e2e.expect_eval(s, `(() => { const order = []; return Promise.all([
 	    chrome.storage.local.get("b").then((r) => { order.push("get"); return r.b.c[1]; }),
@@ -145,7 +145,7 @@ extensions_load_popup_background :: proc(t: ^testing.T) {
 // reach its document; Escape closes it; it closes itself with window.close(); a press outside closes it.
 @(test)
 extensions_popup_panel :: proc(t: ^testing.T) {
-	s := e2e.start(t, {size = EXT_SIZE})
+	s   := e2e.start(t, {size = EXT_SIZE})
 	dir := fmt.temp("{}/examples/extensions/hello", e2e.repo_root())
 	e2e.navigate(s, fmt.temp("about:extensions?path={}", url.percent_encoded(dir, url.UNRESERVED + "/:")))
 	e2e.wait_js(s, `document.body.textContent.includes("Add Hello extension?")`)
@@ -154,7 +154,7 @@ extensions_popup_panel :: proc(t: ^testing.T) {
 	e2e.wait_js(s, `document.body.textContent.includes("Hello extension is installed.")`)
 	tabs_before := 0
 	; {
-		context = s.ctx
+		context     = s.ctx
 		tabs_before = (collections.to_slice(&s.app.windows)[0].tabs).count
 	}
 
@@ -163,20 +163,20 @@ extensions_popup_panel :: proc(t: ^testing.T) {
 	// (js_load.odin, Yield_Paint): the panel can be shown and ready with no click listener yet. The document's
 	// readiness past "loading" means the parser-blocking popup.js ran, so its listeners are there.
 	e2e.wait_until(s, proc(s: ^e2e.Session) -> bool {
-		context = s.ctx
-		ep := s.app.ext.popup
-		return ep != nil && ep.fit.shown && ep.view.ready && ep.view.rect.max.x > ep.view.rect.min.x && popup_title(s) == "Hello popup" &&
+			context = s.ctx
+			ep     := s.app.ext.popup
+			return ep != nil && ep.fit.shown && ep.view.ready && ep.view.rect.max.x > ep.view.rect.min.x && popup_title(s) == "Hello popup" &&
 			page.document_ready_state(ep.view.tab.page) != .Loading
-	}, "the popup's panel to show its page, its script run")
+		}, "the popup's panel to show its page, its script run")
 	rect: [2]f64
 	; {
 		context = s.ctx
-		ep := s.app.ext.popup
+		ep     := s.app.ext.popup
 		testing.expectf(t, ep.fit.css.x == 312, "the panel is as wide as the popup's body (got [{}, {}])", ep.fit.css.x, ep.fit.css.y)
 		testing.expectf(t, ep.fit.css.y >= 25 && ep.fit.css.y < 600, "the panel is as tall as its content (got [{}, {}])", ep.fit.css.x, ep.fit.css.y)
-		testing.expect_value(t, (collections.to_slice(&s.app.windows)[0].tabs).count, tabs_before)   // (the popup is no tab of the window)
+		testing.expect_value(t, (collections.to_slice(&s.app.windows)[0].tabs).count, tabs_before) // (the popup is no tab of the window)
 		testing.expect(t, ep.view.tab.view == &ep.view, "its tab is a view's")
-		r := ep.view.rect
+		r   := ep.view.rect
 		rect = {f64((r.min.x + r.max.x) / 2), f64((r.min.y + r.max.y) / 2)}
 	}
 	e2e.click_at(s, rect, .Window)
@@ -193,10 +193,10 @@ extensions_popup_panel :: proc(t: ^testing.T) {
 	// a press outside it closes it
 	popup_open(s, id, "popup.html")
 	e2e.wait_until(s, proc(s: ^e2e.Session) -> bool {
-		context = s.ctx
-		ep := s.app.ext.popup
-		return ep != nil && ep.fit.shown && ep.view.rect.max.x > ep.view.rect.min.x
-	}, "the popup's panel to show again")
+			context = s.ctx
+			ep     := s.app.ext.popup
+			return ep != nil && ep.fit.shown && ep.view.rect.max.x > ep.view.rect.min.x
+		}, "the popup's panel to show again")
 	e2e.click_at(s, {10, f64(EXT_SIZE.y - 10)}, .Window)
 	e2e.wait_until(s, proc(s: ^e2e.Session) -> bool { context = s.ctx; return s.app.ext.popup == nil }, "a press outside to close the popup")
 	; {
@@ -209,7 +209,7 @@ extensions_popup_panel :: proc(t: ^testing.T) {
 @(private = "file")
 popup_open :: proc(s: ^e2e.Session, id, path: string) {
 	context = s.ctx
-	e := extensions.registry_find(&s.app.pages.extensions, id)
+	e      := extensions.registry_find(&s.app.pages.extensions, id)
 	if e == nil { return }
 	browser.ext_open_popup(s.app, e, path)
 }
@@ -226,7 +226,7 @@ popup_title :: proc(s: ^e2e.Session) -> string {
 // Phase 2
 
 @(private = "file")
-VAULT_FILES := [7]string{"manifest.json", "background.js", "offscreen.html", "offscreen.js", "popup.html", "popup.js", "page.html"}
+VAULT_FILES := [7]string {"manifest.json", "background.js", "offscreen.html", "offscreen.js", "popup.html", "popup.js", "page.html"}
 
 @(private = "file")
 put16 :: proc(b: ^collections.Array(byte), v: u16) {
@@ -245,23 +245,25 @@ put32 :: proc(b: ^collections.Array(byte), v: u32) {
 // The fixture's files as a zip (stored entries), or as a CRX3 whose header names `crx_key` as its public key.
 @(private = "file")
 pack_vault :: proc(crx_key: string = "") -> []byte {
-	dir := fmt.temp("{}/examples/extensions/vault", e2e.repo_root())
-	out := collections.array_make(byte, 16 * 1024, context.temp_allocator)
+	dir     := fmt.temp("{}/examples/extensions/vault", e2e.repo_root())
+	out     := collections.array_make(byte, 16 * 1024, context.temp_allocator)
 	central := collections.array_make(byte, 1024, context.temp_allocator)
+
 	for name in VAULT_FILES {
-		data := transmute([]byte)e2e.read_text(fmt.temp("{}/{}", dir, name))
-		crc := hash.crc32(data)
+		data  := transmute([]byte) e2e.read_text(fmt.temp("{}/{}", dir, name))
+		crc   := hash.crc32(data)
 		local := u32(out.count)
 		put32(&out, 0x04034b50); put16(&out, 20); put16(&out, 0); put16(&out, 0); put16(&out, 0); put16(&out, 0)
 		put32(&out, crc); put32(&out, u32(len(data))); put32(&out, u32(len(data))); put16(&out, u16(len(name))); put16(&out, 0)
-		collections.append_slice(&out, transmute([]byte)name)
+		collections.append_slice(&out, transmute([]byte) name)
 		collections.append_slice(&out, data)
 		put32(&central, 0x02014b50); put16(&central, 20); put16(&central, 20); put16(&central, 0); put16(&central, 0)
 		put16(&central, 0); put16(&central, 0); put32(&central, crc); put32(&central, u32(len(data))); put32(&central, u32(len(data)))
 		put16(&central, u16(len(name))); put16(&central, 0); put16(&central, 0); put16(&central, 0); put16(&central, 0)
 		put32(&central, 0); put32(&central, local)
-		collections.append_slice(&central, transmute([]byte)name)
+		collections.append_slice(&central, transmute([]byte) name)
 	}
+
 	cd_at := u32(out.count)
 	collections.append_slice(&out, collections.to_slice(&central))
 	put32(&out, 0x06054b50); put16(&out, 0); put16(&out, 0); put16(&out, u16(len(VAULT_FILES))); put16(&out, u16(len(VAULT_FILES)))
@@ -269,13 +271,13 @@ pack_vault :: proc(crx_key: string = "") -> []byte {
 	if crx_key == "" { return collections.to_slice(&out) }
 	// CrxFileHeader { 2: AsymmetricKeyProof { 1: public_key } } (protobuf; lengths below 128: one byte each)
 	proof := collections.array_make(byte, 64, context.temp_allocator)
-	collections.append_slice(&proof, []byte{0x0A, byte(len(crx_key))})
-	collections.append_slice(&proof, transmute([]byte)crx_key)
+	collections.append_slice(&proof, []byte {0x0A, byte(len(crx_key))})
+	collections.append_slice(&proof, transmute([]byte) crx_key)
 	header := collections.array_make(byte, 64, context.temp_allocator)
-	collections.append_slice(&header, []byte{0x12, byte(proof.count)})
+	collections.append_slice(&header, []byte {0x12, byte(proof.count)})
 	collections.append_slice(&header, collections.to_slice(&proof))
 	crx := collections.array_make(byte, out.count + 64, context.temp_allocator)
-	collections.append_slice(&crx, transmute([]byte)string("Cr24"))
+	collections.append_slice(&crx, transmute([]byte) string("Cr24"))
 	put32(&crx, 3)
 	put32(&crx, u32(header.count))
 	collections.append_slice(&crx, collections.to_slice(&header))
@@ -301,21 +303,21 @@ seen_js :: proc(text: string) -> string {
 }
 
 @(private = "file")
-VAULT_PREFS := [1]string{"extensions.background.idle_ms=3600000"}   // (the background's log is in its memory: it must not stop between the steps)
+VAULT_PREFS := [1]string {"extensions.background.idle_ms=3600000"} // (the background's log is in its memory: it must not stop between the steps)
 
 @(test)
 extensions_vault_packed_offscreen_tabs :: proc(t: ^testing.T) {
-	s := e2e.start(t, {size = EXT_SIZE, prefs = VAULT_PREFS[:]})
+	s     := e2e.start(t, {size = EXT_SIZE, prefs = VAULT_PREFS[:]})
 	files := e2e.temp_folder(t, "packages")
 
 	// a .crx: its key gives the id; it installs, runs, and goes
 	crx_path := fmt.temp("{}/vault.crx", files)
-	_ = os.write_entire_file(crx_path, pack_vault("a DER public key of the test"))
-	crx_id := install_file(s, crx_path)
-	testing.expect_value(t, crx_id, extensions.id_from_bytes(transmute([]byte)string("a DER public key of the test"), context.temp_allocator))
+	_         = os.write_entire_file(crx_path, pack_vault("a DER public key of the test"))
+	crx_id   := install_file(s, crx_path)
+	testing.expect_value(t, crx_id, extensions.id_from_bytes(transmute([]byte) string("a DER public key of the test"), context.temp_allocator))
 	; {
 		context = s.ctx
-		e := extensions.registry_find(&s.app.pages.extensions, crx_id)
+		e      := extensions.registry_find(&s.app.pages.extensions, crx_id)
 		testing.expect(t, e != nil && e.source == .Crx && e.image != nil && e.image.ok && strings.has_suffix(e.path, "/package"), "installed from the .crx, unpacked into the profile")
 	}
 	e2e.navigate(s, fmt.temp("chrome-extension://{}/popup.html", crx_id))
@@ -325,11 +327,11 @@ extensions_vault_packed_offscreen_tabs :: proc(t: ^testing.T) {
 
 	// a .zip
 	zip_path := fmt.temp("{}/vault.zip", files)
-	_ = os.write_entire_file(zip_path, pack_vault())
-	id := install_file(s, zip_path)
+	_         = os.write_entire_file(zip_path, pack_vault())
+	id       := install_file(s, zip_path)
 	; {
 		context = s.ctx
-		e := extensions.registry_find(&s.app.pages.extensions, id)
+		e      := extensions.registry_find(&s.app.pages.extensions, id)
 		testing.expect(t, e != nil && e.source == .Zip && e.image != nil && e.image.ok, "installed from the .zip")
 	}
 	popup := fmt.temp("chrome-extension://{}/popup.html", id)
@@ -362,12 +364,14 @@ extensions_vault_packed_offscreen_tabs :: proc(t: ^testing.T) {
 
 	// the popout window: one tab, no tab strip, no toolbar; windows.remove ends it
 	win_text := e2e.eval(s, `chrome.windows.create({url: "popup.html?popout", type: "popup", width: 400, height: 520}).then((w) => w.type + " " + w.tabs.length + " " + w.id)`, await = true)
-	parts := (strings.split(win_text, " ", context.temp_allocator) or_else nil)
+	parts    := (strings.split(win_text, " ", context.temp_allocator) or_else nil)
 	if !testing.expectf(t, len(parts) == 3 && parts[0] == "popup" && parts[1] == "1", "windows.create popup: {:q}", win_text) { return }
 	; {
-		context = s.ctx
+		context       = s.ctx
 		popout_found := false
+
 		for w in collections.to_slice(&s.app.windows) { if fmt.temp("{}", w.id) == parts[2] { popout_found = browser_is_popout(s, w.id) } }
+
 		testing.expect(t, popout_found, "the window is a popout window (no tab strip, no toolbar)")
 	}
 	e2e.expect_eval(s, seen_js(fmt.temp("windows.onCreated:{}", parts[2])), "seen", "windows.onCreated")
@@ -410,6 +414,7 @@ autofill_seen_js :: proc(text: string) -> string {
 @(private = "file")
 current_tab :: proc(s: ^e2e.Session) -> int {
 	for t in e2e.targets(s).tabs { if t.active { return t.id } }
+
 	return -1
 }
 
@@ -423,8 +428,8 @@ current_tab :: proc(s: ^e2e.Session) -> int {
 @(test)
 extensions_content_scripts_autofill :: proc(t: ^testing.T) {
 	server := e2e.test_server(t)
-	s := e2e.start(t, {size = EXT_SIZE, prefs = {"extensions.background.idle_ms=3600000"}})   // (its log is in its memory)
-	dir := fmt.temp("{}/examples/extensions/autofill", e2e.repo_root())
+	s      := e2e.start(t, {size = EXT_SIZE, prefs = {"extensions.background.idle_ms=3600000"}}) // (its log is in its memory)
+	dir    := fmt.temp("{}/examples/extensions/autofill", e2e.repo_root())
 	e2e.navigate(s, fmt.temp("about:extensions?path={}", url.percent_encoded(dir, url.UNRESERVED + "/:")))
 	e2e.wait_js(s, `document.body.textContent.includes("Add Autofill fixture?")`)
 	id := (strings.clone(ext_id_on_page(s), context.temp_allocator) or_else "")
@@ -443,9 +448,9 @@ extensions_content_scripts_autofill :: proc(t: ^testing.T) {
 		"the page sees none of the content script's globals, and has no chrome.*")
 	e2e.expect_eval(s, `getComputedStyle(document.getElementById("user")).outlineColor`, "rgb(1, 2, 3)", "the content script's CSS applies")
 	e2e.expect_eval(s, `String(document.styleSheets.length)`, "1", "and the page does not see it in document.styleSheets")
-	e2e.wait_js(s, `document.documentElement.dataset.pageGot === "hello page"`)   // (the world's postMessage reached the page's listener)
+	e2e.wait_js(s, `document.documentElement.dataset.pageGot === "hello page"`) // (the world's postMessage reached the page's listener)
 	e2e.eval(s, `(window.postMessage({ping: "from page"}, "*"), "posted")`)
-	e2e.wait_js(s, `document.documentElement.dataset.extGot === "from page"`)   // (the page's message reached the world's listener)
+	e2e.wait_js(s, `document.documentElement.dataset.extGot === "from page"`) // (the page's message reached the world's listener)
 	// a frame of the page's origin that exclude_matches leaves out: nothing ran in it
 	e2e.wait_js(s, `(() => { const d = document.getElementById("nomatch").contentDocument; return !!d && d.readyState === "complete"; })()`)
 	e2e.expect_eval(s, `String(document.getElementById("nomatch").contentDocument.documentElement.dataset.extStart)`, "undefined", "exclude_matches: no script in that frame")
@@ -497,19 +502,21 @@ extensions_content_scripts_autofill :: proc(t: ^testing.T) {
 	e2e.expect_eval(s, `String(window.fromMain)`, "main", "the MAIN world function ran in the page's realm")
 	e2e.expect_eval(s, `getComputedStyle(document.getElementById("login")).color`, "rgb(4, 5, 6)", "the inserted CSS applies")
 	e2e.reload(s)
-	e2e.wait_js(s, `document.documentElement.dataset.extLate === "interactive"`)   // (the registered script ran at document_end)
+	e2e.wait_js(s, `document.documentElement.dataset.extLate === "interactive"`) // (the registered script ran at document_end)
 	e2e.wait_js(s, `document.getElementById("user").value === "alice"`)
 
 	// the worlds go with their documents
 	e2e.navigate(s, "about:blank")
 	; {
 		Wait :: struct { id: string }
-		w := Wait{id}
+		w := Wait {id}
 		e2e.wait_until(s, &w, proc(s: ^e2e.Session, w: ^Wait) -> bool {
-			context = s.ctx
-			for _me in s.app.pages.ext_router.contexts.entries { if _me.state != .Occupied { continue }; c := _me.value; if c.ext == w.id && c.kind == .Content { return false } }
-			return true
-		}, "the content scripts' contexts to go with their documents")
+				context = s.ctx
+
+				for _me in s.app.pages.ext_router.contexts.entries { if _me.state != .Occupied { continue }; c := _me.value; if c.ext == w.id && c.kind == .Content { return false } }
+
+				return true
+			}, "the content scripts' contexts to go with their documents")
 	}
 }
 
@@ -525,42 +532,42 @@ browser_is_popout :: proc(s: ^e2e.Session, id: int) -> bool {
 // message (it listens to runtime.onMessage) does.
 @(test)
 extensions_vault_restart :: proc(t: ^testing.T) {
-	profile := e2e.temp_profile(t)
-	s := e2e.start(t, {size = EXT_SIZE, profile = profile, prefs = VAULT_PREFS[:]})
-	files := e2e.temp_folder(t, "packages")
+	profile  := e2e.temp_profile(t)
+	s        := e2e.start(t, {size = EXT_SIZE, profile = profile, prefs = VAULT_PREFS[:]})
+	files    := e2e.temp_folder(t, "packages")
 	zip_path := fmt.temp("{}/vault.zip", files)
-	_ = os.write_entire_file(zip_path, pack_vault())
-	id := install_file(s, zip_path)
-	popup := fmt.temp("chrome-extension://{}/popup.html", id)
+	_         = os.write_entire_file(zip_path, pack_vault())
+	id       := install_file(s, zip_path)
+	popup    := fmt.temp("chrome-extension://{}/popup.html", id)
 	e2e.navigate(s, popup)
 	e2e.expect_eval(s, `chrome.storage.local.set({kept: "yes"}).then(() => chrome.runtime.sendMessage({type: "events"})).then((l) => String(Array.isArray(l)))`, "true", "the background ran")
 	state := fmt.temp("{}/extensions/{}/state.txt", profile, id)
 	; {
 		Wait :: struct { path: string }
-		w := Wait{state}
+		w := Wait {state}
 		e2e.wait_until(s, &w, proc(s: ^e2e.Session, w: ^Wait) -> bool {
-			return strings.contains(e2e.read_text(w.path), "idle.onStateChanged")
-		}, "state.txt to keep the background's listeners")
+				return strings.contains(e2e.read_text(w.path), "idle.onStateChanged")
+			}, "state.txt to keep the background's listeners")
 	}
 	testing.expect(t, !strings.contains(e2e.read_text(state), "runtime.onStartup"), "it does not listen to runtime.onStartup")
 
 	s = e2e.restart(s, {size = EXT_SIZE, profile = profile, prefs = VAULT_PREFS[:]})
 	; {
 		Wait :: struct { id: string }
-		w := Wait{id}
+		w := Wait {id}
 		e2e.wait_until(s, &w, proc(s: ^e2e.Session, w: ^Wait) -> bool {
-			context = s.ctx
-			e := extensions.registry_find(&s.app.pages.extensions, w.id)
-			return e != nil && !e.loading && e.image != nil && e.image.ok
-		}, "the extension to load from the profile")
+				context = s.ctx
+				e      := extensions.registry_find(&s.app.pages.extensions, w.id)
+				return e != nil && !e.loading && e.image != nil && e.image.ok
+			}, "the extension to load from the profile")
 	}
 	; {
 		context = s.ctx
-		e := extensions.registry_find(&s.app.pages.extensions, id)
+		e      := extensions.registry_find(&s.app.pages.extensions, id)
 		testing.expect(t, e != nil && e.source == .Zip && e.listeners_known, "the same id, from the unpacked package, with its listeners known")
 		exists, running, starts := page.ext_bg_state(id)
 		testing.expectf(t, exists && !running && starts == 0, "the browser's start does not run it (running {}, started {} times)", running, starts)
-		page.ext_emit(id, "tabs.onHighlighted", "[]")   // (it does not listen to it)
+		page.ext_emit(id, "tabs.onHighlighted", "[]") // (it does not listen to it)
 		_, running, starts = page.ext_bg_state(id)
 		testing.expectf(t, !running && starts == 0, "an event it does not listen to does not start it (started {} times)", starts)
 	}

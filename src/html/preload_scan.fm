@@ -27,25 +27,27 @@ SCAN_LEGACY_NAME_MAX :: 6
 BOM_MAX_BYTES :: 3
 
 Scan_Attr :: struct {
-	name:  string,   // lower case (temporary)
-	value: string,   // character references decoded (temporary)
-	bad:   bool,     // a reference this scanner does not decode: `value` is not what the attribute says
+	name:  string, // lower case (temporary)
+	value: string, // character references decoded (temporary)
+	bad:   bool, // a reference this scanner does not decode: `value` is not what the attribute says
 }
 
 Scan_Tag :: struct {
-	name:    string,   // lower case: base, img, link, meta, picture, script, source
-	closing: bool,     // </picture>
-	in_head: bool,     // before any element that belongs to the body
+	name:    string, // lower case: base, img, link, meta, picture, script, source
+	closing: bool, // </picture>
+	in_head: bool, // before any element that belongs to the body
 	attrs:   []Scan_Attr,
 }
 
 scan_attr :: proc(t: ^Scan_Tag, name: string) -> (value: string, ok: bool) {
 	for &a in t.attrs { if a.name == name { return a.value, !a.bad } }
+
 	return "", false
 }
 
 scan_has_attr :: proc(t: ^Scan_Tag, name: string) -> bool {
 	for &a in t.attrs { if a.name == name { return true } }
+
 	return false
 }
 
@@ -53,18 +55,18 @@ scan_has_attr :: proc(t: ^Scan_Tag, name: string) -> bool {
 Scan_State :: enum u8 { Data, Raw_Text, Script_Text, Script_Escaped, Script_Double_Escaped, Done }
 
 Preload_Scanner :: struct {
-	pos:       int,        // what was read of the bytes so far
-	state:     Scan_State,
-	raw_name:  string,     // Raw_Text: the element that ends it (a constant)
-	scripting: bool,       // <noscript> is raw text
-	template:  int,        // <template> elements open: what they hold is inert
-	in_foreign: int,        // <svg> and <math> open
-	in_body:   bool,
-	attrs:     collections.Array(Scan_Attr),   // of the tag in hand
-	arrow:     int,        // the next `-->` of an escaped script's text, once found
-	no_arrow:  int,        // none before this many bytes
-	on_tag:    proc(user: rawptr, t: ^Scan_Tag),
-	user:      rawptr,
+	pos:        int, // what was read of the bytes so far
+	state:      Scan_State,
+	raw_name:   string, // Raw_Text: the element that ends it (a constant)
+	scripting:  bool, // <noscript> is raw text
+	template:   int, // <template> elements open: what they hold is inert
+	in_foreign: int, // <svg> and <math> open
+	in_body:    bool,
+	attrs:      collections.Array(Scan_Attr), // of the tag in hand
+	arrow:      int, // the next `-->` of an escaped script's text, once found
+	no_arrow:   int, // none before this many bytes
+	on_tag:     proc(user: rawptr, t: ^Scan_Tag),
+	user:       rawptr,
 }
 
 // Stops reading: what follows is left to the parser.
@@ -81,7 +83,7 @@ is_letter :: #force_inline proc(c: u8) -> bool { return (c >= 'a' && c <= 'z') |
 @(private = "file")
 find :: proc(data: []byte, from: int, needle: string) -> int {
 	i := strings.index_string(string(data[from:]), needle)
-	return i < 0 ? -1 : from + i
+	return i < 0 ? - 1: from + i
 }
 
 // Whether `data[at:]` starts with `name` in any case and a character that ends a tag name follows. `incomplete`: not known yet.
@@ -102,6 +104,7 @@ comment_end :: proc(data: []byte, at: int) -> int {
 	if data[from] == '>' { return from + 1 }
 	if from + 1 < len(data) && data[from] == '-' && data[from + 1] == '>' { return from + 2 }
 	i := from
+
 	for {
 		d := find(data, i, "--")
 		if d < 0 || d + 2 >= len(data) { return -1 }
@@ -134,18 +137,21 @@ decode_value :: proc(raw: string) -> (value: string, ok: bool) {
 	if first < 0 { return raw, true }
 	b := strings.builder_make(len(raw), context.temp_allocator)
 	strings.builder_write_string(&b, raw[:first])
+
 	for i := first; i < len(raw); {
 		c := raw[i]
 		if c != '&' { strings.builder_write_byte(&b, c); i += 1; continue }
 		j := i + 1
 		if j < len(raw) && raw[j] == '#' {
-			j += 1
+			j   += 1
 			hex := j < len(raw) && (raw[j] == 'x' || raw[j] == 'X')
 			if hex { j += 1 }
 			start := j
-			for j < len(raw) && (hex ? is_hex(raw[j]) : (raw[j] >= '0' && raw[j] <= '9')) { j += 1 }
+
+			for j < len(raw) && (hex ?is_hex(raw[j]): (raw[j] >= '0' && raw[j] <= '9')) { j += 1 }
+
 			if j == start { strings.builder_write_byte(&b, '&'); i += 1; continue }
-			code, parsed := strconv.parse_uint(raw[start:j], hex ? 16 : 10)
+			code, parsed := strconv.parse_uint(raw[start:j], hex ?16: 10)
 			if !parsed || code == 0 || code > SCAN_MAX_CODE_POINT { return "", false }
 			enc, n := utf8.encode_rune(rune(code))
 			strings.builder_write_string(&b, string(enc[:n]))
@@ -153,7 +159,9 @@ decode_value :: proc(raw: string) -> (value: string, ok: bool) {
 			i = j
 			continue
 		}
+
 		for j < len(raw) && (is_letter(raw[j]) || (raw[j] >= '0' && raw[j] <= '9')) { j += 1 }
+
 		name := raw[i + 1:j]
 		semi := j < len(raw) && raw[j] == ';'
 		if name == "" { strings.builder_write_byte(&b, '&'); i += 1; continue }
@@ -171,63 +179,77 @@ decode_value :: proc(raw: string) -> (value: string, ok: bool) {
 		if len(name) > SCAN_LEGACY_NAME_MAX { strings.builder_write_string(&b, raw[i:j]); i = j; continue }
 		return "", false
 	}
+
 	return strings.to_string(&b), true
 }
 
 @(private = "file")
 is_hex :: #force_inline proc(c: u8) -> bool { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F') }
 
-
 // The tag that starts with its name at `at` (after `<` or `</`): read to its `>`. -1: not in the bytes yet.
 @(private = "file")
 read_tag :: proc(data: []byte, at: int, attrs: ^collections.Array(Scan_Attr)) -> (name: string, self_closing: bool, end: int) {
 	end = -1
-	i := at
-	n := len(data)
+	i  := at
+	n  := len(data)
+
 	for i < n && !is_ws(data[i]) && data[i] != '/' && data[i] != '>' { i += 1 }
+
 	if i >= n { return }
-	name = string(data[at:i])
+	name    = string(data[at:i])
 	wanted := is_wanted(name)
+
 	for {
 		for i < n && (is_ws(data[i]) || data[i] == '/') {
 			self_closing = data[i] == '/'
 			i += 1
 		}
+
 		if i >= n { return }
 		if data[i] == '>' { end = i + 1; return }
 		self_closing = false
 		// (a `=` that starts a name belongs to it)
 		start := i
-		i += 1
+		i     += 1
+
 		for i < n && !is_ws(data[i]) && data[i] != '/' && data[i] != '>' && data[i] != '=' { i += 1 }
+
 		if i >= n { return }
 		attr_name := string(data[start:i])
+
 		for i < n && is_ws(data[i]) { i += 1 }
+
 		if i >= n { return }
 		value := ""
 		if data[i] == '=' {
 			i += 1
+
 			for i < n && is_ws(data[i]) { i += 1 }
+
 			if i >= n { return }
 			if q := data[i]; q == '"' || q == '\'' {
 				close := strings.index_byte(string(data[i + 1:]), q)
 				if close < 0 { return }
 				value = string(data[i + 1:i + 1 + close])
-				i += close + 2
+				i    += close + 2
 			} else {
 				vstart := i
+
 				for i < n && !is_ws(data[i]) && data[i] != '>' { i += 1 }
+
 				if i >= n { return }
 				value = string(data[vstart:i])
 			}
 		}
 		if wanted && attrs.count < SCAN_MAX_ATTRS {
 			lower := base.ascii_lower(attr_name, context.temp_allocator)
-			dup := false
+			dup   := false
+
 			for &a in collections.to_slice(attrs) { if a.name == lower { dup = true; break } }
+
 			if !dup {
 				v, ok := decode_value(value)
-				collections.append(attrs, Scan_Attr{name = lower, value = v, bad = !ok})
+				collections.append(attrs, Scan_Attr {name = lower, value = v, bad = !ok})
 			}
 		}
 	}
@@ -270,7 +292,7 @@ is_head_element :: proc(name: string) -> bool {
 tag_seen :: proc(s: ^Preload_Scanner, name: string, closing, self_closing: bool, attrs: []Scan_Attr) {
 	foreign_root := name == "svg" || name == "math"
 	if s.in_foreign > 0 {
-		if foreign_root { s.in_foreign += closing ? -1 : (self_closing ? 0 : 1) }
+		if foreign_root { s.in_foreign += closing ? - 1: (self_closing ?0: 1) }
 		return
 	}
 	switch {
@@ -299,7 +321,7 @@ tag_seen :: proc(s: ^Preload_Scanner, name: string, closing, self_closing: bool,
 	if !closing && !is_head_element(name) { s.in_body = true }
 	if s.template > 0 { return }
 	if is_wanted(name) {
-		t := Scan_Tag{name = name, closing = closing, in_head = !s.in_body, attrs = attrs}
+		t := Scan_Tag {name = name, closing = closing, in_head = !s.in_body, attrs = attrs}
 		s.on_tag(s.user, &t)
 	}
 }
@@ -325,14 +347,14 @@ raw_text :: proc(s: ^Preload_Scanner, data: []byte) -> bool {
 script_text :: proc(s: ^Preload_Scanner, data: []byte) -> bool {
 	for {
 		from := s.pos
-		lt := strings.index_byte(string(data[from:]), '<')
+		lt   := strings.index_byte(string(data[from:]), '<')
 		if s.state != .Script_Text {
 			if s.arrow < from && s.no_arrow < len(data) {
 				s.arrow = find(data, from, "-->")
 				if s.arrow < 0 { s.no_arrow = len(data) }
 			}
 			if s.arrow >= from && (lt < 0 || s.arrow < from + lt) {
-				s.pos = s.arrow + len("-->")
+				s.pos   = s.arrow + len("-->")
 				s.state = .Script_Text
 				continue
 			}
@@ -411,12 +433,12 @@ scan_feed :: proc(s: ^Preload_Scanner, data: []byte) {
 			s.pos = at + end + 1
 		case c == '/' || is_letter(c):
 			closing := c == '/'
-			from := closing ? at + 2 : at + 1
+			from    := closing ?at + 2: at + 1
 			if closing {
 				if from >= len(data) { s.pos = at; return }
 				if !is_letter(data[from]) {
 					if data[from] == '>' { s.pos = from + 1; continue }
-					end := strings.index_byte(string(data[from:]), '>')   // (a bogus comment)
+					end := strings.index_byte(string(data[from:]), '>') // (a bogus comment)
 					if end < 0 { s.pos = at; return }
 					s.pos = from + end + 1
 					continue

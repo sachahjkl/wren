@@ -46,7 +46,7 @@ sync_turn :: proc(l: ^Loader, max_ms: int) { host.loop_wait(l.loop, max_ms) }
 sync_destroy :: proc(l: ^Loader) {
 	s := l.sync
 	if s == nil { return }
-	s.loader.observers = nil   // (`l`'s)
+	s.loader.observers = nil // (`l`'s)
 	loader_destroy(&s.loader)
 	host.blocking_destroy(&s.blocking)
 	net.client_destroy(&s.client)

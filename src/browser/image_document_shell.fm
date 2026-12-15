@@ -21,14 +21,15 @@
 image_document_events :: proc(app: ^App, events: []platform.Event) -> []platform.Event {
 	t := current_tab(app)
 	if t == nil || t.kind != .Web || t.page == nil || !page.image_document_active(t.page) { return events }
-	p := t.page
-	wnd := active_window(app)
+	p     := t.page
+	wnd   := active_window(app)
 	scale := max(page_scale(app), 0.01)
-	view := draw.rect_size(wnd.page_rect) / scale
+	view  := draw.rect_size(wnd.page_rect) / scale
 	page.image_document_frame(p, view)
 	out := collections.array_make(platform.Event, len(events), context.temp_allocator)
+
 	for ev in events {
-		at := (ev.pos - wnd.page_rect.min) / scale
+		at   := (ev.pos - wnd.page_rect.min) / scale
 		over := draw.rect_contains(wnd.page_rect, ev.pos) && !hud_captures(app, ev.pos) && !ui.menu_any_open() && ui.hot_key() == 0
 		take := false
 		#partial switch ev.kind {
@@ -39,20 +40,21 @@ image_document_events :: proc(app: ^App, events: []platform.Event) -> []platform
 		case .Mouse_Press:
 			take = over && ev.button == .Left
 			if !take { break }
-			keyboard_take(app)   // (the page's keyboard, as a press on a page gives it)
+			keyboard_take(app) // (the page's keyboard, as a press on a page gives it)
 			page.image_document_press(p, at)
 		case .Mouse_Move:
 			page.image_document_move(p, at)
 		case .Mouse_Release:
 			take = ev.button == .Left && page.image_document_pressed(p)
 			if !take { break }
-			double := app.page_settings.forms.double_click_ms > 0 ? f64(app.page_settings.forms.double_click_ms) : system_double_click_ms()
+			double := app.page_settings.forms.double_click_ms > 0 ?f64(app.page_settings.forms.double_click_ms): system_double_click_ms()
 			page.image_document_release(p, at, double)
 		case .Key_Press:
 			take = page_has_keyboard(app) && image_document_key(app, p, ev)
 		}
 		if take { request_frames(app, 2) } else { collections.append(&out, ev) }
 	}
+
 	return collections.to_slice(&out)
 }
 
@@ -62,14 +64,14 @@ image_document_key :: proc(app: ^App, p: ^page.Page, ev: platform.Event) -> bool
 	if .Ctrl in ev.mods || .Alt in ev.mods { return false }
 	line := app.cfg.key_line_px
 	#partial switch ev.key {
-	case .Equal, .Num_Add:      page.image_document_zoom_step(p, 1)
+	case .Equal, .Num_Add: page.image_document_zoom_step(p, 1)
 	case .Minus, .Num_Subtract: page.image_document_zoom_step(p, -1)
-	case .N0:                   page.image_document_fit(p)
-	case .R:                    page.image_document_rotate(p, .Shift in ev.mods ? -1 : 1)
-	case .Left:                 page.image_document_pan(p, {line, 0})
-	case .Right:                page.image_document_pan(p, {-line, 0})
-	case .Up:                   page.image_document_pan(p, {0, line})
-	case .Down:                 page.image_document_pan(p, {0, -line})
+	case .N0: page.image_document_fit(p)
+	case .R: page.image_document_rotate(p, .Shift in ev.mods ? - 1: 1)
+	case .Left: page.image_document_pan(p, {line, 0})
+	case .Right: page.image_document_pan(p, {-line, 0})
+	case .Up: page.image_document_pan(p, {0, line})
+	case .Down: page.image_document_pan(p, {0, -line})
 	case: return false
 	}
 	return true

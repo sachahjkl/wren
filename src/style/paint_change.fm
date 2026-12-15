@@ -18,11 +18,11 @@ mem :: #import "std:memory"
 // group). `structure_sig` summarizes those thresholds; a change of it is a layout change.
 
 Prop_Tier :: enum u8 {
-	Layout,   // box tree, sizes or positions may change
-	Paint,    // the painter (or nothing downstream) reads it; geometry is unaffected
+	Layout, // box tree, sizes or positions may change
+	Paint, // the painter (or nothing downstream) reads it; geometry is unaffected
 }
 
-PAINT_PROPS :: [101]Prop{
+PAINT_PROPS :: [101]Prop {
 	.Color_Scheme, .Color, .Text_Shadow, .Text_Decoration_Color, .Column_Rule_Color,
 	.Border_Top_Color, .Border_Right_Color, .Border_Bottom_Color, .Border_Left_Color,
 	.Border_Top_Left_Radius, .Border_Top_Right_Radius, .Border_Bottom_Right_Radius, .Border_Bottom_Left_Radius,
@@ -55,23 +55,28 @@ PAINT_PROPS :: [101]Prop{
 tiers_init :: proc() {
 	props_init()
 	sync.once_do(&tiers_once, proc() {
-		for p in PAINT_PROPS {
-			tier_table[p] = .Paint
-			ps_add(&paint_set, p)
-		}
-		skip := collections.map_make(Field_Key, bool, 64, context.temp_allocator)
-		for p in PAINT_PROPS {
-			sl := &prop_slots[p]
-			for k in 0 ..< 2 { if sl.size[k] > 0 { collections.map_set(&skip, {sl.group, sl.off[k]}, true) } }
-		}
-		collections.map_set(&skip, {.Main, offset_of(Computed, inherits)}, true)
-		collections.map_set(&skip, {.Main, offset_of(Computed, custom)}, true)
-		// (painted only: their colors, the placeholder's font)
-		collections.map_set(&skip, {.Main, offset_of(Computed, highlights)}, true)
-		collections.map_set(&skip, {.Main, offset_of(Computed, placeholder)}, true)
-		layout_fields = collections.array_make(Field_Info, computed_fields.count, base.permanent_allocator())
-		for f in collections.array_to_slice(&computed_fields) { if !(collections.map_get(&skip, {f.group, f.offset}) or_else {}) { collections.array_append(&layout_fields, f) } }
-	})
+			for p in PAINT_PROPS {
+				tier_table[p] = .Paint
+				ps_add(&paint_set, p)
+			}
+
+			skip := collections.map_make(Field_Key, bool, 64, context.temp_allocator)
+
+			for p in PAINT_PROPS {
+				sl := &prop_slots[p]
+
+				for k in 0..<2 { if sl.size[k] > 0 { collections.map_set(&skip, { sl.group, sl.off[k] }, true) } }
+			}
+
+			collections.map_set(&skip, {.Main, offset_of(Computed, inherits)}, true)
+			collections.map_set(&skip, {.Main, offset_of(Computed, custom)}, true)
+			// (painted only: their colors, the placeholder's font)
+			collections.map_set(&skip, {.Main, offset_of(Computed, highlights)}, true)
+			collections.map_set(&skip, {.Main, offset_of(Computed, placeholder)}, true)
+			layout_fields = collections.array_make(Field_Info, computed_fields.count, base.permanent_allocator())
+
+			for f in collections.array_to_slice(&computed_fields) { if !(collections.map_get(&skip, { f.group, f.offset }) or_else {}) { collections.array_append(&layout_fields, f) } }
+		})
 }
 
 // A field of a Computed, its group and offset (the tables built once above and in layout_change.odin).
@@ -91,7 +96,9 @@ paint_props :: proc() -> Prop_Set {
 // Every property of `s` is paint-only.
 paint_only :: proc(s: Prop_Set) -> bool {
 	tiers_init()
+
 	for w, i in s.bits { if w & ~paint_set.bits[i] != 0 { return false } }
+
 	return true
 }
 
@@ -105,7 +112,7 @@ structure_sig :: proc(c: ^Computed) -> u8 {
 	if len(c.backdrop_filter) > 0 { sig |= 8 }
 	if c.clip_path != nil || has_clip_rect(c) || .Clip_Path in c.compositing { sig |= 16 }
 	if has_mask(c) { sig |= 32 }
-	if transform_is_3d(c) || c.transform_style == .Preserve_3d { sig |= 64 }   // a plane (layout/plane.odin)
+	if transform_is_3d(c) || c.transform_style == .Preserve_3d { sig |= 64 } // a plane (layout/plane.odin)
 	if c.backface_visibility == .Hidden { sig |= 128 }
 	return sig
 }
@@ -117,9 +124,10 @@ layout_equal :: proc(a, b: ^Computed) -> bool {
 	if a == nil || b == nil { return false }
 	tiers_init()
 	if structure_sig(a) != structure_sig(b) { return false }
+
 	for f in collections.array_to_slice(&layout_fields) {
 		ba, bb := group_base(a, f.group), group_base(b, f.group)
-		if ba == bb && f.group != .Main { continue }   // a group the two share
+		if ba == bb && f.group != .Main { continue } // a group the two share
 		pa, pb := rawptr(ba + f.offset), rawptr(bb + f.offset)
 		if is_pseudo_field(f) {
 			if !layout_equal((^^Computed)(pa)^, (^^Computed)(pb)^) { return false }
@@ -131,6 +139,7 @@ layout_equal :: proc(a, b: ^Computed) -> bool {
 			return false
 		}
 	}
+
 	return true
 }
 

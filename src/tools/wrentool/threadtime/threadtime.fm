@@ -27,29 +27,29 @@ CLASS_BACKGROUND :: "Background"
 CLASS_ARRIVAL :: "Arrival"
 CLASS_INPUT :: "Input"
 BROWSER_ORIGIN :: "(browser)"
-SOURCES :: "/src/"   // (a label is a path of the machine that built it: the part after this)
+SOURCES :: "/src/" // (a label is a path of the machine that built it: the part after this)
 MARK_NAVIGATE :: "navigate"
 MARK_CONTENTFUL :: "first-contentful-paint"
-MARK_LARGEST :: "largest-contentful-paint"   // (each larger one: the last counts)
+MARK_LARGEST :: "largest-contentful-paint" // (each larger one: the last counts)
 MARK_LOAD :: "load"
 // The phases of a frame (browser/prof.odin PHASE_NAMES) that are no work: the wait for its slot, and the sleep between frames.
 PHASE_WAIT :: "wait"
 PHASE_IDLE :: "idle"
-PHASE_FRAME :: "frame"   // (one a frame: what counts them)
+PHASE_FRAME :: "frame" // (one a frame: what counts them)
 // The columns of a row: start, duration, thread, kind, label, then class, page, origin, third party for what has an owner.
 COLUMNS_MIN :: 5
 COLUMNS_OWNED :: 9
 
 Owner :: struct {
 	class:       string,
-	origin:      string,   // resolved from its number (BROWSER_ORIGIN: none)
+	origin:      string, // resolved from its number (BROWSER_ORIGIN: none)
 	third_party: bool,
 }
 
 @(private = "file")
 hash_owner :: proc(o: Owner) -> u64 {
 	h := hash.fnv1a_64_string(o.class)
-	h = (h * 0x9e3779b97f4a7c15) ~ hash.fnv1a_64_string(o.origin)
+	h  = (h * 0x9e3779b97f4a7c15) ~ hash.fnv1a_64_string(o.origin)
 	if o.third_party { h ~= 1 }
 	return h
 }
@@ -70,17 +70,17 @@ Span :: struct {
 Segment :: struct {
 	start, end: f64,
 	owner:      Owner,
-	task:       string,   // who posted the task it is in
-	phase:      string,   // the frame's innermost phase, when it is the frame's own work
+	task:       string, // who posted the task it is in
+	phase:      string, // the frame's innermost phase, when it is the frame's own work
 }
 
 // One load, from one file.
 Load :: struct {
-	navigate, contentful, largest, load_event: f64,   // ms in the trace; -1: not seen
-	settled:  f64,                           // -1: not in the trace
+	navigate, contentful, largest, load_event: f64, // ms in the trace; -1: not seen
+	settled:  f64, // -1: not in the trace
 	segments: []Segment,
-	waits:    []Segment,   // the frames' waits for their slots
-	frames:   []f64,       // when each frame began
+	waits:    []Segment, // the frames' waits for their slots
+	frames:   []f64, // when each frame began
 }
 
 Key :: struct {
@@ -107,8 +107,8 @@ Report :: struct {
 	busy:     Sums,
 	by_owner: collections.Map(Owner, Sums),
 	by_task:  collections.Map(Key, Sums),
-	by_phase: collections.Map(string, Sums),   // the frames' own work by phase, and their waits
-	frames:   Sums,              // frames begun
+	by_phase: collections.Map(string, Sums), // the frames' own work by phase, and their waits
+	frames:   Sums, // frames begun
 }
 
 run :: proc(args: []string) -> int {
@@ -116,7 +116,8 @@ run :: proc(args: []string) -> int {
 	if !ok { return 2 }
 	if len(f.rest) == 0 { _ = os.write_standard_error("wrentool threadtime <spans.tsv>... [-Top n] [-Tasks]\n"); return 2 }
 	reports := collections.array_make(Report, 0, context.allocator)
-	loads := collections.array_make(Load, 0, context.allocator)
+	loads   := collections.array_make(Load, 0, context.allocator)
+
 	for path in f.rest {
 		data, err := os.read_entire_file(path, context.allocator)
 		if err != .None { _ = os.write_standard_error(fmt.to_string("cannot read {}\n", path)); return 1 }
@@ -125,6 +126,7 @@ run :: proc(args: []string) -> int {
 		collections.append(&loads, l)
 		collections.append(&reports, report_of(l))
 	}
+
 	print_report(collections.to_slice(&loads), collections.to_slice(&reports), tooling.flag_int(f, "-Top", TOP_ROWS), tooling.flag_has(f, "-Tasks"))
 	return 0
 }
@@ -136,46 +138,52 @@ load_read :: proc(text: string) -> Load {
 		thread:    string,
 		cols:      []string,
 	}
-	rows := collections.array_make(Row, 0, context.temp_allocator)
+	rows   := collections.array_make(Row, 0, context.temp_allocator)
 	thread := ""
+
 	for line in (strings.split_lines(text, context.temp_allocator) or_else nil) {
 		cols := (strings.split(line, "\t", context.temp_allocator) or_else nil)
 		if len(cols) < COLUMNS_MIN { continue }
 		start, _ := strconv.parse_f64(cols[0])
-		ms, _ := strconv.parse_f64(cols[1])
-		collections.append(&rows, Row{start, ms, cols[2], cols})
-		if cols[3] == "Mark" && (cols[4] == MARK_LOAD || thread == "") { thread = cols[2] }   // (the window thread says the load)
+		ms, _    := strconv.parse_f64(cols[1])
+		collections.append(&rows, Row {start, ms, cols[2], cols})
+		if cols[3] == "Mark" && (cols[4] == MARK_LOAD || thread == "") { thread = cols[2] } // (the window thread says the load)
 	}
+
 	origins := collections.map_make(string, string, 0, context.temp_allocator)
+
 	for r in collections.to_slice(&rows) {
 		if r.thread == thread && r.cols[3] == "Origin" && len(r.cols) >= COLUMNS_OWNED { collections.set(&origins, r.cols[7], r.cols[4]) }
 	}
-	l := Load{navigate = -1, contentful = -1, largest = -1, load_event = -1, settled = -1}
-	spans := collections.array_make(Span, 0, context.temp_allocator)
+
+	l      := Load {navigate = -1, contentful = -1, largest = -1, load_event = -1, settled = -1}
+	spans  := collections.array_make(Span, 0, context.temp_allocator)
 	frames := collections.array_make(f64, 0, context.allocator)
+
 	for r in collections.to_slice(&rows) {
 		if r.thread != thread && r.cols[3] != "Mark" { continue }
 		switch r.cols[3] {
 		case "Mark":
 			switch r.cols[4] {
-			case MARK_NAVIGATE: l.navigate, l.contentful, l.largest, l.load_event = r.start, -1, -1, -1   // (the blank page before it had its own)
+			case MARK_NAVIGATE: l.navigate, l.contentful, l.largest, l.load_event = r.start, -1, -1, -1 // (the blank page before it had its own)
 			case MARK_CONTENTFUL: if l.contentful < 0 { l.contentful = r.start }
 			case MARK_LARGEST: l.largest = r.start
 			case MARK_LOAD: if l.load_event < 0 { l.load_event = r.start }
 			}
 		case "Phase":
-			collections.append(&spans, Span{start = r.start, end = r.start + r.ms, kind = "Phase", label = r.cols[4]})
+			collections.append(&spans, Span {start = r.start, end = r.start + r.ms, kind = "Phase", label = r.cols[4]})
 			if r.cols[4] == PHASE_FRAME { collections.append(&frames, r.start) }
 		case "Task", "Work":
 			if len(r.cols) < COLUMNS_OWNED { continue }
 			origin, known := collections.get(&origins, r.cols[7])
 			at := strings.last_index_string(r.cols[4], SOURCES)
-			collections.append(&spans, Span{start = r.start, end = r.start + r.ms, kind = r.cols[3], label = at >= 0 ? r.cols[4][at + len(SOURCES):] : r.cols[4],
-				owner = Owner{r.cols[5], known ? origin : BROWSER_ORIGIN, r.cols[8] == "true"}})
+			collections.append(&spans, Span {start = r.start, end = r.start + r.ms, kind = r.cols[3], label = at >= 0 ?r.cols[4][at + len(SOURCES):]: r.cols[4],
+					owner = Owner {r.cols[5], known ?origin: BROWSER_ORIGIN, r.cols[8] == "true"}})
 		}
 	}
+
 	l.segments, l.waits = segments_of(collections.to_slice(&spans))
-	l.frames = collections.to_slice(&frames)
+	l.frames  = collections.to_slice(&frames)
 	l.settled = settled_at(l)
 	return l
 }
@@ -187,24 +195,27 @@ segments_of :: proc(spans: []Span) -> (busy, waits: []Segment) {
 	Out :: struct {
 		busy, waits: collections.Array(Segment),
 	}
-	out := Out{collections.array_make(Segment, 0, context.allocator), collections.array_make(Segment, 0, context.allocator)}
+	out   := Out {collections.array_make(Segment, 0, context.allocator), collections.array_make(Segment, 0, context.allocator)}
 	stack := collections.array_make(Span, 0, context.temp_allocator)
 	emit :: proc(out: ^Out, stack: []Span, from, to: f64) {
 		if to <= from || len(stack) == 0 { return }
 		top := stack[len(stack) - 1]
 		if top.kind == "Phase" && top.label == PHASE_IDLE { return }
-		if top.kind == "Phase" && top.label == PHASE_WAIT { collections.append(&out.waits, Segment{start = from, end = to, phase = PHASE_WAIT}); return }
-		s := Segment{start = from, end = to, owner = Owner{CLASS_INPUT, BROWSER_ORIGIN, false}}
+		if top.kind == "Phase" && top.label == PHASE_WAIT { collections.append(&out.waits, Segment { start = from, end = to, phase = PHASE_WAIT }); return }
+		s     := Segment {start = from, end = to, owner = Owner {CLASS_INPUT, BROWSER_ORIGIN, false}}
 		found := false
+
 		#reverse for sp in stack {
 			if sp.kind == "Task" { s.task = sp.label; if !found { s.owner = sp.owner }; break }
 			if sp.kind == "Work" && !found { s.owner, found = sp.owner, true }
 			if sp.kind == "Phase" && !found && s.phase == "" { s.phase = sp.label }
 		}
-		if found || s.task != "" { s.phase = "" }   // (a task or a script inside a frame is theirs, not the frame's)
+
+		if found || s.task != "" { s.phase = "" } // (a task or a script inside a frame is theirs, not the frame's)
 		collections.append(&out.busy, s)
 	}
 	at := 0.0
+
 	for sp in spans {
 		for stack.count > 0 && stack.data[stack.count - 1].end <= sp.start {
 			end := stack.data[stack.count - 1].end
@@ -212,16 +223,19 @@ segments_of :: proc(spans: []Span) -> (busy, waits: []Segment) {
 			at = max(at, end)
 			(collections.pop(&stack) or_else {})
 		}
+
 		emit(&out, collections.to_slice(&stack), at, sp.start)
 		at = max(at, sp.start)
 		collections.append(&stack, sp)
 	}
+
 	for stack.count > 0 {
 		top := stack.data[stack.count - 1]
 		emit(&out, collections.to_slice(&stack), at, top.end)
 		at = max(at, top.end)
 		(collections.pop(&stack) or_else {})
 	}
+
 	return collections.to_slice(&out.busy), collections.to_slice(&out.waits)
 }
 
@@ -229,30 +243,34 @@ segments_of :: proc(spans: []Span) -> (busy, waits: []Segment) {
 settled_at :: proc(l: Load) -> f64 {
 	if l.load_event < 0 || len(l.segments) == 0 { return -1 }
 	last := l.segments[len(l.segments) - 1].end
+
 	for seg, i in l.segments {
 		t := seg.end
 		if t < l.load_event { continue }
 		if t + SETTLE_WINDOW_MS > last { return -1 }
 		busy := 0.0
+
 		for s in l.segments[i + 1:] {
 			if s.start >= t + SETTLE_WINDOW_MS { break }
 			busy += min(s.end, t + SETTLE_WINDOW_MS) - s.start
 		}
+
 		if busy < SETTLE_WINDOW_MS * SETTLE_BUSY_SHARE { return t }
 	}
+
 	return -1
 }
 
 @(private = "file")
-sums_add :: proc(a, b: Sums) -> Sums { return {a.contentful + b.contentful, a.largest + b.largest, a.settled + b.settled} }
+sums_add :: proc(a, b: Sums) -> Sums { return { a.contentful + b.contentful, a.largest + b.largest, a.settled + b.settled } }
 
 // The time of each owner and of each task's poster inside the windows of the load.
 report_of :: proc(l: Load) -> (r: Report) {
 	r.by_owner = collections.map_make_with_hash(Owner, Sums, hash_owner, equal_owner, 0, context.allocator)
-	r.by_task = collections.map_make_with_hash(Key, Sums, hash_task_key, equal_task_key, 0, context.allocator)
-	from := max(l.navigate, 0)
+	r.by_task  = collections.map_make_with_hash(Key, Sums, hash_task_key, equal_task_key, 0, context.allocator)
+	from      := max(l.navigate, 0)
 	r.by_phase = collections.map_make(string, Sums, 0, context.allocator)
-	settled := l.settled >= 0 ? l.settled : (len(l.segments) > 0 ? l.segments[len(l.segments) - 1].end : 0)
+	settled   := l.settled >= 0 ?l.settled: (len(l.segments) > 0 ?l.segments[len(l.segments) - 1].end: 0)
 	// what of [start, end] falls in each window
 	within :: proc(l: Load, from, settled, start, end: f64) -> (add: Sums) {
 		if l.contentful >= 0 { add.contentful = max(min(end, l.contentful) - max(start, from), 0) }
@@ -260,22 +278,26 @@ report_of :: proc(l: Load) -> (r: Report) {
 		add.settled = max(min(end, settled) - max(start, from), 0)
 		return
 	}
+
 	for s in l.segments {
 		add := within(l, from, settled, s.start, s.end)
 		if add.settled == 0 { continue }
 		r.busy = sums_add(r.busy, add)
 		collections.set(&r.by_owner, s.owner, sums_add((collections.get(&r.by_owner, s.owner) or_else {}), add))
-		k := Key{s.owner, s.task}
+		k := Key {s.owner, s.task}
 		collections.set(&r.by_task, k, sums_add((collections.get(&r.by_task, k) or_else {}), add))
 		if s.phase != "" { collections.set(&r.by_phase, s.phase, sums_add((collections.get(&r.by_phase, s.phase) or_else {}), add)) }
 	}
+
 	for s in l.waits { collections.set(&r.by_phase, s.phase, sums_add((collections.get(&r.by_phase, s.phase) or_else {}), within(l, from, settled, s.start, s.end))) }
+
 	for at in l.frames {
 		if at < from || at >= settled { continue }
 		r.frames.settled += 1
 		if l.contentful >= 0 && at < l.contentful { r.frames.contentful += 1 }
 		if l.largest >= 0 && at < l.largest { r.frames.largest += 1 }
 	}
+
 	return
 }
 
@@ -301,75 +323,93 @@ print_rows :: proc($K: typeid, reports: []Report, keys: collections.Map(K, bool)
 		weight: f64,
 	}
 	rows := collections.array_make(Row, 0, context.temp_allocator)
+
 	for _me0 in keys.entries { if _me0.state != .Occupied do continue; k := _me0.key;
 		w := (memory.make_slice(f64, len(reports), context.temp_allocator) or_else nil)
+
 		for &r, i in reports { w[i] = get(&r, k).settled }
+
 		mid, _, _ := spread(w)
-		collections.append(&rows, Row{k, mid})
+		collections.append(&rows, Row {k, mid})
 	}
+
 	slice.sort_by(collections.to_slice(&rows), proc(a, b: Row) -> bool { return a.weight > b.weight })
+
 	for row, n in collections.to_slice(&rows) {
 		if n >= top { _ = os.write_standard_output(fmt.to_string("({} more)\n", rows.count - top)); break }
 		c := (memory.make_slice(f64, len(reports), context.temp_allocator) or_else nil)
 		g := (memory.make_slice(f64, len(reports), context.temp_allocator) or_else nil)
 		s := (memory.make_slice(f64, len(reports), context.temp_allocator) or_else nil)
+
 		for &r, i in reports { v := get(&r, row.key); c[i], g[i], s[i] = v.contentful, v.largest, v.settled }
+
 		_ = os.write_standard_output(fmt.to_string("{:<14} {:<18} {:<20} {}\n", cell(c), cell(g), cell(s), name(row.key)))
 	}
 }
 
 @(private = "file")
 owner_name :: proc(o: Owner) -> string {
-	return fmt.temp("{:<10} {:<3} {}", o.class, o.third_party ? "3rd" : "", o.origin)
+	return fmt.temp("{:<10} {:<3} {}", o.class, o.third_party ?"3rd": "", o.origin)
 }
 
 print_report :: proc(loads: []Load, reports: []Report, top: int, tasks: bool) {
 	if len(reports) == 0 { return }
-	n := len(reports)
-	fcp := (memory.make_slice(f64, int(n), context.temp_allocator) or_else nil)
-	largest := (memory.make_slice(f64, int(n), context.temp_allocator) or_else nil)
-	load := (memory.make_slice(f64, int(n), context.temp_allocator) or_else nil)
-	settled := (memory.make_slice(f64, int(n), context.temp_allocator) or_else nil)
+	n         := len(reports)
+	fcp       := (memory.make_slice(f64, int(n), context.temp_allocator) or_else nil)
+	largest   := (memory.make_slice(f64, int(n), context.temp_allocator) or_else nil)
+	load      := (memory.make_slice(f64, int(n), context.temp_allocator) or_else nil)
+	settled   := (memory.make_slice(f64, int(n), context.temp_allocator) or_else nil)
 	unsettled := 0
+
 	for l, i in loads {
 		from := max(l.navigate, 0)
 		fcp[i], largest[i], load[i], settled[i] = l.contentful - from, l.largest - from, l.load_event - from, l.settled - from
 		if l.settled < 0 { settled[i] = l.segments[len(l.segments) - 1].end - from; unsettled += 1 }
 	}
-	_ = os.write_standard_output(fmt.to_string("{} load(s), ms from the navigation: first contentful paint {}, largest {}, load {}, settled {}{}\n", n, cell(fcp), cell(largest), cell(load), cell(settled), unsettled > 0 ? fmt.temp(" ({} did not settle: the end of the trace)", unsettled) : ""))
-	bc := (memory.make_slice(f64, int(n), context.temp_allocator) or_else nil)
-	bs := (memory.make_slice(f64, int(n), context.temp_allocator) or_else nil)
+
+	_       = os.write_standard_output(fmt.to_string("{} load(s), ms from the navigation: first contentful paint {}, largest {}, load {}, settled {}{}\n", n, cell(fcp), cell(largest), cell(load), cell(settled), unsettled > 0 ?fmt.temp(" ({} did not settle: the end of the trace)", unsettled): ""))
+	bc     := (memory.make_slice(f64, int(n), context.temp_allocator) or_else nil)
+	bs     := (memory.make_slice(f64, int(n), context.temp_allocator) or_else nil)
 	owners := collections.map_make_with_hash(Owner, bool, hash_owner, equal_owner, 0, context.temp_allocator)
 	task_keys := collections.map_make_with_hash(Key, bool, hash_task_key, equal_task_key, 0, context.temp_allocator)
-	classes := collections.map_make_with_hash(Owner, bool, hash_owner, equal_owner, 0, context.temp_allocator)
+	classes   := collections.map_make_with_hash(Owner, bool, hash_owner, equal_owner, 0, context.temp_allocator)
+
 	for &r, i in reports {
 		bc[i], bs[i] = r.busy.contentful, r.busy.settled
-		for _me0 in r.by_owner.entries { if _me0.state != .Occupied do continue; o := _me0.key; collections.set(&owners, o, true); collections.set(&classes, Owner{class = o.class, third_party = o.third_party}, true) }
+
+		for _me0 in r.by_owner.entries { if _me0.state != .Occupied do continue; o := _me0.key; collections.set(&owners, o, true); collections.set(&classes, Owner { class = o.class, third_party = o.third_party }, true) }
+
 		for _me1 in r.by_task.entries { if _me1.state != .Occupied do continue; k := _me1.key; collections.set(&task_keys, k, true) }
 	}
+
 	_ = os.write_standard_output(fmt.to_string("the thread busy: {} up to the paint, {} up to settled\n", cell(bc), cell(bs)))
 	_ = os.write_standard_output(fmt.to_string("{:<14} {:<18} {:<20} {}\n", "to the paint", "to the largest", "to settled", "class, party, origin"))
 	print_rows(Owner, reports, classes, proc(r: ^Report, k: Owner) -> Sums {
-		s: Sums
-		for _me0 in r.by_owner.entries { if _me0.state != .Occupied do continue; o := _me0.key; v := _me0.value; if o.class == k.class && o.third_party == k.third_party { s = sums_add(s, v) } }
-		return s
-	}, proc(k: Owner) -> string { return fmt.temp("{:<10} {}", k.class, k.third_party ? "third party" : "first party, or the browser") }, top)
+			s: Sums
+
+			for _me0 in r.by_owner.entries { if _me0.state != .Occupied do continue; o := _me0.key; v := _me0.value; if o.class == k.class && o.third_party == k.third_party { s = sums_add(s, v) } }
+
+			return s
+		}, proc(k: Owner) -> string { return fmt.temp("{:<10} {}", k.class, k.third_party ?"third party": "first party, or the browser") }, top)
 	_ = os.write_standard_output("\n")
 	print_rows(Owner, reports, owners, proc(r: ^Report, k: Owner) -> Sums { return (collections.get(&r.by_owner, k) or_else {}) }, owner_name, top)
 	// the frames: how many, and their own work by phase (a task or a script they run is its owner's, above; their wait is no work)
-	fc := (memory.make_slice(f64, int(n), context.temp_allocator) or_else nil)
-	fg := (memory.make_slice(f64, int(n), context.temp_allocator) or_else nil)
-	fs := (memory.make_slice(f64, int(n), context.temp_allocator) or_else nil)
+	fc     := (memory.make_slice(f64, int(n), context.temp_allocator) or_else nil)
+	fg     := (memory.make_slice(f64, int(n), context.temp_allocator) or_else nil)
+	fs     := (memory.make_slice(f64, int(n), context.temp_allocator) or_else nil)
 	phases := collections.map_make(string, bool, 0, context.temp_allocator)
+
 	for &r, i in reports {
 		fc[i], fg[i], fs[i] = r.frames.contentful, r.frames.largest, r.frames.settled
+
 		for _me2 in r.by_phase.entries { if _me2.state != .Occupied do continue; p := _me2.key; collections.set(&phases, p, true) }
 	}
+
 	_ = os.write_standard_output("\n")
 	_ = os.write_standard_output(fmt.to_string("{:<14} {:<18} {:<20} {}\n", cell(fc), cell(fg), cell(fs), "frames begun"))
 	print_rows(string, reports, phases, proc(r: ^Report, k: string) -> Sums { return (collections.get(&r.by_phase, k) or_else {}) }, proc(k: string) -> string {
-		return k == PHASE_WAIT ? "frame: wait (no work)" : fmt.temp("frame: {}", k)
-	}, top)
+			return k == PHASE_WAIT ?"frame: wait (no work)": fmt.temp("frame: {}", k)
+		}, top)
 	if !tasks { return }
 	_ = os.write_standard_output("\n")
 	print_rows(Key, reports, task_keys, proc(r: ^Report, k: Key) -> Sums { return (collections.get(&r.by_task, k) or_else {}) }, proc(k: Key) -> string { return fmt.temp("{}  by {}", owner_name(k.owner), k.task) }, top)

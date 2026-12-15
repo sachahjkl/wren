@@ -19,13 +19,17 @@ dialogs_answer_on_the_loop_or_are_discarded :: proc(t: ^testing.T) {
 	d: Dialogs
 	dialogs_init(&d, &l)
 	work :: proc(data: rawptr) { (^Dialog_Probe)(data).worker = int(sync.current_thread_id()) }
+
 	done :: proc(data: rawptr) { p := (^Dialog_Probe)(data); p.done += 1; p.done_on = int(sync.current_thread_id()) }
+
 	discard :: proc(data: rawptr) { (^Dialog_Probe)(data).discarded += 1 }
 
 	a: Dialog_Probe
 	testing.expect(t, run_dialog(&d, work, done, &a, discard))
 	testing.expect_value(t, dialogs_open(&d), 1)
-	for a.done == 0 { loop_wait(&l) }   // (its answer is a post: the wait ends)
+
+	for a.done == 0 { loop_wait(&l) } // (its answer is a post: the wait ends)
+
 	testing.expect(t, a.worker != int(sync.current_thread_id()), "the dialog ran on a thread of its own")
 	testing.expect_value(t, a.done_on, int(sync.current_thread_id()))
 	testing.expect_value(t, dialogs_open(&d), 0)
@@ -33,9 +37,11 @@ dialogs_answer_on_the_loop_or_are_discarded :: proc(t: ^testing.T) {
 	// answered, its `done` not run yet: the browser ends
 	b: Dialog_Probe
 	testing.expect(t, run_dialog(&d, work, done, &b, discard))
-	r := d.running.data[0]
+	r     := d.running.data[0]
 	start := time.monotonic_now()
+
 	for r.state.load(.Acquire) != DIALOG_ANSWERED && time.monotonic_since(start) < 30 * time.Second { threads.sleep(time.Millisecond) }
+
 	testing.expect_value(t, r.state.load(.Acquire), DIALOG_ANSWERED)
 	dialogs_destroy(&d)
 	testing.expect_value(t, b.done, 0)

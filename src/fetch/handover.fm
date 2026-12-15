@@ -25,14 +25,14 @@ task_hand_over :: proc(l: ^Loader, h: base.Handle, scope: ^base.Scope, on_event:
 		}
 	}
 	t.scope, t.cleanup = scope, 0
-	if scope != nil { t.cleanup = base.on_close(scope, task_scope_closed, (proc(_alloc: Allocator, _val: Kick) -> ^Kick { _p := (memory.new(Kick, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Kick{l, h})) }
+	if scope != nil { t.cleanup = base.on_close(scope, task_scope_closed, (proc(_alloc: Allocator, _val: Kick) -> ^Kick { _p := (memory.new(Kick, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Kick { l, h })) }
 	t.on_event, t.user = on_event, user
-	t.collect, t.peek = collect, false
+	t.collect, t.peek  = collect, false
 	collections.clear(&t.collected)
-	t.cache.store = false   // a download is not kept in the HTTP cache
+	t.cache.store = false // a download is not kept in the HTTP cache
 	collections.clear(&t.cache.body)
 	t.initiator = nil
-	t.max_body = max_body
+	t.max_body  = max_body
 	if t.net_req != base.NIL_HANDLE { net.set_max_body(l.net, t.net_req, max_body) }
 	return true
 }

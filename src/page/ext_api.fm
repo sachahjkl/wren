@@ -33,7 +33,7 @@ Ext_Call :: struct {
 	e:        ^extensions.Extension,
 	reg:      ^extensions.Registry,
 	method:   string,
-	args:     json.Array,   // as they came (the trampoline decodes them for the implementation)
+	args:     json.Array, // as they came (the trampoline decodes them for the implementation)
 	to:       Ext_Target,
 	answered: bool,
 }
@@ -50,16 +50,18 @@ ext_allowed :: proc(im: ^extensions.Image, kind: Ext_Kind, contexts: Ext_Context
 
 ext_method_find :: proc(name: string) -> ^Ext_Method {
 	for &m in EXT_METHODS { if m.name == name { return &m } }
+
 	return nil
 }
 
 // Ext_info's answer: what a context of `kind` of this extension may use, and the constants of its namespaces (temp
 // allocator).
 ext_info_json :: proc(im: ^extensions.Image, kind: Ext_Kind) -> string {
-	b := strings.builder_make(0, context.temp_allocator)
+	b     := strings.builder_make(0, context.temp_allocator)
 	names := collections.array_make(string, 64, context.temp_allocator)
 	fmt.write(&b, `{{"id":{},"kind":{},"base":{},"flavour":{},"lang":{},"methods":[`, extensions.json_quote(im.id), extensions.json_quote(EXT_KIND_NAMES[kind]), extensions.json_quote(im.base_url), extensions.json_quote(extensions.FLAVOUR_NAMES[im.manifest.flavour]), extensions.json_quote(im.language))
 	first := true
+
 	for m in EXT_METHODS {
 		if !ext_allowed(im, kind, m.contexts, m.permission, m.action) { continue }
 		if !first { strings.builder_write_byte(&b, ',') }
@@ -67,8 +69,10 @@ ext_info_json :: proc(im: ^extensions.Image, kind: Ext_Kind) -> string {
 		strings.builder_write_string(&b, extensions.json_quote(m.name))
 		collections.array_append(&names, m.name)
 	}
+
 	list :: proc(b: ^strings.Builder, names: ^collections.Array(string), im: ^extensions.Image, kind: Ext_Kind, members: []Ext_Member) {
 		first := true
+
 		for m in members {
 			if !ext_allowed(im, kind, m.contexts, m.permission, m.action) { continue }
 			if !first { strings.builder_write_byte(b, ',') }
@@ -84,10 +88,13 @@ ext_info_json :: proc(im: ^extensions.Image, kind: Ext_Kind) -> string {
 	// the constants of the namespaces this context has (a namespace exists when one of its members does)
 	strings.builder_write_string(&b, `],"constants":{`)
 	first = true
+
 	for ns in EXT_NAMESPACES {
-		prefix := (strings.concatenate([]string{ns.name, "."}, context.temp_allocator) or_else "")
-		has := false
+		prefix := (strings.concatenate([]string {ns.name, "."}, context.temp_allocator) or_else "")
+		has    := false
+
 		for n in collections.array_to_slice(&names) { if strings.has_prefix(n, prefix) { has = true; break } }
+
 		if !has { continue }
 		if !first { strings.builder_write_byte(&b, ',') }
 		first = false
@@ -95,6 +102,7 @@ ext_info_json :: proc(im: ^extensions.Image, kind: Ext_Kind) -> string {
 		strings.builder_write_byte(&b, ':')
 		strings.builder_write_string(&b, ns.constants)
 	}
+
 	strings.builder_write_string(&b, "}}")
 	return strings.to_string(&b)
 }
@@ -102,7 +110,7 @@ ext_info_json :: proc(im: ^extensions.Image, kind: Ext_Kind) -> string {
 // Runs one call of context `c` (the loop thread). Every call is answered exactly once, now or later (sendMessage).
 ext_dispatch :: proc(c: ^Ext_Context, method, args: string, to: Ext_Target) {
 	reg := ext_registry()
-	e := extensions.registry_running(reg, extensions.SCHEME_CHROME, c.ext)
+	e   := extensions.registry_running(reg, extensions.SCHEME_CHROME, c.ext)
 	if e == nil { ext_answer(to, "!the extension does not run"); return }
 	m := ext_method_find(method)
 	if m == nil {
@@ -119,11 +127,11 @@ ext_dispatch :: proc(c: ^Ext_Context, method, args: string, to: Ext_Target) {
 		ext_answer(to, "!the arguments are larger than extensions.message.max_bytes")
 		return
 	}
-	v, err := json.parse(transmute([]u8)(args), {}, context.temp_allocator)
+	v, err  := json.parse(transmute([]u8)(args), {}, context.temp_allocator)
 	arr, ok := v.(json.Array)
 	if err.kind != .None || !ok { ext_answer(to, fmt.temp("!Error in invocation of {}: the arguments are not a list", method)); return }
-	x := Ext_Call{c = c, e = e, reg = reg, method = method, args = arr, to = to}
-	m.invoke(&x)   // decodes the arguments (an error answers the call), then runs the implementation
+	x := Ext_Call {c = c, e = e, reg = reg, method = method, args = arr, to = to}
+	m.invoke(&x) // decodes the arguments (an error answers the call), then runs the implementation
 	if !x.answered { ext_ok(&x, "") }
 }
 
@@ -136,16 +144,16 @@ ext_ok :: proc(x: ^Ext_Call, text: string) {
 	ext_answer(x.to, text)
 }
 
-ext_fail :: proc(x: ^Ext_Call, message: string) { ext_ok(x, (strings.concatenate([]string{"!", message}, context.temp_allocator) or_else "")) }
+ext_fail :: proc(x: ^Ext_Call, message: string) { ext_ok(x, (strings.concatenate([]string { "!", message }, context.temp_allocator) or_else "")) }
 
 @(private)
-jbool_text :: proc(b: bool) -> string { return b ? "true" : "false" }
+jbool_text :: proc(b: bool) -> string { return b ?"true": "false" }
 
 ////////////////////////////////
 // runtime
 
 ext_runtime_send_message :: proc(x: ^Ext_Call, a: Ext_Runtime_Send_Message_Args) {
-	x.answered = true   // (answered by the receivers, or by ext_send_message when there is none)
+	x.answered = true // (answered by the receivers, or by ext_send_message when there is none)
 	ext_send_message(x.c, extensions.json_text(a.message), x.to)
 }
 
@@ -167,10 +175,10 @@ ext_runtime_set_uninstall_url :: proc(x: ^Ext_Call, a: Ext_Runtime_Set_Uninstall
 @(private)
 ext_area :: proc(x: ^Ext_Call) -> (^extensions.Area, extensions.Area_Kind) {
 	parts := (strings.split(x.method, ".", context.temp_allocator) or_else nil)
-	name := len(parts) > 1 ? parts[1] : ""
+	name  := len(parts) > 1 ?parts[1]: ""
 	switch name {
-	case "local":   return &x.e.local, .Local
-	case "sync":    return &x.e.sync, .Sync
+	case "local": return &x.e.local, .Local
+	case "sync": return &x.e.sync, .Sync
 	case "session": return &x.e.session, .Session
 	}
 	return nil, .Managed
@@ -183,14 +191,16 @@ ext_keys_of :: proc(k: Ext_Storage_Keys) -> (keys: []string, defaults: json.Obje
 	switch v in k {
 	case nil: return nil, {}, true
 	case string:
-		out := (memory.make_slice(string, 1, context.temp_allocator) or_else nil)
+		out   := (memory.make_slice(string, 1, context.temp_allocator) or_else nil)
 		out[0] = v
 		return out, {}, false
 	case []string: return v, {}, false
 	case json.Object:
-		vo := v
+		vo  := v
 		out := collections.array_make(string, json.object_len(&vo), context.temp_allocator)
+
 		for _me0 in json.object_entries(&vo) { if _me0.state != .Occupied do continue; key := _me0.key; collections.array_append(&out, key) }
+
 		return collections.array_to_slice(&out), v, false
 	}
 	return nil, {}, true
@@ -198,7 +208,7 @@ ext_keys_of :: proc(k: Ext_Storage_Keys) -> (keys: []string, defaults: json.Obje
 
 ext_storage_get :: proc(x: ^Ext_Call, a: Ext_Storage_Get_Args) {
 	area, _ := ext_area(x)
-	if area == nil { ext_ok(x, "{}"); return }   // managed: empty (no policy sets it)
+	if area == nil { ext_ok(x, "{}"); return } // managed: empty (no policy sets it)
 	keys, defaults, all := ext_keys_of(a.keys)
 	b := strings.builder_make(0, context.temp_allocator)
 	strings.builder_write_byte(&b, '{')
@@ -231,6 +241,7 @@ ext_storage_changed :: proc(x: ^Ext_Call, kind: extensions.Area_Kind, changes: [
 	if len(changes) == 0 { return }
 	b := strings.builder_make(0, context.temp_allocator)
 	strings.builder_write_byte(&b, '{')
+
 	for ch, i in changes {
 		if i > 0 { strings.builder_write_byte(&b, ',') }
 		strings.builder_write_string(&b, extensions.json_quote(ch.key))
@@ -239,9 +250,10 @@ ext_storage_changed :: proc(x: ^Ext_Call, kind: extensions.Area_Kind, changes: [
 		if ch.has { if ch.had { strings.builder_write_byte(&b, ',') }; strings.builder_write_string(&b, `"newValue":`); strings.builder_write_string(&b, ch.new) }
 		strings.builder_write_byte(&b, '}')
 	}
+
 	strings.builder_write_byte(&b, '}')
 	changes_json := strings.to_string(&b)
-	area := extensions.AREA_NAMES[kind]
+	area         := extensions.AREA_NAMES[kind]
 	ext_emit(x.e.id, "storage.onChanged", fmt.temp("[{},{}]", changes_json, extensions.json_quote(area)))
 	ext_emit(x.e.id, fmt.temp("storage.{}.onChanged", area), fmt.temp("[{}]", changes_json))
 	if kind != .Session { ext_storage_save_soon() }
@@ -253,33 +265,36 @@ EXT_STORAGE_SAVE_DELAY_MS :: 500
 
 @(private)
 ext_storage_save_soon :: proc() {
-	r := ext_router()
-	loop := r.loop != nil ? r.loop : the_pages.sw_registry.loop
+	r    := ext_router()
+	loop := r.loop != nil ?r.loop: the_pages.sw_registry.loop
 	if loop == nil { ext_storage_save_all(); return }
 	r.loop = loop
 	if r.save_timer != base.NIL_HANDLE { return }
 	r.save_timer = host.set_timer(loop, EXT_STORAGE_SAVE_DELAY_MS, 0, proc(_: rawptr) {
-		ext_router().save_timer = base.NIL_HANDLE
-		ext_storage_save_all()
-	}, nil)
+			ext_router().save_timer = base.NIL_HANDLE
+			ext_storage_save_all()
+		}, nil)
 }
 
 // Every area that changed goes to the shell's writer (off the loop thread).
 ext_storage_save_all :: proc() {
 	reg := ext_registry()
+
 	for e in collections.array_to_slice(&reg.list) { extensions.registry_save_areas(reg, e) }
 }
 
 ext_storage_set :: proc(x: ^Ext_Call, a: Ext_Storage_Set_Args) {
 	area, kind := ext_area(x)
 	if area == nil { ext_fail(x, "storage.managed is read-only"); return }
-	items := a.items
-	keys := collections.array_make(string, json.object_len(&items), context.temp_allocator)
+	items  := a.items
+	keys   := collections.array_make(string, json.object_len(&items), context.temp_allocator)
 	values := collections.array_make(string, json.object_len(&items), context.temp_allocator)
+
 	for _me0 in json.object_entries(&items) { if _me0.state != .Occupied do continue; k := _me0.key; v := _me0.value;
 		collections.array_append(&keys, k)
 		collections.array_append(&values, extensions.json_text(v))
 	}
+
 	changes, err := extensions.area_set(area, collections.array_to_slice(&keys), collections.array_to_slice(&values))
 	if err != .None { ext_fail(x, extensions.area_error_text(err)); return }
 	ext_storage_changed(x, kind, changes)
@@ -306,7 +321,7 @@ ext_storage_bytes :: proc(x: ^Ext_Call, a: Ext_Storage_Bytes_Args) {
 	area, _ := ext_area(x)
 	if area == nil { ext_ok(x, "0"); return }
 	keys, _, all := ext_keys_of(a.keys)
-	ext_ok(x, fmt.temp("{}", extensions.area_bytes_of(area, all ? nil : keys)))
+	ext_ok(x, fmt.temp("{}", extensions.area_bytes_of(area, all ? nil: keys)))
 }
 
 // (content scripts keep no access to storage.session whatever the level: the gate's rule)
@@ -316,11 +331,15 @@ ext_storage_keys :: proc(x: ^Ext_Call) {
 	a, _ := ext_area(x)
 	if a == nil { ext_ok(x, "[]"); return }
 	keys := collections.array_make(string, a.items.count, context.temp_allocator)
+
 	for _me in a.items.entries { if _me.state != .Occupied do continue; collections.array_append(&keys, _me.key) }
+
 	slice.sort(collections.array_to_slice(&keys))
 	b := strings.builder_make(0, context.temp_allocator)
 	strings.builder_write_byte(&b, '[')
+
 	for k, i in collections.array_to_slice(&keys) { if i > 0 { strings.builder_write_byte(&b, ',') }; strings.builder_write_string(&b, extensions.json_quote(k)) }
+
 	strings.builder_write_byte(&b, ']')
 	ext_ok(x, strings.to_string(&b))
 }
@@ -365,7 +384,7 @@ ext_may_see_of :: proc(reg: ^extensions.Registry, e: ^extensions.Extension, href
 ext_tab_json :: proc(b: ^strings.Builder, x: ^Ext_Call, t: Ext_Tab_Info) { ext_tab_json_of(b, x.reg, x.e, t) }
 
 ext_tab_json_of :: proc(b: ^strings.Builder, reg: ^extensions.Registry, e: ^extensions.Extension, t: Ext_Tab_Info) {
-	fmt.write(b, `{{"id":{},"index":{},"windowId":{},"active":{},"highlighted":{},"selected":{},"pinned":{},"incognito":false,"discarded":false,"autoDiscardable":true,"frozen":false,"groupId":-1,"audible":false,"mutedInfo":{{"muted":false}},"status":"{}"`, t.id, t.index, t.window, jbool_text(t.active), jbool_text(t.active), jbool_text(t.active), jbool_text(t.pinned), t.loading ? "loading" : "complete")
+	fmt.write(b, `{{"id":{},"index":{},"windowId":{},"active":{},"highlighted":{},"selected":{},"pinned":{},"incognito":false,"discarded":false,"autoDiscardable":true,"frozen":false,"groupId":-1,"audible":false,"mutedInfo":{{"muted":false}},"status":"{}"`, t.id, t.index, t.window, jbool_text(t.active), jbool_text(t.active), jbool_text(t.active), jbool_text(t.pinned), t.loading ?"loading": "complete")
 	if ext_may_see_of(reg, e, t.url) {
 		fmt.write(b, `,"url":{},"title":{}`, extensions.json_quote(t.url), extensions.json_quote(t.title))
 	}
@@ -373,15 +392,15 @@ ext_tab_json_of :: proc(b: ^strings.Builder, reg: ^extensions.Registry, e: ^exte
 }
 
 ext_tabs_query :: proc(x: ^Ext_Call, a: Ext_Tabs_Query_Args) {
-	q, _ := a.query_info.?
+	q, _        := a.query_info.?
 	want_window := i64(-1)
 	if v, ok := q.current_window.?; ok && v { want_window = ext_current_window(x) }
 	if v, ok := q.last_focused_window.?; ok && v {
 		if em := &ext_router().embedder; em.focused_window != nil { want_window = em.focused_window(em.user) }
 	}
-	if n, ok := q.window_id.?; ok { want_window = n == -2 ? ext_current_window(x) : n }
+	if n, ok := q.window_id.?; ok { want_window = n == -2 ?ext_current_window(x): n }
 	patterns := collections.array_make(extensions.Pattern, 4, context.temp_allocator)
-	has_url := false
+	has_url  := false
 	switch u in q.url {
 	case nil:
 	case string:
@@ -389,16 +408,18 @@ ext_tabs_query :: proc(x: ^Ext_Call, a: Ext_Tabs_Query_Args) {
 		if p, ok := extensions.pattern_parse(u); ok { collections.array_append(&patterns, p) }
 	case []string:
 		has_url = true
+
 		for s in u { if p, ok := extensions.pattern_parse(s); ok { collections.array_append(&patterns, p) } }
 	}
 	b := strings.builder_make(0, context.temp_allocator)
 	strings.builder_write_byte(&b, '[')
 	first := true
+
 	for t in ext_tabs_list() {
 		if v, ok := q.active.?; ok && v != t.active { continue }
 		if v, ok := q.highlighted.?; ok && v != t.active { continue }
 		if v, ok := q.pinned.?; ok && v != t.pinned { continue }
-		if s, ok := q.status.?; ok && s != (t.loading ? "loading" : "complete") { continue }
+		if s, ok := q.status.?; ok && s != (t.loading ?"loading": "complete") { continue }
 		if n, ok := q.index.?; ok && n != t.index { continue }
 		if want_window >= 0 && t.window != want_window { continue }
 		if has_url && (!ext_may_see(x, t.url) || !extensions.patterns_match_href(collections.array_to_slice(&patterns), t.url)) { continue }
@@ -406,6 +427,7 @@ ext_tabs_query :: proc(x: ^Ext_Call, a: Ext_Tabs_Query_Args) {
 		first = false
 		ext_tab_json(&b, x, t)
 	}
+
 	strings.builder_write_byte(&b, ']')
 	ext_ok(x, strings.to_string(&b))
 }
@@ -418,12 +440,14 @@ ext_tabs_get :: proc(x: ^Ext_Call, a: Ext_Tabs_Get_Args) {
 		ext_ok(x, strings.to_string(&b))
 		return
 	}
+
 	ext_fail(x, fmt.temp("No tab with id: {}.", a.tab_id))
 }
 
 // The tab of the calling page (undefined for a popup or the background, as in Chrome).
 ext_tabs_get_current :: proc(x: ^Ext_Call) {
 	if x.c.kind != .Tab { ext_ok(x, ""); return }
+
 	for t in ext_tabs_list() {
 		if t.page != x.c.page { continue }
 		b := strings.builder_make(0, context.temp_allocator)
@@ -431,6 +455,7 @@ ext_tabs_get_current :: proc(x: ^Ext_Call) {
 		ext_ok(x, strings.to_string(&b))
 		return
 	}
+
 	ext_ok(x, "")
 }
 
@@ -438,16 +463,18 @@ ext_tabs_get_current :: proc(x: ^Ext_Call) {
 ext_window_json :: proc(b: ^strings.Builder, x: ^Ext_Call, w: Ext_Window_Info, populate: bool) { ext_window_json_of(b, x.reg, x.e, w, populate) }
 
 ext_window_json_of :: proc(b: ^strings.Builder, reg: ^extensions.Registry, e: ^extensions.Extension, w: Ext_Window_Info, populate: bool) {
-	fmt.write(b, `{{"id":{},"focused":{},"top":{},"left":{},"width":{},"height":{},"incognito":false,"type":"{}","state":{},"alwaysOnTop":false`, w.id, jbool_text(w.focused), w.top, w.left, w.width, w.height, w.popup ? "popup" : "normal", extensions.json_quote(w.state != "" ? w.state : "normal"))
+	fmt.write(b, `{{"id":{},"focused":{},"top":{},"left":{},"width":{},"height":{},"incognito":false,"type":"{}","state":{},"alwaysOnTop":false`, w.id, jbool_text(w.focused), w.top, w.left, w.width, w.height, w.popup ?"popup": "normal", extensions.json_quote(w.state != "" ?w.state: "normal"))
 	if populate {
 		strings.builder_write_string(b, `,"tabs":[`)
 		first := true
+
 		for t in ext_tabs_list() {
 			if t.window != w.id { continue }
 			if !first { strings.builder_write_byte(b, ',') }
 			first = false
 			ext_tab_json_of(b, reg, e, t)
 		}
+
 		strings.builder_write_byte(b, ']')
 	}
 	strings.builder_write_byte(b, '}')
@@ -462,6 +489,7 @@ ext_window_answer :: proc(x: ^Ext_Call, id: i64, populate: bool) {
 		ext_ok(x, strings.to_string(&b))
 		return
 	}
+
 	ext_fail(x, fmt.temp("No window with id: {}.", id))
 }
 
@@ -490,12 +518,14 @@ ext_windows_get :: proc(x: ^Ext_Call, a: Ext_Windows_Get_Args) {
 
 ext_windows_get_all :: proc(x: ^Ext_Call, a: Ext_Windows_Get_All_Args) {
 	populate := ext_populate(a.query_options)
-	b := strings.builder_make(0, context.temp_allocator)
+	b        := strings.builder_make(0, context.temp_allocator)
 	strings.builder_write_byte(&b, '[')
+
 	for w, i in ext_windows_list() {
 		if i > 0 { strings.builder_write_byte(&b, ',') }
 		ext_window_json(&b, x, w, populate)
 	}
+
 	strings.builder_write_byte(&b, ']')
 	ext_ok(x, strings.to_string(&b))
 }
@@ -525,28 +555,32 @@ ext_color_of :: proc(c: Ext_Action_Color_Array) -> ([4]u8, bool) {
 	case nil:
 	case []i64:
 		if len(v) < 3 { return {}, false }
-		out := [4]u8{0, 0, 0, 255}
-		for i in 0 ..< min(len(v), 4) { out[i] = u8(clamp(v[i], 0, 255)) }
+		out := [4]u8 {0, 0, 0, 255}
+
+		for i in 0..<min(len(v), 4) { out[i] = u8(clamp(v[i], 0, 255)) }
+
 		return out, true
 	case string:
 		s := strings.trim_prefix(v, "#")
 		hex :: proc(ch: u8) -> (u8, bool) {
 			switch ch {
-			case '0' ..= '9': return ch - '0', true
-			case 'a' ..= 'f': return ch - 'a' + 10, true
-			case 'A' ..= 'F': return ch - 'A' + 10, true
+			case '0'..='9': return ch - '0', true
+			case 'a'..='f': return ch - 'a' + 10, true
+			case 'A'..='F': return ch - 'A' + 10, true
 			}
 			return 0, false
 		}
 		if len(s) == 6 || len(s) == 3 {
-			out := [4]u8{0, 0, 0, 255}
-			for i in 0 ..< 3 {
+			out := [4]u8 {0, 0, 0, 255}
+
+			for i in 0..<3 {
 				hi, lo: u8
 				ok1, ok2: bool
 				if len(s) == 6 { hi, ok1 = hex(s[2 * i]); lo, ok2 = hex(s[2 * i + 1]) } else { hi, ok1 = hex(s[i]); lo, ok2 = hi, ok1 }
 				if !ok1 || !ok2 { return {}, false }
 				out[i] = hi * 16 + lo
 			}
+
 			return out, true
 		}
 	}
@@ -559,7 +593,7 @@ ext_action_slot :: proc(x: ^Ext_Call, tab: Maybe(i64)) -> ^extensions.Action_Tab
 	id, ok := tab.?
 	if !ok || id < 0 { return nil }
 	a := &x.e.action
-	if !collections.map_has(&a.tabs, u64(id)) { collections.map_set(&a.tabs, u64(id), extensions.Action_Tab{}) }
+	if !collections.map_has(&a.tabs, u64(id)) { collections.map_set(&a.tabs, u64(id), extensions.Action_Tab {}) }
 	slot := collections.get_ptr(&a.tabs, u64(id))
 	return slot
 }
@@ -567,7 +601,7 @@ ext_action_slot :: proc(x: ^Ext_Call, tab: Maybe(i64)) -> ^extensions.Action_Tab
 // The state of the tab a getter names (nil: none, or nothing set for it).
 @(private)
 ext_action_find :: proc(x: ^Ext_Call, details: Maybe(Ext_Action_Tab_Details)) -> ^extensions.Action_Tab {
-	d, _ := details.?
+	d, _   := details.?
 	id, ok := d.tab_id.?
 	if !ok { return nil }
 	return collections.get_ptr(&x.e.action.tabs, u64(id))
@@ -579,7 +613,7 @@ ext_action_set_title :: proc(x: ^Ext_Call, a: Ext_Action_Set_Title_Args) {
 }
 
 ext_action_set_popup :: proc(x: ^Ext_Call, a: Ext_Action_Set_Popup_Args) {
-	p := a.details.popup
+	p   := a.details.popup
 	rel := ""
 	if p != "" {
 		if strings.has_prefix(p, x.e.image.base_url) { p = p[len(x.e.image.base_url):] }
@@ -593,7 +627,7 @@ ext_action_set_popup :: proc(x: ^Ext_Call, a: Ext_Action_Set_Popup_Args) {
 
 ext_action_set_badge_text :: proc(x: ^Ext_Call, a: Ext_Action_Set_Badge_Text_Args) {
 	t := a.details.text.? or_else ""
-	if len(t) > 64 { t = t[:64] }   // (the button shows 4 characters; a longer text is cut here, not kept)
+	if len(t) > 64 { t = t[:64] } // (the button shows 4 characters; a longer text is cut here, not kept)
 	if per := ext_action_slot(x, a.details.tab_id); per != nil { ext_set_maybe(&per.badge, t) } else { ext_set_text(&x.e.action.badge, t) }
 	ext_action_changed(x)
 }
@@ -614,12 +648,15 @@ ext_action_set_icon :: proc(x: ^Ext_Call, a: Ext_Action_Set_Icon_Args) {
 	case nil:
 	case string: path = p
 	case json.Object:
-		po := p
+		po   := p
 		best := 0
+
 		for _me0 in json.object_entries(&po) { if _me0.state != .Occupied do continue; size := _me0.key; v := _me0.value;
 			s, sok := v.(json.String)
-			n := 0
-			for ch in transmute([]byte)size { if ch >= '0' && ch <= '9' { n = n * 10 + int(ch - '0') } }
+			n      := 0
+
+			for ch in transmute([]byte) size { if ch >= '0' && ch <= '9' { n = n * 10 + int(ch - '0') } }
+
 			if sok && (path == "" || (n >= 16 && n <= 32 && n > best)) { path, best = s, n }
 		}
 	}
@@ -635,7 +672,7 @@ ext_action_set_icon :: proc(x: ^Ext_Call, a: Ext_Action_Set_Icon_Args) {
 
 @(private)
 ext_action_switch :: proc(x: ^Ext_Call, tab: Maybe(i64), on: bool) {
-	if _, per_tab := tab.?; per_tab { return }   // per tab: the button stays as it is for now
+	if _, per_tab := tab.?; per_tab { return } // per tab: the button stays as it is for now
 	if x.e.action.enabled != on { x.e.action.enabled = on; ext_action_changed(x) }
 }
 
@@ -656,7 +693,7 @@ ext_action_get_title :: proc(x: ^Ext_Call, a: Ext_Action_Get_Title_Args) {
 ext_action_get_popup :: proc(x: ^Ext_Call, a: Ext_Action_Get_Popup_Args) {
 	p := x.e.action.popup
 	if per := ext_action_find(x, a.details); per != nil { if s, ok := per.popup.?; ok { p = s } }
-	ext_ok(x, extensions.json_quote(p != "" ? extensions.image_url(x.e.image, p) : ""))
+	ext_ok(x, extensions.json_quote(p != "" ?extensions.image_url(x.e.image, p): ""))
 }
 
 ext_action_get_badge_text :: proc(x: ^Ext_Call, a: Ext_Action_Get_Badge_Text_Args) {
@@ -685,6 +722,7 @@ ext_action_view :: proc(e: ^extensions.Extension, tab: u64) -> (title, popup, ba
 	if icon == "" && e.image != nil {
 		icons := e.image.manifest.action.icons
 		if len(icons) == 0 { icons = e.image.manifest.icons }
+
 		for ic in icons { icon = ic.path; if ic.size >= 16 { break } }
 	}
 	return
@@ -714,10 +752,10 @@ ext_alarm_json :: proc(b: ^strings.Builder, al: extensions.Alarm) {
 }
 
 ext_alarms_create :: proc(x: ^Ext_Call, a: Ext_Alarms_Create_Args) {
-	name := a.name.? or_else ""
+	name    := a.name.? or_else ""
 	info, _ := a.alarm_info.?
-	min_ms := f64(x.reg.settings.alarms_min_period_ms)
-	now := ext_now_ms()
+	min_ms  := f64(x.reg.settings.alarms_min_period_ms)
+	now     := ext_now_ms()
 	period, delay := 0.0, -1.0
 	if p, ok := info.period_in_minutes.?; ok { period = max(p * 60000, min_ms) }
 	when_ms := -1.0
@@ -730,16 +768,19 @@ ext_alarms_create :: proc(x: ^Ext_Call, a: Ext_Alarms_Create_Args) {
 	case: when_ms = now + min_ms
 	}
 	if math.is_nan(when_ms) { ext_fail(x, "alarms.create: invalid time"); return }
+
 	// the same name replaces the alarm before it
 	for al, i in collections.array_to_slice(&x.e.alarms) { if al.name == name { memory.free_string(al.name, context.allocator); collections.ordered_remove(&x.e.alarms, i); break } }
+
 	if x.reg.settings.alarms_max > 0 && x.e.alarms.count >= x.reg.settings.alarms_max { ext_fail(x, "too many alarms (extensions.alarms.max_per_extension)"); return }
-	collections.array_append(&x.e.alarms, extensions.Alarm{name = (strings.clone(name, context.allocator) or_else ""), when_ms = when_ms, period_ms = period})
+	collections.array_append(&x.e.alarms, extensions.Alarm {name = (strings.clone(name, context.allocator) or_else ""), when_ms = when_ms, period_ms = period})
 	ext_alarms_schedule()
 	ext_ok(x, "")
 }
 
 ext_alarms_get :: proc(x: ^Ext_Call, a: Ext_Alarms_Get_Args) {
 	name := a.name.? or_else ""
+
 	for al in collections.array_to_slice(&x.e.alarms) {
 		if al.name != name { continue }
 		b := strings.builder_make(0, context.temp_allocator)
@@ -747,28 +788,35 @@ ext_alarms_get :: proc(x: ^Ext_Call, a: Ext_Alarms_Get_Args) {
 		ext_ok(x, strings.to_string(&b))
 		return
 	}
+
 	ext_ok(x, "")
 }
 
 ext_alarms_get_all :: proc(x: ^Ext_Call) {
 	b := strings.builder_make(0, context.temp_allocator)
 	strings.builder_write_byte(&b, '[')
+
 	for al, i in collections.array_to_slice(&x.e.alarms) { if i > 0 { strings.builder_write_byte(&b, ',') }; ext_alarm_json(&b, al) }
+
 	strings.builder_write_byte(&b, ']')
 	ext_ok(x, strings.to_string(&b))
 }
 
 ext_alarms_clear :: proc(x: ^Ext_Call, a: Ext_Alarms_Clear_Args) {
-	name := a.name.? or_else ""
+	name    := a.name.? or_else ""
 	cleared := false
+
 	for al, i in collections.array_to_slice(&x.e.alarms) { if al.name == name { memory.free_string(al.name, context.allocator); collections.ordered_remove(&x.e.alarms, i); cleared = true; break } }
+
 	ext_alarms_schedule()
 	ext_ok(x, jbool_text(cleared))
 }
 
 ext_alarms_clear_all :: proc(x: ^Ext_Call) {
 	cleared := x.e.alarms.count > 0
+
 	for al in collections.array_to_slice(&x.e.alarms) { memory.free_string(al.name, context.allocator) }
+
 	collections.array_clear(&x.e.alarms)
 	ext_alarms_schedule()
 	ext_ok(x, jbool_text(cleared))
@@ -776,30 +824,35 @@ ext_alarms_clear_all :: proc(x: ^Ext_Call) {
 
 // One timer for the soonest alarm of every extension (set again after each change and each firing).
 ext_alarms_schedule :: proc() {
-	r := ext_router()
-	loop := r.loop != nil ? r.loop : the_pages.sw_registry.loop
+	r    := ext_router()
+	loop := r.loop != nil ?r.loop: the_pages.sw_registry.loop
 	if loop == nil { return }
 	r.loop = loop
 	if r.alarm_timer != base.NIL_HANDLE { host.clear_timer(loop, r.alarm_timer); r.alarm_timer = base.NIL_HANDLE }
 	soonest := math.F64_MAX
+
 	for e in collections.array_to_slice(&ext_registry().list) {
 		if !e.enabled { continue }
+
 		for al in collections.array_to_slice(&e.alarms) { soonest = min(soonest, al.when_ms) }
 	}
+
 	if soonest == math.F64_MAX { return }
 	delay := max(soonest - ext_now_ms(), 0)
 	r.alarm_timer = host.set_timer(loop, delay, 0, proc(_: rawptr) {
-		ext_router().alarm_timer = base.NIL_HANDLE
-		ext_alarms_fire()
-	}, nil)
+			ext_router().alarm_timer = base.NIL_HANDLE
+			ext_alarms_fire()
+		}, nil)
 }
 
 @(private)
 ext_alarms_fire :: proc() {
 	now := ext_now_ms()
+
 	for e in collections.array_to_slice(&ext_registry().list) {
 		if !e.enabled || e.image == nil || !e.image.ok { continue }
 		i := 0
+
 		for i < e.alarms.count {
 			al := &e.alarms.data[i]
 			if al.when_ms > now + 1 { i += 1; continue }
@@ -810,6 +863,7 @@ ext_alarms_fire :: proc() {
 			ext_emit(e.id, "alarms.onAlarm", strings.to_string(&b))
 			if al.period_ms > 0 {
 				for al.when_ms <= now { al.when_ms += al.period_ms }
+
 				i += 1
 			} else {
 				memory.free_string(al.name, context.allocator)
@@ -817,6 +871,7 @@ ext_alarms_fire :: proc() {
 			}
 		}
 	}
+
 	ext_alarms_schedule()
 }
 
@@ -835,7 +890,7 @@ ext_pattern_covers :: proc(g, p: extensions.Pattern) -> bool {
 	case g.any_host:
 	case p.any_host: return false
 	case g.subdomains:
-		if !(p.host == g.host || strings.has_suffix(p.host, (strings.concatenate([]string{".", g.host}, context.temp_allocator) or_else ""))) { return false }
+		if !(p.host == g.host || strings.has_suffix(p.host, (strings.concatenate([]string { ".", g.host }, context.temp_allocator) or_else ""))) { return false }
 	case:
 		if p.subdomains || p.host != g.host { return false }
 	}
@@ -846,15 +901,19 @@ ext_permissions_get_all :: proc(x: ^Ext_Call) {
 	m := &x.e.image.manifest
 	b := strings.builder_make(0, context.temp_allocator)
 	strings.builder_write_string(&b, `{"permissions":[`)
+
 	for p, i in m.permissions { if i > 0 { strings.builder_write_byte(&b, ',') }; strings.builder_write_string(&b, extensions.json_quote(p)) }
+
 	strings.builder_write_string(&b, `],"origins":[`)
+
 	for g, i in collections.array_to_slice(&x.e.granted) { if i > 0 { strings.builder_write_byte(&b, ',') }; strings.builder_write_string(&b, extensions.json_quote(g)) }
+
 	strings.builder_write_string(&b, "]}")
 	ext_ok(x, strings.to_string(&b))
 }
 
 ext_permissions_contains :: proc(x: ^Ext_Call, a: Ext_Permissions_Contains_Args) {
-	m := &x.e.image.manifest
+	m    := &x.e.image.manifest
 	d, _ := a.permissions.?
 	if perms, ok := d.permissions.?; ok {
 		for s in perms { if !extensions.manifest_has_permission(m, s) { ext_ok(x, "false"); return } }
@@ -864,7 +923,9 @@ ext_permissions_contains :: proc(x: ^Ext_Call, a: Ext_Permissions_Contains_Args)
 			p, pok := extensions.pattern_parse(s)
 			if !pok { ext_fail(x, fmt.temp("Invalid url pattern '{}'", s)); return }
 			covered := false
+
 			for g in collections.array_to_slice(&x.e.grants) { if ext_pattern_covers(g, p) { covered = true; break } }
+
 			if !covered { ext_ok(x, "false"); return }
 		}
 	}
@@ -879,10 +940,14 @@ ext_permissions_remove :: proc(x: ^Ext_Call, a: Ext_Permissions_Remove_Args) { e
 ext_management_get_self :: proc(x: ^Ext_Call) {
 	m := &x.e.image.manifest
 	b := strings.builder_make(0, context.temp_allocator)
-	fmt.write(&b, `{{"id":{},"name":{},"shortName":{},"description":{},"version":{},"versionName":{},"mayDisable":true,"enabled":{},"installType":"development","type":"extension","offlineEnabled":false,"homepageUrl":{},"optionsUrl":{},"permissions":[`, extensions.json_quote(x.e.id), extensions.json_quote(m.name), extensions.json_quote(m.short_name != "" ? m.short_name : m.name), extensions.json_quote(m.description), extensions.json_quote(m.version), extensions.json_quote(m.version_name != "" ? m.version_name : m.version), jbool_text(x.e.enabled), extensions.json_quote(m.homepage_url), extensions.json_quote(m.options_page != "" ? extensions.image_url(x.e.image, m.options_page) : ""))
+	fmt.write(&b, `{{"id":{},"name":{},"shortName":{},"description":{},"version":{},"versionName":{},"mayDisable":true,"enabled":{},"installType":"development","type":"extension","offlineEnabled":false,"homepageUrl":{},"optionsUrl":{},"permissions":[`, extensions.json_quote(x.e.id), extensions.json_quote(m.name), extensions.json_quote(m.short_name != "" ?m.short_name: m.name), extensions.json_quote(m.description), extensions.json_quote(m.version), extensions.json_quote(m.version_name != "" ?m.version_name: m.version), jbool_text(x.e.enabled), extensions.json_quote(m.homepage_url), extensions.json_quote(m.options_page != "" ?extensions.image_url(x.e.image, m.options_page): ""))
+
 	for p, i in m.permissions { if i > 0 { strings.builder_write_byte(&b, ',') }; strings.builder_write_string(&b, extensions.json_quote(p)) }
+
 	strings.builder_write_string(&b, `],"hostPermissions":[`)
+
 	for g, i in collections.array_to_slice(&x.e.granted) { if i > 0 { strings.builder_write_byte(&b, ',') }; strings.builder_write_string(&b, extensions.json_quote(g)) }
+
 	strings.builder_write_string(&b, "]}")
 	ext_ok(x, strings.to_string(&b))
 }

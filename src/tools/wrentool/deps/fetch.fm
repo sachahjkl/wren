@@ -2,7 +2,7 @@
 
 @(require) fmt :: #import "std:format"
 @(require) #import "std:os"
-@(require) #import "wb:base"   // (each of these is of one system: fetch linux module has the other)
+@(require) #import "wb:base" // (each of these is of one system: fetch linux module has the other)
 @(require) #import "wb:tools/tooling"
 #import "std:collections"
 #import "base:target"
@@ -32,21 +32,21 @@ EMOJI_DEST :: "build/emoji"
 
 #if target.OS == .Windows {
 
-// Wasmtime is built from source inside native/wasmtime_capi (linked into build/native/wren_native.lib);
-// this step only copies its license file where src/browser/third_party.odin embeds it.
-fetch_wasmtime :: proc(o: Options) -> bool {
-	dest := "build/wasmtime/LICENSE"
-	if !o.force && os.exists(dest) {
-		tooling.say(o.log, fmt.temp("wasmtime {} license already in {}\n", WASMTIME_VERSION, dest))
+	// Wasmtime is built from source inside native/wasmtime_capi (linked into build/native/wren_native.lib);
+	// this step only copies its license file where src/browser/third_party.odin embeds it.
+	fetch_wasmtime :: proc(o: Options) -> bool {
+		dest := "build/wasmtime/LICENSE"
+		if !o.force && os.exists(dest) {
+			tooling.say(o.log, fmt.temp("wasmtime {} license already in {}\n", WASMTIME_VERSION, dest))
+			return true
+		}
+		_ = os.make_directory_all("build/wasmtime")
+		if os.copy_file("native/wasmtime_capi/LICENSE", dest) != .None { return fail(o, "the Wasmtime license cannot be copied from native/wasmtime_capi/LICENSE") }
+		tooling.say(o.log, fmt.temp("wasmtime {} license copied to {} (runtime built into wren_native.lib)\n", WASMTIME_VERSION, dest))
 		return true
 	}
-	_ = os.make_directory_all("build/wasmtime")
-	if os.copy_file("native/wasmtime_capi/LICENSE", dest) != .None { return fail(o, "the Wasmtime license cannot be copied from native/wasmtime_capi/LICENSE") }
-	tooling.say(o.log, fmt.temp("wasmtime {} license copied to {} (runtime built into wren_native.lib)\n", WASMTIME_VERSION, dest))
-	return true
-}
 
-fetch_openh264 :: proc(o: Options) -> bool { return fail(o, "OpenH264 is fetched on Linux: Windows decodes H.264 through Media Foundation") }
+	fetch_openh264 :: proc(o: Options) -> bool { return fail(o, "OpenH264 is fetched on Linux: Windows decodes H.264 through Media Foundation") }
 
 }
 
@@ -55,7 +55,7 @@ fetch_openh264 :: proc(o: Options) -> bool { return fail(o, "OpenH264 is fetched
 fetch_d3d12 :: proc(o: Options) -> bool {
 	#if target.OS == .Windows {
 		trame_exe := tooling.build_trame_tool(o.log) or { return false }
-		if o.debug { return tooling.run({command = {trame_exe, "fetch_d3d12", "-dest:build", "-debug"}, log = o.log}) == 0 }
+		if o.debug { return tooling.run({ command = { trame_exe, "fetch_d3d12", "-dest:build", "-debug" }, log = o.log }) == 0 }
 		return tooling.run({command = {trame_exe, "fetch_d3d12", "-dest:build"}, log = o.log}) == 0
 	} else {
 		return fail(o, "Direct3D 12 is fetched on Windows")
@@ -65,10 +65,10 @@ fetch_d3d12 :: proc(o: Options) -> bool {
 // Noto Color Emoji (COLR v1) for the built-in emoji: compiled into wren.exe; -Unicode: Unicode's emoji data too (the toolkit's tests/colr).
 fetch_emoji :: proc(o: Options) -> bool {
 	#if target.OS == .Windows {
-		dest := o.dest != "" ? o.dest : EMOJI_DEST
+		dest      := o.dest != "" ?o.dest: EMOJI_DEST
 		trame_exe := tooling.build_trame_tool(o.log) or { return false }
-		cmd := collections.array_make(string, 0, context.temp_allocator)
-		collections.append_slice(&cmd, []string{trame_exe, "fetch_emoji", fmt.temp("-dest:{}", dest)})
+		cmd       := collections.array_make(string, 0, context.temp_allocator)
+		collections.append_slice(&cmd, []string {trame_exe, "fetch_emoji", fmt.temp("-dest:{}", dest)})
 		if o.unicode { collections.append(&cmd, "-unicode") }
 		return tooling.run({command = collections.to_slice(&cmd), log = o.log}) == 0
 	} else {

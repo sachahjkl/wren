@@ -88,7 +88,7 @@ Engine_locale :: proc(c: ^Call) -> string {
 	l := c.page.loader.profile.settings.accept_language
 	if i := strings.index_any(l, ",;"); i >= 0 { l = l[:i] }
 	l = strings.trim_space(l)
-	return l == "" ? "en-US" : l
+	return l == "" ?"en-US": l
 }
 
 Node_wrap :: proc(c: ^Call, node: Api_Node) -> u32 {
@@ -103,18 +103,18 @@ WRAPPED_NONE :: max(u32)
 
 Document_createElementWrapped :: proc(c: ^Call, local_name: string) -> (Api_WrappedNode, Api_Error) {
 	h, err := Document_createElementChecked(c, local_name)
-	return err == .None ? wrapped(c, h) : {}, err
+	return err == .None ?wrapped(c, h): {}, err
 }
 
 Document_createTextWrapped :: proc(c: ^Call, text: string) -> (Api_WrappedNode, Api_Error) {
 	h, err := Document_createTextNode(c, text)
-	return err == .None ? wrapped(c, h) : {}, err
+	return err == .None ?wrapped(c, h): {}, err
 }
 
 @(private = "file")
 wrapped :: proc(c: ^Call, h: u64) -> Api_WrappedNode {
 	n := dom.get(c.page.doc, H(h))
-	if n == nil || !from_engine(c) { return {node = h, iface = WRAPPED_NONE} }
+	if n == nil || !from_engine(c) { return { node = h, iface = WRAPPED_NONE } }
 	dom.pin(c.page.doc, H(h))
 	return {node = h, iface = js_node_interface(c.page, n)}
 }
@@ -128,24 +128,26 @@ Node_unpin :: proc(c: ^Call, node: u64) {
 
 Node_treeRoots :: proc(c: ^Call, nodes: []u64, roots: []u8) {
 	own := call_doc(c)
-	n := min(len(nodes), len(roots) / 8)
+	n   := min(len(nodes), len(roots) / 8)
 	out := ([^]u64le)(raw_data(roots))
 	// each walk stops at the first ancestor whose root is known already: linear in the size of the trees
 	known := collections.map_make(base.Handle, u64, 64, context.temp_allocator)
-	path := collections.array_make(base.Handle, 0, context.temp_allocator)
-	for i in 0 ..< n {
+	path  := collections.array_make(base.Handle, 0, context.temp_allocator)
+
+	for i in 0..<n {
 		root: u64
 		d := own
 		if t := base.handle_tag(nodes[i]); d != nil && t != c.tag {
 			// the wrapper of a node of another document: a realm that reached it holds it like one of its own (its
 			// listeners and properties last as long as the tree they are in); nothing once that document is gone
 			other := frames_reach_tag(c.caller, t)
-			d = other != nil ? other.doc : nil
+			d      = other != nil ?other.doc: nil
 		}
 		if d != nil {
 			collections.array_clear(&path)
-			cur := H(nodes[i])
+			cur   := H(nodes[i])
 			found := false
+
 			for {
 				if r, ok := collections.map_get(&known, cur); ok { root = r; found = true; break }
 				node := dom.get(d, cur)
@@ -154,13 +156,15 @@ Node_treeRoots :: proc(c: ^Call, nodes: []u64, roots: []u8) {
 				// a shadow tree belongs to its host's tree: its wrappers live and die with the host's (shadow-including root)
 				if node.parent == base.NIL_HANDLE && (.Is_Shadow in node.flags) && node.shadow != base.NIL_HANDLE { cur = node.shadow; continue }
 				if node.parent == base.NIL_HANDLE {
-					root = cur == d.root ? 1 : u64(cur)
+					root  = cur == d.root ?1: u64(cur)
 					found = true
 					break
 				}
 				cur = node.parent
 			}
+
 			if !found { root = 0 }
+
 			for h in collections.array_to_slice(&path) { collections.map_set(&known, h, root) }
 		}
 		out[i] = u64le(root)

@@ -9,17 +9,17 @@ config :: #import "trame:config"
 #import "std:os"
 
 Jit_Settings :: struct {
-	enabled:            bool,
-	call_threshold:     int,
-	loop_threshold:     int,
-	max_functions:      int,
+	enabled:        bool,
+	call_threshold: int,
+	loop_threshold: int,
+	max_functions:  int,
 	max_bytecode_bytes: int,
-	step_only:          bool,   // every op through the interpreter's code (testing)
-	off_paths:          int,    // testing: inline paths turned off (the former C JIT's WJIT_OFF_* switches; the Odin JIT ignores it), not a preference
-	background_threads: int,    // 0: compiled on the page's thread
+	step_only: bool, // every op through the interpreter's code (testing)
+	off_paths: int, // testing: inline paths turned off (the former C JIT's WJIT_OFF_* switches; the Odin JIT ignores it), not a preference
+	background_threads: int, // 0: compiled on the page's thread
 }
 
-JIT_PREFS := [7]config.Def{
+JIT_PREFS := [7]config.Def {
 	{name = "javascript.jit.enabled", kind = .Bool, default = {b = true},
 		description = "Compile the hot functions of scripts to WebAssembly (then to machine code by the Wasm engine, in the page's sandbox): faster loops, arithmetic and local variables. Off, every function is interpreted. Pages already open keep their setting."},
 	{name = "javascript.jit.call_threshold", kind = .Int, default = {i = 100_000}, bounded = true, min = 1, max = 1 << 30,
@@ -37,11 +37,11 @@ JIT_PREFS := [7]config.Def{
 }
 
 jit_settings_from_prefs :: proc(p: ^config.Prefs) -> Jit_Settings {
-	return Jit_Settings{
-		enabled = config.bool_of(p, "javascript.jit.enabled"),
+	return Jit_Settings {
+		enabled        = config.bool_of(p, "javascript.jit.enabled"),
 		call_threshold = int(config.int_of(p, "javascript.jit.call_threshold")),
 		loop_threshold = int(config.int_of(p, "javascript.jit.loop_threshold")),
-		max_functions = int(config.int_of(p, "javascript.jit.max_functions")),
+		max_functions  = int(config.int_of(p, "javascript.jit.max_functions")),
 		max_bytecode_bytes = int(config.int_of(p, "javascript.jit.max_bytecode_bytes")),
 		step_only = config.bool_of(p, "javascript.jit.step_only"),
 		background_threads = int(config.int_of(p, "javascript.jit.background_threads")),
@@ -61,7 +61,7 @@ jit_configure :: proc(inst: ^wasm.Instance, s: Jit_Settings) -> bool {
 	if s.enabled && s.max_functions > 0 { flags |= 1 }
 	if s.step_only { flags |= 2 }
 	flags |= i32(s.off_paths & 0xff) << 8
-	argv := [5]u32{u32(flags), u32(i32(s.call_threshold)), u32(i32(s.max_functions)), u32(i32(s.max_bytecode_bytes)), u32(i32(s.loop_threshold))}
+	argv  := [5]u32 {u32(flags), u32(i32(s.call_threshold)), u32(i32(s.max_functions)), u32(i32(s.max_bytecode_bytes)), u32(i32(s.loop_threshold))}
 	if wasm.call_raw(inst, "wj_jit_configure", argv[:]) != .Ok { return false }
 	if s.background_threads > 0 && wasm.has_export(inst, "wj_jit_done_address") {
 		if addr, res := wasm.call_i32(inst, "wj_jit_done_address"); res == .Ok { wasm.attach_notify(inst, u32(addr)) }
@@ -92,17 +92,19 @@ jit_poll :: proc(inst: ^wasm.Instance, ticket: i32) -> i32 {
 
 // The engine's own counters (ext/trame/src/js/jit.odin, jit_stat), for measurements.
 Jit_Stats :: struct {
-	compiled, failed, refused, module_bytes, bytecode_bytes, compile_ms_engine: f64,
+	compiled, failed, refused, module_bytes, bytecode_bytes, compile_ms_engine:       f64,
 	entries, exits_return, exits_exception, exits_deopt, steps, pending, osr_entries: f64,
 }
 
 jit_stats :: proc(inst: ^wasm.Instance) -> (st: Jit_Stats, ok: bool) {
 	if !wasm.has_export(inst, "wj_jit_stat") { return }
 	out := ([^]f64)(&st)
-	for i in 0 ..< size_of(Jit_Stats) / size_of(f64) {
-		argv := [2]u32{u32(i), 0}
+
+	for i in 0..<size_of(Jit_Stats) / size_of(f64) {
+		argv := [2]u32 {u32(i), 0}
 		if wasm.call_raw(inst, "wj_jit_stat", argv[:], 2) != .Ok { return }
 		out[i] = transmute(f64)(u64(argv[0]) | u64(argv[1]) << 32)
 	}
+
 	return st, true
 }

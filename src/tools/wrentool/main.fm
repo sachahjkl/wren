@@ -25,10 +25,10 @@ EXIT_USAGE :: 2
 Command :: struct {
 	name, about: string,
 	run:         proc(args: []string) -> int,
-	test:        bool,   // a test, not a tool: what it starts keeps its connections on this machine (network.loopback_only)
+	test:        bool, // a test, not a tool: what it starts keeps its connections on this machine (network.loopback_only)
 }
 
-COMMANDS := []Command{
+COMMANDS := []Command {
 	{name = "deps", about = "what a build needs, each up to date: [-Profile quick|release] [-Force]", run = deps.run_all},
 	{name = "stamp", about = "prints the dependency stamps as KEY=VALUE lines: [-Profile quick|release] [-Features a,b]", run = deps.run_stamp},
 	{name = "fetch", about = "wasmtime | d3d12 [-Debug] | openh264 | emoji | tracy (the viewer) [-Force] [-Unicode] [-Dest dir]", run = deps.run_fetch},
@@ -76,11 +76,13 @@ main :: proc() {
 	if len(os.args) < 2 || os.args[1] == "help" || os.args[1] == "-h" || os.args[1] == "--help" { usage(); return }
 	root := tooling.repo_root()
 	if os.change_directory(root) != .None { _ = os.write_standard_error(fmt.to_string("wrentool: cannot work in {}\n", root)); os.exit(EXIT_USAGE) }
+
 	for c in COMMANDS {
 		if c.name != os.args[1] { continue }
 		if c.test { os.set_env(tooling.LOOPBACK_ONLY_ENV, "1") }
 		os.exit(c.run(os.args[2:]))
 	}
+
 	_ = os.write_standard_error(fmt.to_string("wrentool: no command {}\n", os.args[1]))
 	usage()
 	os.exit(EXIT_USAGE)
@@ -88,5 +90,6 @@ main :: proc() {
 
 usage :: proc() {
 	_ = os.write_standard_output("wrentool <command> [arguments]\n")
+
 	for c in COMMANDS { _ = os.write_standard_output(fmt.to_string("  {:<16} {}\n", c.name, c.about)) }
 }

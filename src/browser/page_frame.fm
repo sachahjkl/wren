@@ -19,20 +19,20 @@ Page_Prep_State :: enum u8 { None, Hold, Ready }
 
 // What page_prepare made, for page_paint (the window's: Window_Own.page_prep).
 Page_Prep :: struct {
-	frame:  u64,          // chrome_frames.frame_no it was made in
-	tab:    ^Tab,
-	page:   ^page.Page,
-	size:   draw.Vec2,
-	scale:  f32,
-	state:  Page_Prep_State,   // Hold: the first paint waits (render-blocking resources, nothing contentful yet)
-	blocked: bool,             // Hold for render-blocking resources, before any layout (first_paint.odin first_paint_due)
-	canvas: css.Color,
+	frame:   u64, // chrome_frames.frame_no it was made in
+	tab:     ^Tab,
+	page:    ^page.Page,
+	size:    draw.Vec2,
+	scale:   f32,
+	state:   Page_Prep_State, // Hold: the first paint waits (render-blocking resources, nothing contentful yet)
+	blocked: bool, // Hold for render-blocking resources, before any layout (first_paint.odin first_paint_due)
+	canvas:  css.Color,
 }
 
 // The page phase: the current tab's page prepared for the page area of the last frame.
 page_update :: proc(app: ^App) {
 	nav_tick(app)
-	defer nav_tick(app)   // (a first paint in this phase lets the old page go before the draw)
+	defer nav_tick(app) // (a first paint in this phase lets the old page go before the draw)
 	t := current_tab(app)
 	if t == nil || t.kind != .Web || t.page == nil { return }
 	size := draw.rect_size(active_window(app).page_rect)
@@ -49,12 +49,12 @@ page_viewport :: proc(t: ^Tab, size: draw.Vec2, scale: f32) -> page.Viewport {
 page_prepare :: proc(app: ^App, t: ^Tab, size: draw.Vec2) {
 	page_world_check("page_prepare: a chrome frame, or the page thread has the layout")
 	page_prep := &window_own(app).page_prep
-	page_prep^ = Page_Prep{frame = app.chrome_frames.frame_no, tab = t, page = t.page, size = size, scale = page_scale(app), state = .None, canvas = expected_canvas(app)}
+	page_prep^ = Page_Prep {frame = app.chrome_frames.frame_no, tab = t, page = t.page, size = size, scale = page_scale(app), state = .None, canvas = expected_canvas(app)}
 	nav_arrived(app, t)
 	scale := page_prep.scale
 	// an incremental layout reads what the style passes changed (layout.incremental.*)
 	ls := &app.page_render.settings
-	page.set_layout_journal(t.page, ls.incremental ? ls.inc_journal : 0)
+	page.set_layout_journal(t.page, ls.incremental ?ls.inc_journal: 0)
 	// CSS animations and transitions sample the frame's time (pacing.odin), the live clock again between frames
 	page.set_frame_time(t.page, pacer_of(app).frame_ms)
 	pinned := t.page
@@ -65,7 +65,7 @@ page_prepare :: proc(app: ^App, t: ^Tab, size: draw.Vec2) {
 	loaf_style_ms, loaf_layout_ms: f64
 	loaf_t0 := qpc()
 	prof_begin(.Styles)
-	page.scroll_timelines_sample(t.page, &t.layout, page_viewport(t, size, scale), tab_view(t, size, t.scroll, cull = false))   // scroll-driven animations stand where the scrollers do now
+	page.scroll_timelines_sample(t.page, &t.layout, page_viewport(t, size, scale), tab_view(t, size, t.scroll, cull = false)) // scroll-driven animations stand where the scrollers do now
 	styled := page.styles(t.page, size.x / scale, size.y / scale, f64(scale))
 	prof_end(.Styles)
 	loaf_style_ms = qpc_ms_since(loaf_t0)
@@ -88,7 +88,7 @@ page_prepare :: proc(app: ^App, t: ^Tab, size: draw.Vec2) {
 		prof_begin(.Layout)
 		failures := t.layout.inc.verify_failures
 		loaf_lt0 := qpc()
-		page_layout(app, t, styled, size, scale, fonts_gen)   // page_thread.odin: a long one on the page thread
+		page_layout(app, t, styled, size, scale, fonts_gen) // page_thread.odin: a long one on the page thread
 		loaf_layout_ms = qpc_ms_since(loaf_lt0)
 		prof_end(.Layout)
 		prof_layout(&t.layout)
@@ -104,7 +104,7 @@ page_prepare :: proc(app: ^App, t: ^Tab, size: draw.Vec2) {
 		// the first useful paint: something to see, or nothing left to wait for once the hold is over
 		if t.hold.state != .None && !layout_contentful(&t.layout) && hold_wait_ms(t) > 0 {
 			page_prep.state = .Hold
-			page.paint_turn_over(t.page)   // (nothing to show yet: the script that waits for a frame runs)
+			page.paint_turn_over(t.page) // (nothing to show yet: the script that waits for a frame runs)
 			first_paint_wake(app, t)
 			return
 		}
@@ -112,23 +112,23 @@ page_prepare :: proc(app: ^App, t: ^Tab, size: draw.Vec2) {
 		nav_painted(app, t)
 		prof_first_paint(t)
 	}
-	restore_tick(app, t, size)   // history_restore.odin: an entry shown again comes back where it was
+	restore_tick(app, t, size) // history_restore.odin: an entry shown again comes back where it was
 	scroll_to_fragment(app, t)
 	layout_commit_anchors(&t.layout)
 	lo_y, hi_y := lay.doc_scroll_y_range(&t.layout, size.y)
-	t.scroll = clamp(t.scroll, lo_y, hi_y)
+	t.scroll    = clamp(t.scroll, lo_y, hi_y)
 	doc_scroll_x_set(t, t.layout.doc_scroll_x, size.x)
 	// Performance Timeline entries that depend on the paint (page/timeline_lcp.odin): the largest contentful paint and the
 	// element-timing entries from the layout just settled, and the layout shifts against the previous frame
 	vp := page_viewport(t, size, scale)
-	v := tab_view(t, size, t.scroll, cull = false)
-	if page.scroll_timelines_sample(t.page, &t.layout, vp, v) { request_frames(app, 2) }   // (this layout moved a timeline: the next frame shows it)
+	v  := tab_view(t, size, t.scroll, cull = false)
+	if page.scroll_timelines_sample(t.page, &t.layout, vp, v) { request_frames(app, 2) } // (this layout moved a timeline: the next frame shows it)
 	page.timeline_present(t.page, &t.layout, vp, v)
 	page.timeline_loaf_render(t.page, loaf_style_ms, loaf_layout_ms)
 	page.scripts_frame_took(t.page, loaf_style_ms + loaf_layout_ms)
 	if !t.page.render.contentful && layout_contentful(&t.layout) { page.first_contentful_done(t.page) }
 	page.timeline_layout_shift_check(t.page, &t.layout, vp, v)
-	frames_prepare(app, t, size, scale)   // its frames at their boxes' sizes (frames_shell.odin)
+	frames_prepare(app, t, size, scale) // its frames at their boxes' sizes (frames_shell.odin)
 	page_prep.state = .Ready
 }
 
@@ -137,7 +137,7 @@ page_prepare :: proc(app: ^App, t: ^Tab, size: draw.Vec2) {
 page_paint :: proc(app: ^App, t: ^Tab, dc: ^draw.Context, rect: draw.Rect) {
 	page_world_check("page_paint: a chrome frame, or the page thread has the layout")
 	size := draw.rect_size(rect)
-	p := &window_own(app).page_prep
+	p    := &window_own(app).page_prep
 	paint_size := size
 	// (a document changed since the page phase, by the developer tools' edit of a text in the interface's build: the items of its layout show strings that were freed)
 	behind := p.state == .Ready && layout_behind(&t.layout, t.page.doc)
@@ -169,15 +169,15 @@ page_paint :: proc(app: ^App, t: ^Tab, dc: ^draw.Context, rect: draw.Rect) {
 	prof_begin(.Paint_Items)
 	images_paint_begin_frame(app)
 	selection_paint_begin(app, t)
-	frames_paint_begin(t.page)   // frames paint their documents in their boxes (frames_shell.odin)
+	frames_paint_begin(t.page) // frames paint their documents in their boxes (frames_shell.odin)
 	paint(&t.layout, dc, t.page.doc, rect.min, paint_size, t.scroll, rect, doc_scrollbar = false, view_cache = &t.view_cache)
 	forms_paint_overlays(app, dc, rect)
 	images_after_paint(app)
-	shell_capture(app, t, dc, rect, to_draw(p.canvas))   // shell_frames.odin: shown while the page is busy (without the scroll bar: it is drawn there at the wheel's position)
-	window_own(app).page_painted = paint_source(t)   // (shell_frames.odin: what chrome frames may paint again from this layout)
+	shell_capture(app, t, dc, rect, to_draw(p.canvas)) // shell_frames.odin: shown while the page is busy (without the scroll bar: it is drawn there at the wheel's position)
+	window_own(app).page_painted = paint_source(t) // (shell_frames.odin: what chrome frames may paint again from this layout)
 	paint_doc_scrollbar(&t.layout, dc, rect.min, paint_size, t.scroll)
 	prof_end(.Paint_Items)
 	draw.pop_clip(dc)
 	timing_painted(t)
-	load_measure_painted(t)   // blocker_measure.odin
+	load_measure_painted(t) // blocker_measure.odin
 }

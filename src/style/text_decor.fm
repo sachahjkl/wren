@@ -53,10 +53,10 @@ line_width_keyword :: proc(id: string) -> (f32, bool) {
 
 // The color of text marks and strokes (`auto`: currentcolor).
 auto_color_parse :: proc(cx: ^Cx, vs: []css.Value, dst: ^Auto_Color) -> bool {
-	if id, ok := ident_raw(vs); ok && base.ascii_equal_fold(id, "currentcolor") { dst^ = Auto_Color{auto = true}; return true }
+	if id, ok := ident_raw(vs); ok && base.ascii_equal_fold(id, "currentcolor") { dst^ = Auto_Color { auto = true }; return true }
 	col, ok := parse_color(cx, vs)
 	if !ok { return false }
-	dst^ = Auto_Color{color = col}
+	dst^ = Auto_Color {color = col}
 	return true
 }
 
@@ -64,12 +64,13 @@ auto_color_parse :: proc(cx: ^Cx, vs: []css.Value, dst: ^Auto_Color) -> bool {
 parse_skip_spaces :: proc(vs: []css.Value, dst: ^Skip_Spaces) -> bool {
 	set: Skip_Spaces
 	items := split_items(vs)
+
 	for it in items {
 		if !tok_is(it, .Ident) { return false }
 		switch base.ascii_lower(it.tok.text) {
 		case "none", "all":
 			if len(items) != 1 { return false }
-			if base.ascii_equal_fold(it.tok.text, "all") { set = {.All} }
+			if base.ascii_equal_fold(it.tok.text, "all") { set = { .All } }
 		case "start":
 			if .Start in set { return false }
 			set += {.Start}
@@ -79,6 +80,7 @@ parse_skip_spaces :: proc(vs: []css.Value, dst: ^Skip_Spaces) -> bool {
 		case: return false
 		}
 	}
+
 	dst^ = set
 	return len(items) > 0
 }
@@ -88,19 +90,21 @@ parse_underline_position :: proc(vs: []css.Value, dst: ^Text_Underline_Position)
 	pos: Text_Underline_Position
 	items := split_items(vs)
 	if len(items) == 0 || len(items) > 2 { return false }
+
 	for it in items {
 		if !tok_is(it, .Ident) { return false }
 		switch base.ascii_lower(it.tok.text) {
 		case "auto": if len(items) != 1 { return false }
 		case "from-font", "under":
 			if pos.place != .Auto { return false }
-			pos.place = base.ascii_equal_fold(it.tok.text, "under") ? .Under : .From_Font
+			pos.place = base.ascii_equal_fold(it.tok.text, "under") ? .Under: .From_Font
 		case "left", "right":
 			if pos.side != .Auto { return false }
-			pos.side = base.ascii_equal_fold(it.tok.text, "left") ? .Left : .Right
+			pos.side = base.ascii_equal_fold(it.tok.text, "left") ? .Left: .Right
 		case: return false
 		}
 	}
+
 	dst^ = pos
 	return true
 }
@@ -115,6 +119,7 @@ parse_emphasis_style :: proc(cx: ^Cx, vs: []css.Value, dst: ^Text_Emphasis_Style
 	}
 	if len(items) == 0 || len(items) > 2 { return false }
 	filled := false
+
 	for it in items {
 		if !tok_is(it, .Ident) { return false }
 		switch base.ascii_lower(it.tok.text) {
@@ -139,6 +144,7 @@ parse_emphasis_style :: proc(cx: ^Cx, vs: []css.Value, dst: ^Text_Emphasis_Style
 			st.shape = shape
 		}
 	}
+
 	if st.shape == .None { st.shape = .Auto }
 	dst^ = st
 	return true
@@ -154,6 +160,7 @@ parse_emphasis_position :: proc(vs: []css.Value, dst: ^Text_Emphasis_Position) -
 	}
 	items := split_items(vs)
 	if len(items) == 0 || len(items) > 2 { return false }
+
 	for it in items {
 		if !tok_is(it, .Ident) { return false }
 		switch base.ascii_lower(it.tok.text) {
@@ -166,6 +173,7 @@ parse_emphasis_position :: proc(vs: []css.Value, dst: ^Text_Emphasis_Position) -
 		case: return false
 		}
 	}
+
 	if !over_under { return false }
 	dst^ = pos
 	return true
@@ -175,6 +183,7 @@ parse_emphasis_position :: proc(vs: []css.Value, dst: ^Text_Emphasis_Position) -
 parse_emphasis_skip :: proc(vs: []css.Value, dst: ^Emphasis_Skips) -> bool {
 	set: Emphasis_Skips
 	items := split_items(vs)
+
 	for it in items {
 		if !tok_is(it, .Ident) { return false }
 		one: Emphasis_Skip
@@ -188,6 +197,7 @@ parse_emphasis_skip :: proc(vs: []css.Value, dst: ^Emphasis_Skips) -> bool {
 		if one in set { return false }
 		set += {one}
 	}
+
 	dst^ = set
 	return len(items) > 0
 }
@@ -260,27 +270,28 @@ is_line_width_item :: proc(it: css.Value) -> bool {
 // The text of a used emphasis mark (CSS Text Decoration 3 §3.1), `vertical`: of a vertical line.
 emphasis_mark :: proc(st: Text_Emphasis_Style, vertical: bool) -> string {
 	shape := st.shape
-	if shape == .Auto { shape = vertical ? .Sesame : .Circle }
+	if shape == .Auto { shape = vertical ? .Sesame: .Circle }
 	switch shape {
 	case .None, .Auto: return ""
-	case .Dot: return st.open ? "◦" : "•"
-	case .Circle: return st.open ? "○" : "●"
-	case .Double_Circle: return st.open ? "◎" : "◉"
-	case .Triangle: return st.open ? "△" : "▲"
-	case .Sesame: return st.open ? "﹆" : "﹅"
+	case .Dot: return st.open ?"◦": "•"
+	case .Circle: return st.open ?"○": "●"
+	case .Double_Circle: return st.open ?"◎": "◉"
+	case .Triangle: return st.open ?"△": "▲"
+	case .Sesame: return st.open ?"﹆": "﹅"
 	case .String: return st.text
 	}
 	return ""
 }
 
 // -webkit-text-fill-color's neighbours: the used colors of marks and strokes.
-emphasis_color :: #force_inline proc(c: ^Computed) -> css.Color { return c.text_emphasis_color.auto ? c.color : c.text_emphasis_color.color }
-stroke_color :: #force_inline proc(c: ^Computed) -> css.Color { return c.text_stroke_color.auto ? c.color : c.text_stroke_color.color }
+emphasis_color :: #force_inline proc(c: ^Computed) -> css.Color { return c.text_emphasis_color.auto ?c.color: c.text_emphasis_color.color }
+
+stroke_color :: #force_inline proc(c: ^Computed) -> css.Color { return c.text_stroke_color.auto ?c.color: c.text_stroke_color.color }
 
 // The text of `text` is a decorated line's own to leave out at its ends: spaces of Zs but U+202F.
 is_spacer :: proc(r: rune) -> bool {
 	switch r {
-	case 0x20, 0xA0, 0x1680, 0x2000 ..= 0x200A, 0x205F, 0x3000: return true
+	case 0x20, 0xA0, 0x1680, 0x2000..=0x200A, 0x205F, 0x3000: return true
 	}
 	return false
 }
@@ -290,36 +301,42 @@ text_decor_canonical :: proc(p: Prop, vs: []css.Value, alloc: Allocator) -> stri
 	items := split_items(css.trim_values(vs))
 	has :: proc(items: []css.Value, word: string) -> bool {
 		for it in items { if tok_is(it, .Ident) && base.ascii_equal_fold(it.tok.text, word) { return true } }
+
 		return false
 	}
+
 	join :: proc(items: []css.Value, words: []string, alloc: Allocator) -> string {
 		b := strings.builder_make(0, alloc)
+
 		for w in words {
 			if !has(items, w) { continue }
 			if strings.builder_len(&b) > 0 { strings.builder_write_byte(&b, ' ') }
 			strings.builder_write_string(&b, w)
 		}
+
 		return strings.to_string(&b)
 	}
 	#partial switch p {
 	case .Text_Decoration_Line:
-		if len(items) > 1 { return join(items, {"underline", "overline", "line-through", "blink"}, alloc) }
+		if len(items) > 1 { return join(items, { "underline", "overline", "line-through", "blink" }, alloc) }
 	case .Text_Decoration_Skip_Spaces:
-		if len(items) > 1 { return join(items, {"start", "end"}, alloc) }
+		if len(items) > 1 { return join(items, { "start", "end" }, alloc) }
 	case .Text_Underline_Position:
-		if len(items) > 1 { return join(items, {"from-font", "under", "left", "right"}, alloc) }
+		if len(items) > 1 { return join(items, { "from-font", "under", "left", "right" }, alloc) }
 	case .Text_Emphasis_Position:
-		if len(items) >= 1 && !has(items, "auto") { return join(items, {"over", "under", "left"}, alloc) }
+		if len(items) >= 1 && !has(items, "auto") { return join(items, { "over", "under", "left" }, alloc) }
 	case .Text_Decoration_Inset:
 		// (a zero is a length; two the same are one)
 		if len(items) == 0 || len(items) > 2 { return "" }
 		texts: [2]string
+
 		for _, i in items {
 			texts[i] = css.serialize_values(items[i:i + 1], context.temp_allocator)
 			if texts[i] == "0" { texts[i] = "0px" }
 		}
+
 		if len(items) == 1 || texts[0] == texts[1] { return (strings.clone(texts[0], alloc) or_else "") }
-		return (strings.concatenate([]string{texts[0], " ", texts[1]}, alloc) or_else "")
+		return (strings.concatenate([]string {texts[0], " ", texts[1]}, alloc) or_else "")
 	}
 	return ""
 }
@@ -332,5 +349,5 @@ text_decoration_canonical :: proc(line, color, line_style, thickness: string, al
 	if !initial(thickness, "auto") { collections.array_append(&parts, thickness) }
 	if !initial(line_style, "solid") { collections.array_append(&parts, line_style) }
 	if !initial(color, "currentcolor") { collections.array_append(&parts, color) }
-	return parts.count == 0 ? "none" : (strings.join(collections.array_to_slice(&parts), " ", alloc) or_else "")
+	return parts.count == 0 ?"none": (strings.join(collections.array_to_slice(&parts), " ", alloc) or_else "")
 }

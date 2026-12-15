@@ -47,11 +47,13 @@ PSL_FILE :: "src/url/public_suffix_list.dat"
 
 // (embedded with #load: rebuild afterwards, and run the url tests)
 gen_psl :: proc() -> int {
-	if tooling.run({command = {"curl", "-fsSL", "-o", PSL_FILE, PSL_URL}}) != 0 { _ = os.write_standard_error("the download failed\n"); return 1 }
+	if tooling.run({ command = { "curl", "-fsSL", "-o", PSL_FILE, PSL_URL } }) != 0 { _ = os.write_standard_error("the download failed\n"); return 1 }
 	data, _ := os.read_entire_file(PSL_FILE, context.temp_allocator)
+
 	for line in (strings.split_lines(string(data), context.temp_allocator) or_else nil) {
 		if strings.has_prefix(line, "// VERSION") { _ = os.write_standard_output(fmt.to_string("updated: {}\n", strings.trim_right(line, "\r"))); break }
 	}
+
 	return 0
 }
 
@@ -60,15 +62,17 @@ gen_psl :: proc() -> int {
 
 MEDIA_OUT :: "examples/site/media"
 VIDEO_OUT :: "examples/site/media/video"
-FFMPEG_QUIET := []string{"ffmpeg", "-hide_banner", "-loglevel", "error", "-y"}
-FRAGMENTED := []string{"-c", "copy", "-movflags", "frag_keyframe+empty_moov+default_base_moof+separate_moof"}
+FFMPEG_QUIET := []string {"ffmpeg", "-hide_banner", "-loglevel", "error", "-y"}
+FRAGMENTED   := []string {"-c", "copy", "-movflags", "frag_keyframe+empty_moov+default_base_moof+separate_moof"}
 // The AVIF box whose colour primaries and transfer are rewritten in p3.avif: nclx, primaries 12, sRGB transfer.
-NCLX_P3 := []u8{0, 12, 0, 13}
+NCLX_P3 := []u8 {0, 12, 0, 13}
 
 @(private) ffmpeg :: proc(args: ..[]string) -> bool {
 	cmd := collections.array_make(string, 0, context.temp_allocator)
 	collections.append_slice(&cmd, FFMPEG_QUIET)
+
 	for a in args { collections.append_slice(&cmd, a) }
+
 	return tooling.run({command = collections.to_slice(&cmd)}) == 0
 }
 
@@ -80,50 +84,53 @@ NCLX_P3 := []u8{0, 12, 0, 13}
 }
 
 @(private) in_media :: proc(name: string) -> string { return fmt.temp("{}/{}", MEDIA_OUT, name) }
+
 @(private) in_video :: proc(name: string) -> string { return fmt.temp("{}/{}", VIDEO_OUT, name) }
 
 // The AVIF, WebP and colour-managed files of examples/site/media. Needs ImageMagick 7 (libheif + libaom, libwebp) and FFmpeg (libaom-av1). The SVG files there are written by hand. "quad": 32 x 16,
 // quadrants red, lime, blue, white; "a" variants have the bottom right quadrant at alpha 128.
 gen_media_fixtures :: proc() -> int {
 	tmp := fmt.temp("{}/wren-media-fixtures", base.temp_dir(context.temp_allocator))
-	_ = os.make_directory_all(tmp)
-	_ = os.make_directory_all(MEDIA_OUT)
+	_    = os.make_directory_all(tmp)
+	_    = os.make_directory_all(MEDIA_OUT)
 	defer base.remove_tree(tmp)
 	in_tmp :: proc(tmp, name: string) -> string { return fmt.temp("{}/{}", tmp, name) }
 	quad, quada, mid := in_tmp(tmp, "quad.png"), in_tmp(tmp, "quada.png"), in_tmp(tmp, "mid.png")
 	ok := magick("-size", "16x8", "xc:red", "xc:lime", "+append", "(", "-size", "16x8", "xc:blue", "xc:white", "+append", ")", "-append", fmt.temp("PNG24:{}", quad)) &&
-		magick(quad, "(", "-size", "32x16", "xc:white", "-fill", "gray50", "-draw", "rectangle 16,8 31,15", ")", "-alpha", "off", "-compose", "CopyOpacity", "-composite", fmt.temp("PNG32:{}", quada)) &&
-		// AVIF: 8 bits with alpha, 10 bits with alpha, 4:4:4 opaque
-		magick(quada, "-quality", "92", "-depth", "8", in_media("quad8a.avif")) &&
-		magick(quada, "-quality", "92", "-depth", "10", in_media("quad10a.avif")) &&
-		magick(quad, "-quality", "95", "-define", "heic:chroma=444", in_media("quad444.avif")) &&
-		// orientation: libheif writes irot / imir from the EXIF orientation it is given
-		magick(quad, "-orient", "RightTop", "-quality", "95", in_media("rot90.avif")) &&
-		magick(quad, "-orient", "TopRight", "-quality", "95", in_media("mirror.avif")) &&
-		magick(quad, "-orient", "RightBottom", "-quality", "95", in_media("transverse.avif")) &&
-		magick("-size", "16x16", "xc:rgb(40,160,60)", fmt.temp("PNG24:{}", mid)) &&
-		magick(mid, "-quality", "100", "-define", "heic:chroma=444", in_media("p3.avif"))
+	magick(quad, "(", "-size", "32x16", "xc:white", "-fill", "gray50", "-draw", "rectangle 16,8 31,15", ")", "-alpha", "off", "-compose", "CopyOpacity", "-composite", fmt.temp("PNG32:{}", quada)) &&
+	// AVIF: 8 bits with alpha, 10 bits with alpha, 4:4:4 opaque
+	magick(quada, "-quality", "92", "-depth", "8", in_media("quad8a.avif")) &&
+	magick(quada, "-quality", "92", "-depth", "10", in_media("quad10a.avif")) &&
+	magick(quad, "-quality", "95", "-define", "heic:chroma=444", in_media("quad444.avif")) &&
+	// orientation: libheif writes irot / imir from the EXIF orientation it is given
+	magick(quad, "-orient", "RightTop", "-quality", "95", in_media("rot90.avif")) &&
+	magick(quad, "-orient", "TopRight", "-quality", "95", in_media("mirror.avif")) &&
+	magick(quad, "-orient", "RightBottom", "-quality", "95", in_media("transverse.avif")) &&
+	magick("-size", "16x16", "xc:rgb(40,160,60)", fmt.temp("PNG24:{}", mid)) &&
+	magick(mid, "-quality", "100", "-define", "heic:chroma=444", in_media("p3.avif"))
 	if !ok { return 1 }
 	// Display P3: encoded as BT.709, then the colr box rewritten in place
 	p3, err := os.read_entire_file(in_media("p3.avif"), context.temp_allocator)
-	at := err == .None ? strings.index_string(string(p3), "nclx") : -1
+	at      := err == .None ?strings.index_string(string(p3), "nclx"): -1
 	if at < 0 { _ = os.write_standard_error("p3.avif: no nclx colr box\n"); return 1 }
 	copy(p3[at + len("nclx"):], NCLX_P3)
 	_ = os.write_entire_file(in_media("p3.avif"), p3)
 	// animation: three 10 x 10 frames, 200 ms each; WebP: lossy, lossless with alpha, animation (delays 100 / 200 / 300 ms, 3 plays)
-	colors := []string{"red", "blue", "lime"}
+	colors := []string {"red", "blue", "lime"}
+
 	for c, i in colors {
 		if !magick("-size", "10x10", fmt.temp("xc:{}", c), fmt.temp("PNG24:{}", in_tmp(tmp, fmt.temp("g_{}.png", i + 1)))) { return 1 }
 	}
+
 	ok = ffmpeg({"-framerate", "5", "-i", in_tmp(tmp, "g_%d.png"), "-c:v", "libaom-av1", "-crf", "10", "-pix_fmt", "yuv420p", in_media("anim.avif")}) &&
-		magick(quad, "-quality", "90", in_media("quad-lossy.webp")) &&
-		magick(quada, "-define", "webp:lossless=true", in_media("quad-lossless.webp")) &&
-		magick(quada, "-quality", "90", "-define", "webp:alpha-quality=100", in_media("quad-lossy-alpha.webp")) &&
-		magick("-delay", "10", in_tmp(tmp, "g_1.png"), "-delay", "20", in_tmp(tmp, "g_2.png"), "-delay", "30", in_tmp(tmp, "g_3.png"), "-loop", "3", "-define", "webp:lossless=true", in_media("anim.webp"))
+	magick(quad, "-quality", "90", in_media("quad-lossy.webp")) &&
+	magick(quada, "-define", "webp:lossless=true", in_media("quad-lossless.webp")) &&
+	magick(quada, "-quality", "90", "-define", "webp:alpha-quality=100", in_media("quad-lossy-alpha.webp")) &&
+	magick("-delay", "10", in_tmp(tmp, "g_1.png"), "-delay", "20", in_tmp(tmp, "g_2.png"), "-delay", "30", in_tmp(tmp, "g_3.png"), "-loop", "3", "-define", "webp:lossless=true", in_media("anim.webp"))
 	if !ok { return 1 }
 	// ICC: the Adobe RGB (1998) profile Windows ships, embedded in a JPEG and a PNG
 	windir, _ := os.lookup_env("WINDIR", context.temp_allocator)
-	adobe := fmt.temp("{}/System32/spool/drivers/color/AdobeRGB1998.icc", windir)
+	adobe     := fmt.temp("{}/System32/spool/drivers/color/AdobeRGB1998.icc", windir)
 	if os.exists(adobe) {
 		if !magick(mid, "-profile", adobe, "-quality", "95", in_media("adobe.jpg")) || !magick(mid, "-profile", adobe, fmt.temp("PNG24:{}", in_media("adobe.png"))) { return 1 }
 	}
@@ -135,20 +142,20 @@ gen_media_fixtures :: proc() -> int {
 gen_video_fixtures :: proc() -> int {
 	_ = os.make_directory_all(VIDEO_OUT)
 	clip_mp4, clip_webm := in_video("clip.mp4"), in_video("clip.webm")
-	src := []string{"-f", "lavfi", "-i", "testsrc2=s=320x180:r=24:d=4", "-f", "lavfi", "-i", "aevalsrc=sin(2*PI*t*(440+floor(t)*110))*0.3|sin(2*PI*t*(440+floor(t)*110))*0.3:s=44100:d=4"}
-	enc := []string{"-c:v", "libx264", "-profile:v", "main", "-preset", "medium", "-bf", "2", "-g", "24", "-pix_fmt", "yuv420p", "-crf", "28", "-c:a", "aac", "-b:a", "64k", "-shortest"}
+	src         := []string {"-f", "lavfi", "-i", "testsrc2=s=320x180:r=24:d=4", "-f", "lavfi", "-i", "aevalsrc=sin(2*PI*t*(440+floor(t)*110))*0.3|sin(2*PI*t*(440+floor(t)*110))*0.3:s=44100:d=4"}
+	enc         := []string {"-c:v", "libx264", "-profile:v", "main", "-preset", "medium", "-bf", "2", "-g", "24", "-pix_fmt", "yuv420p", "-crf", "28", "-c:a", "aac", "-b:a", "64k", "-shortest"}
 	quad_filter := "color=c=red:s=32x16:d=1,format=yuv420p[a];color=c=lime:s=32x16:d=1,format=yuv420p[b];color=c=blue:s=32x16:d=1,format=yuv420p[c];color=c=white:s=32x16:d=1,format=yuv420p[d];[a][b][c][d]xstack=inputs=4:layout=0_0|w0_0|0_h0|w0_h0"
 	ok := ffmpeg(src, enc, {"-movflags", "+faststart", clip_mp4}) &&
-		ffmpeg(src, enc, {in_video("clip_moov_end.mp4")}) &&
-		ffmpeg({"-i", clip_mp4}, FRAGMENTED, {in_video("clip_frag.mp4")}) &&
-		ffmpeg({"-i", clip_mp4, "-c:v", "libsvtav1", "-preset", "10", "-crf", "40", "-g", "24", "-c:a", "libopus", "-b:a", "48k", clip_webm}) &&
-		ffmpeg({"-i", clip_mp4, "-c:v", "libvpx-vp9", "-b:v", "200k", "-g", "24", "-deadline", "realtime", "-cpu-used", "8", "-c:a", "libopus", "-b:a", "48k", in_video("clip_vp9.webm")}) &&
-		ffmpeg({"-i", clip_mp4, "-vn", "-c:a", "libopus", "-b:a", "48k", in_video("tone_opus.webm")}) &&
-		ffmpeg({"-f", "lavfi", "-i", "testsrc2=s=160x90:r=24:d=1", "-c:v", "libvpx", "-b:v", "100k", "-g", "12", "-deadline", "realtime", "-cpu-used", "8", "-an", in_video("clip_vp8.webm")}) &&
-		ffmpeg({"-i", clip_webm, "-an", "-c", "copy", in_video("clip_av1_video.webm")}) &&
-		ffmpeg({"-i", clip_webm, "-c", "copy", "-live", "1", "-f", "webm", in_video("clip_live.webm")}) &&
-		ffmpeg({"-filter_complex", quad_filter, "-r", "24", "-c:v", "libx264", "-preset", "slow", "-crf", "10", "-pix_fmt", "yuv420p", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv", "-movflags", "+faststart", "-an", in_video("quad.mp4")}) &&
-		ffmpeg({"-f", "lavfi", "-i", "sine=frequency=440:duration=2", "-c:a", "aac", "-b:a", "64k", "-movflags", "+faststart", in_video("tone.m4a")})
+	ffmpeg(src, enc, {in_video("clip_moov_end.mp4")}) &&
+	ffmpeg({"-i", clip_mp4}, FRAGMENTED, {in_video("clip_frag.mp4")}) &&
+	ffmpeg({"-i", clip_mp4, "-c:v", "libsvtav1", "-preset", "10", "-crf", "40", "-g", "24", "-c:a", "libopus", "-b:a", "48k", clip_webm}) &&
+	ffmpeg({"-i", clip_mp4, "-c:v", "libvpx-vp9", "-b:v", "200k", "-g", "24", "-deadline", "realtime", "-cpu-used", "8", "-c:a", "libopus", "-b:a", "48k", in_video("clip_vp9.webm")}) &&
+	ffmpeg({"-i", clip_mp4, "-vn", "-c:a", "libopus", "-b:a", "48k", in_video("tone_opus.webm")}) &&
+	ffmpeg({"-f", "lavfi", "-i", "testsrc2=s=160x90:r=24:d=1", "-c:v", "libvpx", "-b:v", "100k", "-g", "12", "-deadline", "realtime", "-cpu-used", "8", "-an", in_video("clip_vp8.webm")}) &&
+	ffmpeg({"-i", clip_webm, "-an", "-c", "copy", in_video("clip_av1_video.webm")}) &&
+	ffmpeg({"-i", clip_webm, "-c", "copy", "-live", "1", "-f", "webm", in_video("clip_live.webm")}) &&
+	ffmpeg({"-filter_complex", quad_filter, "-r", "24", "-c:v", "libx264", "-preset", "slow", "-crf", "10", "-pix_fmt", "yuv420p", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv", "-movflags", "+faststart", "-an", in_video("quad.mp4")}) &&
+	ffmpeg({"-f", "lavfi", "-i", "sine=frequency=440:duration=2", "-c:a", "aac", "-b:a", "64k", "-movflags", "+faststart", in_video("tone.m4a")})
 	if !ok { return 1 }
 	_ = os.write_standard_output(fmt.to_string("written in {}\n", VIDEO_OUT))
 	return 0
@@ -158,25 +165,27 @@ gen_video_fixtures :: proc() -> int {
 gen_perf_media :: proc(args: []string) -> int {
 	f, ok := tooling.parse_flags(args, "-Force")
 	if !ok { return EXIT_USAGE }
-	_ = os.make_directory_all(VIDEO_OUT)
+	_      = os.make_directory_all(VIDEO_OUT)
 	audio := "aevalsrc=0.2*sin(2*PI*t*440)|0.2*sin(2*PI*t*554):s=48000:d=30"
-	h264 := []string{"-c:v", "libx264", "-profile:v", "high", "-level", "4.2", "-preset", "veryfast", "-crf", "27", "-pix_fmt", "yuv420p"}
+	h264  := []string {"-c:v", "libx264", "-profile:v", "high", "-level", "4.2", "-preset", "veryfast", "-crf", "27", "-pix_fmt", "yuv420p"}
 	Clip :: struct { name, video: string, codec, codec2: []string }
-	clips := []Clip{
+	clips := []Clip {
 		{"perf_h264_1080p60", "testsrc2=s=1920x1080:r=60:d=30,noise=alls=5:allf=t", h264, {"-g", "120", "-bf", "2"}},
 		{"perf_av1_1080p30", "testsrc2=s=1920x1080:r=30:d=30,noise=alls=5:allf=t", {"-c:v", "libsvtav1", "-preset", "9", "-crf", "38", "-g", "120", "-pix_fmt", "yuv420p"}, nil},
 		{"perf_short_1080x1920", "testsrc2=s=1080x1920:r=30:d=30,noise=alls=5:allf=t", h264, {"-g", "60", "-bf", "2"}},
 	}
+
 	for c in clips {
 		mp4 := in_video(fmt.temp("{}.mp4", c.name))
 		if os.exists(mp4) && !tooling.flag_has(f, "-Force") { _ = os.write_standard_output(fmt.to_string("{} exists\n", c.name)); continue }
 		good := ffmpeg({"-f", "lavfi", "-i", c.video, "-f", "lavfi", "-i", audio}, c.codec, c.codec2, {"-c:a", "aac", "-b:a", "128k", "-shortest", "-movflags", "+faststart", mp4}) &&
-			ffmpeg({"-i", mp4}, FRAGMENTED, {in_video(fmt.temp("{}_frag.mp4", c.name))}) &&
-			ffmpeg({"-i", mp4, "-an"}, FRAGMENTED, {in_video(fmt.temp("{}_v.mp4", c.name))}) &&
-			ffmpeg({"-i", mp4, "-vn"}, FRAGMENTED, {in_video(fmt.temp("{}_a.mp4", c.name))})
+		ffmpeg({"-i", mp4}, FRAGMENTED, {in_video(fmt.temp("{}_frag.mp4", c.name))}) &&
+		ffmpeg({"-i", mp4, "-an"}, FRAGMENTED, {in_video(fmt.temp("{}_v.mp4", c.name))}) &&
+		ffmpeg({"-i", mp4, "-vn"}, FRAGMENTED, {in_video(fmt.temp("{}_a.mp4", c.name))})
 		if !good { return 1 }
 		_ = os.write_standard_output(fmt.to_string("made {}\n", c.name))
 	}
+
 	return 0
 }
 
@@ -188,37 +197,44 @@ RUST_CRATES_HEAD :: "Rust crates of native/ (wren_native.lib, linked into wren.e
 
 // Every Rust crate linked into the library, with its license and source, from cargo metadata of the locked graph (all features: the release's text backend is an optional one). wren.exe embeds the file (about:licenses).
 rust_crates_text :: proc() -> (text: string, ok: bool) {
-	text_out, code := tooling.capture({"cargo", "metadata", "--quiet", "--manifest-path", "native/Cargo.toml", "--format-version", "1", "--locked", "--all-features"}, allocator = context.temp_allocator, limit = 0)   // (it may fetch the registry's index)
+	text_out, code := tooling.capture({"cargo", "metadata", "--quiet", "--manifest-path", "native/Cargo.toml", "--format-version", "1", "--locked", "--all-features"}, allocator = context.temp_allocator, limit = 0) // (it may fetch the registry's index)
 	if code != 0 { _ = os.write_standard_error("cargo metadata failed\n"); return "", false }
-	data := transmute([]u8)text_out[max(strings.index_byte(text_out, '{'), 0):]
+	data    := transmute([]u8) text_out[max(strings.index_byte(text_out, '{'), 0):]
 	v, perr := json.parse(data, allocator = context.temp_allocator)
 	if perr.kind != .None { _ = os.write_standard_error("cargo metadata: not JSON\n"); return "", false }
-	root, _ := v.(json.Object)
-	own := collections.map_make(string, bool, 0, context.temp_allocator)
+	root, _    := v.(json.Object)
+	own        := collections.map_make(string, bool, 0, context.temp_allocator)
 	members, _ := (json.object_get(&root, "workspace_members") or_else nil).(json.Array)
+
 	for m in json.array_slice(&members) { collections.set(&own, m.(json.String) or_else "", true) }
-	own_names := collections.map_make(string, bool, 0, context.temp_allocator)
+
+	own_names   := collections.map_make(string, bool, 0, context.temp_allocator)
 	packages, _ := (json.object_get(&root, "packages") or_else nil).(json.Array)
 	Line :: struct { name, version, text: string }
 	lines := collections.array_make(Line, 0, context.temp_allocator)
+
 	for p in json.array_slice(&packages) {
 		o, _ := p.(json.Object)
 		if (collections.get(&own, (json.object_get(&o, "id") or_else nil).(json.String) or_else "") or_else {}) { collections.set(&own_names, (json.object_get(&o, "name") or_else nil).(json.String) or_else "", true) }
 	}
+
 	for p in json.array_slice(&packages) {
 		o, _ := p.(json.Object)
 		name := (json.object_get(&o, "name") or_else nil).(json.String) or_else ""
 		if (collections.get(&own_names, name) or_else {}) { continue }
-		version := (json.object_get(&o, "version") or_else nil).(json.String) or_else ""
-		license := (json.object_get(&o, "license") or_else nil).(json.String) or_else ""
+		version    := (json.object_get(&o, "version") or_else nil).(json.String) or_else ""
+		license    := (json.object_get(&o, "license") or_else nil).(json.String) or_else ""
 		repository := (json.object_get(&o, "repository") or_else nil).(json.String) or_else ""
 		if repository == "" { repository = fmt.temp("https://crates.io/crates/{}", name) }
-		collections.append(&lines, Line{name, version, fmt.temp("{} {}  [{}]  {}", name, version, license, repository)})
+		collections.append(&lines, Line {name, version, fmt.temp("{} {}  [{}]  {}", name, version, license, repository)})
 	}
-	slice.sort_by(collections.to_slice(&lines), proc(a, b: Line) -> bool { return a.name != b.name ? a.name < b.name : a.version < b.version })
+
+	slice.sort_by(collections.to_slice(&lines), proc(a, b: Line) -> bool { return a.name != b.name ?a.name < b.name: a.version < b.version })
 	b := strings.builder_make(0, context.temp_allocator)
 	strings.builder_write_string(&b, RUST_CRATES_HEAD)
+
 	for l in collections.to_slice(&lines) { fmt.write(&b, "{}\n", l.text) }
+
 	return strings.to_string(&b), true
 }
 
@@ -254,13 +270,14 @@ gen_rust_crates :: proc(args: []string) -> int {
 @(private)
 tool_run :: proc(dir, exe: string, also: []string, args: []string) -> int {
 	built, has := tooling.modified(exe)
-	stale := !has
+	stale      := !has
 	if has {
 		always :: proc(path: string) -> bool { return strings.has_suffix(path, ".fm") && !strings.has_suffix(path, "_test.fm") }
 		stale = tooling.any_newer(dir, built, always)
+
 		for a in also { stale = stale || tooling.any_newer(a, built, always) }
 	}
-	if stale && !tooling.formula_build_exe({pkg = dir, out = exe}) { return 1 }
+	if stale && !tooling.formula_build_exe({ pkg = dir, out = exe }) { return 1 }
 	cmd := collections.array_make(string, 0, context.temp_allocator)
 	collections.append(&cmd, exe)
 	collections.append_slice(&cmd, args)
@@ -290,22 +307,26 @@ run_docs :: proc(args: []string) -> int {
 		collections.append_slice(&cmd, collections.to_slice(&pass))
 		return tooling.run({command = collections.to_slice(&cmd)})
 	}
-	return tool_run("src/tools/docsite", exe, {"src/base", "ext/trame/src/site"}, collections.to_slice(&pass))   // (its pages are the toolkit's site package)
+	return tool_run("src/tools/docsite", exe, {"src/base", "ext/trame/src/site"}, collections.to_slice(&pass)) // (its pages are the toolkit's site package)
 }
 
 ////////////////////////////////
 // What the code says to translate
 
-I18N_UI_CALLS := []string{"label", "button", "text", "checkbox", "toggle", "menu_item", "menu_heading", "tab", "tooltip", "heading", "title", "set_tooltip"}
+I18N_UI_CALLS := []string {"label", "button", "text", "checkbox", "toggle", "menu_item", "menu_heading", "tab", "tooltip", "heading", "title", "set_tooltip"}
 
 // A string literal at `at`: its text, and what comes after. ok false: no literal there.
 @(private)
 literal_at :: proc(s: string, at: int) -> (text: string, after: int, ok: bool) {
 	i := at
+
 	for i < len(s) && (s[i] == ' ' || s[i] == '\t') { i += 1 }
+
 	if i >= len(s) || s[i] != '"' { return "", at, false }
 	j := i + 1
+
 	for j < len(s) && s[j] != '"' { j += 1 }
+
 	if j >= len(s) { return "", at, false }
 	return s[i + 1:j], j + 1, true
 }
@@ -317,27 +338,30 @@ I18n_Text :: struct { text, ctx, plural, file: string, line: int }
 // tr("text"), tr("context", "text"), tr(count, "one", "other"): a pattern on the call sites, not a parse (keep each text one literal in the call).
 i18n_calls :: proc(line: string, file: string, line_no: int, into: ^collections.Array(I18n_Text)) {
 	from := 0
+
 	for {
 		i := strings.index_string(line[from:], "tr(")
 		if i < 0 { return }
-		at := from + i
+		at  := from + i
 		from = at + len("tr(")
 		if at > 0 && ident_char(line[at - 1]) { continue }
 		a, after, has_first := literal_at(line, from)
 		if has_first {
 			if after < len(line) && line[after] == ',' {
-				if b, _, has_second := literal_at(line, after + 1); has_second { collections.append(into, I18n_Text{b, a, "", file, line_no}); continue }
+				if b, _, has_second := literal_at(line, after + 1); has_second { collections.append(into, I18n_Text { b, a, "", file, line_no }); continue }
 			}
-			collections.append(into, I18n_Text{a, "", "", file, line_no})
+			collections.append(into, I18n_Text {a, "", "", file, line_no})
 			continue
 		}
 		comma := from
+
 		for comma < len(line) && (ident_char(line[comma]) || line[comma] == '.' || line[comma] == ' ') { comma += 1 }
+
 		if comma < len(line) && line[comma] == ',' {
 			one, after_one, has_one := literal_at(line, comma + 1)
 			if has_one && after_one < len(line) && line[after_one] == ',' {
 				other, _, has_other := literal_at(line, after_one + 1)
-				if has_other { collections.append(into, I18n_Text{one, "", other, file, line_no}) }
+				if has_other { collections.append(into, I18n_Text { one, "", other, file, line_no }) }
 			}
 		}
 	}
@@ -347,14 +371,18 @@ i18n_calls :: proc(line: string, file: string, line_no: int, into: ^collections.
 i18n_missing :: proc(line: string) -> (text: string, found: bool) {
 	if strings.contains(line, "tr(") { return "", false }
 	from := 0
+
 	for {
 		i := strings.index_string(line[from:], "ui.")
 		if i < 0 { return "", false }
-		at := from + i + len("ui.")
+		at  := from + i + len("ui.")
 		from = at
 		end := at
+
 		for end < len(line) && ident_char(line[end]) { end += 1 }
+
 		if end >= len(line) || line[end] != '(' { continue }
+
 		for name in I18N_UI_CALLS {
 			if strings.has_prefix(line[at:end], name) {
 				if t, _, ok := literal_at(line, end + 1); ok { return t, true }
@@ -367,8 +395,9 @@ i18n_missing :: proc(line: string) -> (text: string, found: bool) {
 formula_sources :: proc(dir: string, into: ^collections.Array(string)) {
 	entries, err := os.read_directory(dir, context.temp_allocator)
 	if err != .None { return }
+
 	for e in entries {
-		if e.type == .Directory { if e.name != "i18n" { formula_sources(e.fullpath, into) } ; continue }
+		if e.type == .Directory { if e.name != "i18n" { formula_sources(e.fullpath, into) }; continue }
 		if strings.has_suffix(e.name, ".fm") && !strings.has_suffix(e.name, "_test.fm") { collections.append(into, e.fullpath) }
 	}
 }
@@ -380,11 +409,13 @@ run_i18n :: proc(args: []string) -> int {
 	files := collections.array_make(string, 0, context.temp_allocator)
 	formula_sources("src", &files)
 	slice.sort(collections.to_slice(&files))
-	found := collections.array_make(I18n_Text, 0, context.temp_allocator)
+	found   := collections.array_make(I18n_Text, 0, context.temp_allocator)
 	missing := 0
+
 	for file in collections.to_slice(&files) {
 		data, err := os.read_entire_file(file, context.temp_allocator)
 		if err != .None { continue }
+
 		for line, i in (strings.split_lines(string(data), context.temp_allocator) or_else nil) {
 			if tooling.flag_has(f, "-Missing") {
 				if t, is_missing := i18n_missing(line); is_missing { _ = os.write_standard_output(fmt.to_string("{}:{}: {}\n", file, i + 1, t)); missing += 1 }
@@ -393,23 +424,28 @@ run_i18n :: proc(args: []string) -> int {
 			}
 		}
 	}
+
 	if tooling.flag_has(f, "-Missing") { _ = os.write_standard_output(fmt.to_string("{} interface texts bypass tr\n", missing)); return 0 }
 	if path := tooling.flag(f, "-Json"); path != "" {
 		b := strings.builder_make(0, context.temp_allocator)
 		strings.builder_write_string(&b, "[\n")
+
 		for t, i in collections.to_slice(&found) {
-			fmt.write(&b, "{}  {{\"text\": {:q}, \"context\": {:q}, \"plural\": {:q}, \"file\": {:q}, \"line\": {}}}", i > 0 ? ",\n" : "", t.text, t.ctx, t.plural, t.file, t.line)
+			fmt.write(&b, "{}  {{\"text\": {:q}, \"context\": {:q}, \"plural\": {:q}, \"file\": {:q}, \"line\": {}}}", i > 0 ?",\n": "", t.text, t.ctx, t.plural, t.file, t.line)
 		}
+
 		strings.builder_write_string(&b, "\n]\n")
 		_ = os.write_entire_file(path, transmute([]u8)(strings.to_string(&b)))
 		_ = os.write_standard_output(fmt.to_string("wrote {} ({} texts)\n", path, found.count))
 		return 0
 	}
 	last := ""
+
 	for t in collections.to_slice(&found) {
 		if t.file != last { _ = os.write_standard_output(fmt.to_string("{}\n", t.file)); last = t.file }
 		_ = os.write_standard_output(fmt.to_string("  {}: {}\n", t.line, t.text))
 	}
+
 	_ = os.write_standard_output(fmt.to_string("{} texts\n", found.count))
 	return 0
 }
@@ -418,18 +454,20 @@ run_i18n :: proc(args: []string) -> int {
 // Portability
 
 PORTABILITY_TARGET :: "linux"
-PORTABILITY_DEFINES := []string{"FONT_NATIVE_LINK=false", "A11Y_NATIVE_LINK=false"}
+PORTABILITY_DEFINES := []string {"FONT_NATIVE_LINK=false", "A11Y_NATIVE_LINK=false"}
 
 @(private)
 packages_under :: proc(dir: string, into: ^collections.Array(string)) {
 	entries, err := os.read_directory(dir, context.temp_allocator)
 	if err != .None { return }
 	has := false
+
 	for e in entries {
 		if e.type == .Directory {
 			if e.name != ".git" && e.name != "build" && e.name != "target" && e.name != "node_modules" { packages_under(fmt.temp("{}/{}", dir, e.name), into) }
 		} else if strings.has_suffix(e.name, ".fm") { has = true }
 	}
+
 	if has { collections.append(into, dir) }
 }
 
@@ -438,43 +476,49 @@ run_portability :: proc(args: []string) -> int {
 	f, ok := tooling.parse_flags(args, "-Target= -Only= -Csv= -Expect=")
 	if !ok { return EXIT_USAGE }
 	check_target := toolbox.formula_target(tooling.flag(f, "-Target", PORTABILITY_TARGET))
-	packages := collections.array_make(string, 0, context.temp_allocator)
+	packages     := collections.array_make(string, 0, context.temp_allocator)
 	packages_under("src", &packages)
 	packages_under("ext/trame", &packages)
 	only := tooling.flag_list(f, "-Only")
 	if path := tooling.flag(f, "-Expect"); path != "" {
 		data, _ := os.read_entire_file(path, context.temp_allocator)
-		list := collections.array_make(string, 0, context.temp_allocator)
+		list    := collections.array_make(string, 0, context.temp_allocator)
+
 		for l in (strings.split_lines(string(data), context.temp_allocator) or_else nil) {
 			line := strings.trim_space(l)
 			if line != "" && !strings.has_prefix(line, "#") { collections.append(&list, line) }
 		}
+
 		only = collections.to_slice(&list)
 	}
 	csv := strings.builder_make(0, context.temp_allocator)
 	strings.builder_write_string(&csv, "package,status,own,total\n")
 	passed, count, failed := 0, 0, 0
+
 	for p in collections.to_slice(&packages) {
 		if len(only) > 0 && !slice.contains(only, p) { continue }
 		text, code := tooling.formula_check_capture(p, check_target, PORTABILITY_DEFINES)
 		own, total := 0, 0
+
 		for line in (strings.split_lines(text, context.temp_allocator) or_else nil) {
 			if !strings.contains(line, ": error:") { continue }
-			total += 1
+			total     += 1
 			normal, _ := strings.replace_all(line, "\\", "/", context.temp_allocator)
 			if fm := strings.index_string(normal, ".fm:"); fm > 0 {
 				if strings.has_suffix(filepath.parent(normal[:fm + 3]), p) { own += 1 }
 			}
 		}
-		status := code == 0 ? "ok" : own > 0 ? "own" : total > 0 ? "deps" : "fail"
-		_ = os.write_standard_output(fmt.to_string("{:<48} {:<5} own {}, total {}\n", p, status, own, total))
+
+		status := code == 0 ?"ok": own > 0 ?"own": total > 0 ?"deps": "fail"
+		_       = os.write_standard_output(fmt.to_string("{:<48} {:<5} own {}, total {}\n", p, status, own, total))
 		fmt.write(&csv, "{},{},{},{}\n", p, status, own, total)
 		count += 1
 		if code == 0 { passed += 1 } else { failed += 1 }
 	}
+
 	_ = os.write_standard_output(fmt.to_string("{} / {} packages pass formula check for {}\n", passed, count, check_target))
 	if path := tooling.flag(f, "-Csv"); path != "" { _ = os.write_entire_file(path, transmute([]u8)(strings.to_string(&csv))) }
-	return tooling.flag_has(f, "-Expect") && failed > 0 ? 1 : 0
+	return tooling.flag_has(f, "-Expect") && failed > 0 ?1: 0
 }
 
 ////////////////////////////////
@@ -485,7 +529,7 @@ RXDIFF_STACK_BYTES :: 256 << 20
 RXDIFF_SEED :: 12345
 RXDIFF_FUZZ :: 20000
 RXDIFF_QJS :: "build/js/src/quickjs-0.17.0"
-RXDIFF_FILES := []string{"libregexp.c", "libregexp.h", "libregexp-opcode.h", "libunicode.c", "libunicode.h", "libunicode-table.h", "cutils.h"}
+RXDIFF_FILES := []string {"libregexp.c", "libregexp.h", "libregexp-opcode.h", "libunicode.c", "libunicode.h", "libunicode-table.h", "cutils.h"}
 
 run_engine :: proc(args: []string) -> int {
 	if len(args) == 0 || args[0] != "rx-diff" {
@@ -501,17 +545,19 @@ engine_rx_diff :: proc(args: []string) -> int {
 	f, ok := tooling.parse_flags(args, "-Seed= -Fuzz= -NoC")
 	if !ok { return EXIT_USAGE }
 	_ = os.make_directory_all(RXDIFF_DIR)
+
 	for file in RXDIFF_FILES {
 		to := fmt.temp("{}/{}", RXDIFF_DIR, file)
 		if os.exists(to) { continue }
 		if os.copy_file(fmt.temp("{}/{}", RXDIFF_QJS, file), to) != .None { _ = os.write_standard_error("QuickJS 0.17 sources not found: run src/tools/buildjs first\n"); return 1 }
 	}
-	if tooling.run({command = {"zig", "cc", "-shared", "-O2", "-o", "creflib.dll", "shim.c", "libregexp.c", "libunicode.c", "-D_CRT_SECURE_NO_WARNINGS"}, dir = RXDIFF_DIR}) != 0 { _ = os.write_standard_error("the C reference library did not build\n"); return 1 }
-	exe := fmt.temp("{}/rxdiff{}", RXDIFF_DIR, tooling.EXE_SUFFIX)
-	extra_libs := target.OS == .Windows ? []string{"build/cref/shim.lib"} : nil
-	if !tooling.formula_build_exe({pkg = "src/tools/rxdiff", out = exe, release = true, stack_bytes = RXDIFF_STACK_BYTES, extra_libs = extra_libs}) { return 1 }
+
+	if tooling.run({ command = { "zig", "cc", "-shared", "-O2", "-o", "creflib.dll", "shim.c", "libregexp.c", "libunicode.c", "-D_CRT_SECURE_NO_WARNINGS" }, dir = RXDIFF_DIR }) != 0 { _ = os.write_standard_error("the C reference library did not build\n"); return 1 }
+	exe        := fmt.temp("{}/rxdiff{}", RXDIFF_DIR, tooling.EXE_SUFFIX)
+	extra_libs := target.OS == .Windows ? []string {"build/cref/shim.lib"}: nil
+	if !tooling.formula_build_exe({ pkg = "src/tools/rxdiff", out = exe, release = true, stack_bytes = RXDIFF_STACK_BYTES, extra_libs = extra_libs }) { return 1 }
 	full, _ := os.absolute_path(exe, context.temp_allocator)
-	env := tooling.flag_has(f, "-NoC") ? []string{"RXDIFF_NO_C=1"} : nil
+	env     := tooling.flag_has(f, "-NoC") ? []string {"RXDIFF_NO_C=1"}: nil
 	return tooling.run({command = {full, tooling.flag(f, "-Seed", fmt.temp("{}", RXDIFF_SEED)), tooling.flag(f, "-Fuzz", fmt.temp("{}", RXDIFF_FUZZ))}, dir = RXDIFF_DIR, env = env})
 }
 

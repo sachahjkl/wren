@@ -11,7 +11,7 @@ fmt :: #import "std:format"
 // used: another user who made /tmp/wren-<uid> first could otherwise read the requests or answer them.
 socket_dir :: proc() -> (dir: string, ok: bool) {
 	if x := os.get_env("XDG_RUNTIME_DIR", context.temp_allocator); x != "" {
-		dir = (strings.concatenate([]string{x, "/wren"}, context.temp_allocator) or_else "")
+		dir = (strings.concatenate([]string {x, "/wren"}, context.temp_allocator) or_else "")
 	} else {
 		dir = fmt.temp("/tmp/wren-{}", linux.getuid())
 	}
@@ -26,5 +26,5 @@ socket_dir :: proc() -> (dir: string, ok: bool) {
 // The socket of instance `name`.
 pipe_path :: proc(name: string, allocator: Allocator = context.temp_allocator) -> string {
 	dir, _ := socket_dir()
-	return (strings.concatenate([]string{dir, "/remote-", name, ".sock"}, allocator) or_else "")
+	return (strings.concatenate([]string {dir, "/remote-", name, ".sock"}, allocator) or_else "")
 }

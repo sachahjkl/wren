@@ -34,39 +34,39 @@ lay :: #import "wb:layout"
 
 Hold_State :: enum u8 {
 	None,
-	Waiting,    // the old frame stands, with no limit: the new document has not arrived
-	Counting,   // it has (Tab_Nav.arrived): the old frame stands until browser.paint_holding.timeout_ms past that
+	Waiting, // the old frame stands, with no limit: the new document has not arrived
+	Counting, // it has (Tab_Nav.arrived): the old frame stands until browser.paint_holding.timeout_ms past that
 }
 
 // What happens to a hold (hold_step).
 Hold_Event :: enum u8 {
-	Navigation,   // a navigation leaves the tab's page: its frame is held if it can be, else it goes; what was held waits for the new document
-	Arrival,      // the page phase saw the new document
-	Over,         // the old page goes: closed, or into the back/forward cache
-	Back,         // the navigation did not happen: the old page is the tab's again
-	Tab_Gone,     // the tab's scope closed it
+	Navigation, // a navigation leaves the tab's page: its frame is held if it can be, else it goes; what was held waits for the new document
+	Arrival, // the page phase saw the new document
+	Over, // the old page goes: closed, or into the back/forward cache
+	Back, // the navigation did not happen: the old page is the tab's again
+	Tab_Gone, // the tab's scope closed it
 }
 
 Paint_Hold :: struct {
-	state:     Hold_State,
-	nav:       ^base.Scope,   // the old navigation: its page and everything it started
-	page:      ^page.Page,
-	load:      ^Doc_Load,     // (the old navigation's: the tab's again if the page comes back)
-	no_store:  bool,          // (the same)
-	layout:    Layout,        // its last layout (painted as is); reused as the tab's next layout memory
-	scroll:    f32,
-	canvas:    css.Color,     // the old page's canvas
+	state:    Hold_State,
+	nav:      ^base.Scope, // the old navigation: its page and everything it started
+	page:     ^page.Page,
+	load:     ^Doc_Load, // (the old navigation's: the tab's again if the page comes back)
+	no_store: bool, // (the same)
+	layout:   Layout, // its last layout (painted as is); reused as the tab's next layout memory
+	scroll:   f32,
+	canvas:   css.Color, // the old page's canvas
 	// the held page goes into the back/forward cache when the hold ends (bfcache.odin), with what the tab had of it
-	bf_entry:  u64,
-	zoom:      f32,
+	bf_entry:    u64,
+	zoom:        f32,
 	image_sizes: u64,
-	web_fonts: int,
+	web_fonts:   int,
 }
 
 // Fallback colors of classic scroll bars in the dark scheme (the preferences' defaults: Chrome's).
-DARK_CLASSIC_THUMB :: css.Color{0.408, 0.408, 0.408, 1}
-DARK_CLASSIC_TRACK :: css.Color{0.259, 0.259, 0.259, 1}
-DARK_CLASSIC_ARROW :: css.Color{0.639, 0.639, 0.639, 1}
+DARK_CLASSIC_THUMB :: css.Color {0.408, 0.408, 0.408, 1}
+DARK_CLASSIC_TRACK :: css.Color {0.259, 0.259, 0.259, 1}
+DARK_CLASSIC_ARROW :: css.Color {0.639, 0.639, 0.639, 1}
 
 First_Paint_Settings :: struct {
 	enabled:      bool,
@@ -76,7 +76,7 @@ First_Paint_Settings :: struct {
 	dark_classic: Bar_Colors,
 }
 
-FIRST_PAINT_PREFS := [8]config.Def{
+FIRST_PAINT_PREFS := [8]config.Def {
 	{name = "browser.paint_holding.enabled", kind = .Bool, default = {b = true},
 		description = "Keep showing the current page while the next one loads, until the next one can paint (its stylesheets and fonts are there), instead of a blank page. Off: the page is cleared as soon as a navigation starts."},
 	{name = "browser.paint_holding.timeout_ms", kind = .Float, default = {f = 1000}, bounded = true, min = 0, max = 60_000, value_kind = .Duration,
@@ -97,7 +97,6 @@ FIRST_PAINT_PREFS := [8]config.Def{
 
 register_first_paint_prefs :: proc(p: ^config.Prefs) { config.register(p, FIRST_PAINT_PREFS[:]) }
 
-
 @(private = "file")
 first_paint_settings_from_prefs :: proc(p: ^config.Prefs) -> First_Paint_Settings {
 	pref_color :: proc(p: ^config.Prefs, name: string, fallback: css.Color) -> css.Color {
@@ -106,11 +105,11 @@ first_paint_settings_from_prefs :: proc(p: ^config.Prefs) -> First_Paint_Setting
 		return fallback
 	}
 	return {
-		enabled = config.bool_of(p, "browser.paint_holding.enabled"),
-		timeout_ms = config.float_of(p, "browser.paint_holding.timeout_ms"),
+		enabled      = config.bool_of(p, "browser.paint_holding.enabled"),
+		timeout_ms   = config.float_of(p, "browser.paint_holding.timeout_ms"),
 		cross_origin = config.bool_of(p, "browser.paint_holding.cross_origin"),
-		dark_thumb = pref_color(p, "browser.scrollbar.dark.thumb_color", {0.67, 0.67, 0.7, 0.6}),
-		dark_track = pref_color(p, "browser.scrollbar.dark.track_color", {1, 1, 1, 0.06}),
+		dark_thumb   = pref_color(p, "browser.scrollbar.dark.thumb_color", {0.67, 0.67, 0.7, 0.6}),
+		dark_track   = pref_color(p, "browser.scrollbar.dark.track_color", {1, 1, 1, 0.06}),
 		dark_classic = {
 			thumb = pref_color(p, "browser.scrollbar.dark.classic_thumb_color", DARK_CLASSIC_THUMB),
 			track = pref_color(p, "browser.scrollbar.dark.classic_track_color", DARK_CLASSIC_TRACK),
@@ -121,13 +120,13 @@ first_paint_settings_from_prefs :: proc(p: ^config.Prefs) -> First_Paint_Setting
 
 first_paint_init :: proc(app: ^App) {
 	config.bind(&app.prefs, "browser.paint_holding.", &app.scheme_ui, first_paint_settings_from_prefs, on_change = proc(user: rawptr, name: string, p: ^config.Prefs) {
-		request_frames((^App)(user), 2)
-	}, user = app)
+			request_frames((^App)(user), 2)
+		}, user = app)
 	config.watch(&app.prefs, "browser.scrollbar.dark.", proc(user: rawptr, name: string, p: ^config.Prefs) {
-		a := (^App)(user)
-		a.scheme_ui = first_paint_settings_from_prefs(p)
-		request_frames(a, 2)
-	}, app)
+			a := (^App)(user)
+			a.scheme_ui = first_paint_settings_from_prefs(p)
+			request_frames(a, 2)
+		}, app)
 }
 
 // The color behind a page that has nothing to show yet: Canvas of the scheme the user prefers.
@@ -154,7 +153,7 @@ shell_elapsed_ms :: proc(at: i64) -> f64 { return f64(shell_now_ns() - at) / NS_
 NS_PER_MS_F :: 1e6
 
 // The loop's clock. (A unit test's App is not the_app: there none, and time stands still.)
-shell_now_ns :: proc() -> i64 { return the_app != nil ? host.now_ns(&the_app.loop) : 0 }
+shell_now_ns :: proc() -> i64 { return the_app != nil ?host.now_ns(&the_app.loop): 0 }
 
 // The one place a hold changes.
 hold_step :: proc(app: ^App, t: ^Tab, ev: Hold_Event, target: string = "") {
@@ -162,20 +161,20 @@ hold_step :: proc(app: ^App, t: ^Tab, ev: Hold_Event, target: string = "") {
 	switch ev {
 	case .Navigation:
 		if holdable(t, target) {
-			hold_step(app, t, .Over)   // a page already held goes: the current one painted after it
+			hold_step(app, t, .Over) // a page already held goes: the current one painted after it
 			tab_view_destroy(t)
 			h.state = .Waiting
 			h.nav, h.page, h.load, h.no_store = t.nav, t.page, t.load, t.nav_state.no_store
-			h.layout, t.layout = t.layout, h.layout   // the held frame; the tab gets the old memory back
+			h.layout, t.layout = t.layout, h.layout // the held frame; the tab gets the old memory back
 			h.scroll = t.scroll
 			h.bf_entry, h.zoom, h.image_sizes, h.web_fonts = t.nav_state.bf_entry, t.zoom, t.image_sizes, t.web_fonts
 			t.nav_state.bf_entry = 0
-			h.canvas = t.page.styled != nil ? t.page.styled.canvas : expected_canvas(app)
-			page.set_page_visible(t.page, false)   // its timers slow down to background pace; nothing paints it again
+			h.canvas = t.page.styled != nil ?t.page.styled.canvas: expected_canvas(app)
+			page.set_page_visible(t.page, false) // its timers slow down to background pace; nothing paints it again
 			page.page_set_left(t.page, true)
 			t.nav = nil
 		} else {
-			bfcache_take(app, t)   // (not kept: it goes with the scope, what is held, if anything, stays)
+			bfcache_take(app, t) // (not kept: it goes with the scope, what is held, if anything, stays)
 			if h.state == .Counting { h.state = .Waiting }
 		}
 		layout_reset(&t.layout)
@@ -184,28 +183,28 @@ hold_step :: proc(app: ^App, t: ^Tab, ev: Hold_Event, target: string = "") {
 	case .Over:
 		if h.state == .None { return }
 		if !bfcache_take_held(app, t) {
-			base.scope_close(h.nav)   // the old page, its modules and every request it still had
+			base.scope_close(h.nav) // the old page, its modules and every request it still had
 			layout_reset(&h.layout)
 		}
-		page_fonts_drop(&app.page_render.fonts, h)   // its web faces, if the new page took over the tab's (fonts.odin)
+		page_fonts_drop(&app.page_render.fonts, h) // its web faces, if the new page took over the tab's (fonts.odin)
 		h.state, h.nav, h.page, h.load = .None, nil, nil, nil
 	case .Back:
 		left := t.nav
 		tab_view_destroy(t)
 		t.nav, t.page, t.load, t.nav_state.no_store = h.nav, h.page, h.load, h.no_store
 		t.layout, h.layout = h.layout, t.layout
-		t.scroll = h.scroll
-		t.fragment_done = true   // (it is where it was)
+		t.scroll        = h.scroll
+		t.fragment_done = true // (it is where it was)
 		h.state, h.nav, h.page, h.load, h.bf_entry = .None, nil, nil, nil, 0
 		t.nav_state.left = nil
 		page.page_set_left(t.page, false)
-		page.page_thaw(t.page, visible = current_tab(app) == t)   // frozen for the back/forward cache when it was left (bfcache.odin)
-		base.scope_close(left)   // the navigation's scope: its Doc_Load (a download's request is the download's now)
+		page.page_thaw(t.page, visible = current_tab(app) == t) // frozen for the back/forward cache when it was left (bfcache.odin)
+		base.scope_close(left) // the navigation's scope: its Doc_Load (a download's request is the download's now)
 		memory.free(t.url, context.allocator)
 		t.url = (strings.clone(t.page.env.location.href, context.allocator) or_else "")
 		memory.free(t.title, context.allocator)
 		t.title = default_tab_title(t.url, context.allocator)
-		tab_icon_destroy(&t.icon)   // the title and icon are read again from the page
+		tab_icon_destroy(&t.icon) // the title and icon are read again from the page
 		nav_to(app, t, .Painted)
 	case .Tab_Gone:
 		h.state, h.nav, h.page, h.load = .None, nil, nil, nil
@@ -238,12 +237,12 @@ hold_exact :: proc(h: ^Paint_Hold) -> bool {
 hold_paint :: proc(app: ^App, t: ^Tab, dc: ^draw.Context, r: draw.Rect, fallback: css.Color) -> bool {
 	h := &t.hold
 	if !hold_exact(h) {
-		draw.rect(dc, r, to_draw(h.state != .None ? h.canvas : fallback))
+		draw.rect(dc, r, to_draw(h.state != .None ?h.canvas: fallback))
 		return false
 	}
 	size := draw.rect_size(r)
 	draw.rect(dc, r, to_draw(h.canvas))
-	held_tab := Tab{page = h.page}   // the image painter looks images up in the page being painted
+	held_tab := Tab {page = h.page} // the image painter looks images up in the page being painted
 	images_before_layout(&held_tab)
 	draw.push_clip(dc, r)
 	images_paint_begin_frame(app)
@@ -258,12 +257,14 @@ hold_paint :: proc(app: ^App, t: ^Tab, dc: ^draw.Context, r: draw.Rect, fallback
 // font is drawn invisible: it is not, and a held page stays on screen for it (the page's families were read before the layout: adopt_web_fonts).
 layout_contentful :: proc(l: ^Layout) -> bool {
 	if !l.valid { return false }
+
 	for &it in collections.to_slice(&l.items) {
 		#partial switch it.kind {
 		case .Text: if strings.trim_space(it.text) != "" && !web_text_invisible(l, it.cs) { return true }
 		case .Replaced, .Control, .Marker: return true
 		}
 	}
+
 	return false
 }
 
@@ -281,16 +282,16 @@ prof_first_paint :: proc(t: ^Tab) {
 	#if PROFILE {
 		if !prof.on { return }
 		since_nav := shell_elapsed_ms(t.nav_state.started)
-		since_doc := t.nav_state.arrived != 0 ? shell_elapsed_ms(t.nav_state.arrived) : -1
-		path := (strings.concatenate([]string{prof.out, ".firstpaint.txt"}, context.temp_allocator) or_else "")
-		f, err := os.open(path, {.Write, .Create, .Append}, os.Permissions_Default_File)
+		since_doc := t.nav_state.arrived != 0 ?shell_elapsed_ms(t.nav_state.arrived): -1
+		path      := (strings.concatenate([]string {prof.out, ".firstpaint.txt"}, context.temp_allocator) or_else "")
+		f, err    := os.open(path, {.Write, .Create, .Append}, os.Permissions_Default_File)
 		if err != .None { return }
 		defer os.close(f)
-		os.write_string(f, fmt.temp("{:.1f}\t{:.1f}\t{}\t{}\n", since_nav, since_doc, t.url, cache_prof_fields(t)))   // (http_cache_ui.odin)
+		os.write_string(f, fmt.temp("{:.1f}\t{:.1f}\t{}\t{}\n", since_nav, since_doc, t.url, cache_prof_fields(t))) // (http_cache_ui.odin)
 	}
 }
 
-_ :: fmt   // used by the profile build only
+_ :: fmt // used by the profile build only
 _ :: os
 
 // The current tab's document has not painted, has changed since its last layout or was held by render-blocking resources
@@ -299,8 +300,8 @@ _ :: os
 first_paint_due :: proc(app: ^App) -> (due: bool, laid: u64) {
 	t := current_tab(app)
 	if t == nil || t.kind != .Web || t.page == nil || t.page.doc == nil { return }
-	laid = t.layout.mutations
-	pp := &window_own(app).page_prep
+	laid     = t.layout.mutations
+	pp      := &window_own(app).page_prep
 	blocked := pp.tab == t && pp.page == t.page && pp.blocked
 	if t.page.render.painted || (laid == t.page.doc.mutations && !blocked && !page.paint_turn_waiting(t.page)) { return }
 	state, _ := page.first_paint_state(t.page)
@@ -317,11 +318,11 @@ first_paint_wake :: proc(app: ^App, t: ^Tab) {
 	own := window_own(app)
 	if own.first_paint_timer != base.NIL_HANDLE { host.clear_timer(&app.loop, own.first_paint_timer) }
 	own.first_paint_timer = host.set_timer(&app.loop, max(wait, 1), 0, proc(data: rawptr) {
-		w := window_by_id(the_app, int(uintptr(data)))
-		if w == nil { return }
-		w.own.first_paint_timer = base.NIL_HANDLE
-		window_request(the_app, w, 2)
-	}, rawptr(uintptr(active_window(app).id)), class = .Input)
+			w := window_by_id(the_app, int(uintptr(data)))
+			if w == nil { return }
+			w.own.first_paint_timer = base.NIL_HANDLE
+			window_request(the_app, w, 2)
+		}, rawptr(uintptr(active_window(app).id)), class = .Input)
 }
 
 // A thin bar along the top of the page while the tab loads a document that has not painted yet. (The pointer shows
@@ -329,13 +330,13 @@ first_paint_wake :: proc(app: ^App, t: ^Tab) {
 loading_bar :: proc(app: ^App, t: ^Tab, dc: ^draw.Context, r: draw.Rect) {
 	if !tab_loading(t) { return }
 	scale := ui.scale()
-	h := max(2 * scale, 1)
-	w := r.max.x - r.min.x
+	h     := max(2 * scale, 1)
+	w     := r.max.x - r.min.x
 	// indeterminate: a segment sweeping across, eased in time since the navigation started
-	ms := shell_elapsed_ms(t.nav_state.started)
-	k := f32(math.mod(ms, 1400) / 1400)
-	seg := w * 0.3
-	x := r.min.x - seg + (w + seg) * k
+	ms     := shell_elapsed_ms(t.nav_state.started)
+	k      := f32(math.mod(ms, 1400) / 1400)
+	seg    := w * 0.3
+	x      := r.min.x - seg + (w + seg) * k
 	accent := to_draw(app.page_settings.style.colors[style.preferred_scheme(&app.page_settings.style)][.Highlight])
 	draw.push_clip(dc, r)
 	draw.rect(dc, {{x, r.min.y}, {x + seg, r.min.y + h}}, accent)

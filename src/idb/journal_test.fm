@@ -17,10 +17,12 @@ temp_path :: proc(name: string) -> string {
 populate :: proc(f: ^Fixture, n: int) -> (redo: []byte) {
 	sid, _ := exec_create_store(&f.x, "s", {1, 'k'}, true)
 	iid, _ := exec_create_index(&f.x, sid, "i", nil, false, true)
-	for i in 0 ..< n {
-		exec_put(&f.x, sid, nil, transmute([]byte)fmt.temp("value {}", i),
-			[]Index_Key{{iid, str_key(fmt.temp("a{}", i % 5))}, {iid, str_key("common")}}, false)
+
+	for i in 0..<n {
+		exec_put(&f.x, sid, nil, transmute([]byte) fmt.temp("value {}", i),
+			[]Index_Key {{iid, str_key(fmt.temp("a{}", i % 5))}, {iid, str_key("common")}}, false)
 	}
+
 	return (slice.clone(collections.to_slice(&f.redo.data), context.temp_allocator) or_else nil)
 }
 
@@ -34,10 +36,10 @@ journal_round_trip :: proc(t: ^testing.T) {
 	// version record, then the transaction's
 	w: Writer
 	defer writer_destroy(&w)
-	op_encode(&w, Op{kind = .Db_Version, db = "db", version = 1})
+	op_encode(&w, Op {kind = .Db_Version, db = "db", version = 1})
 	redo := populate(&f, 100)
-	out := collections.array_make(byte, 0, context.temp_allocator)
-	h := file_header()
+	out  := collections.array_make(byte, 0, context.temp_allocator)
+	h    := file_header()
 	collections.append_slice(&out, h[:])
 	frame_payload(&out, collections.to_slice(&w.data))
 	frame_payload(&out, redo)
@@ -69,32 +71,37 @@ a_journal_cut_anywhere_loads_a_prefix :: proc(t: ^testing.T) {
 	fixture_init(&f)
 	defer fixture_destroy(&f)
 	out := collections.array_make(byte, 0, context.temp_allocator)
-	h := file_header()
+	h   := file_header()
 	collections.append_slice(&out, h[:])
-	ends := collections.array_make(int, 0, context.temp_allocator)
+	ends   := collections.array_make(int, 0, context.temp_allocator)
 	states := collections.array_make(string, 0, context.temp_allocator)
 	w: Writer
 	defer writer_destroy(&w)
-	op_encode(&w, Op{kind = .Db_Version, db = "db", version = 1})
+	op_encode(&w, Op {kind = .Db_Version, db = "db", version = 1})
 	frame_payload(&out, collections.to_slice(&w.data))
 	collections.append(&ends, out.count); collections.append(&states, "")
 	redo := populate(&f, 10)
 	frame_payload(&out, redo)
 	collections.append(&ends, out.count)
-	for round in 0 ..< 2 {
+
+	for round in 0..<2 {
 		fixture_begin(&f, "db")
 		s := f.x.db.stores.data[0]
-		exec_put(&f.x, s.id, nil, transmute([]byte)fmt.temp("more {}", round), nil, false)
+		exec_put(&f.x, s.id, nil, transmute([]byte) fmt.temp("more {}", round), nil, false)
 		frame_payload(&out, (slice.clone(collections.to_slice(&f.redo.data), context.temp_allocator) or_else nil))
 		collections.append(&ends, out.count)
 	}
+
 	// expected state after each complete record, by loading the exact prefix
 	full := collections.to_slice(&out)
-	for cut in 0 ..= len(full) {
-		_ = os.write_entire_file(path, full[:cut])
-		res := load_file(path, context.allocator)
+
+	for cut in 0..=len(full) {
+		_         = os.write_entire_file(path, full[:cut])
+		res      := load_file(path, context.allocator)
 		complete := 0
+
 		for e in collections.to_slice(&ends) { if e <= cut { complete += 1 } }
+
 		testing.expectf(t, res.records == complete, "cut at {}: {} records, want {}", cut, res.records, complete)
 		if cut >= HEADER_SIZE {
 			want_len := i64(HEADER_SIZE) if complete == 0 else i64(ends.data[complete - 1])
@@ -103,13 +110,14 @@ a_journal_cut_anywhere_loads_a_prefix :: proc(t: ^testing.T) {
 		testing.expect(t, ordered_check_all(&res.data), "consistent")
 		data_destroy(&res.data)
 	}
+
 	// the damage is overwritten by the next append
 	cut := ends.data[2] - 5
-	_ = os.write_entire_file(path, full[:cut])
+	_    = os.write_entire_file(path, full[:cut])
 	res := load_file(path, context.allocator)
 	testing.expect(t, res.damaged, "damage seen")
 	next := collections.array_make(byte, 0, context.temp_allocator)
-	frame_payload(&next, collections.to_slice(&w.data))   // any valid record
+	frame_payload(&next, collections.to_slice(&w.data)) // any valid record
 	testing.expect(t, append_file(path, res.good_len, collections.to_slice(&next), true), "appended")
 	res2 := load_file(path, context.allocator)
 	testing.expect_value(t, res2.records, res.records + 1)
@@ -126,28 +134,30 @@ a_flipped_byte_ends_the_journal_there :: proc(t: ^testing.T) {
 	fixture_init(&f)
 	defer fixture_destroy(&f)
 	out := collections.array_make(byte, 0, context.temp_allocator)
-	h := file_header()
+	h   := file_header()
 	collections.append_slice(&out, h[:])
 	w: Writer
 	defer writer_destroy(&w)
-	op_encode(&w, Op{kind = .Db_Version, db = "db", version = 1})
+	op_encode(&w, Op {kind = .Db_Version, db = "db", version = 1})
 	frame_payload(&out, collections.to_slice(&w.data))
 	first_end := out.count
-	redo := populate(&f, 20)
+	redo      := populate(&f, 20)
 	frame_payload(&out, redo)
-	for pos in first_end ..< out.count {
+
+	for pos in first_end..<out.count {
 		bad := (memory.make_slice(byte, out.count, context.temp_allocator) or_else nil)
 		copy(bad, collections.to_slice(&out))
 		bad[pos] ~= 0x40
-		werr := os.write_entire_file(path, bad)
+		werr     := os.write_entire_file(path, bad)
 		testing.expectf(t, werr == .None, "write: {}", werr)
 		res := load_file(path, context.allocator)
 		testing.expectf(t, res.records == 1 && res.damaged, "flip at {}: {} records", pos, res.records)
 		data_destroy(&res.data)
 		if t.failed > 0 { break }
 	}
+
 	// not a journal at all
-	_ = os.write_entire_file(path, transmute([]byte)string("this is not an IndexedDB journal"))
+	_    = os.write_entire_file(path, transmute([]byte) string("this is not an IndexedDB journal"))
 	res := load_file(path, context.allocator)
 	testing.expect(t, res.alien, "alien file")
 	data_destroy(&res.data)
@@ -164,17 +174,17 @@ append_after_a_failed_write_keeps_the_file :: proc(t: ^testing.T) {
 	defer os.remove(path)
 	os.remove(path)
 	out := collections.array_make(byte, 0, context.temp_allocator)
-	h := file_header()
+	h   := file_header()
 	collections.append_slice(&out, h[:])
 	w: Writer
 	defer writer_destroy(&w)
-	op_encode(&w, Op{kind = .Db_Version, db = "db", version = 3})
+	op_encode(&w, Op {kind = .Db_Version, db = "db", version = 3})
 	frame_payload(&out, collections.to_slice(&w.data))
 	testing.expect(t, append_file(path, 0, collections.to_slice(&out), false), "first write")
 	more := collections.array_make(byte, 0, context.temp_allocator)
 	w2: Writer
 	defer writer_destroy(&w2)
-	op_encode(&w2, Op{kind = .Db_Version, db = "db", version = 4})
+	op_encode(&w2, Op {kind = .Db_Version, db = "db", version = 4})
 	frame_payload(&more, collections.to_slice(&w2.data))
 	testing.expect(t, append_file(path, i64(out.count), collections.to_slice(&more), false), "second write")
 	res := load_file(path, context.allocator)
@@ -189,21 +199,27 @@ ordered_check_all :: proc(d: ^Data) -> bool {
 	for db in collections.to_slice(&d.dbs) {
 		for s in collections.to_slice(&db.stores) {
 			if !ordered_check(&s.records) { return false }
+
 			for ix in collections.to_slice(&s.indexes) {
 				if !ordered_check(&ix.entries) { return false }
 			}
+
 			it := ordered_first(&s.records)
+
 			for pos_valid(&s.records, it) {
 				_, v := pos_entry(&s.records, it)
-				r := (^Record)(v)
+				r    := (^Record)(v)
+
 				for k in collections.to_slice(&r.ikeys) {
 					ix := find_index(s, k.index)
 					if ix == nil { return false }
 					if _, found := ordered_get(&ix.entries, composite_key(k.key, r.key, context.temp_allocator)); !found { return false }
 				}
+
 				pos_next(&s.records, &it)
 			}
 		}
 	}
+
 	return true
 }

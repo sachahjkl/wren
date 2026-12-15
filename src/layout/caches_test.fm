@@ -15,10 +15,10 @@ fmt :: #import "std:format"
 
 @(private = "file")
 Counts :: struct {
-	words:       int,      // `width` calls for anything but a space
-	label:       int,      // `width` calls for "alpha"
-	chars:       int,      // `char_widths` calls
-	char_widths: bool,     // the fake shell has char_widths
+	words:       int, // `width` calls for anything but a space
+	label:       int, // `width` calls for "alpha"
+	chars:       int, // `char_widths` calls
+	char_widths: bool, // the fake shell has char_widths
 }
 
 @(private = "file")
@@ -31,14 +31,15 @@ count_width :: proc(user: rawptr, f: Font, size: f32, text: string) -> f32 {
 
 @(private = "file")
 count_char_widths :: proc(user: rawptr, f: Font, size: f32, text: string, out: []f32) {
-	n := (^Counts)(user)
+	n       := (^Counts)(user)
 	n.chars += 1
-	for i in 0 ..< len(text) { if text[i] & 0xC0 != 0x80 { out[i] = fake_width(user, f, size, text[i:i + 1]) } }
+
+	for i in 0..<len(text) { if text[i] & 0xC0 != 0x80 { out[i] = fake_width(user, f, size, text[i:i + 1]) } }
 }
 
 @(private = "file")
 counting :: proc(n: ^Counts) -> Text_Api {
-	api := Text_Api{user = n, font = fake_font, width = count_width, metrics = fake_metrics}
+	api := Text_Api {user = n, font = fake_font, width = count_width, metrics = fake_metrics}
 	if n.char_widths { api.char_widths = count_char_widths }
 	return api
 }
@@ -53,7 +54,8 @@ lines_of :: proc(f: ^Fixture, id: string) -> []Line {
 
 @(private = "file")
 text_frag :: proc(f: ^Fixture, ln: Line) -> ^Frag {
-	for i in ln.frags[0] ..< ln.frags[1] { if f.l.frags.data[i].kind == .Text { return &f.l.frags.data[i] } }
+	for i in ln.frags[0]..<ln.frags[1] { if f.l.frags.data[i].kind == .Text { return &f.l.frags.data[i] } }
+
 	return nil
 }
 
@@ -64,34 +66,42 @@ float_queries_match_a_scan_of_every_float :: proc(t: ^testing.T) {
 	defer memory.free_all(context.temp_allocator)
 	r := rand.random_from_seed(7)
 	_odin2fm_rng := (&r)
-	bfc := bfc_make()
+	bfc     := bfc_make()
 	top: f32 = 0
-	for _ in 0 ..< 200 {
-		top += f32(int(rand.next_bounded_u64(_odin2fm_rng, u64(3)))) * 10   // tops never go up (§9.5.1 rule 5); several floats share one
-		x := f32(int(rand.next_bounded_u64(_odin2fm_rng, u64(300))))
-		f := Float_Box{Rect{{x, top}, {x + 20 + f32(int(rand.next_bounded_u64(_odin2fm_rng, u64(80)))), top + f32(int(rand.next_bounded_u64(_odin2fm_rng, u64(120))))}}, int(rand.next_bounded_u64(_odin2fm_rng, u64(2))) == 0}
+
+	for _ in 0..<200 {
+		top += f32(int(rand.next_bounded_u64(_odin2fm_rng, u64(3)))) * 10 // tops never go up (§9.5.1 rule 5); several floats share one
+		x   := f32(int(rand.next_bounded_u64(_odin2fm_rng, u64(300))))
+		f   := Float_Box {Rect {{x, top}, {x + 20 + f32(int(rand.next_bounded_u64(_odin2fm_rng, u64(80)))), top + f32(int(rand.next_bounded_u64(_odin2fm_rng, u64(120))))}}, int(rand.next_bounded_u64(_odin2fm_rng, u64(2))) == 0}
 		bfc_add(&bfc, f)
-		for _ in 0 ..< 8 {
-			y := top + f32(int(rand.next_bounded_u64(_odin2fm_rng, u64(400)))) - 200   // above the last top too (content raised by a negative margin)
+
+		for _ in 0..<8 {
+			y := top + f32(int(rand.next_bounded_u64(_odin2fm_rng, u64(400)))) - 200 // above the last top too (content raised by a negative margin)
 			h := f32(int(rand.next_bounded_u64(_odin2fm_rng, u64(30))))
 			// what the queries were: every float scanned
-			l, rr := f32(0), f32(400)
+			l, rr  := f32(0), f32(400)
 			nb: f32 = math.F32_MAX
+
 			for &g in collections.to_slice(&bfc.floats) {
 				if g.r.max.y <= y || g.r.min.y >= max(y + h, y + FLOAT_PROBE_MIN_H) { continue }
 				if g.left { l = max(l, g.r.max.x) } else { rr = min(rr, g.r.min.x) }
 			}
+
 			for &g in collections.to_slice(&bfc.floats) { if g.r.max.y > y + 0.01 && g.r.min.y <= y + 0.01 { nb = min(nb, g.r.max.y) } }
+
 			if nb == math.F32_MAX { for &g in collections.to_slice(&bfc.floats) { if g.r.min.y > y { nb = min(nb, g.r.min.y) } } }
 			gl, gr := bfc_band(&bfc, y, y + h, 0, 400)
 			testing.expectf(t, gl == l && gr == rr, "band at {}: {} {}, want {} {}", y, gl, gr, l, rr)
 			testing.expect_value(t, bfc_next_bottom(&bfc, y), nb)
 		}
+
 		lb, rb, all: f32 = -math.F32_MAX, -math.F32_MAX, -math.F32_MAX
+
 		for &g in collections.to_slice(&bfc.floats) {
 			if g.left { lb = max(lb, g.r.max.y) } else { rb = max(rb, g.r.max.y) }
 			all = max(all, g.r.max.y)
 		}
+
 		testing.expect_value(t, bfc_clear_floor(&bfc, .Left), lb)
 		testing.expect_value(t, bfc_clear_floor(&bfc, .Right), rb)
 		testing.expect_value(t, bfc_clear_floor(&bfc, .Both), max(lb, rb))
@@ -165,20 +175,24 @@ char_widths_break_the_same_lines :: proc(t: ^testing.T) {
 	defer fixture_unload(f1)
 	testing.expect(t, fast.chars > 0, "char_widths was called")
 	testing.expect(t, fast.words < plain.words, "fewer calls to `width`")
-	for id in ([]string{"a", "e", "m"}) {
+
+	for id in ([]string { "a", "e", "m" }) {
 		l0, l1 := lines_of(f0, id), lines_of(f1, id)
 		testing.expectf(t, len(l0) == len(l1), "{}: {} lines, want {}", id, len(l1), len(l0))
 		if len(l0) != len(l1) { continue }
+
 		for ln, i in l0 {
 			testing.expectf(t, ln.frags[1] - ln.frags[0] == l1[i].frags[1] - l1[i].frags[0], "{} line {}: fragments", id, i)
 			if ln.frags[1] - ln.frags[0] != l1[i].frags[1] - l1[i].frags[0] { continue }
-			for k in 0 ..< ln.frags[1] - ln.frags[0] {
+
+			for k in 0..<ln.frags[1] - ln.frags[0] {
 				a, b := &f0.l.frags.data[ln.frags[0] + k], &f1.l.frags.data[l1[i].frags[0] + k]
 				testing.expectf(t, a.x == b.x && a.w == b.w && a.text == b.text, "{} line {}: {} {} {:q}, want {} {} {:q}", id, i, b.x, b.w, b.text, a.x, a.w, a.text)
 			}
 		}
 	}
-	testing.expect_value(t, len(lines_of(f1, "a")), 3)   // 4 characters of 5 px in 22 px, ten of them
+
+	testing.expect_value(t, len(lines_of(f1, "a")), 3) // 4 characters of 5 px in 22 px, ten of them
 }
 
 // A float sized by min-content or max-content is that wide (as an atomic inline is): not shrink-to-fit.
@@ -189,6 +203,6 @@ float_min_content_width :: proc(t: ^testing.T) {
 	defer fixture_unload(f)
 	ra, _ := box_of(&f.l, dom.find_by_id(f.doc, "a"), f.vp, 0)
 	rb, _ := box_of(&f.l, dom.find_by_id(f.doc, "b"), f.vp, 0)
-	testing.expect_value(t, ra.border.max.x - ra.border.min.x, 20)   // its longest word
-	testing.expect_value(t, rb.border.max.x - rb.border.min.x, 20)   // max-width applies
+	testing.expect_value(t, ra.border.max.x - ra.border.min.x, 20) // its longest word
+	testing.expect_value(t, rb.border.max.x - rb.border.min.x, 20) // max-width applies
 }

@@ -26,9 +26,9 @@ mem :: #import "std:memory"
 @(private) SHIPPED_MAGIC :: "WRENCD02"
 @(private) PACKED_MAGIC :: "WRENWZ01"
 @(private) SHIPPED_NAME_MAX :: 64
-@(private) SHIPPED_FLAG_POLLED   :: u8(1 << 0)
+@(private) SHIPPED_FLAG_POLLED :: u8(1 << 0)
 @(private) SHIPPED_FLAG_MEMORY64 :: u8(1 << 1)
-@(private) PACKED_CODEC_ZLIB     :: u8(1)
+@(private) PACKED_CODEC_ZLIB :: u8(1)
 // Hard bound on decompressed fallback Wasm size so a corrupt header never allocates unbounded memory.
 @(private) PACKED_MAX_BYTES :: 64 << 20
 
@@ -45,15 +45,15 @@ Shipped_Meta :: struct {
 // What a shipped-code blob starts with. The serialized Wasmtime machine code follows.
 @(private)
 Shipped_Header :: struct #packed {
-	magic:         [len(SHIPPED_MAGIC)]u8,
-	image:         Digest,                  // SHA-256 of the uncompressed Wasm image
-	packed:        Digest,                  // SHA-256 of the compressed WRENWZ01 container (zero when none)
-	fingerprint:   Digest,                  // SHA-256 of the configuration: config_text
-	poll_word:     u32le,                   // address of wren.poll word (when SHIPPED_FLAG_POLLED is set)
-	flags:         u8,                      // SHIPPED_FLAG_*
-	mem_len:       u8,                      // length of memory_export (<= SHIPPED_NAME_MAX)
-	table_len:     u8,                      // length of table_export (<= SHIPPED_NAME_MAX)
-	_:             u8,
+	magic:       [len(SHIPPED_MAGIC)]u8,
+	image:       Digest, // SHA-256 of the uncompressed Wasm image
+	packed:      Digest, // SHA-256 of the compressed WRENWZ01 container (zero when none)
+	fingerprint: Digest, // SHA-256 of the configuration: config_text
+	poll_word:   u32le, // address of wren.poll word (when SHIPPED_FLAG_POLLED is set)
+	flags:       u8, // SHIPPED_FLAG_*
+	mem_len:     u8, // length of memory_export (<= SHIPPED_NAME_MAX)
+	table_len:   u8, // length of table_export (<= SHIPPED_NAME_MAX)
+	_: u8,
 	memory_export: [SHIPPED_NAME_MAX]u8,
 	table_export:  [SHIPPED_NAME_MAX]u8,
 }
@@ -62,13 +62,13 @@ Shipped_Header :: struct #packed {
 @(private)
 Packed_Header :: struct #packed {
 	magic:         [len(PACKED_MAGIC)]u8,
-	raw_size:      u32le,                   // exact byte length of the uncompressed Wasm binary
-	raw_digest:    Digest,                  // SHA-256 of the uncompressed Wasm binary
-	poll_word:     u32le,                   // address of wren.poll word (when SHIPPED_FLAG_POLLED is set)
-	flags:         u8,                      // SHIPPED_FLAG_*
-	codec:         u8,                      // PACKED_CODEC_ZLIB
-	mem_len:       u8,                      // length of memory_export (<= SHIPPED_NAME_MAX)
-	table_len:     u8,                      // length of table_export (<= SHIPPED_NAME_MAX)
+	raw_size:      u32le, // exact byte length of the uncompressed Wasm binary
+	raw_digest:    Digest, // SHA-256 of the uncompressed Wasm binary
+	poll_word:     u32le, // address of wren.poll word (when SHIPPED_FLAG_POLLED is set)
+	flags:         u8, // SHIPPED_FLAG_*
+	codec:         u8, // PACKED_CODEC_ZLIB
+	mem_len:       u8, // length of memory_export (<= SHIPPED_NAME_MAX)
+	table_len:     u8, // length of table_export (<= SHIPPED_NAME_MAX)
 	memory_export: [SHIPPED_NAME_MAX]u8,
 	table_export:  [SHIPPED_NAME_MAX]u8,
 }
@@ -100,7 +100,7 @@ packed_header_parse :: proc(image: []byte) -> (h: Packed_Header, meta: Shipped_M
 	intrinsics.mem_copy(&h, raw_data(image), size_of(h))
 	if h.codec != PACKED_CODEC_ZLIB || h.raw_size == 0 || int(h.raw_size) > PACKED_MAX_BYTES { return }
 	if int(h.mem_len) > SHIPPED_NAME_MAX || int(h.table_len) > SHIPPED_NAME_MAX { return }
-	meta = Shipped_Meta{
+	meta = Shipped_Meta {
 		memory_export = string(image[offset_of(Packed_Header, memory_export):][:h.mem_len]),
 		table_export  = string(image[offset_of(Packed_Header, table_export):][:h.table_len]),
 		memory64      = (h.flags & SHIPPED_FLAG_MEMORY64) != 0,
@@ -116,7 +116,7 @@ shipped_header_parse :: proc(blob: []byte) -> (h: Shipped_Header, meta: Shipped_
 	if len(blob) <= size_of(Shipped_Header) || string(blob[:len(SHIPPED_MAGIC)]) != SHIPPED_MAGIC { return }
 	intrinsics.mem_copy(&h, raw_data(blob), size_of(h))
 	if int(h.mem_len) > SHIPPED_NAME_MAX || int(h.table_len) > SHIPPED_NAME_MAX { return }
-	meta = Shipped_Meta{
+	meta = Shipped_Meta {
 		memory_export = string(blob[offset_of(Shipped_Header, memory_export):][:h.mem_len]),
 		table_export  = string(blob[offset_of(Shipped_Header, table_export):][:h.table_len]),
 		memory64      = (h.flags & SHIPPED_FLAG_MEMORY64) != 0,
@@ -139,13 +139,13 @@ pack_image :: proc(image: []byte, fast: bool = false, allocator: Allocator = con
 	word, has_poll := poll_word_of(image)
 	h: Packed_Header
 	copy(h.magic[:], PACKED_MAGIC)
-	h.raw_size = u32le(len(image))
+	h.raw_size      = u32le(len(image))
 	h.raw_digest, _ = sha256(image)
-	h.poll_word = u32le(word)
+	h.poll_word     = u32le(word)
 	if has_poll { h.flags |= SHIPPED_FLAG_POLLED }
 	if info.memory64 { h.flags |= SHIPPED_FLAG_MEMORY64 }
-	h.codec = PACKED_CODEC_ZLIB
-	h.mem_len = u8(len(info.memory_export))
+	h.codec     = PACKED_CODEC_ZLIB
+	h.mem_len   = u8(len(info.memory_export))
 	h.table_len = u8(len(info.table_export))
 	copy(h.memory_export[:], info.memory_export)
 	copy(h.table_export[:], info.table_export)
@@ -164,7 +164,7 @@ pack_image :: proc(image: []byte, fast: bool = false, allocator: Allocator = con
 unpack_image :: proc(packed: []byte, allocator: Allocator = context.allocator) -> (raw: []byte, err: string) {
 	h, _, ok := packed_header_parse(packed)
 	if !ok { return nil, "malformed compressed Wasm image" }
-	payload := packed[size_of(Packed_Header):]
+	payload   := packed[size_of(Packed_Header):]
 	out, ierr := flate.inflate(.Zlib, payload, int(h.raw_size), allocator)
 	if ierr != .None || len(out) != int(h.raw_size) {
 		mem.free(out, allocator)
@@ -186,13 +186,13 @@ shipped_load :: proc(image: Digest, polled: bool) -> (m: wt_module, meta: Shippe
 	if len(blob) == 0 { return nil, {} }
 	h, parsed_meta, ok := shipped_header_parse(blob)
 	if !ok { return shipped_refuse(), {} }
-	fingerprint := polled ? wt.polled_fingerprint : wt.fingerprint
+	fingerprint := polled ?wt.polled_fingerprint: wt.fingerprint
 	zero: Digest
 	matched := h.image == image || (h.packed != zero && h.packed == image)
-	if !matched { return nil, {} }   // (no refusal: any other module of this runtime, a page's, a compiled function's)
+	if !matched { return nil, {} } // (no refusal: any other module of this runtime, a page's, a compiled function's)
 	if h.fingerprint != fingerprint { return shipped_refuse(), {} }
 	code := blob[size_of(Shipped_Header):]
-	if e := wasmtime_module_deserialize(polled ? wt.polled_engine : wt.engine, raw_data(code), uint(len(code)), &m); e != nil {
+	if e := wasmtime_module_deserialize(polled ?wt.polled_engine: wt.engine, raw_data(code), uint(len(code)), &m); e != nil {
 		wasmtime_error_delete(e)
 		return shipped_refuse(), {}
 	}
@@ -217,7 +217,7 @@ shipped_make :: proc(image: []byte, polled: bool, features: []string = nil, nati
 	if len(info.memory_export) > SHIPPED_NAME_MAX || len(info.table_export) > SHIPPED_NAME_MAX {
 		return nil, "memory or table export name exceeds shipped header limit"
 	}
-	engine := wt_engine_new(wt.rs, !polled, native ? "" : SHIPPED_TARGET, features)
+	engine := wt_engine_new(wt.rs, !polled, native ?"": SHIPPED_TARGET, features)
 	if engine == nil { return nil, "the engine could not start" }
 	defer wasm_engine_delete(engine)
 	patched, copied := patch_image(image, info)
@@ -239,13 +239,13 @@ shipped_make :: proc(image: []byte, polled: bool, features: []string = nil, nati
 	word, has_poll := poll_word_of(image)
 	h: Shipped_Header
 	copy(h.magic[:], SHIPPED_MAGIC)
-	h.image, _ = sha256(image)
-	h.packed = packed_digest
-	h.fingerprint = polled ? wt.polled_fingerprint : wt.fingerprint
-	h.poll_word = u32le(word)
+	h.image, _    = sha256(image)
+	h.packed      = packed_digest
+	h.fingerprint = polled ?wt.polled_fingerprint: wt.fingerprint
+	h.poll_word   = u32le(word)
 	if has_poll { h.flags |= SHIPPED_FLAG_POLLED }
 	if info.memory64 { h.flags |= SHIPPED_FLAG_MEMORY64 }
-	h.mem_len = u8(len(info.memory_export))
+	h.mem_len   = u8(len(info.memory_export))
 	h.table_len = u8(len(info.table_export))
 	copy(h.memory_export[:], info.memory_export)
 	copy(h.table_export[:], info.table_export)
@@ -270,52 +270,59 @@ shipped_make :: proc(image: []byte, polled: bool, features: []string = nil, nati
 // Returns (nil, false) untouched if the ELF layout does not match the expected structure.
 @(private)
 strip_cwasm_symtab :: proc(elf: []byte, allocator: Allocator = context.allocator) -> (out: []byte, ok: bool) {
-	ELF64_HDR_SIZE  :: 64
+	ELF64_HDR_SIZE :: 64
 	ELF64_SHDR_SIZE :: 64
-	SHT_SYMTAB      :: u32(2)
-	SHT_STRTAB      :: u32(3)
+	SHT_SYMTAB :: u32(2)
+	SHT_STRTAB :: u32(3)
 	if len(elf) < ELF64_HDR_SIZE { return nil, false }
 	// ELF64 little-endian magic: \x7fELF, class=2 (64-bit), data=1 (LE)
 	if elf[0] != 0x7f || elf[1] != 'E' || elf[2] != 'L' || elf[3] != 'F' || elf[4] != 2 || elf[5] != 1 { return nil, false }
 	rd_u16 :: proc(b: []byte, off: int) -> u16 { return u16(b[off]) | u16(b[off + 1]) << 8 }
-	rd_u32 :: proc(b: []byte, off: int) -> u32 { return u32(b[off]) | u32(b[off + 1]) << 8 | u32(b[off + 2]) << 16 | u32(b[off + 3]) << 24 }
-	rd_u64 :: proc(b: []byte, off: int) -> u64 { return u64(rd_u32(b, off)) | u64(rd_u32(b, off + 4)) << 32 }
-	wr_u16 :: proc(b: []byte, off: int, v: u16) { b[off] = u8(v); b[off + 1] = u8(v >> 8) }
-	wr_u64 :: proc(b: []byte, off: int, v: u64) { for i in 0 ..< 8 { b[off + i] = u8(v >> uint(i * 8)) } }
 
-	shoff := rd_u64(elf, 40)
-	phnum := rd_u16(elf, 56)
+	rd_u32 :: proc(b: []byte, off: int) -> u32 { return u32(b[off]) | u32(b[off + 1]) << 8 | u32(b[off + 2]) << 16 | u32(b[off + 3]) << 24 }
+
+	rd_u64 :: proc(b: []byte, off: int) -> u64 { return u64(rd_u32(b, off)) | u64(rd_u32(b, off + 4)) << 32 }
+
+	wr_u16 :: proc(b: []byte, off: int, v: u16) { b[off] = u8(v); b[off + 1] = u8(v >> 8) }
+
+	wr_u64 :: proc(b: []byte, off: int, v: u64) { for i in 0..<8 { b[off + i] = u8(v >> uint(i * 8)) } }
+
+	shoff     := rd_u64(elf, 40)
+	phnum     := rd_u16(elf, 56)
 	shentsize := int(rd_u16(elf, 58))
-	shnum := int(rd_u16(elf, 60))
-	shstrndx := int(rd_u16(elf, 62))
+	shnum     := int(rd_u16(elf, 60))
+	shstrndx  := int(rd_u16(elf, 62))
 	if phnum != 0 || shentsize != ELF64_SHDR_SIZE || shnum < 4 || shstrndx <= 0 || shstrndx >= shnum { return nil, false }
 	sh_table_bytes := u64(shnum) * ELF64_SHDR_SIZE
 	if shoff > u64(len(elf)) || sh_table_bytes > u64(len(elf)) - shoff { return nil, false }
 
 	shstr_hdr := int(shoff) + shstrndx * ELF64_SHDR_SIZE
 	shstr_off := rd_u64(elf, shstr_hdr + 24)
-	shstr_sz := rd_u64(elf, shstr_hdr + 32)
+	shstr_sz  := rd_u64(elf, shstr_hdr + 32)
 	if shstr_off > u64(len(elf)) || shstr_sz > u64(len(elf)) - shstr_off { return nil, false }
 	shstr := elf[shstr_off:shstr_off + shstr_sz]
 
 	sec_name :: proc(shstr: []byte, name_off: u32) -> string {
 		if int(name_off) >= len(shstr) { return "" }
 		end := int(name_off)
+
 		for end < len(shstr) && shstr[end] != 0 { end += 1 }
+
 		return string(shstr[name_off:end])
 	}
 
 	drop_min_off := u64(len(elf))
 	kept_max_end := u64(ELF64_HDR_SIZE)
-	dropped := 0
-	kept := collections.array_make(int, int(shnum), context.temp_allocator)
-	for i in 0 ..< shnum {
-		h := int(shoff) + i * ELF64_SHDR_SIZE
-		sh_type := rd_u32(elf, h + 4)
+	dropped      := 0
+	kept         := collections.array_make(int, int(shnum), context.temp_allocator)
+
+	for i in 0..<shnum {
+		h         := int(shoff) + i * ELF64_SHDR_SIZE
+		sh_type   := rd_u32(elf, h + 4)
 		sh_offset := rd_u64(elf, h + 24)
-		sh_size := rd_u64(elf, h + 32)
-		sh_link := int(rd_u32(elf, h + 40))
-		name := sec_name(shstr, rd_u32(elf, h))
+		sh_size   := rd_u64(elf, h + 32)
+		sh_link   := int(rd_u32(elf, h + 40))
+		name      := sec_name(shstr, rd_u32(elf, h))
 		if (sh_type == SHT_SYMTAB && name == ".symtab") || (sh_type == SHT_STRTAB && name == ".strtab") {
 			if sh_offset < drop_min_off { drop_min_off = sh_offset }
 			dropped += 1
@@ -329,17 +336,19 @@ strip_cwasm_symtab :: proc(elf: []byte, allocator: Allocator = context.allocator
 		}
 		collections.append(&kept, i)
 	}
+
 	if dropped == 0 || drop_min_off < kept_max_end || drop_min_off > u64(len(elf)) { return nil, false }
 
 	new_shstr_off := drop_min_off
-	new_shoff := (new_shstr_off + shstr_sz + 7) &~ u64(7)
-	total := new_shoff + u64(kept.count) * ELF64_SHDR_SIZE
+	new_shoff     := (new_shstr_off + shstr_sz + 7) &~ u64(7)
+	total         := new_shoff + u64(kept.count) * ELF64_SHDR_SIZE
 	if total >= u64(len(elf)) { return nil, false }
 
 	out, _ = mem.make_slice(byte, int(total), allocator)
 	copy(out[:drop_min_off], elf[:drop_min_off])
 	copy(out[new_shstr_off:new_shstr_off + shstr_sz], shstr)
 	new_shstrndx := 0
+
 	for old_i, new_i in collections.to_slice(&kept) {
 		src_h := int(shoff) + old_i * ELF64_SHDR_SIZE
 		dst_h := int(new_shoff) + new_i * ELF64_SHDR_SIZE
@@ -349,6 +358,7 @@ strip_cwasm_symtab :: proc(elf: []byte, allocator: Allocator = context.allocator
 			wr_u64(out, dst_h + 24, new_shstr_off)
 		}
 	}
+
 	wr_u64(out, 40, new_shoff)
 	wr_u16(out, 60, u16(kept.count))
 	wr_u16(out, 62, u16(new_shstrndx))

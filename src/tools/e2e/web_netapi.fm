@@ -22,13 +22,13 @@ time :: #import "std:temporal"
 #import "std:collections"
 
 @(private = "file") GUEST :: "build/netapitest.wasm"
-@(private = "file") ORIGIN :: "http://127.0.0.1:8765"   // on the run's block of ports through testenv.url
-@(private = "file") MIN_RETRY_MS :: 50                  // the test server asks for 200 ms
-@(private = "file") HIGH_WATER :: 128 << 10             // small receive queue: the 3 MiB and stress messages go through the pause / resume path
+@(private = "file") ORIGIN :: "http://127.0.0.1:8765" // on the run's block of ports through testenv.url
+@(private = "file") MIN_RETRY_MS :: 50 // the test server asks for 200 ms
+@(private = "file") HIGH_WATER :: 128 << 10 // small receive queue: the 3 MiB and stress messages go through the pause / resume path
 @(private = "file") LOW_WATER :: 32 << 10
 @(private = "file") PAST_ANY_RETRY :: 800 * time.Millisecond
 @(private = "file") BIG_MESSAGE :: 3 << 20
-@(private = "file") MAX_MESSAGE :: 100_000              // under the 300 kB text the guest asks for
+@(private = "file") MAX_MESSAGE :: 100_000 // under the 300 kB text the guest asks for
 @(private = "file") HANDSHAKE_TIMEOUT_MS :: 500
 @(private = "file") STRESS_SOCKETS :: 50
 @(private = "file") PAGE_MEMORY_BOUND :: 52 << 20
@@ -69,9 +69,9 @@ time :: #import "std:temporal"
 // The settings of every test, and a page running the guest (false: closed already).
 @(private = "file")
 open :: proc(t: ^testing.T, name, address: string) -> (pr: ^Probe, ok: bool) {
-	world.settings.eventsource.min_retry_ms = MIN_RETRY_MS
+	world.settings.eventsource.min_retry_ms    = MIN_RETRY_MS
 	world.settings.websocket.limits.high_water = HIGH_WATER
-	world.settings.websocket.limits.low_water = LOW_WATER
+	world.settings.websocket.limits.low_water  = LOW_WATER
 	pr = page_make(t, name, address)
 	if !load(pr) { close_page(pr); return nil, false }
 	return pr, true
@@ -96,10 +96,10 @@ Published :: struct { p: ^page.Page, id: int }
 
 @(private = "file")
 wait_published :: proc(pr: ^Probe, what: string, id: int) -> string {
-	wait_until(pr.t, what, Published{pr.p, id}, proc(w: Published) -> bool {
-		_, ok := result(w.p, w.id)
-		return ok
-	})
+	wait_until(pr.t, what, Published { pr.p, id }, proc(w: Published) -> bool {
+			_, ok := result(w.p, w.id)
+			return ok
+		})
 	s, _ := result(pr.p, id)
 	return (strings.clone(s, context.temp_allocator) or_else "")
 }
@@ -113,7 +113,7 @@ scenario :: proc(pr: ^Probe, export: cstring, id: int, args: []u32 = nil) -> str
 
 @(private = "file")
 json_strings :: proc(s: string) -> collections.Map(string, string) {
-	out := collections.map_make(string, string, 0, context.temp_allocator)
+	out    := collections.map_make(string, string, 0, context.temp_allocator)
 	v, err := json.parse(s, allocator = context.temp_allocator)
 	if err.kind != .None { return out }
 	if obj, ok := v.(json.Object); ok {
@@ -124,7 +124,7 @@ json_strings :: proc(s: string) -> collections.Map(string, string) {
 
 @(private = "file")
 i32_of :: proc(pr: ^Probe, export: cstring) -> i32 {
-	cells := [1]u32{}
+	cells := [1]u32 {}
 	page.call_export(pr.p, pr.p.instances.data[0], export, cells[:])
 	return i32(cells[0])
 }
@@ -145,7 +145,7 @@ netapi_eventsource_delivers_and_closes :: proc(t: ^testing.T) {
 	pr, ok := open(t, "eventsource", testenv.url(ORIGIN + "/netapi.html"))
 	if !ok { return }
 	hits := net_get(t, testenv.url(ORIGIN + "/sse/hits?name=basic"))
-	s := scenario(pr, "es_basic", S_ES_BASIC)
+	s    := scenario(pr, "es_basic", S_ES_BASIC)
 	want := testenv.url("open;message:hello::" + ORIGIN + ";ping:p1:1:" + ORIGIN + ";message:line1\nline2:2:" + ORIGIN + ";done:3:2:" + ORIGIN + ";closed=2")
 	check(pr, s == want, fmt.temp("messages, named events, ids, CR/CRLF, BOM, comments, origin (got {:q})", s))
 	check(pr, fetch.in_flight(&world.loader) == 0, "close() cancelled the request")
@@ -182,7 +182,7 @@ netapi_eventsource_wrong_type_never_reconnects :: proc(t: ^testing.T) {
 	pr, ok := open(t, "eventsource wrong type", testenv.url(ORIGIN + "/netapi.html"))
 	if !ok { return }
 	before := tooling.parse_digits(net_get(t, testenv.url(ORIGIN + "/sse/hits?name=wrong-type")))
-	s := scenario(pr, "es_wrong_type", S_ES_WRONG)
+	s      := scenario(pr, "es_wrong_type", S_ES_WRONG)
 	check(pr, s == ES_FAILED, fmt.temp("a response that is not text/event-stream fails the EventSource (got {:q})", s))
 	host.clock_advance(&world.loop, PAST_ANY_RETRY)
 	check(pr, fetch.in_flight(&world.loader) == 0 && tooling.parse_digits(net_get(t, testenv.url(ORIGIN + "/sse/hits?name=wrong-type"))) == before + 1, "...and it never reconnects")
@@ -199,7 +199,7 @@ netapi_eventsource_status_headers_cross_origin_syntax :: proc(t: ^testing.T) {
 	if !ok { return }
 	s := scenario(pr, "es_status", S_ES_STATUS)
 	check(pr, s == ES_FAILED, fmt.temp("a non-200 status fails the EventSource (got {:q})", s))
-	s = scenario(pr, "es_headers", S_ES_HEADERS)
+	s  = scenario(pr, "es_headers", S_ES_HEADERS)
 	h := json_strings(strings.trim_prefix(s, "open;"))
 	check(pr, (collections.get(&h, "accept") or_else {}) == "text/event-stream" && (collections.get(&h, "cache-control") or_else {}) == "no-store", fmt.temp("Accept and Cache-Control request headers (got {:q})", s))
 	check(pr, (collections.get(&h, "sec-fetch-mode") or_else {}) == "cors" && (collections.get(&h, "sec-fetch-dest") or_else {}) == "empty" && (collections.get(&h, "last-event-id") or_else {}) == "", "mode cors, destination empty, no Last-Event-ID on the first request")
@@ -220,11 +220,13 @@ netapi_websocket_text_and_cookies :: proc(t: ^testing.T) {
 	defer cookies.clear_all(&world.profile.jar)
 	pr, ok := open(t, "websocket text", testenv.url(ORIGIN + "/netapi.html"))
 	if !ok { return }
-	s := scenario(pr, "ws_text", S_WS_TEXT)
+	s    := scenario(pr, "ws_text", S_WS_TEXT)
 	want := testenv.url(fmt.temp("open:chat;rs=1;echo:hello;origin:{};mode:websocket;ua:{};rs=2;close:4001::1;rs=3;", ORIGIN, net.user_agent_default(context.temp_allocator)))
 	check(pr, s == want, fmt.temp("text echo, negotiated subprotocol, Origin, Fetch Metadata, User-Agent, clean close with a code (got {:q})", s))
 	found := false
+
 	for c in cookies.all(&world.profile.jar) { if c.name == "wscookie" && c.value == "handshake" { found = true } }
+
 	check(pr, found, "the cookie set by the handshake is in the profile's jar")
 	s = scenario(pr, "ws_cookie", S_WS_COOKIE)
 	check(pr, strings.has_prefix(s, "cookie:wscookie=handshake;close:"), fmt.temp("the next handshake sends it (got {:q})", s))
@@ -332,7 +334,7 @@ netapi_csp_connect_src_blocks :: proc(t: ^testing.T) {
 	page.apply_response_headers(pr.p, {"connect-src 'self'"}, {}, "")
 	if !load(pr) { close_page(pr); return }
 	hits := net_get(t, testenv.url(ORIGIN + "/ws/hits"))
-	s := scenario(pr, "ws_blocked", S_WS_BLOCKED, {0})
+	s    := scenario(pr, "ws_blocked", S_WS_BLOCKED, {0})
 	check(pr, s == SOCKET_FAILED, fmt.temp("CSP connect-src blocks a WebSocket to another origin (got {:q})", s))
 	s = scenario(pr, "es_blocked", S_ES_BLOCKED, {0})
 	check(pr, s == ES_FAILED, fmt.temp("CSP connect-src blocks an EventSource to another origin (got {:q})", s))
@@ -368,7 +370,7 @@ netapi_closing_a_page_with_live_connections :: proc(t: ^testing.T) {
 	check(pr, strings.contains(s, "es-open;") && strings.contains(s, "ws-open;"), fmt.temp("an EventSource and a WebSocket are open (got {:q})", s))
 	check(pr, net.websocket_count(&world.client) == 1 && fetch.in_flight(&world.loader) == 1, "one socket and one stream in flight")
 	page.page_close(pr.p)
-	pr.p = nil
+	pr.p   = nil
 	lines := pr.lines.count
 	check(pr, net.websocket_count(&world.client) == 0, "closing the page closed the socket")
 	check(pr, fetch.in_flight(&world.loader) == 0 && net.in_flight(&world.client) == 0, "...and cancelled the stream")
@@ -388,17 +390,17 @@ stress :: proc(t: ^testing.T, parallel: int) {
 	pr, ok := open(t, "stress", testenv.url(ORIGIN + "/stress.html"))
 	if !ok { return }
 	if parallel > 0 { world.settings.websocket.limits.max_connecting_per_host = parallel }
-	keep := base.poison_quarantine_limit(0)   // (private bytes count what is freed otherwise)
+	keep := base.poison_quarantine_limit(0) // (private bytes count what is freed otherwise)
 	defer base.poison_quarantine_limit(keep)
 	mem_before := int(base.process_memory().private)
 	page.call_export(pr.p, pr.p.instances.data[0], "stress", {STRESS_SOCKETS})
-	watch := Stress_Watch{p = pr.p}
+	watch := Stress_Watch {p = pr.p}
 	wait_until(t, "the 50 sockets", &watch, proc(w: ^Stress_Watch) -> bool {
-		w.peak_held = max(w.peak_held, w.p.held)
-		w.peak_mem = max(w.peak_mem, int(base.process_memory().private))
-		_, over := result(w.p, S_STRESS)
-		return over
-	})
+			w.peak_held = max(w.peak_held, w.p.held)
+			w.peak_mem  = max(w.peak_mem, int(base.process_memory().private))
+			_, over    := result(w.p, S_STRESS)
+			return over
+		})
 	s, _ := result(pr.p, S_STRESS)
 	check(pr, s == "closed:50 ok:50", fmt.temp("every socket echoed its megabyte and closed (got {:q})", s))
 	growth := watch.peak_mem - mem_before

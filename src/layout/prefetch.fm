@@ -12,7 +12,7 @@
 // What box tree construction reads (box_flags_from_style, stacking_effect, contains_fixed, font_info, child_frame,
 // generated content, list markers).
 @(private)
-BUILD_FIELDS :: [7]uintptr{
+BUILD_FIELDS :: [7]uintptr {
 	offset_of(style.Computed, display), offset_of(style.Computed, z_auto), offset_of(style.Computed, opacity),
 	offset_of(style.Computed, inherited_group), offset_of(style.Computed, transform_group), offset_of(style.Computed, rare_group),
 	offset_of(style.Computed, before),
@@ -21,11 +21,11 @@ BUILD_FIELDS :: [7]uintptr{
 // What box tree construction still reads when the styles are summed up (style_sum.odin): a font the element does not
 // inherit, white space and text-transform of text.
 @(private)
-FONT_FIELDS :: [1]uintptr{offset_of(style.Computed, inherited_group)}
+FONT_FIELDS :: [1]uintptr {offset_of(style.Computed, inherited_group)}
 
 // What the block layout reads (resolve_box_model, block_width, specified heights).
 @(private)
-LAYOUT_FIELDS :: [7]uintptr{
+LAYOUT_FIELDS :: [7]uintptr {
 	offset_of(style.Computed, display), offset_of(style.Computed, width), offset_of(style.Computed, box_extra_group),
 	offset_of(style.Computed, margin), offset_of(style.Computed, padding), offset_of(style.Computed, border_width),
 	offset_of(style.Computed, rare_group),
@@ -33,7 +33,7 @@ LAYOUT_FIELDS :: [7]uintptr{
 
 // What the display list reads (emit_box, emit_lines).
 @(private)
-PAINT_FIELDS :: [6]uintptr{
+PAINT_FIELDS :: [6]uintptr {
 	offset_of(style.Computed, display), offset_of(style.Computed, z_index), offset_of(style.Computed, background_color),
 	offset_of(style.Computed, background_group), offset_of(style.Computed, decor_group), offset_of(style.Computed, outline_width),
 }

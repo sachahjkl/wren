@@ -20,38 +20,38 @@ SPANS_LABEL_BYTES :: 64 << 20
 @(private = "file") NS_PER_MS :: 1e6
 
 Span_Kind :: enum u8 {
-	Mark,         // an instant of the load: DOMContentLoaded, load
-	Phase,        // a phase of a frame (the shell)
-	Task,         // a task or a timer of the loop, by who posted it
-	Script,       // a script runs (js_run)
-	Realm,        // a realm is made
-	Guest,        // an outermost call into the engine
-	Host,         // an import of the engine, when it took long enough to say
-	Compile,      // the engine's front end
-	Deserialize,  // bytecode read into the realm
+	Mark, // an instant of the load: DOMContentLoaded, load
+	Phase, // a phase of a frame (the shell)
+	Task, // a task or a timer of the loop, by who posted it
+	Script, // a script runs (js_run)
+	Realm, // a realm is made
+	Guest, // an outermost call into the engine
+	Host, // an import of the engine, when it took long enough to say
+	Compile, // the engine's front end
+	Deserialize, // bytecode read into the realm
 	Gc,
-	Jit,          // a translation to Wasm
-	Fetch,        // a script's life: from its request to its last byte
+	Jit, // a translation to Wasm
+	Fetch, // a script's life: from its request to its last byte
 	Compile_Wait, // ... from there to its bytecode (off-thread compile)
-	Turn_Wait,    // ... from there to its run
-	Off_Thread,   // a compile thread at work
-	Work,         // inside a task, what another owner does: a script's run, a response's callback, a listener
-	Origin,       // not time: this thread's number for an origin (Work.origin), its name the label
+	Turn_Wait, // ... from there to its run
+	Off_Thread, // a compile thread at work
+	Work, // inside a task, what another owner does: a script's run, a response's callback, a listener
+	Origin, // not time: this thread's number for an origin (Work.origin), its name the label
 }
 
 // The classes of work on a thread.
 Work_Class :: enum u8 {
-	Background,   // timers, and whatever nobody said is more
-	Arrival,      // parsing, and what arrives for it: scripts, sheets, what the pump does next
-	Input,        // input and paint
+	Background, // timers, and whatever nobody said is more
+	Arrival, // parsing, and what arrives for it: scripts, sheets, what the pump does next
+	Input, // input and paint
 }
 
 // Who a task or a timer works for, and what kind of work it is. The zero value: the browser's own, in the background.
 Work :: struct {
-	page:        u32,    // the document's (0: the browser's own work)
-	origin:      u32,    // the script's that asked for it, as far as it is known, numbered by the thread's loop (0: none)
+	page:        u32, // the document's (0: the browser's own work)
+	origin:      u32, // the script's that asked for it, as far as it is known, numbered by the thread's loop (0: none)
 	class:       Work_Class,
-	third_party: bool,   // that origin is not of the site of the page on top
+	third_party: bool, // that origin is not of the site of the page on top
 }
 
 Span :: struct {
@@ -87,11 +87,11 @@ spans_start :: proc() {
 // Recording starts, for `path` (owned), with room for `max_spans` spans and `label_bytes` of copied labels.
 @(private)
 spans_open :: proc(path: string, max_spans, label_bytes: int) {
-	spans.path = path
-	spans.table, _ = memory.make_slice(Span, max_spans, process_allocator())
+	spans.path      = path
+	spans.table, _  = memory.make_slice(Span, max_spans, process_allocator())
 	spans.labels, _ = memory.make_slice(u8, label_bytes, process_allocator())
-	spans.origin = time.monotonic_now()
-	spans.on = true
+	spans.origin    = time.monotonic_now()
+	spans.on        = true
 }
 
 // Recording ends and what it held goes.
@@ -113,25 +113,25 @@ span_now :: #force_inline proc "contextless" () -> i64 {
 }
 
 // A span from `start` (span_now) to now. A string that does not outlive the call is copied (`copy_label`).
-span_add :: proc "contextless" (kind: Span_Kind, start: i64, label: string, line: i32 = 0, copy_label: bool = false, work: Work = Work{}) {
+span_add :: proc "contextless" (kind: Span_Kind, start: i64, label: string, line: i32 = 0, copy_label: bool = false, work: Work = Work {}) {
 	if !spans.on { return }
 	span_add_until(kind, start, span_now(), label, line, copy_label, work)
 }
 
-span_add_until :: proc "contextless" (kind: Span_Kind, start, end: i64, label: string, line: i32 = 0, copy_label: bool = false, work: Work = Work{}) {
+span_add_until :: proc "contextless" (kind: Span_Kind, start, end: i64, label: string, line: i32 = 0, copy_label: bool = false, work: Work = Work {}) {
 	if !spans.on { return }
 	i := spans.count.add(1)
 	if i >= len(spans.table) { return }
 	text := label
 	if copy_label {
-		at := spans.used.add(len(label))
+		at  := spans.used.add(len(label))
 		text = ""
 		if at + len(label) <= len(spans.labels) {
 			text = string(spans.labels[at:][:len(label)])
 			copy(spans.labels[at:][:len(label)], label)
 		}
 	}
-	spans.table[i] = Span{start = start, ns = end - start, label = text, line = line, thread = i32(sync.current_thread_id()), kind = kind, work = work}
+	spans.table[i] = Span {start = start, ns = end - start, label = text, line = line, thread = i32(sync.current_thread_id()), kind = kind, work = work}
 }
 
 span_mark :: proc "contextless" (label: string) { span_add(.Mark, span_now(), label) }
@@ -142,11 +142,13 @@ spans_write :: proc() {
 	n := min(spans.count.load(), len(spans.table))
 	b := strings.builder_make(0, process_allocator())
 	defer strings.destroy(&b)
+
 	for s in spans.table[:n] {
 		fmt.write(&b, "{:.3f}\t{:.3f}\t{}\t{}\t{}", f64(s.start) / NS_PER_MS, f64(s.ns) / NS_PER_MS, s.thread, s.kind, s.label)
 		if s.line != 0 { fmt.write(&b, ":{}", s.line) }
 		if s.kind == .Task || s.kind == .Work || s.kind == .Origin || s.kind == .Realm { fmt.write(&b, "\t{}\t{}\t{}\t{}", s.work.class, s.work.page, s.work.origin, s.work.third_party) }
 		strings.builder_write_byte(&b, '\n')
 	}
-	_ = os.write_entire_file(spans.path, transmute([]byte)strings.to_string(&b))
+
+	_ = os.write_entire_file(spans.path, transmute([]byte) strings.to_string(&b))
 }

@@ -15,7 +15,7 @@ FILE_NAME :: "vault.version"
 
 // wren-vault to the toolkit's update package: its manifests, its file names, the key that signs its releases. Not
 // Wren's update key: a stolen helper key must not ship a Wren. (wrentool update keygen -Product wren-vault)
-PRODUCT :: update.Product{
+PRODUCT :: update.Product {
 	name         = "wren-vault",
 	sign_context = "wren-vault-update-v1\n",
 	public_key   = "FEMny7FINHJ-BMCTtOZDzI6Rk8MLXlA8q4DrxgufXio",
@@ -26,21 +26,22 @@ PIN_TEXT :: #load("../../../vault.version", string)
 
 // One platform's program of the pinned release.
 Asset :: struct {
-	platform: string,   // update.PLATFORM_WINDOWS_X64, update.PLATFORM_LINUX_X64
+	platform: string, // update.PLATFORM_WINDOWS_X64, update.PLATFORM_LINUX_X64
 	size:     i64,
-	sha256:   string,   // 64 lowercase hex digits
+	sha256:   string, // 64 lowercase hex digits
 }
 
 Pin :: struct {
 	version: string,
-	assets:  [2]Asset,   // the platforms pinned; platform "" for the others
+	assets:  [2]Asset, // the platforms pinned; platform "" for the others
 }
 
 // Reads a pin: `#` comments, a line `version X.Y.Z`, and one line `<platform> <size> <sha256>` per platform. The
 // strings are slices of `text`. `problem`: why it is not a pin ("" when it is).
 parse :: proc(text: string) -> (p: Pin, problem: string) {
 	rest := text
-	n := 0
+	n    := 0
+
 	for line in strings.lines_iterator(&rest) {
 		l := strings.trim_space(line)
 		if l == "" || l[0] == '#' { continue }
@@ -62,6 +63,7 @@ parse :: proc(text: string) -> (p: Pin, problem: string) {
 			return {}, fmt.temp("{:q} is not a line of a pin", l)
 		}
 	}
+
 	if p.version == "" { return {}, "no version line" }
 	return p, ""
 }
@@ -72,21 +74,25 @@ text_of :: proc(p: Pin, allocator: Allocator = context.allocator) -> string {
 	fmt.writeln(&b, "# wren-vault, the Vault's helper, that this Wren runs and ships (src/md/features/vault-helper-delivery.md).")
 	fmt.writeln(&b, "# Written by `wrentool vault pin <version>` from the signed manifests of the release: do not edit by hand.")
 	fmt.writeln(&b, "version {}", p.version)
+
 	for a in p.assets {
 		if a.platform != "" { fmt.writeln(&b, "{} {} {}", a.platform, a.size, a.sha256) }
 	}
+
 	return strings.to_string(&b)
 }
 
 @(private)
 platform_index :: proc(platform: string) -> int {
 	for name, i in update.PLATFORMS { if name == platform { return i } }
+
 	return -1
 }
 
 // The program of `platform` in the pin, if it is pinned.
 asset_of :: proc(p: Pin, platform: string) -> (a: Asset, ok: bool) {
 	for x in p.assets { if x.platform != "" && x.platform == platform { return x, true } }
+
 	return {}, false
 }
 

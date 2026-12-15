@@ -17,15 +17,15 @@ Font_Sig :: struct {
 	feat:  rawptr,
 	vars:  rawptr,
 	lang:  rawptr,
-	enums: u64,     // ligatures, east-asian, caps, numeric, position, kerning, optical-sizing, text-rendering
+	enums: u64, // ligatures, east-asian, caps, numeric, position, kerning, optical-sizing, text-rendering
 }
 
 @(private)
 font_sig :: #force_inline proc(cs: ^style.Computed) -> Font_Sig {
-	e := u64(transmute(u16)cs.font_variant_ligatures) | u64(transmute(u16)cs.font_variant_east_asian) << 16 |
-		u64(cs.font_variant_caps) << 32 | u64(transmute(u8)cs.font_variant_numeric) << 40 | u64(cs.font_variant_position) << 48 |
-		u64(cs.font_kerning) << 56 | u64(cs.font_optical_sizing) << 59 | u64(cs.text_rendering) << 60
-	return Font_Sig{feat = raw_data(cs.font_feature_settings), vars = raw_data(cs.font_variation_settings),
+	e := u64(transmute(u16) cs.font_variant_ligatures) | u64(transmute(u16) cs.font_variant_east_asian) << 16 |
+	u64(cs.font_variant_caps) << 32 | u64(transmute(u8) cs.font_variant_numeric) << 40 | u64(cs.font_variant_position) << 48 |
+	u64(cs.font_kerning) << 56 | u64(cs.font_optical_sizing) << 59 | u64(cs.text_rendering) << 60
+	return Font_Sig {feat = raw_data(cs.font_feature_settings), vars = raw_data(cs.font_variation_settings),
 		lang = raw_data(cs.content_language), enums = e}
 }
 
@@ -34,20 +34,20 @@ font_sig :: #force_inline proc(cs: ^style.Computed) -> Font_Sig {
 font_features :: proc(cs: ^style.Computed, size: f32, a: Allocator) -> (feats: []Font_Feature, vars: []Font_Variation) {
 	out := collections.array_make(Font_Feature, 8, context.temp_allocator)
 	add :: proc(out: ^collections.Array(Font_Feature), tag: string, v: u32 = 1) {
-		collections.append(out, Font_Feature{{tag[0], tag[1], tag[2], tag[3]}, v})
+		collections.append(out, Font_Feature {{tag[0], tag[1], tag[2], tag[3]}, v})
 	}
 	// text-rendering: optimizeSpeed asks for speed over quality: a browser turns kerning and optional ligatures off,
 	// unless font-kerning / font-variant-ligatures ask for them back below (both lists go to the shaper in order)
 	fast := cs.text_rendering == .Optimize_Speed
-	if fast { add(&out, "kern", 0); for t in ([]string{"liga", "clig", "calt"}) { add(&out, t, 0) } }
+	if fast { add(&out, "kern", 0); for t in ([]string { "liga", "clig", "calt" }) { add(&out, t, 0) } }
 	switch cs.font_kerning {
-	case .Auto:   // kept on (or off above under optimizeSpeed); DirectWrite / HarfRust kern by default
-	case .Normal: add(&out, "kern")       // wins over the optimizeSpeed `kern` off above (later setting wins)
+	case .Auto: // kept on (or off above under optimizeSpeed); DirectWrite / HarfRust kern by default
+	case .Normal: add(&out, "kern") // wins over the optimizeSpeed `kern` off above (later setting wins)
 	case .None: add(&out, "kern", 0)
 	}
 	lig := cs.font_variant_ligatures
 	if .None in lig {
-		for t in ([]string{"liga", "clig", "dlig", "hlig", "calt"}) { add(&out, t, 0) }
+		for t in ([]string { "liga", "clig", "dlig", "hlig", "calt" }) { add(&out, t, 0) }
 	}
 	if .Common in lig { add(&out, "liga"); add(&out, "clig") }
 	if .No_Common in lig { add(&out, "liga", 0); add(&out, "clig", 0) }
@@ -66,22 +66,28 @@ font_features :: proc(cs: ^style.Computed, size: f32, a: Allocator) -> (feats: [
 	case .Unicase: add(&out, "unic")
 	case .Titling_Caps: add(&out, "titl")
 	}
-	NUM := [style.Numeric_Value]string{
+	NUM := [style.Numeric_Value]string {
 		.Lining = "lnum", .Oldstyle = "onum", .Proportional = "pnum", .Tabular = "tnum",
 		.Diagonal_Fractions = "frac", .Stacked_Fractions = "afrc", .Ordinal = "ordn", .Slashed_Zero = "zero",
 	}
+
 	for v in style.Numeric_Value { if v in cs.font_variant_numeric { add(&out, NUM[v]) } }
-	EA := [style.East_Asian_Value]string{
+
+	EA := [style.East_Asian_Value]string {
 		.Jis78 = "jp78", .Jis83 = "jp83", .Jis90 = "jp90", .Jis04 = "jp04", .Simplified = "smpl", .Traditional = "trad",
 		.Full_Width = "fwid", .Proportional_Width = "pwid", .Ruby = "ruby",
 	}
+
 	for v in style.East_Asian_Value { if v in cs.font_variant_east_asian { add(&out, EA[v]) } }
+
 	switch cs.font_variant_position {
 	case .Normal:
 	case .Sub: add(&out, "subs")
 	case .Super: add(&out, "sups")
 	}
-	for f in cs.font_feature_settings { collections.append(&out, Font_Feature{f.tag, f.value}) }
+
+	for f in cs.font_feature_settings { collections.append(&out, Font_Feature { f.tag, f.value }) }
+
 	if out.count > 0 {
 		feats = (memory.make_slice(Font_Feature, out.count, a) or_else nil)
 		copy(feats, collections.to_slice(&out))
@@ -90,13 +96,15 @@ font_features :: proc(cs: ^style.Computed, size: f32, a: Allocator) -> (feats: [
 	// (CSS Fonts 4 §11.5), unless the author already set `opsz` by hand (which wins)
 	opsz := cs.font_optical_sizing == .Auto && size > 0
 	if opsz {
-		for v in cs.font_variation_settings { if v.tag == {'o', 'p', 's', 'z'} { opsz = false; break } }
+		for v in cs.font_variation_settings { if v.tag == { 'o', 'p', 's', 'z' } { opsz = false; break } }
 	}
-	nv := len(cs.font_variation_settings) + (opsz ? 1 : 0)
+	nv := len(cs.font_variation_settings) + (opsz ?1: 0)
 	if nv > 0 {
 		vars = (memory.make_slice(Font_Variation, int(nv), a) or_else nil)
-		for v, i in cs.font_variation_settings { vars[i] = {v.tag, v.value} }
-		if opsz { vars[nv - 1] = {{'o', 'p', 's', 'z'}, size} }
+
+		for v, i in cs.font_variation_settings { vars[i] = { v.tag, v.value } }
+
+		if opsz { vars[nv - 1] = { { 'o', 'p', 's', 'z' }, size } }
 	}
 	return
 }

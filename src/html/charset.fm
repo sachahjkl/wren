@@ -15,7 +15,7 @@
 		"system:legacy_stdio_definitions.lib",
 	}
 } else {
-	lexbor_enc :: #foreign { "../../build/lexbor-linux/liblexbor.a" }   // wrentool build lexbor
+	lexbor_enc :: #foreign { "../../build/lexbor-linux/liblexbor.a" } // wrentool build lexbor
 }
 
 @(default_calling_convention = "c")
@@ -27,8 +27,8 @@
 }
 
 Decoded :: struct {
-	text:     []byte,   // UTF-8, owned
-	encoding: string,   // canonical name that was used
+	text:     []byte, // UTF-8, owned
+	encoding: string, // canonical name that was used
 	source:   Encoding_Source,
 }
 
@@ -76,7 +76,7 @@ decode_document :: proc(data: []byte, header_charset: string, default_encoding: 
 		}
 	}
 
-	if d.source == .Default && canonical_encoding(d.encoding) == "" { d.encoding = "windows-1252" }   // a broken preference must not break loading
+	if d.source == .Default && canonical_encoding(d.encoding) == "" { d.encoding = "windows-1252" } // a broken preference must not break loading
 	// UTF-8 that is valid already (most of the web): decoding would give the same bytes, through code points and three
 	// copies. One check (ASCII runs a block at a time) and one copy instead; the decoder for the rest (U+FFFD).
 	if canonical_encoding(d.encoding) == "UTF-8" && base.utf8_valid(string(input)) {

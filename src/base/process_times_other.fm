@@ -12,7 +12,7 @@
 
 Process_Times :: struct {
 	user_ms, kernel_ms: f64,
-	uptime_ms:          f64,
+	uptime_ms: f64,
 }
 
 // The kernel's clock-tick rate for /proc times. Linux fixes it at 100 (USER_HZ) on every current configuration; this is
@@ -27,7 +27,7 @@ process_times :: proc() -> (t: Process_Times) {
 		// the fields after the comm name, which may itself hold spaces inside its parentheses: skip to the last ')'
 		close := strings.last_index_byte(s, ')')
 		if close < 0 { return }
-		rest := strings.trim_left_space(s[close + 1:])
+		rest      := strings.trim_left_space(s[close + 1:])
 		fields, _ := strings.fields(rest, context.temp_allocator)
 		// rest starts at field 3 (state); utime is field 14, stime 15, starttime 22 (1-based), i.e. indices 11, 12, 19 here
 		tick_ms :: proc(v: string) -> f64 {
@@ -36,7 +36,7 @@ process_times :: proc() -> (t: Process_Times) {
 			return f64(n) * 1000 / CLK_TCK
 		}
 		if len(fields) > 12 {
-			t.user_ms = tick_ms(fields[11])
+			t.user_ms   = tick_ms(fields[11])
 			t.kernel_ms = tick_ms(fields[12])
 		}
 		if len(fields) > 19 {
@@ -62,6 +62,7 @@ process_threads :: proc() -> int {
 		data, err := os.read_entire_file("/proc/self/status", context.temp_allocator)
 		if err != .None { return -1 }
 		text := string(data)
+
 		for line in strings.lines_iterator(&text) {
 			if strings.has_prefix(line, "Threads:") {
 				if n, ok := strconv.parse_int(strings.trim_space(line[len("Threads:"):])); ok { return n }

@@ -14,14 +14,14 @@ fmt :: #import "std:format"
 #import "wb:testenv"
 #import "std:memory"
 
-@(private = "file") RUNS :: 10                      // a race lost one run in two shows in 10 runs with a probability of 1 - 2^-10 (50 runs were 39 s of a slot)
-@(private = "file") RUNS_OF_A_LATE_ANSWER :: 5      // each takes the server's delay
-@(private = "file") RUNS_OF_NO_ANSWER :: 3          // each takes the whole close timeout
+@(private = "file") RUNS :: 10 // a race lost one run in two shows in 10 runs with a probability of 1 - 2^-10 (50 runs were 39 s of a slot)
+@(private = "file") RUNS_OF_A_LATE_ANSWER :: 5 // each takes the server's delay
+@(private = "file") RUNS_OF_NO_ANSWER :: 3 // each takes the whole close timeout
 @(private = "file") CLOSE_TIMEOUT_MS :: 10_000
 @(private = "file") SHORT_CLOSE_TIMEOUT_MS :: 300
-@(private = "file") NO_CODE :: 1005                 // an empty close frame
+@(private = "file") NO_CODE :: 1005 // an empty close frame
 @(private = "file") NORMAL :: 1000
-@(private = "file") LIMITS := net.Ws_Limits{max_total = 16, max_connecting_per_host = 6, handshake_timeout_ms = 30_000,
+@(private = "file") LIMITS := net.Ws_Limits {max_total = 16, max_connecting_per_host = 6, handshake_timeout_ms = 30_000,
 	max_message = 1 << 20, receive_chunk = 64 << 10, high_water = 4 << 20, low_water = 1 << 20, send_fragment = 256 << 10}
 
 @(private = "file")
@@ -29,11 +29,11 @@ When :: enum { Upgrade, Message }
 
 @(private = "file")
 Case :: struct {
-	path:          string,
-	send:          string,   // sent after the upgrade ("" = nothing)
-	close_when:    When,
-	close_code:    u16,      // 0 = the server closes
-	close_reason:  string,
+	path:         string,
+	send:         string, // sent after the upgrade ("" = nothing)
+	close_when:   When,
+	close_code:   u16, // 0 = the server closes
+	close_reason: string,
 	close_timeout: int,
 }
 
@@ -51,7 +51,7 @@ on_event :: proc(user: rawptr, sock: base.Handle, ev: ^net.Ws_Event) {
 	switch ev.kind {
 	case .Handshake:
 		if ev.status != 101 || !net.websocket_accept(&world.client, sock) { return }
-		if c.send != "" { net.websocket_send(&world.client, sock, transmute([]u8)c.send, false) }
+		if c.send != "" { net.websocket_send(&world.client, sock, transmute([]u8) c.send, false) }
 		if c.close_code != 0 && c.close_when == .Upgrade { close_now(r, sock) }
 	case .Message:
 		fmt.write(&r.log, "msg;")
@@ -60,7 +60,7 @@ on_event :: proc(user: rawptr, sock: base.Handle, ev: ^net.Ws_Event) {
 	case .Closing:
 		fmt.write(&r.log, "closing:{}:{};", ev.code, ev.reason)
 	case .Closed:
-		fmt.write(&r.log, "closed:{}:{}:{}", ev.code, ev.reason, ev.clean ? "clean" : "unclean")
+		fmt.write(&r.log, "closed:{}:{}:{}", ev.code, ev.reason, ev.clean ?"clean": "unclean")
 		if ev.error != 0 { fmt.write(&r.log, ":err={}", ev.error) }
 		r.done = true
 	case .Failed:
@@ -77,13 +77,13 @@ close_now :: proc(r: ^Run, sock: base.Handle) {
 // What the socket went through, in the test's temporary memory.
 @(private = "file")
 run_case :: proc(t: ^testing.T, c: ^Case) -> string {
-	r := (memory.new(Run, context.temp_allocator) or_else nil)
-	r.c = c
+	r        := (memory.new(Run, context.temp_allocator) or_else nil)
+	r.c       = c
 	(&r.log)^ = strings.builder_make(0, context.temp_allocator)
-	limits := LIMITS
+	limits   := LIMITS
 	limits.close_timeout_ms = c.close_timeout
-	sock := net.websocket_open(&world.client, {url = fmt.temp("{}{}{}tag={}", testenv.url("ws://127.0.0.1:8765"), c.path, strings.contains(c.path, "?") ? "&" : "?", os.pid()),
-		on_event = on_event, user = r, limits = limits})
+	sock := net.websocket_open(&world.client, {url = fmt.temp("{}{}{}tag={}", testenv.url("ws://127.0.0.1:8765"), c.path, strings.contains(c.path, "?") ?"&": "?", os.pid()),
+			on_event = on_event, user = r, limits = limits})
 	// every case finishes by itself (the close timeout included)
 	if !wait_until(t, c.path, r, proc(r: ^Run) -> bool { return r.done }) { net.websocket_abort(&world.client, sock); return "timeout" }
 	return strings.to_string(&r.log)
@@ -92,17 +92,19 @@ run_case :: proc(t: ^testing.T, c: ^Case) -> string {
 // Runs `c` n times; every run must log `want` (and the server must have read `wire` as our close frame, when given); no socket stays.
 @(private = "file")
 repeat :: proc(t: ^testing.T, what: string, c: Case, want: string, n: int, wire: string = "", loc := #caller_location) {
-	c := c
+	c   := c
 	bad := 0
 	first_bad, first_wire: string
-	for _ in 0 ..< n {
+
+	for _ in 0..<n {
 		got := run_case(t, &c)
-		w := wire != "" ? net_get(t, fmt.temp("{}?tag={}", testenv.url("http://127.0.0.1:8765/ws/last-close"), os.pid())) : ""
+		w   := wire != "" ?net_get(t, fmt.temp("{}?tag={}", testenv.url("http://127.0.0.1:8765/ws/last-close"), os.pid())): ""
 		if got != want || w != wire {
 			if bad == 0 { first_bad, first_wire = got, w }
 			bad += 1
 		}
 	}
+
 	testing.expectf(t, bad == 0, "{}: {}/{} wrong, first {:q} (server read {:q}), want {:q} (server read {:q})", what, bad, n, first_bad, first_wire, want, wire, loc = loc)
 	testing.expect_value(t, net.websocket_count(&world.client), 0, loc = loc)
 }

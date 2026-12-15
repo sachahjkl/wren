@@ -18,7 +18,7 @@ fmt :: #import "std:format"
 @(test)
 style_sheets_resolve_against_the_base_url :: proc(t: ^testing.T) {
 	test_pages(t)
-	_ctx_0 := context; _ctx_0.allocator = os.heap_allocator(); context = _ctx_0   // (the tree builder's heap: offthread_test.odin)
+	_ctx_0 := context; _ctx_0.allocator = os.heap_allocator(); context = _ctx_0 // (the tree builder's heap: offthread_test.odin)
 	loop: host.Loop
 	host.loop_init(&loop)
 	defer host.loop_destroy(&loop)
@@ -30,10 +30,11 @@ style_sheets_resolve_against_the_base_url :: proc(t: ^testing.T) {
 	defer base.scope_close(scope)
 	p := page_create(&loop, &loader, &settings, scope, "file:///C:/saved/page.html")
 	defer page_close(p)
-	load_html(p, transmute([]byte)string(`<!doctype html><head><base href="https://www.example.test/a/"><style>p { color: red }</style></head><p>x`))
+	load_html(p, transmute([]byte) string(`<!doctype html><head><base href="https://www.example.test/a/"><style>p { color: red }</style></head><p>x`))
 	sync_styles(p)
 	owner := dom.find_first_by_tag(p.doc, "style")
 	found := false
+
 	for s in collections.array_to_slice(&p.engine.sheets) {
 		if s.owner != owner { continue }
 		found = true
@@ -42,6 +43,7 @@ style_sheets_resolve_against_the_base_url :: proc(t: ^testing.T) {
 		defer memory.free_string(abs, context.allocator)
 		testing.expectf(t, ok && abs == "https://fonts.example.test/x.ttf", "a scheme-relative source: {:q}", abs)
 	}
+
 	testing.expect(t, found, "the <style> sheet is registered")
 }
 
@@ -49,7 +51,7 @@ style_sheets_resolve_against_the_base_url :: proc(t: ^testing.T) {
 @(test)
 a_font_face_and_the_end_of_parsing_make_no_full_pass :: proc(t: ^testing.T) {
 	test_pages(t)
-	_ctx_0 := context; _ctx_0.allocator = os.heap_allocator(); context = _ctx_0   // (the tree builder's heap: offthread_test.odin)
+	_ctx_0 := context; _ctx_0.allocator = os.heap_allocator(); context = _ctx_0 // (the tree builder's heap: offthread_test.odin)
 	loop: host.Loop
 	host.loop_init(&loop)
 	defer host.loop_destroy(&loop)
@@ -61,10 +63,10 @@ a_font_face_and_the_end_of_parsing_make_no_full_pass :: proc(t: ^testing.T) {
 	defer base.scope_close(scope)
 	p := page_create(&loop, &loader, &settings, scope, "file:///C:/saved/page.html")
 	defer page_close(p)
-	load_html(p, transmute([]byte)string(`<!doctype html><style>p { color: red }</style><p>x`))
+	load_html(p, transmute([]byte) string(`<!doctype html><style>p { color: red }</style><p>x`))
 	styles(p, 800, 600, 1)
 	full := the_pages.styles_stats.full
-	c := Call{page = p}
+	c    := Call {page = p}
 	testing.expect(t, FontFace_addRule(&c, `@font-face { font-family: f; src: url(a.woff2) }`) >= 0)
 	styles(p, 800, 600, 1)
 	testing.expect_value(t, the_pages.styles_stats.full, full)

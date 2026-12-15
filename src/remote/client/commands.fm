@@ -36,11 +36,13 @@ abs_path :: proc(p: string) -> string {
 parse_numbers :: proc(s: string, n: int) -> (v: [4]f64, ok: bool) {
 	parts := (strings.split(s, ",", context.temp_allocator) or_else nil)
 	if len(parts) != n { return {}, false }
+
 	for p, i in parts {
 		f, good := strconv.parse_f64(strings.trim_space(p))
 		if !good { return {}, false }
 		v[i] = f
 	}
+
 	return v, true
 }
 
@@ -58,21 +60,21 @@ wait_option :: proc(ctx: ^Context, default: string) -> (api.Wait, bool) {
 }
 
 @(private)
-space_option :: proc(ctx: ^Context) -> api.Space { return flag(&ctx.o, "window") ? .Window : .Page }
+space_option :: proc(ctx: ^Context) -> api.Space { return flag(&ctx.o, "window") ? .Window: .Page }
 
 @(private)
-button_option :: proc(ctx: ^Context) -> api.Button { return flag(&ctx.o, "right") ? .Right : flag(&ctx.o, "middle") ? .Middle : .Left }
+button_option :: proc(ctx: ^Context) -> api.Button { return flag(&ctx.o, "right") ? .Right: flag(&ctx.o, "middle") ? .Middle: .Left }
 
 dispatch :: proc(ctx: ^Context, cmd: string, args: []string) -> int {
 	s := &ctx.s
 	switch cmd {
-	case "run":      return cmd_run(ctx, args)
-	case "start":    return cmd_start(ctx, args)
-	case "stop":     return cmd_stop(ctx, args)
-	case "diff":     return cmd_diff(ctx, args)
-	case "stacks":   return cmd_stacks(ctx, args)
-	case "ping":     _, e := api.ping(s); return simple(ctx, e)
-	case "version":  _, e := api.version(s); return simple(ctx, e)
+	case "run": return cmd_run(ctx, args)
+	case "start": return cmd_start(ctx, args)
+	case "stop": return cmd_stop(ctx, args)
+	case "diff": return cmd_diff(ctx, args)
+	case "stacks": return cmd_stacks(ctx, args)
+	case "ping": _, e := api.ping(s); return simple(ctx, e)
+	case "version": _, e := api.version(s); return simple(ctx, e)
 	case "nav", "navigate", "open":
 		if len(args) != 1 { return usage(cmd, "usage: nav <url> [--wait load|idle|stable|none]") }
 		w, ok := wait_option(ctx, "load")
@@ -85,45 +87,45 @@ dispatch :: proc(ctx: ^Context, cmd: string, args: []string) -> int {
 	case "back", "forward":
 		w, ok := wait_option(ctx, "load")
 		if !ok { return EXIT_USAGE }
-		return show(ctx, cmd == "back" ? api.go_back(s, w, NO_DEADLINE) : api.go_forward(s, w, NO_DEADLINE), "")
-	case "cancel":   return simple(ctx, api.stop_loading(s))
+		return show(ctx, cmd == "back" ?api.go_back(s, w, NO_DEADLINE): api.go_forward(s, w, NO_DEADLINE), "")
+	case "cancel": return simple(ctx, api.stop_loading(s))
 	case "shot", "screenshot": return cmd_shot(ctx, args)
-	case "eval":     return cmd_eval(ctx, args)
-	case "click":    return cmd_click(ctx, args)
-	case "drag":     return cmd_drag(ctx, args)
-	case "drop":     return cmd_drop(ctx, args)
+	case "eval": return cmd_eval(ctx, args)
+	case "click": return cmd_click(ctx, args)
+	case "drag": return cmd_drag(ctx, args)
+	case "drop": return cmd_drop(ctx, args)
 	case "hover":
 		if len(args) != 1 { return usage(cmd, "usage: hover x,y [--window]") }
 		v, ok := parse_numbers(args[0], 2)
 		if !ok { return usage(cmd, "usage: hover x,y [--window]") }
 		return simple(ctx, api.hover(s, {v[0], v[1]}, space_option(ctx)))
-	case "scroll":   return cmd_scroll(ctx, args)
+	case "scroll": return cmd_scroll(ctx, args)
 	case "type":
 		if len(args) == 0 { return usage(cmd, "usage: type <text>") }
 		return simple(ctx, api.type_text(s, (strings.join(args, " ", context.temp_allocator) or_else "")))
 	case "key":
 		if len(args) == 0 { return usage(cmd, "usage: key <combo>... (Enter, Ctrl+L, Shift+Tab, F5, a)") }
 		return simple(ctx, api.key(s, (strings.join(args, " ", context.temp_allocator) or_else ""), opt_int(&ctx.o, "repeat", 1)))
-	case "wait":     return cmd_wait(ctx, args)
-	case "console":  return cmd_console(ctx)
-	case "network":  return cmd_network(ctx)
-	case "stats":    return cmd_stats(ctx)
+	case "wait": return cmd_wait(ctx, args)
+	case "console": return cmd_console(ctx)
+	case "network": return cmd_network(ctx)
+	case "stats": return cmd_stats(ctx)
 	case "pref", "prefs": return cmd_pref(ctx, args)
-	case "tabs":     return cmd_tabs(ctx)
-	case "tab":      return cmd_tab(ctx, args)
-	case "window":   return cmd_window(ctx)
-	case "windows":  return cmd_windows(ctx)
-	case "reset":    return cmd_reset(ctx, args)
+	case "tabs": return cmd_tabs(ctx)
+	case "tab": return cmd_tab(ctx, args)
+	case "window": return cmd_window(ctx)
+	case "windows": return cmd_windows(ctx)
+	case "reset": return cmd_reset(ctx, args)
 	case "checkpoint": return cmd_checkpoint(ctx, args)
-	case "cmds":     return cmd_cmds(ctx, args)
+	case "cmds": return cmd_cmds(ctx, args)
 	case "cmd":
 		if len(args) != 1 { return usage(cmd, "usage: cmd <name>   (wren ctl cmds lists the names)") }
 		return simple(ctx, api.run_command(s, args[0]))
 	case "devtools":
-		return simple(ctx, api.open_devtools(s, len(args) > 0 ? args[0] : "console", opt(&ctx.o, "dock", "")))
-	case "setup":    return simple(ctx, api.open_setup(s))
+		return simple(ctx, api.open_devtools(s, len(args) > 0 ?args[0]: "console", opt(&ctx.o, "dock", "")))
+	case "setup": return simple(ctx, api.open_setup(s))
 	case "html":
-		text, e := api.outer_html(s, len(args) > 0 ? args[0] : "")
+		text, e := api.outer_html(s, len(args) > 0 ?args[0]: "")
 		if e != .None { return failed(ctx, e) }
 		if flag(&ctx.o, "json") { print_answer(ctx); return 0 }
 		outln(text)
@@ -138,19 +140,19 @@ dispatch :: proc(ctx: ^Context, cmd: string, args: []string) -> int {
 		return simple(ctx, e)
 	case "style":
 		if len(args) < 1 { return usage(cmd, "usage: style <selector> [property...]") }
-		_, e := api.computed_style(s, args[0], len(args) > 1 ? args[1:] : nil)
+		_, e := api.computed_style(s, args[0], len(args) > 1 ?args[1:]: nil)
 		return simple(ctx, e)
 	case "snapshot":
 		if len(args) != 1 { return usage(cmd, "usage: snapshot <path-prefix>   (writes <prefix>.png, .html and .json)") }
 		return simple(ctx, api.snapshot(s, abs_path(args[0]), flag(&ctx.o, "tab")))
-	case "record":   return cmd_record(ctx, args)
+	case "record": return cmd_record(ctx, args)
 	case "timeline": return cmd_timeline(ctx, args)
-	case "replay":   return cmd_replay(ctx, args)
+	case "replay": return cmd_replay(ctx, args)
 	case "quit", "close": return cmd_quit(ctx)
 	case "raw":
 		if len(args) != 1 { return usage(cmd, `usage: raw '{"method":"Page.navigate","params":{"url":"about:blank"}}'`) }
-		v, err := json.parse(transmute([]byte)args[0], {}, context.temp_allocator)
-		obj, ok := v.(json.Object)
+		v, err      := json.parse(transmute([]byte) args[0], {}, context.temp_allocator)
+		obj, ok     := v.(json.Object)
 		method, has := remote.param_string(obj, "method")
 		if err.kind != .None || !ok || !has { return usage(cmd, "the argument is a JSON object with a \"method\"") }
 		params := "{}"
@@ -189,26 +191,28 @@ cmd_shot :: proc(ctx: ^Context, args: []string) -> int {
 	if count < 1 || count > MAX_SHOT_COUNT { return usage("shot", "--count is 1 to 10000") }
 	if count == 1 { return shot_one(ctx, args[0]) }
 	interval := time.Duration(opt_int(&ctx.o, "interval", 0)) * time.Millisecond
-	for i in 0 ..< count {
+
+	for i in 0..<count {
 		if code := shot_one(ctx, numbered_name(args[0], i, count)); code != 0 { return code }
 		if interval > 0 && i + 1 < count { threads.sleep(interval) }
 	}
+
 	return 0
 }
 
 // `name` for picture `i` of `count`: "%d" replaced by the number, else the number before the extension (zero padded to the width of count).
 numbered_name :: proc(name: string, i, count: int) -> string {
 	width := len(fmt.temp("{}", count - 1))
-	raw := fmt.temp("{}", i)
-	pad := width > len(raw) ? (strings.repeat("0", width - len(raw), context.temp_allocator) or_else "") : ""
-	num := (strings.concatenate([]string{pad, raw}, context.temp_allocator) or_else "")
+	raw   := fmt.temp("{}", i)
+	pad   := width > len(raw) ? (strings.repeat("0", width - len(raw), context.temp_allocator) or_else ""): ""
+	num   := (strings.concatenate([]string {pad, raw}, context.temp_allocator) or_else "")
 	if strings.contains(name, "%d") {
 		s, _ := strings.replace(name, "%d", num, 1, context.temp_allocator)
 		return s
 	}
 	dot := strings.last_index_byte(name, '.')
-	if dot <= max(strings.last_index_any(name, "\\/"), 0) { return (strings.concatenate([]string{name, "-", num}, context.temp_allocator) or_else "") }
-	return (strings.concatenate([]string{name[:dot], "-", num, name[dot:]}, context.temp_allocator) or_else "")
+	if dot <= max(strings.last_index_any(name, "\\/"), 0) { return (strings.concatenate([]string { name, "-", num }, context.temp_allocator) or_else "") }
+	return (strings.concatenate([]string {name[:dot], "-", num, name[dot:]}, context.temp_allocator) or_else "")
 }
 
 @(private)
@@ -250,7 +254,7 @@ cmd_eval :: proc(ctx: ^Context, args: []string) -> int {
 
 @(private)
 cmd_click :: proc(ctx: ^Context, args: []string) -> int {
-	button, count := button_option(ctx), flag(&ctx.o, "double") ? 2 : 1
+	button, count := button_option(ctx), flag(&ctx.o, "double") ?2: 1
 	if sel := opt(&ctx.o, "selector"); sel != "" { return simple(ctx, api.click(&ctx.s, sel, button, count)) }
 	if len(args) != 1 { return usage("click", "usage: click x,y (page pixels; --window for window pixels) | click --selector css") }
 	v, ok := parse_numbers(args[0], 2)
@@ -266,10 +270,12 @@ cmd_drop :: proc(ctx: ^Context, args: []string) -> int {
 	if !ok { return usage("drop", "usage: drop [files...] --at x,y [--text t] [--url u] [--html h] [--leave]") }
 	if len(args) == 0 && opt(&ctx.o, "text") == "" && opt(&ctx.o, "url") == "" && opt(&ctx.o, "html") == "" { return usage("drop", "give files, --text, --url or --html") }
 	files := (memory.make_slice(string, len(args), context.temp_allocator) or_else nil)
+
 	for f, i in args {
 		full, err := os.absolute_path(f, context.temp_allocator)
-		files[i] = err != .None ? f : full
+		files[i]   = err != .None ?f: full
 	}
+
 	return simple(ctx, api.drop(&ctx.s, {at[0], at[1]}, {files = files, text = opt(&ctx.o, "text"), url = opt(&ctx.o, "url"), html = opt(&ctx.o, "html")}, space_option(ctx), flag(&ctx.o, "leave")))
 }
 
@@ -280,11 +286,13 @@ cmd_drag :: proc(ctx: ^Context, args: []string) -> int {
 	z, ok2 := parse_numbers(args[len(args) - 1], 2)
 	if !ok1 || !ok2 { return usage("drag", "usage: drag x,y [via-x,via-y ...] x2,y2") }
 	via := collections.array_make(api.Point, 0, context.temp_allocator)
+
 	for mid in args[1:len(args) - 1] {
 		v, ok := parse_numbers(mid, 2)
 		if !ok { return usage("drag", "every point is x,y") }
-		collections.array_append(&via, api.Point{v[0], v[1]})
+		collections.array_append(&via, api.Point {v[0], v[1]})
 	}
+
 	return simple(ctx, api.drag(&ctx.s, {a[0], a[1]}, {z[0], z[1]}, {via = collections.array_to_slice(&via), steps = opt_int(&ctx.o, "steps", DEFAULT_DRAG_STEPS), space = space_option(ctx), hold = flag(&ctx.o, "hold"), resume = flag(&ctx.o, "resume")}))
 }
 
@@ -294,7 +302,7 @@ cmd_scroll :: proc(ctx: ^Context, args: []string) -> int {
 	if len(args) < 1 { return usage("scroll", "usage: scroll <notches> [x,y]   (one notch is 100 px; negative goes up)") }
 	n, ok := strconv.parse_f64(args[0])
 	if !ok { return usage("scroll", "usage: scroll <notches> [x,y]") }
-	at := api.Point{api.SCROLL_X, api.SCROLL_Y}
+	at := api.Point {api.SCROLL_X, api.SCROLL_Y}
 	if len(args) > 1 {
 		v, good := parse_numbers(args[1], 2)
 		if !good { return usage("scroll", "the point is x,y") }
@@ -318,8 +326,8 @@ cmd_wait :: proc(ctx: ^Context, args: []string) -> int {
 		n := 2
 		if len(args) > 1 { n, _ = strconv.parse_int(args[1]) }
 		return simple(ctx, api.wait_frames(s, n, NO_DEADLINE))
-	case "load":   return simple(ctx, api.wait_load(s, NO_DEADLINE))
-	case "idle":   return simple(ctx, api.wait_idle(s, NO_DEADLINE))
+	case "load": return simple(ctx, api.wait_load(s, NO_DEADLINE))
+	case "idle": return simple(ctx, api.wait_idle(s, NO_DEADLINE))
 	case "stable": return simple(ctx, api.wait_stable(s, NO_DEADLINE))
 	case "quiet":
 		cpu := 0.0
@@ -334,7 +342,9 @@ cmd_console :: proc(ctx: ^Context) -> int {
 	lines, e := api.console(&ctx.s, opt_int(&ctx.o, "since", 0), flag(&ctx.o, "clear"))
 	if e != .None { return failed(ctx, e) }
 	if flag(&ctx.o, "json") { print_answer(ctx); return 0 }
-	for l in lines { outln(l.level == "log" ? l.text : fmt.temp("{}: {}", l.level, l.text)) }
+
+	for l in lines { outln(l.level == "log" ?l.text: fmt.temp("{}: {}", l.level, l.text)) }
+
 	return 0
 }
 
@@ -343,10 +353,12 @@ cmd_network :: proc(ctx: ^Context) -> int {
 	net, e := api.network(&ctx.s, flag(&ctx.o, "clear"))
 	if e != .None { return failed(ctx, e) }
 	if flag(&ctx.o, "json") { print_answer(ctx); return 0 }
+
 	for r in net.requests {
-		st := r.failed ? "FAIL" : r.status == 0 ? "..." : fmt.temp("{}", r.status)
-		outln(fmt.temp("{:<4} {:<6} {:<9} {:8d} B {:>7}  {}{}", st, r.method, r.mime == "" ? "-" : r.mime, r.bytes, r.has_ms ? fmt.temp("{:.0f} ms", r.ms) : "-", r.url, r.failed ? fmt.temp("  ({})", r.error) : ""))
+		st := r.failed ?"FAIL": r.status == 0 ?"...": fmt.temp("{}", r.status)
+		outln(fmt.temp("{:<4} {:<6} {:<9} {:8d} B {:>7}  {}{}", st, r.method, r.mime == "" ?"-": r.mime, r.bytes, r.has_ms ?fmt.temp("{:.0f} ms", r.ms): "-", r.url, r.failed ?fmt.temp("  ({})", r.error): ""))
 	}
+
 	return 0
 }
 
@@ -356,10 +368,12 @@ cmd_stats :: proc(ctx: ^Context) -> int {
 	if e != .None { return failed(ctx, e) }
 	if flag(&ctx.o, "json") { print_answer(ctx); return 0 }
 	parsed := parse_result(ctx.s.result)
+
 	for _me0 in json.object_entries(&parsed) { if _me0.state != .Occupied do continue; k := _me0.key; v := _me0.value;
 		t, _ := json.marshal(v, {}, context.temp_allocator)
 		outln(fmt.temp("{}: {}", k, t))
 	}
+
 	return 0
 }
 
@@ -392,10 +406,12 @@ cmd_pref :: proc(ctx: ^Context, args: []string) -> int {
 		t, e := api.pref_reset(s, args[1])
 		return text_answer(ctx, t, e)
 	case "list":
-		prefs, e := api.pref_list(s, len(args) > 1 ? args[1] : "")
+		prefs, e := api.pref_list(s, len(args) > 1 ?args[1]: "")
 		if e != .None { return failed(ctx, e) }
 		if flag(&ctx.o, "json") { print_answer(ctx); return 0 }
+
 		for p in prefs { outln(fmt.temp("{} = {}", p.name, p.text)) }
+
 		return 0
 	}
 	return usage("pref", "get, set, reset or list")
@@ -406,7 +422,9 @@ cmd_tabs :: proc(ctx: ^Context) -> int {
 	r, e := api.targets(&ctx.s)
 	if e != .None { return failed(ctx, e) }
 	if flag(&ctx.o, "json") { print_answer(ctx); return 0 }
-	for t in r.tabs { outln(fmt.temp("{}{} w{} {}{}  {}", t.id, t.active ? "*" : " ", t.window, t.loading ? "[loading] " : "", t.title, t.url)) }
+
+	for t in r.tabs { outln(fmt.temp("{}{} w{} {}{}  {}", t.id, t.active ?"*": " ", t.window, t.loading ?"[loading] ": "", t.title, t.url)) }
+
 	return 0
 }
 
@@ -416,7 +434,9 @@ cmd_windows :: proc(ctx: ^Context) -> int {
 	list, e := api.windows(&ctx.s)
 	if e != .None { return failed(ctx, e) }
 	if flag(&ctx.o, "json") { print_answer(ctx); return 0 }
-	for w in list { outln(fmt.temp("{}{} {} tab(s), current {}, {}x{} {}", w.id, w.front ? "*" : " ", w.tabs, w.current_tab, w.width, w.height, w.state)) }
+
+	for w in list { outln(fmt.temp("{}{} {} tab(s), current {}, {}x{} {}", w.id, w.front ?"*": " ", w.tabs, w.current_tab, w.width, w.height, w.state)) }
+
 	return 0
 }
 
@@ -428,18 +448,18 @@ cmd_tab :: proc(ctx: ^Context, args: []string) -> int {
 	case "new":
 		w, ok := wait_option(ctx, "none")
 		if !ok { return EXIT_USAGE }
-		id, e := api.new_tab(s, len(args) > 1 ? args[1] : "", w, false, NO_DEADLINE)
+		id, e := api.new_tab(s, len(args) > 1 ?args[1]: "", w, false, NO_DEADLINE)
 		if e != .None { return failed(ctx, e) }
 		outln(fmt.temp("{}", id))
 		return 0
 	case "activate", "close":
 		if len(args) != 2 { return usage("tab", "tab activate|close <id>") }
 		id, _ := strconv.parse_int(args[1])
-		return simple(ctx, args[0] == "activate" ? api.activate_tab(s, id) : api.close_tab(s, id))
+		return simple(ctx, args[0] == "activate" ?api.activate_tab(s, id): api.close_tab(s, id))
 	case "move":
 		if len(args) != 2 || opt(&ctx.o, "to") == "" { return usage("tab", "tab move <id> --to new|<window id> [--index n]") }
 		id, _ := strconv.parse_int(args[1])
-		to := opt(&ctx.o, "to")
+		to    := opt(&ctx.o, "to")
 		index := opt_int(&ctx.o, "index", -1)
 		wid: int
 		e: api.Error
@@ -447,7 +467,7 @@ cmd_tab :: proc(ctx: ^Context, args: []string) -> int {
 			wid, e = api.move_tab_to_new_window(s, id, index)
 		} else {
 			dest, _ := strconv.parse_int(to)
-			wid, e = api.move_tab(s, id, dest, index)
+			wid, e   = api.move_tab(s, id, dest, index)
 		}
 		if e != .None { return failed(ctx, e) }
 		if flag(&ctx.o, "json") { print_answer(ctx); return 0 }
@@ -468,15 +488,15 @@ cmd_window :: proc(ctx: ^Context) -> int {
 	if t := opt(&ctx.o, "size"); t != "" {
 		w, h, ok := parse_size(t)
 		if !ok { return usage("window", "--size WxH") }
-		c.size, asked = [2]int{w, h}, true
+		c.size, asked = [2]int {w, h}, true
 	}
 	if t := opt(&ctx.o, "pos"); t != "" {
 		v, ok := parse_numbers(t, 2)
 		if !ok { return usage("window", "--pos x,y") }
-		c.pos, asked = [2]int{int(v[0]), int(v[1])}, true
+		c.pos, asked = [2]int {int(v[0]), int(v[1])}, true
 	}
 	if t := opt(&ctx.o, "state"); t != "" { c.state, asked = t, true }
-	if t := opt(&ctx.o, "dpi"); t != "" {   // (the window as if moved to a monitor of that scale: WM_DPICHANGED)
+	if t := opt(&ctx.o, "dpi"); t != "" { // (the window as if moved to a monitor of that scale: WM_DPICHANGED)
 		v, ok := parse_float(t)
 		if !ok || v <= 0 { return usage("window", "--dpi n (96 = 100 %, 144 = 150 %)") }
 		c.dpi, asked = int(v + 0.5), true
@@ -500,11 +520,13 @@ cmd_cmds :: proc(ctx: ^Context, args: []string) -> int {
 	list, e := api.commands(&ctx.s)
 	if e != .None { return failed(ctx, e) }
 	if flag(&ctx.o, "json") { print_answer(ctx); return 0 }
-	filter := len(args) > 0 ? (strings.to_lower(args[0], context.temp_allocator) or_else "") : ""
+	filter := len(args) > 0 ? (strings.to_lower(args[0], context.temp_allocator) or_else ""): ""
+
 	for c in list {
-		line := fmt.temp("{:<34} {}{}{}", c.name, c.title, c.shortcut != "" ? fmt.temp("  [{}]", c.shortcut) : "", c.enabled ? "" : "  (not now)")
+		line := fmt.temp("{:<34} {}{}{}", c.name, c.title, c.shortcut != "" ?fmt.temp("  [{}]", c.shortcut): "", c.enabled ?"": "  (not now)")
 		if filter == "" || strings.contains((strings.to_lower(line, context.temp_allocator) or_else ""), filter) { outln(line) }
 	}
+
 	return 0
 }
 
@@ -517,7 +539,7 @@ cmd_record :: proc(ctx: ^Context, args: []string) -> int {
 		if len(args) != 2 { return usage("record", "usage: record stop <file.json>") }
 		text, n, e := api.record_stop(&ctx.s)
 		if e != .None { return failed(ctx, e) }
-		if err := os.write_entire_file(abs_path(args[1]), transmute([]byte)text); err != .None { errln("cannot write the file"); return EXIT_FAILED }
+		if err := os.write_entire_file(abs_path(args[1]), transmute([]byte) text); err != .None { errln("cannot write the file"); return EXIT_FAILED }
 		outln(fmt.temp("{} events -> {}", n, abs_path(args[1])))
 		return 0
 	}
@@ -555,7 +577,7 @@ cmd_replay :: proc(ctx: ^Context, args: []string) -> int {
 	obj, ok := v.(json.Object)
 	if perr.kind != .None || !ok { errln("the file is not a recording"); return EXIT_FAILED }
 	evs, _ := json.marshal((json.object_get(&obj, "events") or_else nil), {}, context.temp_allocator)
-	speed := 1.0
+	speed  := 1.0
 	if t := opt(&ctx.o, "speed"); t != "" { speed, _ = strconv.parse_f64(t) }
 	return simple(ctx, api.replay(&ctx.s, string(evs), speed))
 }
@@ -569,7 +591,7 @@ cmd_stacks :: proc(ctx: ^Context, args: []string) -> int {
 	if !ok { errln(text); return EXIT_FAILED }
 	path := opt(&ctx.o, "out")
 	if path == "" { outln(text); return EXIT_OK }
-	if err := os.write_entire_file(abs_path(path), transmute([]byte)text); err != .None { errln(fmt.temp("cannot write {}", path)); return EXIT_FAILED }
+	if err := os.write_entire_file(abs_path(path), transmute([]byte) text); err != .None { errln(fmt.temp("cannot write {}", path)); return EXIT_FAILED }
 	return EXIT_OK
 }
 
@@ -596,7 +618,7 @@ cmd_reset :: proc(ctx: ^Context, args: []string) -> int {
 show_reset :: proc(ctx: ^Context, r: api.Reset_Report) -> int {
 	if flag(&ctx.o, "json") { print_answer(ctx); return 0 }
 	if flag(&ctx.o, "quiet") { return 0 }
-	outln(fmt.temp("{} tab(s) closed, {} cookie(s), {} site(s) of storage, {} cached response(s), {} visit(s) of history, {} preference(s) put back{}, {} command(s) cancelled", r.closed_tabs, r.cookies, r.sites, r.cache_entries, r.history_visits, r.prefs_restored, r.window_restored ? ", the window put back" : "", r.cancelled_ops))
+	outln(fmt.temp("{} tab(s) closed, {} cookie(s), {} site(s) of storage, {} cached response(s), {} visit(s) of history, {} preference(s) put back{}, {} command(s) cancelled", r.closed_tabs, r.cookies, r.sites, r.cache_entries, r.history_visits, r.prefs_restored, r.window_restored ?", the window put back": "", r.cancelled_ops))
 	return 0
 }
 
@@ -629,7 +651,9 @@ cmd_checkpoint :: proc(ctx: ^Context, args: []string) -> int {
 		list, e := api.checkpoint_list(s)
 		if e != .None { return failed(ctx, e) }
 		if flag(&ctx.o, "json") { print_answer(ctx); return 0 }
+
 		for c in list { outln(fmt.temp("{:<20} {} tab(s), {} cookie(s), localStorage of {} origin(s)", c.name, c.tabs, c.cookies, c.storage_origins)) }
+
 		return 0
 	}
 	return usage("checkpoint", "save, restore, delete or list")

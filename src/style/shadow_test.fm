@@ -11,7 +11,7 @@ fmt :: #import "std:format"
 // the flat tree, and partial restyles (each compared with a full pass).
 
 @(private = "file")
-sx_load :: proc(src: string) -> ^Fixture { return fixture_load(src, {journal = FIXTURE_JOURNAL, partial = true}) }
+sx_load :: proc(src: string) -> ^Fixture { return fixture_load(src, { journal = FIXTURE_JOURNAL, partial = true }) }
 
 // An element by id, in the document or in any shadow tree.
 @(private = "file")
@@ -21,6 +21,7 @@ sid :: proc(f: ^Fixture, id: string) -> base.Handle {
 		if n.kind != .Element { continue }
 		if v, ok := attr(n, "id"); ok && v == id { return h }
 	}
+
 	return base.NIL_HANDLE
 }
 
@@ -32,9 +33,9 @@ color_of :: proc(f: ^Fixture, id: string) -> css.Color {
 }
 
 @(private = "file")
-BLACK :: css.Color{0, 0, 0, 1}
+BLACK :: css.Color {0, 0, 0, 1}
 @(private = "file")
-SGREEN :: css.Color{0, 128.0 / 255, 0, 1}
+SGREEN :: css.Color {0, 128.0 / 255, 0, 1}
 
 // Restyles after mutations (sheets synced first, as the page does) and compares with a full pass.
 @(private = "file")
@@ -59,10 +60,10 @@ shadow_encapsulation_and_inheritance :: proc(t: ^testing.T) {
 		<p id=inner>in</p><div id=wrap><slot id=s></slot></div><i id=plain class=doc-only>i</i></template>
 		<span id=light>slotted</span><p id=lightp>lp</p></x-card><span id=out>out</span>`)
 	defer fixture_unload(f)
-	testing.expect_value(t, color_of(f, "inner"), SGREEN)   // the document's p rule does not enter
-	testing.expect_value(t, color_of(f, "light"), BLUE)    // the shadow's span rule does not leave; inherits via the slot
+	testing.expect_value(t, color_of(f, "inner"), SGREEN) // the document's p rule does not enter
+	testing.expect_value(t, color_of(f, "light"), BLUE) // the shadow's span rule does not leave; inherits via the slot
 	testing.expect_value(t, color_of(f, "lightp"), RED)
-	testing.expect_value(t, color_of(f, "plain"), BLUE)    // .doc-only is a document rule: inherited from the host
+	testing.expect_value(t, color_of(f, "plain"), BLUE) // .doc-only is a document rule: inherited from the host
 	testing.expect_value(t, color_of(f, "out"), BLACK)
 	// the slot is display: contents and in the flat tree
 	testing.expect_value(t, style_of(f.st, sid(f, "s")).display, Display.Contents)
@@ -90,19 +91,19 @@ shadow_host_slotted_part_and_contexts :: proc(t: ^testing.T) {
 			<slot></slot></template><em id=e1>e</em><strong id=st1>s</strong></x-a></div>`)
 	defer fixture_unload(f)
 	h1 := style_of(f.st, sid(f, "h1"))
-	testing.expect_value(t, h1.color, BLUE)               // outer normal beats :host
-	testing.expect_value(t, h1.padding[.Left].v, 5)          // inner !important beats outer normal
-	testing.expect_value(t, h1.margin[.Top].v, 7)           // :host(.on)
-	testing.expect_value(t, color_of(f, "b1"), SGREEN)     // :host-context(.theme)
-	testing.expect_value(t, color_of(f, "e1"), SGREEN)     // ::slotted(em)
+	testing.expect_value(t, h1.color, BLUE) // outer normal beats :host
+	testing.expect_value(t, h1.padding[.Left].v, 5) // inner !important beats outer normal
+	testing.expect_value(t, h1.margin[.Top].v, 7) // :host(.on)
+	testing.expect_value(t, color_of(f, "b1"), SGREEN) // :host-context(.theme)
+	testing.expect_value(t, color_of(f, "e1"), SGREEN) // ::slotted(em)
 	testing.expect_value(t, style_of(f.st, sid(f, "st1")).margin[.Left].v, 3)
 	lab := style_of(f.st, sid(f, "lab"))
-	testing.expect_value(t, lab.color, BLUE)              // ::part from outside beats the tree's own rule (normal)
+	testing.expect_value(t, lab.color, BLUE) // ::part from outside beats the tree's own rule (normal)
 	testing.expect_value(t, lab.padding[.Left].v, 2)
 	testing.expect(t, .Underline in lab.text_decoration)
 	deep := style_of(f.st, sid(f, "deep"))
-	testing.expect_value(t, deep.padding[.Top].v, 4)        // ::part of a host in the same tree
-	testing.expect_value(t, deep.margin[.Left].v, 9)         // forwarded by exportparts: ::part(out) from the document
+	testing.expect_value(t, deep.padding[.Top].v, 4) // ::part of a host in the same tree
+	testing.expect_value(t, deep.margin[.Left].v, 9) // forwarded by exportparts: ::part(out) from the document
 
 	// partial restyles
 	dom.remove_attribute(f.doc, sid(f, "h1"), "class")
@@ -113,7 +114,7 @@ shadow_host_slotted_part_and_contexts :: proc(t: ^testing.T) {
 	testing.expect_value(t, color_of(f, "b1"), BLUE)
 	dom.set_attribute(f.doc, sid(f, "lab"), "part", "other")
 	sx_step(t, f, "part renamed")
-	testing.expect_value(t, color_of(f, "lab"), BLUE)    // inherits from the host now
+	testing.expect_value(t, color_of(f, "lab"), BLUE) // inherits from the host now
 	dom.set_attribute(f.doc, sid(f, "h2"), "exportparts", "")
 	sx_step(t, f, "exportparts emptied")
 	testing.expect_value(t, style_of(f.st, sid(f, "deep")).margin[.Left].v, 0)
@@ -155,12 +156,12 @@ shadow_restyle_partial :: proc(t: ^testing.T) {
 	testing.expect(t, style_of(f.st, sid(f, "b3")) == nil)
 	// a style element in the shadow tree: only that tree is restyled, no full pass
 	root := dom.shadow_root_of(f.doc, sid(f, "host"))
-	st := dom.create_element(f.doc, "style")
+	st   := dom.create_element(f.doc, "style")
 	dom.append_child(f.doc, st, dom.create_text(f.doc, "#sec { color: blue }"))
 	dom.append_child(f.doc, root, st)
 	sx_step(t, f, "style element added to a shadow tree")
 	testing.expect_value(t, color_of(f, "sec"), BLUE)
-	testing.expect_value(t, color_of(f, "b1"), BLUE)   // inherits through the default slot
+	testing.expect_value(t, color_of(f, "b1"), BLUE) // inherits through the default slot
 	// attachShadow on an element with children
 	div := dom.create_element(f.doc, "div")
 	kid := dom.create_element(f.doc, "span")
@@ -184,7 +185,7 @@ shadow_adopted_and_constructed :: proc(t: ^testing.T) {
 	f := sx_load(`<!doctype html><div id=host><template shadowrootmode=open><p id=p>p</p></template></div><p id=dp>d</p>`)
 	defer fixture_unload(f)
 	root := dom.shadow_root_of(f.doc, sid(f, "host"))
-	id := engine_constructed_create(f.eng, "p { color: green }")
+	id   := engine_constructed_create(f.eng, "p { color: green }")
 	engine_set_adopted(f.eng, root, {id}, false)
 	sx_step(t, f, "sheet adopted by a shadow root")
 	testing.expect_value(t, color_of(f, "p"), SGREEN)
@@ -205,14 +206,14 @@ shadow_state_restyle :: proc(t: ^testing.T) {
 	f := sx_load(`<!doctype html><div id=host><template shadowrootmode=open><style>:host(:hover) b { color: red } :host(:focus) i { color: green }</style>
 		<b id=b>b</b><i id=i>i</i><input id=in></template></div>`)
 	defer fixture_unload(f)
-	inp := sid(f, "in")
-	_, ok := restyle_state(f.eng, f.doc, f.st, State{hover = inp})
+	inp   := sid(f, "in")
+	_, ok := restyle_state(f.eng, f.doc, f.st, State {hover = inp})
 	testing.expect(t, ok)
 	testing.expect_value(t, color_of(f, "b"), RED)
-	_, ok = restyle_state(f.eng, f.doc, f.st, State{focus = inp})
+	_, ok = restyle_state(f.eng, f.doc, f.st, State {focus = inp})
 	testing.expect(t, ok)
 	testing.expect_value(t, color_of(f, "b"), BLACK)
-	testing.expect_value(t, color_of(f, "i"), SGREEN)   // the host matches :focus while its tree holds the focus
+	testing.expect_value(t, color_of(f, "i"), SGREEN) // the host matches :focus while its tree holds the focus
 	diff := verify_styles(f.eng, f.doc, f.st, context.temp_allocator)
 	testing.expectf(t, diff == "", "state: {}", diff)
 }

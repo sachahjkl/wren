@@ -9,7 +9,7 @@ config :: #import "trame:config"
 // microseconds at rest but waits on the window manager while the window is being resized or moved: up to 2-3 ms per
 // frame, more than the layout of a large page gets at 180 Hz.
 
-OS_SETTINGS_PREFS := [1]config.Def{
+OS_SETTINGS_PREFS := [1]config.Def {
 	{name = "browser.ui.os_settings_refresh_ms", kind = .Int, default = {i = 500}, bounded = true, min = 0, max = 60_000, value_kind = .Duration,
 		description = "How often the browser asks Windows again for the settings it follows on every frame (Settings > Accessibility > Visual effects > Animation effects). A change shows up within this delay. 0 = asked at every frame (slow while the window is being resized)."},
 }
@@ -27,12 +27,12 @@ os_anim_settings_from_prefs :: proc(p: ^config.Prefs) -> Os_Anim_Settings {
 	mode := Os_Anim_Mode.System
 	if config.ref_of(p, "appearance.animations") != config.NO_REF {
 		switch config.string_of(p, "appearance.animations") {
-		case "on":  mode = .On
+		case "on": mode = .On
 		case "off": mode = .Off
 		}
 	}
 	return {
-		mode = mode,
+		mode       = mode,
 		refresh_ms = config.int_of(p, "browser.ui.os_settings_refresh_ms"),
 	}
 }
@@ -49,7 +49,7 @@ Os_Anim :: struct {
 // most browser.ui.os_settings_refresh_ms old.
 os_animations_enabled :: proc(app: ^App) -> bool {
 	switch app.os_anim.cfg.mode {
-	case .On:  return true
+	case .On: return true
 	case .Off: return false
 	case .System:
 	}
@@ -57,7 +57,7 @@ os_animations_enabled :: proc(app: ^App) -> bool {
 	if !app.os_anim.known || every <= 0 || time.duration_milliseconds(time.monotonic_since(app.os_anim.at)) >= f64(every) {
 		app.os_anim.value = platform.os_animations_enabled()
 		app.os_anim.known = true
-		app.os_anim.at = time.monotonic_now()
+		app.os_anim.at    = time.monotonic_now()
 	}
 	return app.os_anim.value
 }

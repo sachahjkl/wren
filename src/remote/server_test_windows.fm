@@ -24,11 +24,13 @@ NO_CLIENT :: win.INVALID_HANDLE_VALUE
 @(private)
 open_client :: proc(name: string) -> Test_Client {
 	path := tkbase.utf8_to_wstring(pipe_path(name), context.temp_allocator)
-	for _ in 0 ..< 100 {
+
+	for _ in 0..<100 {
 		h := win.CreateFileW(path, win.GENERIC_READ | win.GENERIC_WRITE, 0, nil, win.OPEN_EXISTING, 0, nil)
 		if h != win.INVALID_HANDLE_VALUE { return h }
 		threads.sleep(5 * time.Millisecond)
 	}
+
 	return win.INVALID_HANDLE_VALUE
 }
 
@@ -53,13 +55,13 @@ client_close :: proc(h: Test_Client) { win.CloseHandle(h) }
 @(private = "file") TCP_PUMP_DEADLINE :: 2 * time.Second
 @(private = "file") TCP_PUMP_WAIT_MS :: 20
 @(private = "file") TCP_HELD_CLIENTS :: 2
-@(private = "file") tcp_held_started: int   // (atomic)
+@(private = "file") tcp_held_started: int // (atomic)
 @(private = "file") tcp_held_release: sync.Sema
 
 @(private = "file")
 tcp_open_client :: proc() -> win.SOCKET {
-	s := socket(AF_INET, SOCK_STREAM, IPPROTO_TCP)
-	addr := sockaddr_in{sin_family = u16(AF_INET), sin_port = swap16(u16(tcp_port())), sin_addr = {s_addr = tcp_loopback_be()}}
+	s    := socket(AF_INET, SOCK_STREAM, IPPROTO_TCP)
+	addr := sockaddr_in {sin_family = u16(AF_INET), sin_port = swap16(u16(tcp_port())), sin_addr = {s_addr = tcp_loopback_be()}}
 	connect(s, &addr, size_of(addr))
 	return s
 }
@@ -75,14 +77,21 @@ a_socket_client_is_not_turned_away_by_clients_that_have_gone :: proc(t: ^testing
 	testing.expect_value(t, tcp_start((^host.Loop)(rawptr(&loop)), 0, TCP_HELD_CLIENTS, proc(user: rawptr, conn: u64, data: []byte) { (^int)(user)^ += 1 }, nil, served), "")
 	t_srv.client_hold = proc() { if intrinsics.atomic_add(&tcp_held_started, 1) < TCP_HELD_CLIENTS { sync.sema_wait(&tcp_held_release) } }
 	gone: [TCP_HELD_CLIENTS]win.SOCKET
+
 	for &s in gone { s = tcp_open_client() }
+
 	deadline := time.monotonic_advance(time.monotonic_now(), TCP_PUMP_DEADLINE)
+
 	for tcp_client_count() < TCP_HELD_CLIENTS && time.monotonic_diff(time.monotonic_now(), deadline) > 0 { host.loop_wait(&loop, TCP_PUMP_WAIT_MS) }
+
 	for s in gone { closesocket(s) }
+
 	c := tcp_open_client()
 	ws_send(c, raw_data(string("x")), 1, 0)
 	deadline = time.monotonic_advance(time.monotonic_now(), TCP_PUMP_DEADLINE)
+
 	for served^ == 0 && time.monotonic_diff(time.monotonic_now(), deadline) > 0 { host.loop_wait(&loop, TCP_PUMP_WAIT_MS) }
+
 	testing.expect_value(t, served^, 1)
 	sync.sema_post(&tcp_held_release, TCP_HELD_CLIENTS)
 	closesocket(c)

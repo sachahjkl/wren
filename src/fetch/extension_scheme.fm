@@ -28,15 +28,20 @@ EXTENSION_NOT_FOUND :: "net::ERR_FILE_NOT_FOUND"
 
 // The rules of section 3.4 (pure). `initiator`: nil for a navigation the browser starts. `rel`: the normalised path.
 extension_may_load :: proc(initiator: ^Environment, im: ^extensions.Image, rel: string) -> bool {
-	if initiator == nil { return true }                                          // rule 2
+	if initiator == nil { return true } // rule 2
 	o := initiator.origin
-	if !o.opaque && o.scheme == extensions.SCHEME_CHROME && o.host == im.id { return true }   // rule 1
-	for war in im.manifest.web_accessible {                                      // rule 3
+	if !o.opaque && o.scheme == extensions.SCHEME_CHROME && o.host == im.id { return true } // rule 1
+
+	for war in im.manifest.web_accessible { // rule 3
 		listed := false
+
 		for r in war.resources { if extensions.glob_match(r, rel) { listed = true; break } }
+
 		if !listed { continue }
+
 		for p in war.matches { if extensions.pattern_matches(p, initiator.location) { return true } }
 	}
+
 	return false
 }
 
@@ -55,7 +60,7 @@ extension_cors_granted :: proc(t: ^Task) -> bool {
 	env := t.initiator
 	if env == nil || env.origin.opaque || env.origin.scheme != extensions.SCHEME_CHROME { return false }
 	reg := t.loader.extensions
-	e := extensions.registry_running(reg, env.origin.scheme, env.origin.host)
+	e   := extensions.registry_running(reg, env.origin.scheme, env.origin.host)
 	return e != nil && extensions.extension_host_allowed(reg, e, t.target.href)
 }
 
@@ -63,7 +68,7 @@ extension_cors_granted :: proc(t: ^Task) -> bool {
 Ext_Job :: struct {
 	loader: ^Loader,
 	task:   base.Handle,
-	image:  ^extensions.Image,   // retained for the job (a reload may replace it meanwhile)
+	image:  ^extensions.Image, // retained for the job (a reload may replace it meanwhile)
 	rel:    string,
 	max:    int,
 	data:   []byte,
@@ -72,14 +77,14 @@ Ext_Job :: struct {
 
 @(private)
 extension_hop :: proc(t: ^Task) {
-	l := t.loader
+	l      := t.loader
 	e, rel := extension_resolve(l.extensions, t.target, t.initiator)
 	if e == nil { fail(t, .Blocked_File, EXTENSION_NOT_FOUND); return }
-	t.taint = .Basic   // (allowed: what it reads is the requester's to read, its own file or a web-accessible one)
+	t.taint = .Basic // (allowed: what it reads is the requester's to read, its own file or a web-accessible one)
 	t.stage = .Local
-	a := base.process_allocator()
-	job := (memory.new(Ext_Job, a) or_else nil)
-	job^ = {loader = l, task = t.self, image = extensions.image_retain(e.image), rel = (strings.clone(rel, a) or_else ""), max = t.max_body > 0 ? t.max_body : l.net.settings.max_body}
+	a      := base.process_allocator()
+	job    := (memory.new(Ext_Job, a) or_else nil)
+	job^    = {loader = l, task = t.self, image = extensions.image_retain(e.image), rel = (strings.clone(rel, a) or_else ""), max = t.max_body > 0 ?t.max_body: l.net.settings.max_body}
 	host.run_blocking(l.blocking, extension_work, extension_done, job, extension_discard)
 }
 
@@ -89,7 +94,7 @@ extension_work :: proc(data: rawptr) {
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
 	entry, found := collections.get(&j.image.files, j.rel)
 	if !found || entry.size > i64(j.max) { return }
-	bytes, err := os.read_entire_file((strings.concatenate([]string{j.image.root, "/", j.rel}, context.temp_allocator) or_else ""), context.allocator)
+	bytes, err := os.read_entire_file((strings.concatenate([]string {j.image.root, "/", j.rel}, context.temp_allocator) or_else ""), context.allocator)
 	if err != .None { return }
 	j.data, j.ok = bytes, true
 }
@@ -111,7 +116,7 @@ extension_done :: proc(data: rawptr) {
 	if t == nil { return }
 	if !j.ok { fail(t, .Blocked_File, EXTENSION_NOT_FOUND); return }
 	mime := mime_for_extension(j.rel)
-	raw := http.headers_make(context.temp_allocator)
+	raw  := http.headers_make(context.temp_allocator)
 	http.append_header(&raw, "Content-Type", mime)
 	http.append_header(&raw, "Content-Length", fmt.temp("{}", len(j.data)))
 	// the policy of extension pages: their documents and workers (a sandbox page gets its own policy in a later phase)
@@ -126,15 +131,15 @@ extension_done :: proc(data: rawptr) {
 	send_response(t, 200, raw, m, has)
 	cur := base.pool_get(&l.tasks, h)
 	if cur == nil { return }
-	body := head ? nil : j.data
+	body := head ? nil: j.data
 	if cur.collect {
 		collections.append_slice(&cur.collected, body)
 	} else if len(body) > 0 {
-		ev := Event{kind = .Data, data = body}
+		ev := Event {kind = .Data, data = body}
 		deliver(cur, &ev)
 		if cur = base.pool_get(&l.tasks, h); cur == nil { return }
 	}
-	done := Event{kind = .Done}
+	done := Event {kind = .Done}
 	if cur.collect { done.data = collections.to_slice(&cur.collected) }
 	deliver(cur, &done)
 	release(l, h)

@@ -26,16 +26,16 @@ Loader :: struct {
 	blocking: ^host.Blocking_Pool,
 	profile:  ^Profile,
 	tasks:    base.Pool(Task),
-	revalidations: collections.Array(^Revalidation),   // stale-while-revalidate refreshes in flight (http_cache.odin)
-	observer: Observer,   // the developer tools' view of every request (observe.odin)
-	observers: collections.Array(Observer),   // more of them: the pages' timelines (observer_add)
-	interceptor: Interceptor,   // the content blocker (intercept.odin)
-	next_obs: u64,
-	ws_ctx:   collections.Map(base.Handle, ^Ws_Ctx),   // the open sockets, by handle (websocket.odin)
-	hold:     bool,                 // the interceptor is not ready: http(s) requests wait in `held` (hold_requests)
-	held:     collections.Array(base.Handle), // the tasks waiting for hold to end, in the order they were made
-	sync:     ^Sync_Stack,          // what a document's synchronous requests run on, once one was made (sync.odin)
-	extensions: ^extensions.Registry,   // the App's extensions (page.Pages.extensions): chrome-extension:// URLs (extension_scheme.odin); nil: none
+	revalidations: collections.Array(^Revalidation), // stale-while-revalidate refreshes in flight (http_cache.odin)
+	observer:      Observer, // the developer tools' view of every request (observe.odin)
+	observers:     collections.Array(Observer), // more of them: the pages' timelines (observer_add)
+	interceptor:   Interceptor, // the content blocker (intercept.odin)
+	next_obs:      u64,
+	ws_ctx:        collections.Map(base.Handle, ^Ws_Ctx), // the open sockets, by handle (websocket.odin)
+	hold:       bool, // the interceptor is not ready: http(s) requests wait in `held` (hold_requests)
+	held:       collections.Array(base.Handle), // the tasks waiting for hold to end, in the order they were made
+	sync:       ^Sync_Stack, // what a document's synchronous requests run on, once one was made (sync.odin)
+	extensions: ^extensions.Registry, // the App's extensions (page.Pages.extensions): chrome-extension:// URLs (extension_scheme.odin); nil: none
 }
 
 // While `on`, requests to the network are parked before the interceptor sees them; when it ends they start, in order. The content
@@ -45,7 +45,9 @@ hold_requests :: proc(l: ^Loader, on: bool) {
 	if l == nil || l.hold == on { return }
 	l.hold = on
 	if on { return }
-	for h in collections.to_slice(&l.held) { host.post(l.loop, kick, (proc(_alloc: Allocator, _val: Kick) -> ^Kick { _p := (memory.new(Kick, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Kick{l, h}), .Arrival) }
+
+	for h in collections.to_slice(&l.held) { host.post(l.loop, kick, (proc(_alloc: Allocator, _val: Kick) -> ^Kick { _p := (memory.new(Kick, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Kick { l, h }), .Arrival) }
+
 	collections.clear(&l.held)
 }
 
@@ -57,8 +59,11 @@ loader_destroy :: proc(l: ^Loader) {
 	sync_destroy(l)
 	it: u32
 	handles := collections.array_make(base.Handle, 0, context.temp_allocator)
+
 	for h, _ in base.pool_next(&l.tasks, &it) { collections.append(&handles, h) }
+
 	for h in collections.to_slice(&handles) { release(l, h) }
+
 	base.pool_destroy(&l.tasks)
 	revalidations_destroy(l)
 	collections.destroy(&l.observers)
@@ -72,73 +77,73 @@ in_flight :: proc(l: ^Loader) -> int { return l.tasks.count }
 Stage :: enum u8 { Created, Preflight, Fetching, Local }
 
 Task :: struct {
-	loader:   ^Loader,
-	self:     base.Handle,
-	work:     base.Work,   // who asked: what the answer calls works for them
+	loader: ^Loader,
+	self:   base.Handle,
+	work:   base.Work, // who asked: what the answer calls works for them
 
 	// the request, owned
-	target:          url.URL,   // the current URL of the request (changes on redirects)
-	method:          string,
-	headers:         http.Headers,
-	body:            []byte,
-	mode:            Mode,
-	credentials:     Credentials,
-	redirect:        Redirect_Mode,
-	destination:     Destination,
+	target:      url.URL, // the current URL of the request (changes on redirects)
+	method:      string,
+	headers:     http.Headers,
+	body:        []byte,
+	mode:        Mode,
+	credentials: Credentials,
+	redirect:    Redirect_Mode,
+	destination: Destination,
 	referrer_policy: Referrer_Policy,
-	embedder_policy: Embedder_Policy,   // of who asked
+	embedder_policy: Embedder_Policy, // of who asked
 	no_referrer:     bool,
 	user_activation: bool,
 	initiator:       ^Environment,
-	nonce:           string,
-	script:          Script_Type,
+	nonce:  string,
+	script: Script_Type,
 	parser_inserted: bool,
-	origin:          url.Origin,    // the request origin; becomes opaque once a cross-origin redirect tainted it
-	policy_origin:   url.Origin,    // the request origin as it started: what the cross-origin resource policy check compares (a tainted origin is CORS's)
-	max_body:        int,
-	early_error:     Error_Kind,    // a validation failure found at start, reported from the loop
+	origin:        url.Origin, // the request origin; becomes opaque once a cross-origin redirect tainted it
+	policy_origin: url.Origin, // the request origin as it started: what the cross-origin resource policy check compares (a tainted origin is CORS's)
+	max_body:      int,
+	early_error:   Error_Kind, // a validation failure found at start, reported from the loop
 
 	// state
-	cors_flag:       bool,
-	taint:           Response_Type,
+	cors_flag: bool,
+	taint:     Response_Type,
 	redirect_count:  int,
 	redirected:      bool,
 	cross_site_seen: bool,
-	stage:           Stage,
-	net_req:         base.Handle,
-	net_user:        rawptr,        // what net_req's callback owns (^Kick or ^Preflight, after stage): freed if it is cancelled
-	status:          int,
-	raw_headers:     http.Headers,
-	has_raw:         bool,
+	stage:       Stage,
+	net_req:     base.Handle,
+	net_user:    rawptr, // what net_req's callback owns (^Kick or ^Preflight, after stage): freed if it is cancelled
+	status:      int,
+	raw_headers: http.Headers,
+	has_raw:     bool,
 
 	// delivery
-	on_event:  Event_Proc,
-	user:      rawptr,
-	scope:     ^base.Scope,
-	cleanup:   base.Cleanup_Id,
-	collect:   bool,
-	collected: collections.Array(byte),
-	peek:      bool,            // Start_Desc.peek
-	follows:   ^Spec_Entry,     // it makes no request: it gets what the one made ahead brings (speculative.odin)
-	follow_live: bool,          // ... and it had its first turn: what comes is passed on
-	speculative: bool,          // Request_Desc.speculative
+	on_event:    Event_Proc,
+	user:        rawptr,
+	scope:       ^base.Scope,
+	cleanup:     base.Cleanup_Id,
+	collect:     bool,
+	collected:   collections.Array(byte),
+	peek:        bool, // Start_Desc.peek
+	follows:     ^Spec_Entry, // it makes no request: it gets what the one made ahead brings (speculative.odin)
+	follow_live: bool, // ... and it had its first turn: what comes is passed on
+	speculative: bool, // Request_Desc.speculative
 
-	cache:     Task_Cache,      // the HTTP cache's view of the request (http_cache.odin)
-	filter:    Body_Filter,     // the interceptor's rewrite of the body (intercept.odin)
-	filtered:  collections.Array(byte),   // what the filter produced for the chunk in hand
+	cache:    Task_Cache, // the HTTP cache's view of the request (http_cache.odin)
+	filter:   Body_Filter, // the interceptor's rewrite of the body (intercept.odin)
+	filtered: collections.Array(byte), // what the filter produced for the chunk in hand
 
-	obs_id:    u64,             // observe.odin
-	obs_bytes: int,
-	obs_done:  bool,           // a Done or Failed was reported
-	obs_timing: net.Timing,    // what the network layer measured (the last hop)
-	obs_proto: u8,
-	obs_remote: [48]u8,
+	obs_id:         u64, // observe.odin
+	obs_bytes:      int,
+	obs_done:       bool, // a Done or Failed was reported
+	obs_timing:     net.Timing, // what the network layer measured (the last hop)
+	obs_proto:      u8,
+	obs_remote:     [48]u8,
 	obs_remote_len: u8,
-	obs_status: [64]u8,        // the reason phrase of the answer
+	obs_status:     [64]u8, // the reason phrase of the answer
 	obs_status_len: u8,
-	obs_net:   bool,           // the answer came over the network (obs_timing and the others are set)
+	obs_net:        bool, // the answer came over the network (obs_timing and the others are set)
 	ping:      bool,
-	rewritten: bool,           // the interceptor changed the URL
+	rewritten: bool, // the interceptor changed the URL
 	skip_service_worker: bool, // no service worker may answer (Request service-workers mode "none", or it fell back)
 }
 
@@ -152,17 +157,17 @@ Kick :: struct { l: ^Loader, h: base.Handle }
 // both in the same scope, environment first.
 start :: proc(l: ^Loader, d: Start_Desc) -> base.Handle {
 	r := d.request
-	t := Task{
+	t := Task {
 		loader = l, work = host.work_now(l.loop, answer_class(r.destination)), mode = r.mode, credentials = r.credentials, redirect = r.redirect, destination = r.destination,
 		referrer_policy = r.referrer_policy, no_referrer = r.no_referrer, user_activation = r.user_activation,
 		initiator = r.initiator, max_body = r.max_body, on_event = d.on_event, user = d.user, scope = d.scope, collect = d.collect,
 		script = r.script, parser_inserted = r.parser_inserted, ping = r.ping, skip_service_worker = r.skip_service_worker,
 		peek = d.peek, speculative = r.speculative,
 	}
-	t.headers = http.headers_make()
+	t.headers     = http.headers_make()
 	t.raw_headers = http.headers_make()
-	t.nonce = (strings.clone(r.nonce, context.allocator) or_else "")
-	t.method = http.normalize_method(r.method == "" ? "GET" : r.method)
+	t.nonce       = (strings.clone(r.nonce, context.allocator) or_else "")
+	t.method      = http.normalize_method(r.method == "" ?"GET": r.method)
 
 	if r.mode == .Navigate && r.destination == .Document { base.span_mark("navigate") }
 	u, ok := url.parse_absolute(r.url)
@@ -171,13 +176,13 @@ start :: proc(l: ^Loader, d: Start_Desc) -> base.Handle {
 	if t.early_error == .None {
 		switch {
 		case !http.is_token(t.method) || http.is_forbidden_method(t.method): t.early_error = .Bad_Method
-		case (t.method == "GET" || t.method == "HEAD") && len(r.body) > 0:     t.early_error = .Bad_Method
+		case (t.method == "GET" || t.method == "HEAD") && len(r.body) > 0: t.early_error = .Bad_Method
 		}
 	}
 	if t.early_error == .None {
 		for p in r.headers {
 			if !http.is_token(p.name) || !http.is_valid_header_value(p.value) { t.early_error = .Bad_Header; break }
-			if r.guard == .Request && http.is_forbidden_request_header(p.name, p.value) { continue }   // silently ignored, as in browsers
+			if r.guard == .Request && http.is_forbidden_request_header(p.name, p.value) { continue } // silently ignored, as in browsers
 			http.append_header(&t.headers, p.name, p.value)
 		}
 	}
@@ -187,21 +192,21 @@ start :: proc(l: ^Loader, d: Start_Desc) -> base.Handle {
 	t.policy_origin = url.origin_clone(t.origin)
 	if r.initiator != nil { t.embedder_policy = r.initiator.embedder_policy }
 
-	h, tp := base.pool_insert(&l.tasks, t)
-	tp.self = h
+	h, tp      := base.pool_insert(&l.tasks, t)
+	tp.self     = h
 	l.next_obs += 1
-	tp.obs_id = l.next_obs
+	tp.obs_id   = l.next_obs
 	if tp.early_error == .None { tp.follows = spec_claim(l, d) }
 	if tp.follows != nil {
 		collections.append(&tp.follows.followers, h)
-		tp.obs_done = true   // (the row is the one of the request made ahead)
+		tp.obs_done = true // (the row is the one of the request made ahead)
 	} else if observing(l) {
-		init_url := r.initiator != nil ? r.initiator.location.href : ""
-		observe(tp, Observed{kind = .Started, scope = d.scope, initiator = r.initiator, method = tp.method, url = ok ? tp.target.href : r.url, destination = r.destination, mode = r.mode,
-			navigate = r.mode == .Navigate, parser = r.parser_inserted, initiator_url = init_url})
+		init_url := r.initiator != nil ?r.initiator.location.href: ""
+		observe(tp, Observed {kind = .Started, scope = d.scope, initiator = r.initiator, method = tp.method, url = ok ?tp.target.href: r.url, destination = r.destination, mode = r.mode,
+				navigate = r.mode == .Navigate, parser = r.parser_inserted, initiator_url = init_url})
 	}
-	if d.scope != nil { tp.cleanup = base.on_close(d.scope, task_scope_closed, (proc(_alloc: Allocator, _val: Kick) -> ^Kick { _p := (memory.new(Kick, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Kick{l, h})) }
-	host.post(l.loop, kick, (proc(_alloc: Allocator, _val: Kick) -> ^Kick { _p := (memory.new(Kick, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Kick{l, h}), .Arrival)
+	if d.scope != nil { tp.cleanup = base.on_close(d.scope, task_scope_closed, (proc(_alloc: Allocator, _val: Kick) -> ^Kick { _p := (memory.new(Kick, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Kick { l, h })) }
+	host.post(l.loop, kick, (proc(_alloc: Allocator, _val: Kick) -> ^Kick { _p := (memory.new(Kick, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Kick { l, h }), .Arrival)
 	return h
 }
 
@@ -251,7 +256,7 @@ cancel :: proc(l: ^Loader, h: base.Handle) -> bool { return l != nil && release(
 release :: proc(l: ^Loader, h: base.Handle) -> bool {
 	t, ok := base.pool_remove(&l.tasks, h)
 	if !ok { return false }
-	if !t.obs_done && observing(l) { t.obs_done = true; observe(&t, Observed{kind = .Failed, error = .Aborted, detail = "cancelled", bytes = t.obs_bytes}) }
+	if !t.obs_done && observing(l) { t.obs_done = true; observe(&t, Observed { kind = .Failed, error = .Aborted, detail = "cancelled", bytes = t.obs_bytes }) }
 	if t.follows != nil { spec_forget(t.follows, h) }
 	cancel_net(l, &t)
 	cache_task_release(l, &t)
@@ -278,7 +283,7 @@ cancel_net :: proc(l: ^Loader, t: ^Task) {
 	t.net_req = base.NIL_HANDLE
 	#partial switch t.stage {
 	case .Preflight: if t.net_user != nil { free_preflight((^Preflight)(t.net_user)) }
-	case .Fetching:  memory.free((^u8)(t.net_user), context.allocator)
+	case .Fetching: memory.free((^u8)(t.net_user), context.allocator)
 	}
 	t.net_user = nil
 }
@@ -289,8 +294,8 @@ deliver :: proc(t: ^Task, ev: ^Event) {
 		switch ev.kind {
 		case .Response:
 			if r := ev.response; r != nil {
-				mime := r.has_mime ? http.mime_essence(r.mime) : ""
-				o := Observed{kind = .Response, url = r.url, destination = t.destination, status = r.status, mime = mime, cache = r.cache, redirected = r.redirected, redirects = t.redirect_count}
+				mime := r.has_mime ?http.mime_essence(r.mime): ""
+				o    := Observed {kind = .Response, url = r.url, destination = t.destination, status = r.status, mime = mime, cache = r.cache, redirected = r.redirected, redirects = t.redirect_count}
 				// the answer as it came (the page may see less of it: a no-cors response has no headers for it)
 				if t.raw_headers.list.count > 0 { o.headers = join_headers(t.raw_headers) }
 				if t.obs_net {
@@ -302,14 +307,14 @@ deliver :: proc(t: ^Task, ev: ^Event) {
 			}
 		case .Data:
 			t.obs_bytes += len(ev.data)
-			if t.loader.observer.body_limit > 0 { observe(t, Observed{kind = .Body, data = ev.data}) }
+			if t.loader.observer.body_limit > 0 { observe(t, Observed { kind = .Body, data = ev.data }) }
 		case .Done:
 			t.obs_done = true
-			if t.collect && t.loader.observer.body_limit > 0 && len(ev.data) > 0 { observe(t, Observed{kind = .Body, data = ev.data}) }
-			observe(t, Observed{kind = .Done, bytes = t.collect ? len(ev.data) : t.obs_bytes, timing = t.obs_timing, has_timing = t.obs_net})
+			if t.collect && t.loader.observer.body_limit > 0 && len(ev.data) > 0 { observe(t, Observed { kind = .Body, data = ev.data }) }
+			observe(t, Observed {kind = .Done, bytes = t.collect ?len(ev.data): t.obs_bytes, timing = t.obs_timing, has_timing = t.obs_net})
 		case .Failed:
 			t.obs_done = true
-			observe(t, Observed{kind = .Failed, error = ev.error, detail = ev.detail, bytes = t.obs_bytes, blocked_by = ev.error == .Blocked_By_Client ? ev.detail : ""})
+			observe(t, Observed {kind = .Failed, error = ev.error, detail = ev.detail, bytes = t.obs_bytes, blocked_by = ev.error == .Blocked_By_Client ?ev.detail: ""})
 		}
 	}
 	if t.on_event != nil { answer(t, ev) }
@@ -317,9 +322,9 @@ deliver :: proc(t: ^Task, ev: ^Event) {
 
 @(private)
 fail :: proc(t: ^Task, kind: Error_Kind, detail: string, net_code: u32 = 0, net_flags: u32 = 0) {
-	ev := Event{kind = .Failed, error = kind, detail = detail, net_code = net_code, net_flags = net_flags}
-	h := t.self
-	l := t.loader
+	ev := Event {kind = .Failed, error = kind, detail = detail, net_code = net_code, net_flags = net_flags}
+	h  := t.self
+	l  := t.loader
 	deliver(t, &ev)
 	release(l, h)
 }
@@ -339,13 +344,13 @@ run_hop :: proc(t: ^Task) {
 	}
 	if !intercept_hop(t) { return }
 	if !content_security_check(t) { return }
-	if sw_takes(t) { return }   // service_worker.odin: a service worker answers (zero cost while none can)
+	if sw_takes(t) { return } // service_worker.odin: a service worker answers (zero cost while none can)
 	switch t.target.scheme {
 	case "http", "https": http_hop(t)
-	case "data":          data_hop(t)
-	case "blob":          blob_hop(t)
-	case "file":          file_hop(t)
-	case extensions.SCHEME_CHROME: extension_hop(t)   // extension_scheme.odin
+	case "data": data_hop(t)
+	case "blob": blob_hop(t)
+	case "file": file_hop(t)
+	case extensions.SCHEME_CHROME: extension_hop(t) // extension_scheme.odin
 	case "about":
 		// (a document's URL, not a resource: Fetch has no answer for it outside a navigation)
 		if t.target.href == "about:blank" && t.mode == .Navigate { synthetic(t, 200, "text/html;charset=utf-8", nil, false); return }
@@ -360,12 +365,14 @@ run_hop :: proc(t: ^Task) {
 @(private)
 is_bad_port :: proc(p: int, s: ^Settings) -> bool {
 	for a in s.bad_ports_allowed { if a == p { return false } }
+
 	for b in s.bad_ports_blocked { if b == p { return true } }
+
 	switch p {
 	case 1, 7, 9, 11, 13, 15, 17, 19, 20, 21, 22, 23, 25, 37, 42, 43, 53, 69, 77, 79, 87, 95, 101, 102, 103, 104, 109, 110, 111,
-	     113, 115, 117, 119, 123, 135, 137, 139, 143, 161, 179, 389, 427, 465, 512, 513, 514, 515, 526, 530, 531, 532, 540, 548,
-	     554, 556, 563, 587, 601, 636, 989, 990, 993, 995, 1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566,
-	     6665, 6666, 6667, 6668, 6669, 6679, 6697, 10080:
+		113, 115, 117, 119, 123, 135, 137, 139, 143, 161, 179, 389, 427, 465, 512, 513, 514, 515, 526, 530, 531, 532, 540, 548,
+		554, 556, 563, 587, 601, 636, 989, 990, 993, 995, 1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566,
+		6665, 6666, 6667, 6668, 6669, 6679, 6697, 10080:
 		return true
 	}
 	return false
@@ -373,8 +380,8 @@ is_bad_port :: proc(p: int, s: ^Settings) -> bool {
 
 @(private)
 http_hop :: proc(t: ^Task) {
-	l := t.loader
-	p := l.profile
+	l   := t.loader
+	p   := l.profile
 	now := now_ms()
 
 	if is_bad_port(url.effective_port(t.target), &p.settings) { fail(t, .Bad_Port, fmt.temp("port {} is blocked", url.effective_port(t.target))); return }
@@ -390,7 +397,7 @@ http_hop :: proc(t: ^Task) {
 	// mixed content: a secure document must not load insecure subresources
 	if t.initiator != nil && prohibits_mixed_content(t.initiator) && t.destination != .Document && !url.is_potentially_trustworthy(t.target) {
 		#partial switch t.destination {
-		case .Image, .Audio, .Video:   // optionally blockable: upgraded, unless the configuration says otherwise
+		case .Image, .Audio, .Video: // optionally blockable: upgraded, unless the configuration says otherwise
 			if p.settings.upgrade_passive_mixed {
 				if up, ok := upgrade_to_https(t.target); ok { url.destroy(&t.target); t.target = up } else { fail(t, .Blocked_Mixed_Content, "mixed content"); return }
 			} else {
@@ -405,18 +412,18 @@ http_hop :: proc(t: ^Task) {
 
 	// same-origin / CORS classification
 	target_origin := url.origin_of(t.target, context.temp_allocator)
-	same := url.same_origin(t.origin, target_origin)
+	same       := url.same_origin(t.origin, target_origin)
 	t.cors_flag = false
 	switch t.mode {
-	case .Navigate:    t.taint = .Basic
+	case .Navigate: t.taint = .Basic
 	case .Same_Origin:
 		if !same { fail(t, .Blocked_Same_Origin, "cross-origin request in same-origin mode"); return }
 		t.taint = .Basic
 	case .No_Cors:
-		t.taint = same ? .Basic : .Opaque
+		t.taint = same ? .Basic: .Opaque
 	case .Cors:
 		t.cors_flag = !same
-		t.taint = same ? .Basic : .Cors
+		t.taint     = same ? .Basic: .Cors
 		// an extension's page or background to a host the user granted it: no preflight, readable (extension_scheme.odin)
 		if !same && t.loader.extensions != nil && extension_cors_granted(t) { t.cors_flag = false; t.taint = .Basic }
 	}
@@ -428,7 +435,7 @@ http_hop :: proc(t: ^Task) {
 	if t.cors_flag {
 		unsafe := http.unsafe_request_header_names(t.headers)
 		if !http.is_safelisted_method(t.method) || len(unsafe) > 0 {
-			ser := url.origin_serialize(t.origin, context.temp_allocator)
+			ser   := url.origin_serialize(t.origin, context.temp_allocator)
 			creds := credentials_include(t)
 			if !preflight_cache_allows(&p.preflights, ser, url_no_fragment(t.target), creds, t.method, unsafe, now) {
 				send_preflight(t, unsafe)
@@ -449,7 +456,7 @@ url_no_fragment :: proc(u: url.URL) -> string { return url.without_fragment(u) }
 prohibits_mixed_content :: proc(env: ^Environment) -> bool {
 	if !env.origin.opaque { return env.origin.scheme == "https" }
 	switch env.location.scheme {
-	case "https":                 return true
+	case "https": return true
 	case "about", "blob", "data": return env.secure_context
 	}
 	return false
@@ -490,8 +497,8 @@ cookies_allowed :: proc(t: ^Task) -> bool {
 cookie_partition :: proc(t: ^Task) -> string {
 	if !t.loader.profile.settings.partitioned || t.initiator == nil { return "" }
 	if t.mode == .Navigate && !is_frame_destination(t.destination) { return "" }
-	o := url.origin_of(t.target, context.temp_allocator)
-	s := url.site_of(o, context.temp_allocator)
+	o   := url.origin_of(t.target, context.temp_allocator)
+	s   := url.site_of(o, context.temp_allocator)
 	top := t.initiator.top_level_site
 	if url.same_site(s, top) || storage_access_active_for(t, s) { return "" }
 	return site_partition_text(top)
@@ -500,7 +507,7 @@ cookie_partition :: proc(t: ^Task) -> string {
 // A site as partitions write it (temp): "scheme://domain", "null" for an opaque one.
 site_partition_text :: proc(s: url.Site) -> string {
 	if s.opaque { return "null" }
-	return (strings.concatenate([]string{s.scheme, "://", s.domain}, context.temp_allocator) or_else "")
+	return (strings.concatenate([]string {s.scheme, "://", s.domain}, context.temp_allocator) or_else "")
 }
 
 // The document of the request uses its storage access and the request goes to its own site.
@@ -514,15 +521,15 @@ storage_access_active_for :: proc(t: ^Task, s: url.Site) -> bool {
 storage_access_name :: proc(t: ^Task, o: url.Origin) -> string {
 	switch t.initiator.storage_access {
 	case .None: return "none"
-	case .Inactive: return url.same_site(url.site_of(o, context.temp_allocator), t.initiator.site) ? "inactive" : "none"
-	case .Active: return url.same_site(url.site_of(o, context.temp_allocator), t.initiator.site) ? "active" : "none"
+	case .Inactive: return url.same_site(url.site_of(o, context.temp_allocator), t.initiator.site) ?"inactive": "none"
+	case .Active: return url.same_site(url.site_of(o, context.temp_allocator), t.initiator.site) ?"active": "none"
 	}
 	return "none"
 }
 
 @(private)
 site_context :: proc(t: ^Task) -> cookies.Site_Context {
-	if t.initiator == nil { return .Same_Site }   // typed in the address bar
+	if t.initiator == nil { return .Same_Site } // typed in the address bar
 	if !t.cross_site_seen { return .Same_Site }
 	// (SameSite=Lax cookies go with top-level navigations only, not with a cross-site <iframe>'s)
 	if t.mode == .Navigate && !is_frame_destination(t.destination) && http.is_safe_method(t.method) { return .Cross_Site_Top_Level_Safe }
@@ -568,9 +575,9 @@ default_accept :: proc(d: Destination) -> string {
 	switch d {
 	case .Document, .Iframe, .Frame: return "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
 	case .Script, .Worker: return "application/wasm,*/*;q=0.8"
-	case .Style:    return "text/css,*/*;q=0.1"
-	// the formats package images decodes whatever the system has installed (built-in AVIF, WebP and SVG decoders)
-	case .Image:    return "image/avif,image/webp,image/svg+xml,image/*,*/*;q=0.8"
+	case .Style: return "text/css,*/*;q=0.1"
+		// the formats package images decodes whatever the system has installed (built-in AVIF, WebP and SVG decoders)
+	case .Image: return "image/avif,image/webp,image/svg+xml,image/*,*/*;q=0.8"
 	case .Empty, .Font, .Audio, .Video, .Manifest, .Report: return "*/*"
 	}
 	return "*/*"
@@ -610,12 +617,12 @@ request_header_list :: proc(t: ^Task) -> http.Headers {
 
 	// Origin
 	if t.initiator != nil {
-		ser := url.origin_serialize(t.origin, context.temp_allocator)
+		ser    := url.origin_serialize(t.origin, context.temp_allocator)
 		policy := effective_referrer_policy(t)
 		if t.cors_flag {
 			http.set_header(&h, "Origin", ser)
 		} else if t.method != "GET" && t.method != "HEAD" {
-			http.set_header(&h, "Origin", policy == .No_Referrer ? "null" : ser)
+			http.set_header(&h, "Origin", policy == .No_Referrer ?"null": ser)
 		}
 	}
 	// Referer
@@ -641,7 +648,7 @@ request_header_list :: proc(t: ^Task) -> http.Headers {
 	}
 	// Cookies
 	if cookies_allowed(t) {
-		ctx := cookies.Context{url = t.target, site_context = site_context(t), http_api = true, now_ms = now_ms(), partition = cookie_partition(t)}
+		ctx := cookies.Context {url = t.target, site_context = site_context(t), http_api = true, now_ms = now_ms(), partition = cookie_partition(t)}
 		if c := cookies.header_for(&l.profile.jar, ctx, context.temp_allocator); c != "" { http.set_header(&h, "Cookie", c) }
 	}
 	// Fetch "HTTP-network-or-cache fetch": a POST or a PUT without a body says so
@@ -659,12 +666,14 @@ effective_referrer_policy :: proc(t: ^Task) -> Referrer_Policy {
 @(private)
 join_headers :: proc(h: http.Headers) -> string {
 	sb := strings.builder_make(0, context.temp_allocator)
+
 	for e, i in collections.to_slice(&h.list) {
 		if i > 0 { strings.builder_write_string(&sb, "\r\n") }
 		strings.builder_write_string(&sb, e.name)
 		strings.builder_write_string(&sb, ": ")
 		strings.builder_write_string(&sb, e.value)
 	}
+
 	return strings.to_string(&sb)
 }
 
@@ -676,9 +685,9 @@ Preflight :: struct { loader: ^Loader, task: base.Handle, unsafe: []string }
 
 @(private)
 send_preflight :: proc(t: ^Task, unsafe: []string) {
-	l := t.loader
+	l      := t.loader
 	t.stage = .Preflight
-	h := http.headers_make(context.temp_allocator)
+	h      := http.headers_make(context.temp_allocator)
 	http.append_header(&h, "Accept", "*/*")
 	http.append_header(&h, "Access-Control-Request-Method", t.method)
 	if len(unsafe) > 0 { http.append_header(&h, "Access-Control-Request-Headers", (strings.join(unsafe, ",", context.temp_allocator) or_else "")) }
@@ -694,16 +703,18 @@ send_preflight :: proc(t: ^Task, unsafe: []string) {
 	if l.profile.settings.accept_language != "" { http.append_header(&h, "Accept-Language", l.profile.settings.accept_language) }
 
 	// the unsafe names are copied: the task may be released before the answer arrives
-	pf := (memory.new(Preflight, context.allocator) or_else nil)
+	pf       := (memory.new(Preflight, context.allocator) or_else nil)
 	pf.loader = l
-	pf.task = t.self
+	pf.task   = t.self
 	pf.unsafe = (memory.make_slice(string, len(unsafe), context.allocator) or_else nil)
+
 	for s, i in unsafe { pf.unsafe[i] = (strings.clone(s, context.allocator) or_else "") }
+
 	t.net_user = pf
 	t.net_req = net.fetch(l.net, {
-		url = url_no_fragment(t.target), method = "OPTIONS", headers = join_headers(h), on_event = preflight_event, user = pf,
-		collect = true, max_body = PREFLIGHT_MAX_BODY_BYTES, priority = .High, link = link_of(l, t.scope),
-	})
+			url = url_no_fragment(t.target), method = "OPTIONS", headers = join_headers(h), on_event = preflight_event, user = pf,
+			collect = true, max_body = PREFLIGHT_MAX_BODY_BYTES, priority = .High, link = link_of(l, t.scope),
+		})
 }
 
 @(private)
@@ -716,7 +727,7 @@ preflight_event :: proc(user: rawptr, req: base.Handle, ev: ^net.Event) {
 		if t != nil {
 			http.headers_destroy(&t.raw_headers)
 			t.raw_headers = http.parse_header_block(ev.headers)
-			t.status = ev.status
+			t.status      = ev.status
 		}
 	case .Done:
 		t := base.pool_get(&pf.loader.tasks, pf.task)
@@ -736,6 +747,7 @@ preflight_event :: proc(user: rawptr, req: base.Handle, ev: ^net.Event) {
 @(private)
 free_preflight :: proc(pf: ^Preflight) {
 	for s in pf.unsafe { memory.free(s, context.allocator) }
+
 	memory.free(pf.unsafe, context.allocator)
 	memory.free(pf, context.allocator)
 }
@@ -759,21 +771,21 @@ handle_preflight_result :: proc(t: ^Task, pf: ^Preflight) {
 
 @(private)
 send_main :: proc(t: ^Task) {
-	l := t.loader
+	l      := t.loader
 	t.stage = .Fetching
 	// built once for the hop: the cache matches Vary against it, and it is what goes to the network
 	h := request_header_list(t)
-	if cache_lookup(t, &h) { return }   // served from the HTTP cache, waiting for it, or failed (only-if-cached)
+	if cache_lookup(t, &h) { return } // served from the HTTP cache, waiting for it, or failed (only-if-cached)
 	cache_request_headers(t, &h)
 	block := join_headers(h)
-	if observing(t.loader) { observe(t, Observed{kind = .Request, method = t.method, url = t.target.href, headers = block, request_body = t.body}) }
-	k := (proc(_alloc: Allocator, _val: Kick) -> ^Kick { _p := (memory.new(Kick, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Kick{l, t.self})
+	if observing(t.loader) { observe(t, Observed { kind = .Request, method = t.method, url = t.target.href, headers = block, request_body = t.body }) }
+	k         := (proc(_alloc: Allocator, _val: Kick) -> ^Kick { _p := (memory.new(Kick, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Kick { l, t.self })
 	t.net_user = k
 	t.net_req = net.fetch(l.net, {
-		url = url_no_fragment(t.target), method = t.method, headers = block, body = t.body,
-		on_event = main_event, user = k, collect = false, max_body = t.max_body, link = link_of(l, t.scope),
-		priority = t.destination == .Document || is_frame_destination(t.destination) || t.destination == .Script || t.destination == .Style ? .High : .Normal,
-	})
+			url = url_no_fragment(t.target), method = t.method, headers = block, body = t.body,
+			on_event = main_event, user = k, collect = false, max_body = t.max_body, link = link_of(l, t.scope),
+			priority = t.destination == .Document || is_frame_destination(t.destination) || t.destination == .Script || t.destination == .Style ? .High: .Normal,
+		})
 }
 
 @(private)
@@ -796,18 +808,18 @@ main_event :: proc(user: rawptr, req: base.Handle, ev: ^net.Event) {
 			collections.append_slice(&t.collected, data)
 			if t.peek && t.on_event != nil {
 				// (not a piece of a body for the observers: they get the whole of it on Done)
-				out := Event{kind = .Data, data = collections.to_slice(&t.collected)}
+				out := Event {kind = .Data, data = collections.to_slice(&t.collected)}
 				answer(t, &out)
 			}
 		} else if len(data) > 0 || t.filter.push == nil {
-			out := Event{kind = .Data, data = data}
+			out := Event {kind = .Data, data = data}
 			deliver(t, &out)
 		}
 	case .Done:
 		t.net_req = base.NIL_HANDLE
 		cache_on_done(t)
 		filter_finish(t)
-		out := Event{kind = .Done}
+		out := Event {kind = .Done}
 		if t.obs_net { t.obs_timing.done = ev.timing.done }
 		if t.collect { out.data = collections.to_slice(&t.collected) }
 		h, l := t.self, t.loader
@@ -815,7 +827,7 @@ main_event :: proc(user: rawptr, req: base.Handle, ev: ^net.Event) {
 		release(l, h)
 	case .Failed:
 		t.net_req = base.NIL_HANDLE
-		kind := Error_Kind.Transport
+		kind     := Error_Kind.Transport
 		if ev.error == net.ERROR_BODY_TOO_LARGE { kind = .Body_Too_Large }
 		fail(t, kind, net.error_text(ev.error, ev.secure_flags), ev.error, ev.secure_flags)
 	}
@@ -829,7 +841,7 @@ filter_finish :: proc(t: ^Task) {
 	t.filter.finish(t.filter.user, &t.filtered)
 	if t.filtered.count == 0 { return }
 	if t.collect { collections.append_slice(&t.collected, collections.to_slice(&t.filtered)) } else {
-		out := Event{kind = .Data, data = collections.to_slice(&t.filtered)}
+		out := Event {kind = .Data, data = collections.to_slice(&t.filtered)}
 		deliver(t, &out)
 	}
 }
@@ -839,11 +851,11 @@ is_redirect_status :: proc(s: int) -> bool { return s == 301 || s == 302 || s ==
 
 @(private)
 on_response_headers :: proc(t: ^Task, ev: ^net.Event) {
-	l := t.loader
+	l   := t.loader
 	now := now_ms()
 	http.headers_destroy(&t.raw_headers)
 	t.raw_headers = http.parse_header_block(ev.headers)
-	t.status = ev.status
+	t.status      = ev.status
 	raw := t.raw_headers
 	t.obs_net, t.obs_timing, t.obs_proto, t.obs_remote, t.obs_remote_len = true, ev.timing, ev.protocol, ev.remote, ev.remote_len
 	st := status_text_of(ev.headers)
@@ -852,19 +864,20 @@ on_response_headers :: proc(t: ^Task, ev: ^net.Event) {
 
 	// cookies and HSTS are processed for every response, redirects included
 	if cookies_allowed(t) {
-		ctx := cookies.Context{url = t.target, site_context = site_context(t), http_api = true, now_ms = now, partition = cookie_partition(t)}
+		ctx := cookies.Context {url = t.target, site_context = site_context(t), http_api = true, now_ms = now, partition = cookie_partition(t)}
+
 		for v in http.get_all(raw, "set-cookie") { cookies.store(&l.profile.jar, v, ctx) }
 	}
 	if t.target.scheme == "https" && l.profile.settings.hsts {
 		if v, ok := http.get_header(raw, "strict-transport-security"); ok { hsts_note(&l.profile.hsts, t.target.host, v, now) }
 	}
-	if cache_on_response(t) { return }   // a 304 for the stored response: the cache answers (http_cache.odin)
+	if cache_on_response(t) { return } // a 304 for the stored response: the cache answers (http_cache.odin)
 	if t.collect && t.collected.count == 0 && !is_redirect_status(t.status) {
 		// the body grows to its announced length in one allocation, not by doublings (bounded: the length is the
 		// server's word, max_body is ours; a compressed body only makes it a first guess)
 		if v, ok := http.get_header(raw, "content-length"); ok {
 			if n, nok := strconv.parse_int(strings.trim_space(v), 10); nok && n > 0 {
-				limit := t.max_body > 0 ? t.max_body : l.net.settings.max_body
+				limit := t.max_body > 0 ?t.max_body: l.net.settings.max_body
 				collections.reserve(&t.collected, min(n, limit))
 			}
 		}
@@ -877,7 +890,7 @@ resource_policy_refuses :: proc(origin: url.Origin, target: url.URL, policy: Emb
 	other := url.origin_of(target, context.temp_allocator)
 	if url.same_origin(origin, other) { return "" }
 	value, _ := http.get_header(headers, "cross-origin-resource-policy")
-	value = strings.trim_space(value)
+	value     = strings.trim_space(value)
 	if policy == .Require_Corp && value != "same-site" && value != "cross-origin" && value != "same-origin" {
 		return "blocked by Cross-Origin-Embedder-Policy: the response has no Cross-Origin-Resource-Policy"
 	}
@@ -924,7 +937,7 @@ check_and_send_response :: proc(t: ^Task) -> bool {
 	if !intercept_response(t) { return false }
 	raw = t.raw_headers
 	m, has_mime := http.extract_mime(raw, context.temp_allocator)
-	nosniff := false
+	nosniff     := false
 	if v, ok := http.get_header(raw, "x-content-type-options"); ok { nosniff = base.ascii_equal_fold(strings.trim_space((strings.split(v, ",", context.temp_allocator) or_else nil)[0]), "nosniff") }
 	if why, ok := check_task_mime(t, m, has_mime, nosniff); !ok {
 		fail(t, .Bad_Mime, why)
@@ -937,13 +950,13 @@ check_and_send_response :: proc(t: ^Task) -> bool {
 // Builds the filtered Response and delivers it.
 @(private)
 send_response :: proc(t: ^Task, status: int, raw: http.Headers, m: http.Mime, has_mime: bool) {
-	resp := Response{url = t.target.href, redirected = t.redirected, mime = m, has_mime = has_mime, cache = t.cache.outcome}
+	resp := Response {url = t.target.href, redirected = t.redirected, mime = m, has_mime = has_mime, cache = t.cache.outcome}
 	if t.obs_net && t.obs_proto == 0 { resp.status_text = string(t.obs_status[:t.obs_status_len]) } else if !t.obs_net && status == STATUS_OK { resp.status_text = "OK" }
 	if t.initiator != nil && t.destination != .Document {
 		switch t.cache.outcome {
-		case .Network:           t.initiator.counts.network += 1
-		case .Hit, .Stale:       t.initiator.counts.cache += 1
-		case .Revalidated:       t.initiator.counts.revalidated += 1
+		case .Network: t.initiator.counts.network += 1
+		case .Hit, .Stale: t.initiator.counts.cache += 1
+		case .Revalidated: t.initiator.counts.revalidated += 1
 		}
 	}
 	switch t.taint {
@@ -956,9 +969,9 @@ send_response :: proc(t: ^Task, status: int, raw: http.Headers, m: http.Mime, ha
 	case .Opaque, .Opaque_Redirect:
 		resp.type, resp.status, resp.body_usable = .Opaque, 0, false
 		resp.status_text = ""
-		resp.headers = http.headers_make(context.temp_allocator)
+		resp.headers     = http.headers_make(context.temp_allocator)
 	}
-	ev := Event{kind = .Response, response = &resp}
+	ev := Event {kind = .Response, response = &resp}
 	deliver(t, &ev)
 }
 
@@ -969,7 +982,7 @@ check_task_mime :: proc(t: ^Task, m: http.Mime, has: bool, nosniff: bool) -> (wh
 		// HTML "fetch a classic worker script": over HTTP(S), a worker's script must have a JavaScript MIME type (a data:
 		// or blob: URL may have any)
 		if t.destination == .Worker && t.script == .Classic && (strings.has_prefix(t.target.href, "http:") || strings.has_prefix(t.target.href, "https:")) &&
-		   !(has && is_javascript_mime(m.type, m.subtype)) {
+		!(has && is_javascript_mime(m.type, m.subtype)) {
 			return "a worker's script must be served with a JavaScript MIME type", false
 		}
 		return check_script_mime(t.script, m.type, m.subtype, has, nosniff)
@@ -996,17 +1009,17 @@ check_destination_mime :: proc(d: Destination, m: http.Mime, has: bool, nosniff:
 handle_redirect :: proc(t: ^Task, location: string) {
 	l := t.loader
 	switch t.redirect {
-	case .Error:  fail(t, .Redirect_Error, "redirects are not allowed for this request"); return
+	case .Error: fail(t, .Redirect_Error, "redirects are not allowed for this request"); return
 	case .Manual:
 		// the caller wants to see the redirect itself
-		resp := Response{type = .Opaque_Redirect, status = 0, url = t.target.href, headers = http.headers_make(context.temp_allocator)}
-		ev := Event{kind = .Response, response = &resp}
-		h := t.self
+		resp := Response {type = .Opaque_Redirect, status = 0, url = t.target.href, headers = http.headers_make(context.temp_allocator)}
+		ev   := Event {kind = .Response, response = &resp}
+		h    := t.self
 		deliver(t, &ev)
 		// the Response callback may have cancelled the task, and another task may have taken its slot: by handle
 		cur := base.pool_get(&l.tasks, h)
 		if cur == nil { return }
-		done := Event{kind = .Done}
+		done := Event {kind = .Done}
 		deliver(cur, &done)
 		release(l, h)
 		return
@@ -1033,7 +1046,7 @@ handle_redirect :: proc(t: ^Task, location: string) {
 		t.origin = url.new_opaque_origin()
 	}
 	if !url.same_origin(prev_origin, next_origin) {
-		http.delete_header(&t.headers, "authorization")   // never leak credentials across origins
+		http.delete_header(&t.headers, "authorization") // never leak credentials across origins
 	}
 
 	// method rewriting
@@ -1042,12 +1055,13 @@ handle_redirect :: proc(t: ^Task, location: string) {
 		t.method = (strings.clone("GET", context.allocator) or_else "")
 		memory.free(t.body, context.allocator)
 		t.body = nil
-		for n in ([]string{"content-encoding", "content-language", "content-location", "content-type"}) { http.delete_header(&t.headers, n) }
+
+		for n in ([]string { "content-encoding", "content-language", "content-location", "content-type" }) { http.delete_header(&t.headers, n) }
 	}
 
-	if observing(t.loader) { observe(t, Observed{kind = .Redirect, url = t.target.href, status = t.status, detail = next.href}) }
+	if observing(t.loader) { observe(t, Observed { kind = .Redirect, url = t.target.href, status = t.status, detail = next.href }) }
 	t.redirect_count += 1
-	t.redirected = true
+	t.redirected      = true
 	cancel_net(l, t)
 	url.destroy(&t.target)
 	t.target = next
@@ -1073,11 +1087,11 @@ synthetic :: proc(t: ^Task, status: int, mime: string, body: []byte, with_length
 	if cur.collect {
 		collections.append_slice(&cur.collected, body)
 	} else if len(body) > 0 {
-		ev := Event{kind = .Data, data = body}
+		ev := Event {kind = .Data, data = body}
 		deliver(cur, &ev)
 		if cur = base.pool_get(&l.tasks, h); cur == nil { return }
 	}
-	done := Event{kind = .Done}
+	done := Event {kind = .Done}
 	if cur.collect { done.data = collections.to_slice(&cur.collected) }
 	deliver(cur, &done)
 	release(l, h)
@@ -1090,9 +1104,9 @@ data_hop :: proc(t: ^Task) {
 	d, ok := process_data_url(t.target)
 	if !ok { fail(t, .Bad_Data_URL, "malformed data: URL"); return }
 	defer data_url_destroy(&d)
-	t.taint = .Basic   // a data: response is readable by whoever asked for it
+	t.taint = .Basic // a data: response is readable by whoever asked for it
 	// (Fetch "scheme fetch": a Content-Type and nothing else; a HEAD gets no body)
-	synthetic(t, 200, d.mime, t.method == "HEAD" ? nil : d.body, false)
+	synthetic(t, 200, d.mime, t.method == "HEAD" ? nil: d.body, false)
 }
 
 @(private)
@@ -1108,14 +1122,14 @@ File_Job :: struct {
 	err:    string,
 	size_exceeded: bool,
 	// folders (directory.odin)
-	document:   bool,            // a navigation: a folder shows its index or its listing
-	slash:      bool,            // the URL's path ends with '/'
-	files:      File_Settings,   // a copy: the preferences may change while the job runs
+	document:   bool, // a navigation: a folder shows its index or its listing
+	slash:      bool, // the URL's path ends with '/'
+	files:      File_Settings, // a copy: the preferences may change while the job runs
 	sort:       Listing_Sort,
 	descending: bool,
 	outcome:    File_Outcome,
-	index:      string,          // the index file shown
-	root:       string,          // the tree the file must really be in (a document's own), "" when anything goes
+	index:      string, // the index file shown
+	root:       string, // the tree the file must really be in (a document's own), "" when anything goes
 }
 
 // A navigation may open a file outside the initiator's tree: the browser UI (nil) opens anything, and so does a file:
@@ -1133,27 +1147,27 @@ file_navigation_allowed :: proc(env: ^Environment, policy: File_Access, target_h
 
 @(private)
 file_hop :: proc(t: ^Task) {
-	l := t.loader
+	l        := t.loader
 	path, ok := file_path_from_url(t.target)
 	if !ok { fail(t, .Bad_URL, "invalid file URL"); return }
 	defer memory.free(path, context.allocator)
-	document := t.mode == .Navigate && (t.destination == .Document || is_frame_destination(t.destination))
-	policy := l.profile.settings.file_access
+	document   := t.mode == .Navigate && (t.destination == .Document || is_frame_destination(t.destination))
+	policy     := l.profile.settings.file_access
 	navigation := document && file_navigation_allowed(t.initiator, policy, t.target.host)
 	if !navigation && !file_access_allowed(t.initiator, path, policy) {
 		fail(t, .Blocked_File, fmt.temp("a document may only read files in its own directory tree ({})", path)); return
 	}
-	t.taint = .Basic
-	t.stage = .Local
-	a := base.process_allocator()
-	job := (memory.new(File_Job, a) or_else nil)
+	t.taint    = .Basic
+	t.stage    = .Local
+	a         := base.process_allocator()
+	job       := (memory.new(File_Job, a) or_else nil)
 	job.loader = l
-	job.task = t.self
-	job.path = (strings.clone(path, a) or_else "")
-	job.max = t.max_body > 0 ? t.max_body : l.net.settings.max_body
+	job.task   = t.self
+	job.path   = (strings.clone(path, a) or_else "")
+	job.max    = t.max_body > 0 ?t.max_body: l.net.settings.max_body
 	job.document = document
-	job.slash = strings.has_suffix(t.target.path, "/")
-	job.files = file_settings_clone(l.profile.settings.files, a)
+	job.slash    = strings.has_suffix(t.target.path, "/")
+	job.files    = file_settings_clone(l.profile.settings.files, a)
 	job.sort, job.descending = listing_order(t.target.query, &l.profile.settings.files)
 	// allowed by the tree rule only: the file must still be in the tree once links and junctions are followed
 	if !navigation && t.initiator != nil && policy == .Own_Tree { job.root = (strings.clone(t.initiator.file_root, a) or_else "") }
@@ -1178,19 +1192,21 @@ file_work :: proc(data: rawptr) {
 		if !j.document { j.err = (strings.clone(fmt.temp("{} is a folder", j.path), context.allocator) or_else ""); return }
 		if !j.slash { j.outcome = .Redirect; return }
 		dir := strings.trim_right(j.path, FILE_SEP_STR)
+
 		for name in j.files.index_names {
-			p := (strings.concatenate([]string{dir, FILE_SEP_STR, name}, context.temp_allocator) or_else "")
+			p       := (strings.concatenate([]string {dir, FILE_SEP_STR, name}, context.temp_allocator) or_else "")
 			ia, ist := file_attributes(p)
 			if ist != .Ok || ia.folder { continue }
 			if read_file_into(j, p, ia.size) { j.outcome = .Index; j.index = (strings.clone(name, context.allocator) or_else "") }
 			return
 		}
+
 		if !j.files.listing { j.err = (strings.clone(fmt.temp("{} is a folder without an index file, and folder listings are off (file.directory.listing)", j.path), context.allocator) or_else ""); return }
 		l, lst := read_directory(j.path, &j.files)
 		defer dir_listing_destroy(&l)
 		if lst != .Ok { j.err = (strings.clone(file_status_text(lst, j.path), context.allocator) or_else ""); return }
 		sort_listing(&l, j.sort, j.descending, j.files.folders_first)
-		j.data = transmute([]byte)directory_listing_html(j.path, &l, j.sort, j.descending)
+		j.data    = transmute([]byte) directory_listing_html(j.path, &l, j.sort, j.descending)
 		j.outcome = .Listing
 		return
 	}
@@ -1218,21 +1234,21 @@ file_done :: proc(data: rawptr) {
 	t := base.pool_get(&j.loader.tasks, j.task)
 	if t == nil { return }
 	if j.err != "" {
-		fail(t, j.size_exceeded ? .Body_Too_Large : .Transport, j.err)
+		fail(t, j.size_exceeded ? .Body_Too_Large: .Transport, j.err)
 		return
 	}
 	switch j.outcome {
 	case .Redirect:
 		// a folder's URL ends with '/', as http servers and browsers make it: its relative links resolve inside it
 		if t.redirect_count >= t.loader.profile.settings.max_redirects { fail(t, .Redirect_Loop, "too many redirects"); return }
-		u := t.target
-		href := directory_redirect_href(u.scheme, u.host, u.path, u.query, u.fragment, u.has_query, u.has_fragment, context.temp_allocator)
+		u        := t.target
+		href     := directory_redirect_href(u.scheme, u.host, u.path, u.query, u.fragment, u.has_query, u.has_fragment, context.temp_allocator)
 		next, ok := url.parse_absolute(href)
 		if !ok { fail(t, .Bad_Redirect, fmt.temp("invalid folder URL {:q}", href)); return }
 		url.destroy(&t.target)
 		t.target = next
 		t.redirect_count += 1
-		t.redirected = true
+		t.redirected      = true
 		run_hop(t)
 	case .Index:
 		synthetic(t, 200, mime_for_extension(j.index), j.data)
@@ -1251,15 +1267,15 @@ file_done :: proc(data: rawptr) {
 csp_kind :: proc(d: Destination) -> (csp.Directive_Kind, bool) {
 	switch d {
 	case .Empty, .Report: return .Connect_Src, true
-	case .Script:         return .Script_Src_Elem, true
-	case .Worker:         return .Worker_Src, true   // worker-src, then child-src, script-src, default-src (CSP 3)
-	case .Style:          return .Style_Src_Elem, true
-	case .Image:          return .Img_Src, true
-	case .Font:           return .Font_Src, true
-	case .Audio, .Video:  return .Media_Src, true
-	case .Manifest:       return .Manifest_Src, true
-	case .Iframe, .Frame: return .Frame_Src, true    // frame-src, then child-src, default-src
-	case .Document:       return {}, false   // navigations are not governed by the initiator's policy here
+	case .Script: return .Script_Src_Elem, true
+	case .Worker: return .Worker_Src, true // worker-src, then child-src, script-src, default-src (CSP 3)
+	case .Style: return .Style_Src_Elem, true
+	case .Image: return .Img_Src, true
+	case .Font: return .Font_Src, true
+	case .Audio, .Video: return .Media_Src, true
+	case .Manifest: return .Manifest_Src, true
+	case .Iframe, .Frame: return .Frame_Src, true // frame-src, then child-src, default-src
+	case .Document: return {}, false // navigations are not governed by the initiator's policy here
 	}
 	return {}, false
 }
@@ -1287,12 +1303,13 @@ content_security_check :: proc(t: ^Task) -> bool {
 	}
 	if !t.speculative { for viol in collections.to_slice(&v.violations) { if env.on_violation != nil { env.on_violation(env.violation_user, viol) } } }
 	if !v.allowed {
-		name := v.violations.count > 0 ? v.violations.data[0].directive : "?"
+		name := v.violations.count > 0 ?v.violations.data[0].directive: "?"
 		fail(t, .Blocked_Csp, fmt.temp("blocked by Content-Security-Policy ({})", name))
 		return false
 	}
 	return true
 }
+
 // What the answer to a request is, among the work of the thread: what a document waits for, or a page's own exchange.
 @(private)
 answer_class :: proc(d: Destination) -> base.Work_Class {
@@ -1305,7 +1322,7 @@ answer_class :: proc(d: Destination) -> base.Work_Class {
 // Hands an event to who asked for it (the task may be gone when that returns).
 @(private)
 answer :: proc(t: ^Task, ev: ^Event) {
-	loop := t.loader.loop
+	loop  := t.loader.loop
 	scope := host.work_enter(loop, t.work)
 	t.on_event(t.user, t.self, ev)
 	host.work_leave(loop, scope)

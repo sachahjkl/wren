@@ -43,8 +43,8 @@ BRIDGE_REPLY_HEADER :: 4
 FOREIGN_OWNER :: u32(1) << 31
 
 Foreign_Owner :: struct {
-	page:  u64,   // page_id: a realm whose document is gone resolves to nothing
-	index: u32,   // the instance in that page
+	page:  u64, // page_id: a realm whose document is gone resolves to nothing
+	index: u32, // the instance in that page
 }
 
 // May a realm of `from` touch the document of `to`? On every crossing: origins can change under a kept reference (a
@@ -70,16 +70,18 @@ Document_set_domain :: proc(c: ^Call, value: string) -> Api_Error {
 	current := url.effective_domain(p.env.origin)
 	if current == "" { return fail(c, .Security, "SecurityError: Failed to set the 'domain' property on 'Document': Assignment is forbidden for an opaque origin.") }
 	host, ok := domain_suffix_of(value, current)
-	if !ok { return fail(c, .Security, (strings.concatenate([]string{"SecurityError: Failed to set the 'domain' property on 'Document': '", value, "' is not a suffix of '", current, "'."}, context.temp_allocator) or_else "")) }
+	if !ok { return fail(c, .Security, (strings.concatenate([]string { "SecurityError: Failed to set the 'domain' property on 'Document': '", value, "' is not a suffix of '", current, "'." }, context.temp_allocator) or_else "")) }
 	if p.env.origin_keyed { return .None }
 	// (one origin, several documents: an about:blank or srcdoc frame has its parent's)
 	owner := origin_owner_of(p)
+
 	for top in group_tops(p) { set_domain_of_owner(top, owner, host) }
+
 	return .None
 }
 
 // The page whose origin `p` has (itself, or the one an about:blank or srcdoc frame inherited it from).
-origin_owner_of :: proc(p: ^Page) -> u64 { return p.origin_owner != 0 ? p.origin_owner : page_id(p) }
+origin_owner_of :: proc(p: ^Page) -> u64 { return p.origin_owner != 0 ?p.origin_owner: page_id(p) }
 
 @(private = "file")
 set_domain_of_owner :: proc(p: ^Page, owner: u64, host: string) {
@@ -89,6 +91,7 @@ set_domain_of_owner :: proc(p: ^Page, owner: u64, host: string) {
 		p.env.origin.domain = (strings.clone(host, context.allocator) or_else "")
 	}
 	if p.frames == nil { return }
+
 	for n in collections.array_to_slice(&p.frames.children) { if n.page != nil { set_domain_of_owner(n.page, owner, host) } }
 }
 
@@ -97,12 +100,12 @@ set_domain_of_owner :: proc(p: ^Page, owner: u64, host: string) {
 @(private = "file")
 domain_suffix_of :: proc(value, original: string) -> (string, bool) {
 	if value == "" || strings.contains_any(value, "/?#@\\:") { return "", false }
-	u, ok := url.parse((strings.concatenate([]string{"http://", value, "/"}, context.temp_allocator) or_else ""), nil, context.temp_allocator)
+	u, ok := url.parse((strings.concatenate([]string {"http://", value, "/"}, context.temp_allocator) or_else ""), nil, context.temp_allocator)
 	if !ok || u.host == "" { return "", false }
 	if u.host == original { return u.host, true }
-	o, ook := url.parse((strings.concatenate([]string{"http://", original, "/"}, context.temp_allocator) or_else ""), nil, context.temp_allocator)
-	if !ook || url.is_ip_host(u) || url.is_ip_host(o) { return "", false }   // (an address has no suffix but itself)
-	if !strings.has_suffix(original, (strings.concatenate([]string{".", u.host}, context.temp_allocator) or_else "")) { return "", false }
+	o, ook := url.parse((strings.concatenate([]string {"http://", original, "/"}, context.temp_allocator) or_else ""), nil, context.temp_allocator)
+	if !ook || url.is_ip_host(u) || url.is_ip_host(o) { return "", false } // (an address has no suffix but itself)
+	if !strings.has_suffix(original, (strings.concatenate([]string { ".", u.host }, context.temp_allocator) or_else "")) { return "", false }
 	if url.is_public_suffix(u.host) { return "", false }
 	return u.host, true
 }
@@ -111,9 +114,11 @@ domain_suffix_of :: proc(value, original: string) -> (string, bool) {
 find_by_tag :: proc(p: ^Page, tag: u32) -> ^Page {
 	if p.tag == tag || p.prior_tag == tag && tag != 0 { return p }
 	if p.frames == nil { return nil }
+
 	for n in collections.array_to_slice(&p.frames.children) {
 		if n.page != nil { if r := find_by_tag(n.page, tag); r != nil { return r } }
 	}
+
 	return nil
 }
 
@@ -122,14 +127,18 @@ find_by_tag :: proc(p: ^Page, tag: u32) -> ^Page {
 @(private = "file")
 group_find_by_tag :: proc(from: ^Page, tag: u32) -> ^Page {
 	if t := find_by_tag(page_top(from), tag); t != nil { return t }
+
 	for top in group_tops(from)[1:] { if t := find_by_tag(top, tag); t != nil { return t } }
+
 	return nil
 }
 
 @(private = "file")
 group_find_by_id :: proc(from: ^Page, id: u64) -> ^Page {
 	if t := find_by_id(page_top(from), id); t != nil { return t }
+
 	for top in group_tops(from)[1:] { if t := find_by_id(top, id); t != nil { return t } }
+
 	return nil
 }
 
@@ -147,7 +156,7 @@ frames_reach_tag :: proc(from: ^Page, tag: u32) -> ^Page {
 frames_make_live :: proc(p: ^Page) {
 	if p == nil || p.closed || p.worker != nil { return }
 	if p.frames == nil || !p.frames.complete { return }
-	if !p.render.adopted { render_begin(p) }   // (it is shown from now on: nothing else would say its document is there)
+	if !p.render.adopted { render_begin(p) } // (it is shown from now on: nothing else would say its document is there)
 	s := scripts_of(p)
 	if s.phase != .Not_Started { return }
 	doc_phase_set(p, .Complete)
@@ -156,18 +165,18 @@ frames_make_live :: proc(p: ^Page) {
 
 @(private = "file")
 call_move_to :: proc(c: ^Call, t: ^Page) {
-	c.page = t
-	c.tag = t.tag
+	c.page   = t
+	c.tag    = t.tag
 	c.routed = true
-	c.owner = foreign_owner_of(t, c.caller, c.inst.index)
+	c.owner  = foreign_owner_of(t, c.caller, c.inst.index)
 	c.caller_ce_mark = c.ce_mark
-	c.ce_mark = t.jsdom != nil ? t.jsdom.ce.queue.count : 0
-	t.route_busy += 1
+	c.ce_mark        = t.jsdom != nil ?t.jsdom.ce.queue.count: 0
+	t.route_busy    += 1
 }
 
 api_route_cold :: proc "contextless" (c: ^Call, tag: u32) {
 	if c.routed || c.own || c.caller == nil { return }
-	if tag == c.caller.prior_tag && tag != 0 { c.own = true; return }   // (a host object its Window made before its document: frame_keep_window)
+	if tag == c.caller.prior_tag && tag != 0 { c.own = true; return } // (a host object its Window made before its document: frame_keep_window)
 	context = base.process_context()
 	if t := frames_reach_tag(c.caller, tag); t != nil { call_move_to(c, t) }
 }
@@ -175,7 +184,7 @@ api_route_cold :: proc "contextless" (c: ^Call, tag: u32) {
 // The call the realm said acts on another document (Frame_target).
 api_take_target :: proc "contextless" (c: ^Call) {
 	context = base.process_context()
-	tag := c.caller.route_next
+	tag    := c.caller.route_next
 	c.caller.route_next = 0
 	if t := frames_reach_tag(c.caller, tag); t != nil { call_move_to(c, t) }
 }
@@ -202,8 +211,10 @@ frames_pay_checkpoint :: proc(t: ^Page) {
 @(private)
 foreign_owner_of :: proc(t, caller: ^Page, index: u32) -> u32 {
 	id := page_id(caller)
+
 	for o, i in collections.array_to_slice(&t.foreign_owners) { if o.page == id && o.index == index { return FOREIGN_OWNER | u32(i) } }
-	collections.array_append(&t.foreign_owners, Foreign_Owner{page = id, index = index})
+
+	collections.array_append(&t.foreign_owners, Foreign_Owner {page = id, index = index})
 	return FOREIGN_OWNER | u32(t.foreign_owners.count - 1)
 }
 
@@ -211,9 +222,11 @@ foreign_owner_of :: proc(t, caller: ^Page, index: u32) -> u32 {
 find_by_id :: proc(p: ^Page, id: u64) -> ^Page {
 	if page_id(p) == id { return p }
 	if p.frames == nil { return nil }
+
 	for n in collections.array_to_slice(&p.frames.children) {
 		if n.page != nil { if r := find_by_id(n.page, id); r != nil { return r } }
 	}
+
 	return nil
 }
 
@@ -236,9 +249,9 @@ foreign_owner_instance :: proc(p: ^Page, owner: u32) -> ^wasm.Instance {
 // realm holds on the old node goes dead.
 frames_adopt :: proc(c: ^Call, node: base.Handle, into_tag: u32) -> (out: []u8, ok: bool) {
 	src := c.page
-	c.hold_reactions = true   // the realm moves its wrappers when this returns: a reaction must find them moved
+	c.hold_reactions = true // the realm moves its wrappers when this returns: a reaction must find them moved
 	if base.handle_tag(u64(node)) != c.tag { return nil, false }
-	dst := into_tag == c.caller.tag ? c.caller : frames_reach_tag(c.caller, into_tag)
+	dst := into_tag == c.caller.tag ?c.caller: frames_reach_tag(c.caller, into_tag)
 	if dst == nil || dst == src || dst.worker != nil { return nil, false }
 	n := dom.get(src.doc, node)
 	if n == nil || n.kind == .Document || (.Is_Shadow in n.flags) { return nil, false }
@@ -248,25 +261,26 @@ frames_adopt :: proc(c: ^Call, node: base.Handle, into_tag: u32) -> (out: []u8, 
 	if n.parent != base.NIL_HANDLE { dom.detach(src.doc, node) }
 	pairs := collections.array_make(u8, 64, context.temp_allocator)
 	put :: proc(b: ^collections.Array(u8), v: u64) {
-		x := u64le(v)
-		bytes := transmute([8]u8)x
+		x     := u64le(v)
+		bytes := transmute([8]u8) x
 		collections.append_slice(b, bytes[:])
 	}
 	Copy :: struct { from, parent: base.Handle }
 	stack := collections.array_make(Copy, 0, context.temp_allocator)
 	moved := collections.array_make(Copy, 0, context.temp_allocator)
-	collections.array_append(&stack, Copy{node, base.NIL_HANDLE})
+	collections.array_append(&stack, Copy {node, base.NIL_HANDLE})
 	sd, dd := src.doc, dst.doc
+
 	for stack.count > 0 {
 		cur := (collections.array_pop(&stack) or_else {})
-		s := dom.get(sd, cur.from)
+		s   := dom.get(sd, cur.from)
 		if s == nil { continue }
 		h := dom.copy_across(sd, dd, cur.from)
 		if h == base.NIL_HANDLE { continue }
 		put(&pairs, u64(cur.from))
 		put(&pairs, u64(h))
 		move_listeners(src, dst, cur.from, h)
-		collections.array_append(&moved, Copy{cur.from, h})
+		collections.array_append(&moved, Copy {cur.from, h})
 		if ss := src.scripts; ss != nil && is_script_element(s) && .Already_Started in (collections.map_get(&ss.flags, cur.from) or_else {}) {
 			ds := scripts_of(dst)
 			_mk_0 := (h); _ = collections.map_set(&ds.flags, _mk_0, (collections.map_get(&ds.flags, _mk_0) or_else {}) + ({.Already_Started}))
@@ -274,14 +288,18 @@ frames_adopt :: proc(c: ^Call, node: base.Handle, into_tag: u32) -> (out: []u8, 
 		}
 		if cur.parent != base.NIL_HANDLE { dom.append_child(dd, cur.parent, h) }
 		kids := collections.array_make(base.Handle, 0, context.temp_allocator)
+
 		for ch := s.first_child; ch != base.NIL_HANDLE; ch = dom.get(sd, ch).next { collections.array_append(&kids, ch) }
-		#reverse for k in collections.array_to_slice(&kids) { collections.array_append(&stack, Copy{k, h}) }
+
+		#reverse for k in collections.array_to_slice(&kids) { collections.array_append(&stack, Copy { k, h }) }
 	}
+
 	for m in collections.array_to_slice(&moved) {
 		dom.event_path_moved(&src.dp, m.from, m.parent)
 		move_custom_element(src, dst, m.from, m.parent)
 	}
-	dom.destroy_unpinned(sd, node)   // (wrappers pin what they hold: the realm's moves release it, wj_node_rekey)
+
+	dom.destroy_unpinned(sd, node) // (wrappers pin what they hold: the realm's moves release it, wj_node_rekey)
 	return collections.array_to_slice(&pairs), true
 }
 
@@ -315,13 +333,13 @@ move_custom_element :: proc(src, dst: ^Page, from, to: base.Handle) {
 	if owner != page_id(dst) { collections.map_set(&dc.moved_in, to, owner) }
 	collections.map_set(&dst.doc.ce_custom, to, true)
 	mo_hook_update(dst)
-	ce_queue(dst, dc, Ce_Reaction{kind = CE_ADOPTED, element = to, old_doc = src.doc.root, new_doc = dst.doc.root})
+	ce_queue(dst, dc, Ce_Reaction {kind = CE_ADOPTED, element = to, old_doc = src.doc.root, new_doc = dst.doc.root})
 }
 
 // The page numbered `id` in the tab of `p`, when `p` may reach it.
 frames_page_by_id :: proc(p: ^Page, id: u64) -> ^Page {
 	q := group_find_by_id(p, id)
-	return q != nil && frames_may_reach(p, q) ? q : nil
+	return q != nil && frames_may_reach(p, q) ?q: nil
 }
 
 // The listeners of a moved node keep calling the realm that added them: their owners, said in the new page's terms.
@@ -329,19 +347,20 @@ frames_page_by_id :: proc(p: ^Page, id: u64) -> ^Page {
 move_listeners :: proc(src, dst: ^Page, from, to: base.Handle) {
 	n := dom.get(src.doc, from)
 	if n == nil { return }
+
 	for &l in dom.node_listeners(src.doc, from) {
 		if l.removed { continue }
-		page := src
+		page  := src
 		index := l.owner
 		if l.owner & FOREIGN_OWNER != 0 {
 			i := int(l.owner &~ FOREIGN_OWNER)
 			if i >= src.foreign_owners.count { continue }
-			o := src.foreign_owners.data[i]
-			page = group_find_by_id(src, o.page)
+			o    := src.foreign_owners.data[i]
+			page  = group_find_by_id(src, o.page)
 			index = o.index
 			if page == nil { continue }
 		}
-		dom.listener_copy(dst.doc, to, l, page == dst ? index : foreign_owner_of(dst, page, index))
+		dom.listener_copy(dst.doc, to, l, page == dst ?index: foreign_owner_of(dst, page, index))
 	}
 }
 
@@ -365,7 +384,7 @@ frames_bridge_call :: proc(from: ^Page, realm: u64, request: []u8) -> []u8 {
 		t.route_busy -= 1
 		frames_pay_checkpoint(t)
 	}
-	argv := [2]u32{d, u32(len(request))}
+	argv := [2]u32 {d, u32(len(request))}
 	if js_call(t, r.inst, "wj_bridge_dispatch", argv[:]) != .Ok { return nil }
 	js_after_task(t, r, "bridge")
 	at := argv[0]
@@ -376,7 +395,7 @@ frames_bridge_call :: proc(from: ^Page, realm: u64, request: []u8) -> []u8 {
 	size := u32(head[0]) | u32(head[1]) << 8 | u32(head[2]) << 16 | u32(head[3]) << 24
 	if size < BRIDGE_REPLY_HEADER { return nil }
 	body := wasm.guest_bytes(r.inst, u64(at) + BRIDGE_REPLY_HEADER, u64(size) - BRIDGE_REPLY_HEADER)
-	out := (memory.make_slice(u8, len(body), context.allocator) or_else nil)
+	out  := (memory.make_slice(u8, len(body), context.allocator) or_else nil)
 	copy(out, body)
 	return out
 }
@@ -395,9 +414,11 @@ page_in_use :: proc(p: ^Page) -> bool {
 	if p.frames != nil {
 		for n in collections.array_to_slice(&p.frames.children) { if n.page != nil && page_in_use(n.page) { return true } }
 	}
+
 	for q in collections.array_to_slice(&frames_pending_closes) {
 		if q != p && q.frames_pending_parent == p && page_in_use(q) { return true }
 	}
+
 	return false
 }
 
@@ -409,17 +430,17 @@ frames_close_later :: proc(p: ^Page) -> bool {
 	if p.close_pending { return true }
 	if !page_in_use(p) { return false }
 	p.close_pending = true
-	p.console = nil
+	p.console       = nil
 	if f := p.frames; f != nil && !f.owns_nav {
 		if n := f.nav; n != nil {
 			p.frames_pending_parent = n.parent
-			if n.parent == nil && n.page == p { n.page = nil }   // (an embedder's navigable)
+			if n.parent == nil && n.page == p { n.page = nil } // (an embedder's navigable)
 			f.nav = nil
 		}
 	}
 	if p.web != nil {
-		set_embedder(p, Embedder{})
-		p.web.session = &p.web.own_session   // (the navigable's goes with it)
+		set_embedder(p, Embedder {})
+		p.web.session = &p.web.own_session // (the navigable's goes with it)
 	}
 	collections.array_append(&frames_pending_closes, p)
 	arm_pending(p)
@@ -431,17 +452,19 @@ arm_pending :: proc(p: ^Page) {
 	if pending_timer_armed { return }
 	pending_timer_armed = true
 	host.set_timer(p.loop, 0, 0, proc(data: rawptr) {
-		pending_timer_armed = false
-		for i := frames_pending_closes.count - 1; i >= 0; i -= 1 {
-			if i >= frames_pending_closes.count { continue }
-			q := frames_pending_closes.data[i]
-			if page_in_use(q) { continue }
-			collections.unordered_remove(&frames_pending_closes, i)
-			q.close_pending = false
-			base.scope_close(q.scope)
-		}
-		if frames_pending_closes.count > 0 { arm_pending(frames_pending_closes.data[0]) }
-	}, nil)
+			pending_timer_armed = false
+
+			for i := frames_pending_closes.count - 1; i >= 0; i -= 1 {
+				if i >= frames_pending_closes.count { continue }
+				q := frames_pending_closes.data[i]
+				if page_in_use(q) { continue }
+				collections.unordered_remove(&frames_pending_closes, i)
+				q.close_pending = false
+				base.scope_close(q.scope)
+			}
+
+			if frames_pending_closes.count > 0 { arm_pending(frames_pending_closes.data[0]) }
+		}, nil)
 }
 
 // A page is going: it is no longer waiting, and what was waiting under it no longer has a parent to ask about.

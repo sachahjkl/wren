@@ -15,15 +15,15 @@ file_retry_grows_to_its_last :: proc(t: ^testing.T) {
 
 @(private = "file")
 test_dir :: proc() -> string {
-	dir := (strings.concatenate([]string{base.temp_dir(context.temp_allocator), "/wren-profile-file-", base.unique_name(context.temp_allocator)}, context.temp_allocator) or_else "")
-	_ = os.make_directory_all(dir)
+	dir := (strings.concatenate([]string {base.temp_dir(context.temp_allocator), "/wren-profile-file-", base.unique_name(context.temp_allocator)}, context.temp_allocator) or_else "")
+	_    = os.make_directory_all(dir)
 	return dir
 }
 
 @(private = "file")
 read_text :: proc(path: string) -> string {
 	data, err := os.read_entire_file(path, context.temp_allocator)
-	return err == .None ? string(data) : "(absent)"
+	return err == .None ?string(data): "(absent)"
 }
 
 // The texts given while a write runs: only the newest reaches the disk, after the pool's write, and a removal after it.
@@ -38,7 +38,7 @@ profile_write_keeps_the_newest_text :: proc(t: ^testing.T) {
 	blocking_init(&p, &l, 1)
 	w: File_Writer
 	file_writer_init(&w, &l, &p)
-	path := (strings.concatenate([]string{dir, "/a.txt"}, context.temp_allocator) or_else "")
+	path := (strings.concatenate([]string {dir, "/a.txt"}, context.temp_allocator) or_else "")
 	profile_write(&w, path, "one")
 	profile_write(&w, path, "two")
 	profile_write(&w, path, "three")
@@ -47,7 +47,7 @@ profile_write_keeps_the_newest_text :: proc(t: ^testing.T) {
 	profile_remove(&w, path)
 	file_writer_flush(&w)
 	testing.expect_value(t, read_text(path), "(absent)")
-	profile_write(&w, path, "late")   // closing: written at once
+	profile_write(&w, path, "late") // closing: written at once
 	testing.expect_value(t, read_text(path), "late")
 	blocking_destroy(&p)
 	file_writer_destroy(&w)
@@ -58,7 +58,7 @@ profile_write_keeps_the_newest_text :: proc(t: ^testing.T) {
 profile_write_without_a_writer :: proc(t: ^testing.T) {
 	dir := test_dir()
 	defer base.remove_tree(dir)
-	path := (strings.concatenate([]string{dir, "/b.txt"}, context.temp_allocator) or_else "")
+	path := (strings.concatenate([]string {dir, "/b.txt"}, context.temp_allocator) or_else "")
 	profile_write(nil, path, "now")
 	testing.expect_value(t, read_text(path), "now")
 	w: File_Writer

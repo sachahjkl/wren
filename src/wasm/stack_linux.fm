@@ -7,8 +7,8 @@ Pthread_Attr :: struct { _raw: [56]u8 }
 
 @(private = "file")
 #foreign pthread_lib {
-	pthread_self         :: proc "c" () -> u64 ---
-	pthread_getattr_np   :: proc "c" (thread: u64, attr: ^Pthread_Attr) -> i32 ---
+	pthread_self :: proc "c" () -> u64 ---
+	pthread_getattr_np :: proc "c" (thread: u64, attr: ^Pthread_Attr) -> i32 ---
 	pthread_attr_destroy :: proc "c" (attr: ^Pthread_Attr) -> i32 ---
 	pthread_attr_getstack :: proc "c" (attr: ^Pthread_Attr, addr: ^[^]byte, size: ^uint) -> i32 ---
 }

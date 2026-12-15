@@ -22,7 +22,9 @@ Test_Init :: struct { file: string, line: int, name, what: string }
 find_test_inits :: proc(dirs: []string, allocator: Allocator = context.allocator) -> []Test_Init {
 	found := collections.array_make(Test_Init, 0, allocator)
 	parse_buf: []u8
+
 	for dir in dirs { scan_test_inits(dir, &found, &parse_buf, allocator) }
+
 	return collections.to_slice(&found)
 }
 
@@ -31,6 +33,7 @@ scan_test_inits :: proc(dir: string, found: ^collections.Array(Test_Init), parse
 	entries, err := os.read_directory(dir, context.temp_allocator)
 	if err != .None { return }
 	slice.sort_by(entries, proc(a, b: os.File_Info) -> bool { return a.name < b.name })
+
 	for e in entries {
 		if e.type == .Directory {
 			if !strings.has_prefix(e.name, ".") { scan_test_inits(e.fullpath, found, parse_buf, allocator) }
@@ -51,8 +54,9 @@ scan_test_inits :: proc(dir: string, found: ^collections.Array(Test_Init), parse
 @(private = "file")
 check_test_decls :: proc(path: string, a: ^parser.Ast, head: u32, found: ^collections.Array(Test_Init), allocator: Allocator = context.allocator) {
 	add :: proc(found: ^collections.Array(Test_Init), path: string, line: int, name, what: string, allocator: Allocator = context.allocator) {
-		collections.append(found, Test_Init{(strings.clone(path, allocator) or_else ""), line, (strings.clone(name, allocator) or_else ""), what})
+		collections.append(found, Test_Init {(strings.clone(path, allocator) or_else ""), line, (strings.clone(name, allocator) or_else ""), what})
 	}
+
 	for cur := head; cur != parser.NO_NODE; cur = a.nodes[cur].next {
 		n := a.nodes[cur]
 		#partial switch n.kind {
@@ -80,6 +84,7 @@ expr_list_runs_code :: proc(a: ^parser.Ast, head: u32) -> bool {
 	for cur := head; cur != parser.NO_NODE; cur = a.nodes[cur].next {
 		if expr_runs_code(a, cur) { return true }
 	}
+
 	return false
 }
 
@@ -113,12 +118,14 @@ expr_runs_code :: proc(a: ^parser.Ast, id: u32) -> bool {
 }
 
 lint_test_inits :: proc(log: string = "") -> bool {
-	dirs := [2]string{"src", fmt.temp("{}/src", tooling.toolkit_root())}
+	dirs  := [2]string {"src", fmt.temp("{}/src", tooling.toolkit_root())}
 	found := find_test_inits(dirs[:])
-	out := strings.builder_make(0, context.allocator)
+	out   := strings.builder_make(0, context.allocator)
+
 	for f in found {
 		fmt.write(&out, "error: {}({}): '{}' is {} in a test file, which runs in every program that imports its package: make it inside the tests (a sync.Once if several share it)\n", f.file, f.line, f.name, f.what)
 	}
+
 	fmt.write(&out, "code of a test file run at the start of every program: {}\n", len(found))
 	tooling.say(log, strings.to_string(&out))
 	return len(found) == 0

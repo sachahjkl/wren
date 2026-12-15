@@ -35,10 +35,10 @@ Linux_Dirent :: struct {
 
 @(private = "file")
 #foreign "system:c" {
-	opendir  :: proc "c" (name: cstring) -> rawptr ---
+	opendir :: proc "c" (name: cstring) -> rawptr ---
 	closedir :: proc "c" (dirp: rawptr) -> i32 ---
-	readdir  :: proc "c" (dirp: rawptr) -> ^Linux_Dirent ---
-	dirfd    :: proc "c" (dirp: rawptr) -> i32 ---
+	readdir :: proc "c" (dirp: rawptr) -> ^Linux_Dirent ---
+	dirfd :: proc "c" (dirp: rawptr) -> i32 ---
 }
 
 @(private = "file")
@@ -56,9 +56,9 @@ fstatat_fd :: proc(fd: i32, name: cstring, st: ^posix.stat_t, flags: i32) -> boo
 @(private)
 file_status_of :: proc(err: posix.Errno) -> File_Status {
 	#partial switch err {
-	case .ENOENT, .ENOTDIR:        return .Not_Found
-	case .EACCES, .EPERM:          return .Access_Denied
-	case ERR_NAMETOOLONG, .ELOOP:  return .Bad_Path
+	case .ENOENT, .ENOTDIR: return .Not_Found
+	case .EACCES, .EPERM: return .Access_Denied
+	case ERR_NAMETOOLONG, .ELOOP: return .Bad_Path
 	}
 	return .Failed
 }
@@ -81,11 +81,12 @@ final_path :: proc(path: string, allocator: Allocator = context.allocator) -> (s
 read_directory :: proc(path: string, s: ^File_Settings, allocator: Allocator = context.allocator) -> (l: Dir_Listing, st: File_Status) {
 	_ctx_0 := context; _ctx_0.allocator = allocator; context = _ctx_0
 	l.entries = collections.array_make(Dir_Entry, 0, context.allocator)
-	d := opendir((strings.clone_to_cstring(path, context.temp_allocator) or_else nil))
+	d        := opendir((strings.clone_to_cstring(path, context.temp_allocator) or_else nil))
 	if d == nil { return l, file_status_of(posix.errno()) }
 	defer closedir(d)
-	fd := dirfd(d)
+	fd    := dirfd(d)
 	limit := max(s.max_entries, 1)
+
 	for {
 		e := readdir(d)
 		if e == nil { break }
@@ -94,19 +95,20 @@ read_directory :: proc(path: string, s: ^File_Settings, allocator: Allocator = c
 		if strings.has_prefix(name, ".") && !s.show_hidden { l.hidden += 1; continue }
 		l.found += 1
 		if l.entries.count >= limit { l.truncated = true; continue }
-		ent := Dir_Entry{name = (strings.clone(name, context.allocator) or_else "")}
+		ent := Dir_Entry {name = (strings.clone(name, context.allocator) or_else "")}
 		lst: posix.stat_t
 		if fstatat_fd(fd, cstring(&e.d_name[0]), &lst, AT_SYMLINK_NOFOLLOW) {
 			ent.link = posix.S_ISLNK(lst.st_mode)
-			target := lst
+			target  := lst
 			// a link shows as what it points to (a folder link opens as a folder)
 			if ent.link && !fstatat_fd(fd, cstring(&e.d_name[0]), &target, 0) { target = lst }
-			ent.folder = posix.S_ISDIR(target.st_mode)
-			ent.size = i64(target.st_size)
+			ent.folder   = posix.S_ISDIR(target.st_mode)
+			ent.size     = i64(target.st_size)
 			ent.modified = filetime_of(target.st_mtim)
 		}
 		collections.append(&l.entries, ent)
 	}
+
 	return l, .Ok
 }
 
@@ -116,24 +118,31 @@ name_cmp :: proc(a, b: Dir_Entry) -> i32 {
 	x, y := a.name, b.name
 	i, j := 0, 0
 	digit :: proc(c: u8) -> bool { return c >= '0' && c <= '9' }
+
 	for i < len(x) && j < len(y) {
 		if digit(x[i]) && digit(y[j]) {
 			// skip leading zeros, then the longer run is the larger number, else the first differing digit decides
 			for i < len(x) && x[i] == '0' { i += 1 }
+
 			for j < len(y) && y[j] == '0' { j += 1 }
+
 			si, sj := i, j
+
 			for i < len(x) && digit(x[i]) { i += 1 }
+
 			for j < len(y) && digit(y[j]) { j += 1 }
-			if i - si != j - sj { return i - si < j - sj ? -1 : 1 }
+
+			if i - si != j - sj { return i - si < j - sj ? - 1: 1 }
 			if c := ((proc "contextless" (_a, _b: string) -> int { if _a < _b do return -1; if _a > _b do return 1; return 0 })(x[si:i], y[sj:j])); c != 0 { return i32(c) }
 			continue
 		}
 		cx, cy := base.ascii_lower_byte(x[i]), base.ascii_lower_byte(y[j])
-		if cx != cy { return cx < cy ? -1 : 1 }
+		if cx != cy { return cx < cy ? - 1: 1 }
 		i += 1
 		j += 1
 	}
-	if len(x) - i != len(y) - j { return len(x) - i < len(y) - j ? -1 : 1 }
+
+	if len(x) - i != len(y) - j { return len(x) - i < len(y) - j ? - 1: 1 }
 	return i32(((proc "contextless" (_a, _b: string) -> int { if _a < _b do return -1; if _a > _b do return 1; return 0 })(x, y)))
 }
 

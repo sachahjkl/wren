@@ -8,37 +8,37 @@
 // Everything else is cheap and may be called from any thread.
 
 Capabilities :: struct {
-	user_verifying_platform:  bool,   // isUserVerifyingPlatformAuthenticatorAvailable()
-	passkey_platform:         bool,   // the platform authenticator stores discoverable credentials (passkeys)
-	hybrid:                   bool,   // hybrid transport (a phone) is offered
-	conditional_get:          bool,   // autofill UI for conditional mediation
-	conditional_create:       bool,
-	related_origins:          bool,
-	signal_unknown:           bool,   // signalUnknownCredential and friends reach the authenticator
-	extensions:               Platform_Extensions,
+	user_verifying_platform: bool, // isUserVerifyingPlatformAuthenticatorAvailable()
+	passkey_platform:        bool, // the platform authenticator stores discoverable credentials (passkeys)
+	hybrid: bool, // hybrid transport (a phone) is offered
+	conditional_get:    bool, // autofill UI for conditional mediation
+	conditional_create: bool,
+	related_origins:    bool,
+	signal_unknown:     bool, // signalUnknownCredential and friends reach the authenticator
+	extensions:         Platform_Extensions,
 }
 
 Platform_Extension :: enum u8 { Cred_Props, Prf, Large_Blob, Cred_Protect, Cred_Blob, Min_Pin_Length, Hmac_Secret, Appid, Appid_Exclude }
 Platform_Extensions :: bit_set[Platform_Extension; u16]
 
-EXTENSION_NAMES := [Platform_Extension]string{
+EXTENSION_NAMES := [Platform_Extension]string {
 	.Cred_Props = "credProps", .Prf = "prf", .Large_Blob = "largeBlob", .Cred_Protect = "credProtect",
 	.Cred_Blob = "credBlob", .Min_Pin_Length = "minPinLength", .Hmac_Secret = "hmacCreateSecret",
 	.Appid = "appid", .Appid_Exclude = "appidExclude",
 }
 
 Platform :: struct {
-	name:            string,
-	version:         int,   // the platform API's version (Windows: WebAuthNGetApiVersionNumber)
-	capabilities:    proc(pl: ^Platform) -> Capabilities,
+	name:         string,
+	version:      int, // the platform API's version (Windows: WebAuthNGetApiVersionNumber)
+	capabilities: proc(pl: ^Platform) -> Capabilities,
 	// blocking; `out` and anything it points to are allocated in `allocator` (the ceremony's arena)
 	make_credential: proc(pl: ^Platform, rq: ^Make_Request, out: ^Credential, allocator: Allocator = context.allocator) -> Status,
 	get_assertion:   proc(pl: ^Platform, rq: ^Get_Request, out: ^Credential, allocator: Allocator = context.allocator) -> Status,
 	// any thread: stops the operation `token` belongs to (it then returns from its call soon)
-	cancel:          proc(pl: ^Platform, token: ^Cancel_Token),
+	cancel: proc(pl: ^Platform, token: ^Cancel_Token),
 	// before a blocking call, on its thread: prepares the token for `cancel`
-	prepare_cancel:  proc(pl: ^Platform, token: ^Cancel_Token),
-	data:            rawptr,
+	prepare_cancel: proc(pl: ^Platform, token: ^Cancel_Token),
+	data: rawptr,
 }
 
 // Requests cancellation of an operation: `reason` is what the ceremony reports (Abort, Not_Allowed).

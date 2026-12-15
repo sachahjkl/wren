@@ -29,8 +29,8 @@ EXIT_USAGE :: 2
 DIST :: "build/dist"
 REPOSITORY :: "sachahjkl/wren"
 BYTES_PER_MB :: 1024 * 1024
-RUNTIME_DLLS := []string{"vcruntime", "msvcp", "vcomp", "concrt", "ucrtbase", "api-ms-win-crt"}
-EXTRAS_GUESTS := []string{"counter", "formstest", "mutation", "mutation_class", "workerstest_worker"}
+RUNTIME_DLLS  := []string {"vcruntime", "msvcp", "vcomp", "concrt", "ucrtbase", "api-ms-win-crt"}
+EXTRAS_GUESTS := []string {"counter", "formstest", "mutation", "mutation_class", "workerstest_worker"}
 DEMOS_INDEX_MARK :: "Made from the DEMOS table"
 EXTRAS_README :: `Wren {}: demos and test material ({})
 Extract this archive into the folder of wren.exe (the files here are meant to sit beside it; name the program wren.exe).
@@ -79,6 +79,7 @@ version_label :: proc() -> string { return builder.version_label(env("WREN_VERSI
 		if i > 0 { _ = os.write_standard_error(" ") }
 		_ = os.write_standard_error(fmt.temp("{}", a))
 	}
+
 	_ = os.write_standard_error("\n")
 	return 1
 }
@@ -97,7 +98,7 @@ run_package :: proc(args: []string) -> int {
 @(private)
 package_linux :: proc(version: string) -> int {
 	if !os.exists("build/wren") { return fail("build/wren is missing: run ./build.sh release first") }
-	name := fmt.temp("wren-{}-linux-x64", version)
+	name  := fmt.temp("wren-{}-linux-x64", version)
 	stage := fmt.temp("{}/{}", DIST, name)
 	base.remove_tree(stage)
 	_ = os.make_directory_all(stage)
@@ -110,15 +111,17 @@ package_linux :: proc(version: string) -> int {
 	// the Vault's helper beside the browser: a separate GPL program, with its licence and its source note (src/md/features/vault-helper-delivery.md)
 	helper, problem := vaulttool.fetch_pinned(update.PLATFORM_LINUX_X64)
 	if problem != "" { return fail("the Vault's helper:", problem) }
+
 	for b in vaulttool.bundle_files(helper, update.PLATFORM_LINUX_X64, context.temp_allocator) {
 		if os.copy_file(b.from, fmt.temp("{}/{}", stage, b.name)) != .None { return fail(b.from, "cannot be copied") }
 	}
-	_ = tooling.run({command = {"chmod", "+x", fmt.temp("{}/wren-vault", stage)}})
+
+	_         = tooling.run({command = {"chmod", "+x", fmt.temp("{}/wren-vault", stage)}})
 	tar_name := fmt.temp("{}.tar.gz", name)
-	if tooling.run({command = {"tar", "-C", DIST, "-czf", fmt.temp("{}/{}", DIST, tar_name), name}}) != 0 { return fail("tar failed") }
+	if tooling.run({ command = { "tar", "-C", DIST, "-czf", fmt.temp("{}/{}", DIST, tar_name), name } }) != 0 { return fail("tar failed") }
 	sha, _ := toolbox.sha256_file(fmt.temp("{}/{}", DIST, tar_name))
-	_ = os.write_entire_file(fmt.temp("{}/SHA256SUMS-linux.txt", DIST), transmute([]u8)(fmt.temp("{}  {}\n", sha, tar_name)))
-	_ = os.write_standard_output(fmt.to_string("{}/{}\n", DIST, tar_name))
+	_       = os.write_entire_file(fmt.temp("{}/SHA256SUMS-linux.txt", DIST), transmute([]u8)(fmt.temp("{}  {}\n", sha, tar_name)))
+	_       = os.write_standard_output(fmt.to_string("{}/{}\n", DIST, tar_name))
 	return 0
 }
 
@@ -126,11 +129,13 @@ package_linux :: proc(version: string) -> int {
 find_file_under :: proc(dir, name, must_contain: string) -> string {
 	entries, err := os.read_directory(dir, context.temp_allocator)
 	if err != .None { return "" }
+
 	for e in entries {
 		if e.type == .Directory { if hit := find_file_under(e.fullpath, name, must_contain); hit != "" { return hit }; continue }
 		normal, _ := strings.replace_all(e.fullpath, "\\", "/", context.temp_allocator)
 		if e.name == name && strings.contains(normal, must_contain) { return e.fullpath }
 	}
+
 	return ""
 }
 
@@ -138,14 +143,14 @@ find_file_under :: proc(dir, name, must_contain: string) -> string {
 @(private)
 check_no_runtime_imports :: proc() -> bool {
 	dumpbin := ""
-	if found, wcode := tooling.capture({"where", "dumpbin.exe"}, allocator = context.temp_allocator); wcode == 0 {
+	if found, wcode := tooling.capture({ "where", "dumpbin.exe" }, allocator = context.temp_allocator); wcode == 0 {
 		for line in (strings.split_lines(found, context.temp_allocator) or_else nil) {
 			p := strings.trim_space(line)
 			if p != "" && os.exists(p) { dumpbin = p; break }
 		}
 	}
 	if dumpbin == "" {
-		for program_files in ([]string{env("ProgramFiles"), env("ProgramFiles(x86)")}) {
+		for program_files in ([]string { env("ProgramFiles"), env("ProgramFiles(x86)") }) {
 			dumpbin = find_file_under(fmt.temp("{}/Microsoft Visual Studio", program_files), "dumpbin.exe", "Hostx64/x64")
 			if dumpbin != "" { break }
 		}
@@ -153,13 +158,16 @@ check_no_runtime_imports :: proc() -> bool {
 	if dumpbin == "" { return true }
 	text, code := tooling.capture({dumpbin, "/dependents", "build/wren.exe"}, allocator = context.temp_allocator)
 	if code != 0 { return true }
+
 	for line in (strings.split_lines(text, context.temp_allocator) or_else nil) {
 		dll := (strings.to_lower(strings.trim_space(line), context.temp_allocator) or_else "")
 		if !strings.has_suffix(dll, ".dll") { continue }
+
 		for bad in RUNTIME_DLLS {
 			if strings.has_prefix(dll, bad) { _ = os.write_standard_error(fmt.to_string("wren.exe imports {}: the release must carry its runtime (Wren links the C runtime in: libcmt, libucrt, libvcruntime)\n", dll)); return false }
 		}
 	}
+
 	return true
 }
 
@@ -182,17 +190,17 @@ package_windows :: proc(f: tooling.Flags, version: string) -> int {
 	if !dev && label == "" {
 		if problem := vaulttool.pin_names(update.PLATFORM_WINDOWS_X64); problem != "" { return fail("the Vault's helper:", problem) }
 	}
-	name := fmt.temp("wren-{}{}{}-windows-x64", version, label, dev ? "-dev" : "")
-	_ = os.make_directory_all(fmt.temp("{}/symbols", DIST))
-	exe := fmt.temp("{}/{}.exe", DIST, name)
+	name := fmt.temp("wren-{}{}{}-windows-x64", version, label, dev ?"-dev": "")
+	_     = os.make_directory_all(fmt.temp("{}/symbols", DIST))
+	exe  := fmt.temp("{}/{}.exe", DIST, name)
 	if os.copy_file("build/wren.exe", exe) != .None { return fail("build/wren.exe cannot be copied") }
 	// the build's symbols go beside the package, never in what is published: CI keeps them as an artifact, crash-symbolize reads them
-	fp, _ := deps.build_id_of("build/wren.exe")
+	fp, _    := deps.build_id_of("build/wren.exe")
 	map_file := fmt.temp("build/wren-{}.map", fp)
 	if !os.exists(map_file) { return fail(map_file, "is missing: the symbols of build/wren.exe (wrentool build writes them; wrentool symbols -Publish build/wren.exe after a link of its own)") }
 	symbols := fmt.temp("{}/symbols/{}-{}.map", DIST, name, fp)
-	_ = os.copy_file(map_file, symbols)
-	files := collections.array_make(string, 0, context.temp_allocator)
+	_        = os.copy_file(map_file, symbols)
+	files   := collections.array_make(string, 0, context.temp_allocator)
 	collections.append(&files, exe)
 	to_sign := collections.array_make(string, 0, context.temp_allocator)
 	collections.append(&to_sign, exe)
@@ -205,17 +213,19 @@ package_windows :: proc(f: tooling.Flags, version: string) -> int {
 	if !sign_files(collections.to_slice(&to_sign)) { return 1 }
 	if extras {
 		zip := fmt.temp("{}/{}-extras.zip", DIST, name)
-		_ = os.remove(zip)
-		if tooling.run({command = {"tar", "-a", "-c", "-f", fmt.temp("../{}-extras.zip", name), "."}, dir = extras_dir}) != 0 { return fail("the extras cannot be zipped") }
+		_    = os.remove(zip)
+		if tooling.run({ command = { "tar", "-a", "-c", "-f", fmt.temp("../{}-extras.zip", name), "." }, dir = extras_dir }) != 0 { return fail("the extras cannot be zipped") }
 		collections.append(&files, zip)
 	}
 	sums := strings.builder_make(0, context.temp_allocator)
+
 	for z in collections.to_slice(&files) {
 		sha, _ := toolbox.sha256_file(z)
 		fmt.write(&sums, "{}  {}\n", sha, filepath.base_name(z))
 		fi, _ := os.stat(z, context.temp_allocator)
-		_ = os.write_standard_output(fmt.to_string("packaged {} ({} MB)\n", z, fi.size / BYTES_PER_MB))
+		_      = os.write_standard_output(fmt.to_string("packaged {} ({} MB)\n", z, fi.size / BYTES_PER_MB))
 	}
+
 	_ = os.write_entire_file(fmt.temp("{}/SHA256SUMS.txt", DIST), transmute([]u8)(strings.to_string(&sums)))
 	// the signed manifest an installed Wren updates itself from (src/update): the release workflow requires it, a local package may go without
 	if !dev && !package_update_manifest(exe, version, "windows-x64", DIST, tooling.flag_has(f, "-RequireUpdateManifest")) { return 1 }
@@ -228,17 +238,19 @@ package_windows :: proc(f: tooling.Flags, version: string) -> int {
 package_extras :: proc(dir, version: string) -> int {
 	base.remove_tree(dir)
 	_ = os.make_directory_all(fmt.temp("{}/examples/jsweb", dir))
+
 	// the Wasm modules the demo pages load, and the server for the others
 	for g in EXTRAS_GUESTS {
-		if tooling.run({command = {tooling.odin_program(), "build", fmt.temp("examples/{}", g), "-target:freestanding_wasm32", "-no-entry-point", "-default-to-nil-allocator", "-collection:wren=sdk/odin", fmt.temp("-out:examples/site/{}.wasm", g), "-o:size"}}) != 0 { return fail("building examples/", g, "failed") }
+		if tooling.run({ command = { tooling.odin_program(), "build", fmt.temp("examples/{}", g), "-target:freestanding_wasm32", "-no-entry-point", "-default-to-nil-allocator", "-collection:wren=sdk/odin", fmt.temp("-out:examples/site/{}.wasm", g), "-o:size" } }) != 0 { return fail("building examples/", g, "failed") }
 	}
+
 	index, _ := os.read_entire_file("examples/site/index.html", context.temp_allocator)
 	if !strings.contains(string(index), DEMOS_INDEX_MARK) { return fail("examples/site/index.html is not the demos index (src/browser/demos_index.fm)") }
 	// every module a page names must be there (a page added later with a new guest fails here, not in the user's hands)
 	if !guests_built("examples/site") { return 1 }
-	server := "build/testserver.exe"
+	server  := "build/testserver.exe"
 	full, _ := os.absolute_path(server, context.temp_allocator)
-	if tooling.run({command = {"go", "build", "-trimpath", "-o", full, "./cmd/testserver"}, dir = "tools/testserver"}) != 0 { return fail("go build of the test server failed") }
+	if tooling.run({ command = { "go", "build", "-trimpath", "-o", full, "./cmd/testserver" }, dir = "tools/testserver" }) != 0 { return fail("go build of the test server failed") }
 	_ = os.copy_file(server, fmt.temp("{}/testserver.exe", dir))
 	if os.copy_directory_all("examples/site", fmt.temp("{}/demos", dir)) != .None { return fail("the demos cannot be copied") }
 	// (testserver.exe serves them from examples/ under its working folder, which demo.bat makes the folder of wren.exe)
@@ -256,11 +268,13 @@ guests_built :: proc(dir: string) -> bool {
 	entries, err := os.read_directory(dir, context.temp_allocator)
 	if err != .None { return true }
 	MARK :: `src="`
+
 	for e in entries {
 		if e.type == .Directory { if !guests_built(e.fullpath) { return false }; continue }
 		if !strings.has_suffix(e.name, ".html") { continue }
 		html, _ := os.read_entire_file(e.fullpath, context.temp_allocator)
-		text := string(html)
+		text    := string(html)
+
 		for {
 			i := strings.index_string(text, MARK)
 			if i < 0 { break }
@@ -271,6 +285,7 @@ guests_built :: proc(dir: string) -> bool {
 			if strings.has_suffix(name, ".wasm") && !strings.contains_any(name, "/:") && !os.exists(fmt.temp("{}/{}", dir, name)) { _ = os.write_standard_error(fmt.to_string("{} loads {}, which is not built\n", e.name, name)); return false }
 		}
 	}
+
 	return true
 }
 
@@ -284,7 +299,7 @@ WINDOWS_KITS_BIN :: "Windows Kits/10/bin"
 
 run_sign :: proc(args: []string) -> int {
 	if len(args) == 0 { _ = os.write_standard_error("wrentool sign a.exe b.exe\n"); return EXIT_USAGE }
-	return sign_files(args) ? 0 : 1
+	return sign_files(args) ?0: 1
 }
 
 // Authenticode (signtool), timestamped (RFC 3161: it stays valid after the certificate expires) and checked. Nothing happens unless the environment names an identity (the CI's secrets; nothing is stored in the repository):
@@ -300,22 +315,23 @@ sign_files :: proc(files: []string) -> bool {
 	if signtool == "" { signtool = find_signtool() }
 	if signtool == "" { _ = os.write_standard_error("sign: signtool.exe not found (install the Windows SDK, or set SIGNTOOL)\n"); return false }
 	stamp := env("SIGN_TIMESTAMP")
-	if stamp == "" { stamp = service == "azure" ? SIGN_TIMESTAMP_AZURE : SIGN_TIMESTAMP_DEFAULT }
+	if stamp == "" { stamp = service == "azure" ?SIGN_TIMESTAMP_AZURE: SIGN_TIMESTAMP_DEFAULT }
+
 	for file in files {
 		cmd := collections.array_make(string, 0, context.temp_allocator)
-		collections.append_slice(&cmd, []string{signtool, "sign", "/fd", "SHA256"})
+		collections.append_slice(&cmd, []string {signtool, "sign", "/fd", "SHA256"})
 		if pfx != "" {
 			if !os.exists(pfx) { _ = os.write_standard_error(fmt.to_string("sign: SIGN_PFX points to nothing: {}\n", pfx)); return false }
-			collections.append_slice(&cmd, []string{"/f", pfx, "/p", env("SIGN_PFX_PASSWORD")})   // (the only place that sees it)
+			collections.append_slice(&cmd, []string {"/f", pfx, "/p", env("SIGN_PFX_PASSWORD")}) // (the only place that sees it)
 		} else if service == "azure" {
 			if env("SIGN_AZURE_DLIB") == "" || env("SIGN_AZURE_METADATA") == "" { _ = os.write_standard_error("sign: SIGN_SERVICE=azure needs SIGN_AZURE_DLIB and SIGN_AZURE_METADATA\n"); return false }
-			collections.append_slice(&cmd, []string{"/dlib", env("SIGN_AZURE_DLIB"), "/dmdf", env("SIGN_AZURE_METADATA")})
+			collections.append_slice(&cmd, []string {"/dlib", env("SIGN_AZURE_DLIB"), "/dmdf", env("SIGN_AZURE_METADATA")})
 		} else { _ = os.write_standard_error(fmt.to_string("sign: unknown SIGN_SERVICE '{}' (azure)\n", service)); return false }
-		collections.append_slice(&cmd, []string{"/tr", stamp, "/td", "SHA256", "/d", "Wren", "/du", SIGN_URL, file})
-		if tooling.run({command = collections.to_slice(&cmd)}) != 0 { _ = os.write_standard_error(fmt.to_string("sign: signtool failed on {}\n", file)); return false }
+		collections.append_slice(&cmd, []string {"/tr", stamp, "/td", "SHA256", "/d", "Wren", "/du", SIGN_URL, file})
+		if tooling.run({ command = collections.to_slice(&cmd) }) != 0 { _ = os.write_standard_error(fmt.to_string("sign: signtool failed on {}\n", file)); return false }
 		// /pa checks the chain of trust; a test certificate has none: /pa is then left to what verify says of the content, the exit code of /all
 		verify := collections.array_make(string, 0, context.temp_allocator)
-		collections.append_slice(&verify, []string{signtool, "verify", "/pa", "/all", file})
+		collections.append_slice(&verify, []string {signtool, "verify", "/pa", "/all", file})
 		text, code := tooling.capture(collections.to_slice(&verify), allocator = context.temp_allocator)
 		if env("SIGN_TEST") == "1" {
 			if strings.contains(text, "SignTool Error: No signature found") || strings.contains(text, "does not match") { _ = os.write_standard_error(fmt.to_string("sign: {} has no good signature: {}\n", file, text)); return false }
@@ -323,6 +339,7 @@ sign_files :: proc(files: []string) -> bool {
 			_ = os.write_standard_output(fmt.to_string("sign: {} signed with a test certificate (the chain is not trusted, as expected), timestamped\n", file))
 		} else if code != 0 { _ = os.write_standard_error(fmt.to_string("sign: {} does not verify (signtool verify /pa): {}\n", file, text)); return false }
 	}
+
 	return true
 }
 
@@ -332,10 +349,12 @@ find_signtool :: proc() -> string {
 	entries, err := os.read_directory(dir, context.temp_allocator)
 	if err != .None { return "" }
 	newest := ""
+
 	for e in entries {
 		path := fmt.temp("{}/x64/signtool.exe", e.fullpath)
 		if e.type == .Directory && os.exists(path) && path > newest { newest = path }
 	}
+
 	return newest
 }
 
@@ -412,33 +431,37 @@ run_winget :: proc(args: []string) -> int {
 	f, ok := tooling.parse_flags(args, "-Version= -Url= -Sha256= -Out= -Repo=")
 	if !ok || !tooling.flag_has(f, "-Version") { _ = os.write_standard_error("wrentool winget -Version v [-Url u] [-Sha256 h] [-Out dir]\n"); return EXIT_USAGE }
 	version := strings.trim_prefix(tooling.flag(f, "-Version"), "v")
-	for c in transmute([]u8)version { if !(c >= '0' && c <= '9' || c == '.') { return fail("version", version, "is not a dotted number (e.g. 0.4.0)") } }
-	repo := tooling.flag(f, "-Repo", REPOSITORY)
+
+	for c in transmute([]u8) version { if !(c >= '0' && c <= '9' || c == '.') { return fail("version", version, "is not a dotted number (e.g. 0.4.0)") } }
+
+	repo     := tooling.flag(f, "-Repo", REPOSITORY)
 	exe_name := fmt.temp("wren-{}-windows-x64.exe", version)
-	tag := fmt.temp("v{}", version)
-	url := tooling.flag(f, "-Url", fmt.temp("https://github.com/{}/releases/download/{}/{}", repo, tag, exe_name))
-	sha := tooling.flag(f, "-Sha256")
+	tag      := fmt.temp("v{}", version)
+	url      := tooling.flag(f, "-Url", fmt.temp("https://github.com/{}/releases/download/{}/{}", repo, tag, exe_name))
+	sha      := tooling.flag(f, "-Sha256")
 	if sha == "" {
 		// the published release's SHA256SUMS.txt
 		sums_url := fmt.temp("https://github.com/{}/releases/download/{}/SHA256SUMS.txt", repo, tag)
-		_ = os.write_standard_output(fmt.to_string("reading {} for the SHA-256 of {}\n", sums_url, exe_name))
+		_         = os.write_standard_output(fmt.to_string("reading {} for the SHA-256 of {}\n", sums_url, exe_name))
 		text, code := tooling.capture({"curl", "-fsSL", sums_url}, allocator = context.temp_allocator)
 		if code != 0 { return fail("the release", tag, "has no SHA256SUMS.txt: pass -Sha256 explicitly") }
+
 		for line in (strings.split_lines(text, context.temp_allocator) or_else nil) {
 			if strings.contains(line, exe_name) { sha = (strings.fields(line, context.temp_allocator) or_else nil)[0] }
 		}
+
 		if sha == "" { return fail("SHA256SUMS.txt does not mention", exe_name) }
 	}
 	sha = (strings.to_upper(sha, context.temp_allocator) or_else "")
 	if len(sha) != SHA256_HEX || !is_hex(sha) { return fail("the SHA-256", sha, "is not 64 hex characters") }
 	out := tooling.flag(f, "-Out", fmt.temp("build/winget/{}", version))
-	_ = os.make_directory_all(out)
+	_    = os.make_directory_all(out)
 	write :: proc(out, name, text: string) {
 		// winget-pkgs wants CRLF and a trailing newline in every file
 		crlf, _ := strings.replace_all(text, "\n", "\r\n", context.temp_allocator)
-		path := fmt.temp("{}/{}", out, name)
-		_ = os.write_entire_file(path, transmute([]u8)(crlf))
-		_ = os.write_standard_output(fmt.to_string("wrote {}\n", path))
+		path    := fmt.temp("{}/{}", out, name)
+		_        = os.write_entire_file(path, transmute([]u8)(crlf))
+		_        = os.write_standard_output(fmt.to_string("wrote {}\n", path))
 	}
 	write(out, fmt.temp("{}.yaml", WINGET_PACKAGE), fmt.temp(WINGET_VERSION_YAML, WINGET_PACKAGE, version, WINGET_MANIFEST_VERSION))
 	write(out, fmt.temp("{}.installer.yaml", WINGET_PACKAGE), fmt.temp(WINGET_INSTALLER_YAML, WINGET_PACKAGE, version, today(), url, sha, exe_name, WINGET_MANIFEST_VERSION))
@@ -464,15 +487,17 @@ shorten_subject :: proc(subject: string, max_line: int) -> string {
 		if i := strings.index_string(s, ": "); i > 0 { s = s[i + 2:] }
 	}
 	cut := len(s)
-	for sep in ([]string{" (", "; "}) {
+
+	for sep in ([]string { " (", "; " }) {
 		i := strings.index_string(s, sep)
 		if i >= SHORTEN_FROM && i < cut { cut = i }
 	}
+
 	s = strings.trim_right(s[:cut], " ,:")
 	if len(s) > max_line {
 		i := strings.last_index_byte(s[:max_line], ' ')
-		s = strings.trim_right(s[:i > 0 ? i : max_line], " ,:")
-		s = fmt.temp("{} …", s)
+		s  = strings.trim_right(s[:i > 0 ?i:max_line], " ,:")
+		s  = fmt.temp("{} …", s)
 	}
 	return s
 }
@@ -481,9 +506,11 @@ shorten_subject :: proc(subject: string, max_line: int) -> string {
 @(private)
 merge_of_main :: proc(s: string) -> bool {
 	if !strings.has_prefix(s, "Merge ") { return false }
-	for name in ([]string{"branch 'master' into", "branch 'main' into", "branch master into", "branch main into", "remote-tracking branch 'origin/master' into", "remote-tracking branch 'origin/main' into"}) {
+
+	for name in ([]string { "branch 'master' into", "branch 'main' into", "branch master into", "branch main into", "remote-tracking branch 'origin/master' into", "remote-tracking branch 'origin/main' into" }) {
 		if strings.contains(s, name) { return true }
 	}
+
 	return false
 }
 
@@ -491,14 +518,14 @@ merge_of_main :: proc(s: string) -> bool {
 run_notes :: proc(args: []string) -> int {
 	f, ok := tooling.parse_flags(args, "-Tag= -Ref= -Out= -MaxLine= -Limit=")
 	if !ok || !tooling.flag_has(f, "-Tag") { _ = os.write_standard_error("wrentool notes -Tag v0.2.0 [-Ref HEAD] [-Out file] [-MaxLine n] [-Limit n]\n"); return EXIT_USAGE }
-	tag := tooling.flag(f, "-Tag")
-	ref := tooling.flag(f, "-Ref", tag)
+	tag   := tooling.flag(f, "-Tag")
+	ref   := tooling.flag(f, "-Ref", tag)
 	limit := tooling.flag_int(f, "-Limit", NOTES_LIMIT)
-	text := strings.builder_make(0, context.temp_allocator)
+	text  := strings.builder_make(0, context.temp_allocator)
 	if intro, err := os.read_entire_file(fmt.temp("docs/releases/{}.md", tag), context.temp_allocator); err == .None {
 		fmt.write(&text, "{}\n\n", strings.trim_right_space(string(intro)))
 	}
-	cwd, _ := os.working_directory(context.temp_allocator)
+	cwd, _  := os.working_directory(context.temp_allocator)
 	section := ""
 	if s, has := changelog.section(cwd, strings.trim_prefix(tag, "v"), context.temp_allocator); has { section = strings.trim_space(s) }
 	if section != "" {
@@ -509,17 +536,19 @@ run_notes :: proc(args: []string) -> int {
 		}
 	}
 	prev_text, code := tooling.capture({"git", "describe", "--tags", "--abbrev=0", "--match", "v*", fmt.temp("{}^", ref)}, allocator = context.temp_allocator)
-	prev := code == 0 ? strings.trim_space(prev_text) : ""
-	range_ := prev != "" ? fmt.temp("{}..{}", prev, ref) : ref
+	prev   := code == 0 ?strings.trim_space(prev_text): ""
+	range_ := prev != "" ?fmt.temp("{}..{}", prev, ref): ref
 	subjects, log_code := tooling.capture({"git", "log", "--first-parent", "--reverse", "--format=%s", range_}, allocator = context.temp_allocator)
 	if log_code != 0 { return fail("git log", range_, "failed") }
 	history := strings.builder_make(0, context.temp_allocator)
-	fmt.write(&history, "<details><summary>{}</summary>\n\n", prev != "" ? fmt.temp("Changes since {}", prev) : "Changes (the whole history)")
+	fmt.write(&history, "<details><summary>{}</summary>\n\n", prev != "" ?fmt.temp("Changes since {}", prev): "Changes (the whole history)")
+
 	for s in (strings.split_lines(subjects, context.temp_allocator) or_else nil) {
 		line := strings.trim_right(s, "\r")
 		if line == "" || merge_of_main(line) { continue }
 		fmt.write(&history, "- {}\n", shorten_subject(line, tooling.flag_int(f, "-MaxLine", NOTES_MAX_LINE)))
 	}
+
 	strings.builder_write_string(&history, "\n</details>\n")
 	if strings.builder_len(&text) + strings.builder_len(&history) <= limit {
 		strings.builder_write_string(&text, strings.to_string(&history))
@@ -527,13 +556,13 @@ run_notes :: proc(args: []string) -> int {
 		fmt.write(&text, "The changes since {} are in the history of the repository (`git log --first-parent {}`): too long for these notes.\n", prev, range_)
 	}
 	body := strings.to_string(&text)
-	if len(body) > limit {   // (the highlights alone are too long: cut at a line)
+	if len(body) > limit { // (the highlights alone are too long: cut at a line)
 		cut := strings.last_index_byte(body[:limit - NOTES_CUT_MARGIN], '\n')
 		body = fmt.temp("{}\n\n(cut here)\n", body[:cut])
 	}
 	if out := tooling.flag(f, "-Out"); out != "" {
 		_ = os.make_directory_all(filepath.parent(out))
-		return os.write_entire_file(out, transmute([]u8)(body)) == .None ? 0 : 1
+		return os.write_entire_file(out, transmute([]u8)(body)) == .None ?0: 1
 	}
 	_ = os.write_standard_output(body)
 	return 0
@@ -543,6 +572,8 @@ run_notes :: proc(args: []string) -> int {
 @(private = "file")
 is_hex :: proc(s: string) -> bool {
 	if s == "" { return false }
-	for c in transmute([]u8)s { if base.hex_value(c) < 0 { return false } }
+
+	for c in transmute([]u8) s { if base.hex_value(c) < 0 { return false } }
+
 	return true
 }

@@ -43,16 +43,16 @@ i18n :: #import "trame:i18n"
 Dev_Dock :: enum u8 { Bottom, Right, Left, Top, Floating, Window }
 Dev_Panel :: enum u8 { Console, Elements, Network, Application, Performance, Memory }
 
-DEV_DOCK_NAMES := [Dev_Dock]string{.Bottom = "bottom", .Right = "right", .Left = "left", .Top = "top", .Floating = "floating", .Window = "window"}
-DEV_PANEL_NAMES := [Dev_Panel]string{.Console = "console", .Elements = "elements", .Network = "network", .Application = "application", .Performance = "performance", .Memory = "memory"}
-DEV_PANEL_TITLES := [Dev_Panel]string{.Console = "Console", .Elements = "Elements", .Network = "Network", .Application = "Application", .Performance = "Performance", .Memory = "Memory"}
-DEV_PANEL_ICONS := [Dev_Panel]Dt_Icon{.Console = .Tab_Console, .Elements = .Tab_Elements, .Network = .Tab_Network, .Application = .Tab_Application, .Performance = .Tab_Performance, .Memory = .Tab_Memory}
-DEV_DOCK_TITLES := [Dev_Dock]string{.Bottom = "Dock to bottom", .Right = "Dock to right", .Left = "Dock to left", .Top = "Dock to top", .Floating = "Undock into a floating panel", .Window = "Open in a separate window"}
+DEV_DOCK_NAMES   := [Dev_Dock]string {.Bottom = "bottom", .Right = "right", .Left = "left", .Top = "top", .Floating = "floating", .Window = "window"}
+DEV_PANEL_NAMES  := [Dev_Panel]string {.Console = "console", .Elements = "elements", .Network = "network", .Application = "application", .Performance = "performance", .Memory = "memory"}
+DEV_PANEL_TITLES := [Dev_Panel]string {.Console = "Console", .Elements = "Elements", .Network = "Network", .Application = "Application", .Performance = "Performance", .Memory = "Memory"}
+DEV_PANEL_ICONS  := [Dev_Panel]Dt_Icon {.Console = .Tab_Console, .Elements = .Tab_Elements, .Network = .Tab_Network, .Application = .Tab_Application, .Performance = .Tab_Performance, .Memory = .Tab_Memory}
+DEV_DOCK_TITLES  := [Dev_Dock]string {.Bottom = "Dock to bottom", .Right = "Dock to right", .Left = "Dock to left", .Top = "Dock to top", .Floating = "Undock into a floating panel", .Window = "Open in a separate window"}
 // The commands (commands.odin) that move the view: their shortcuts are shown in the menus ("": none).
-DEV_DOCK_COMMANDS := [Dev_Dock]string{.Bottom = "view.devtools_dock_bottom", .Right = "view.devtools_dock_right", .Left = "view.devtools_dock_left", .Top = "", .Floating = "view.devtools_dock_floating", .Window = "view.devtools_detach"}
+DEV_DOCK_COMMANDS := [Dev_Dock]string {.Bottom = "view.devtools_dock_bottom", .Right = "view.devtools_dock_right", .Left = "view.devtools_dock_left", .Top = "", .Floating = "view.devtools_dock_floating", .Window = "view.devtools_detach"}
 // The places the panel's own menu offers (the toolkit's menu and palette offer every one).
-DEV_DOCK_MENU :: [5]Dev_Dock{.Bottom, .Right, .Left, .Floating, .Window}
-DEV_DOCK_EDGES :: [Dev_Dock]ui.View_Edge{.Bottom = .Bottom, .Right = .Right, .Left = .Left, .Top = .Top, .Floating = .Bottom, .Window = .Bottom}
+DEV_DOCK_MENU :: [5]Dev_Dock {.Bottom, .Right, .Left, .Floating, .Window}
+DEV_DOCK_EDGES :: [Dev_Dock]ui.View_Edge {.Bottom = .Bottom, .Right = .Right, .Left = .Left, .Top = .Top, .Floating = .Bottom, .Window = .Bottom}
 
 // The view's first height at the bottom, or width at a side (ems): 300 px at 15 px, the panel's size of old.
 DEVTOOLS_EXTENT_EM :: 20
@@ -60,12 +60,12 @@ DEVTOOLS_EXTENT_EM :: 20
 // The first shortcut of a command, as a menu shows it ("" when it has none).
 cmd_key :: proc(app: ^App, name: string) -> string {
 	c := command(app, name)
-	return c == nil ? "" : ui.command_shortcut(c.spec)
+	return c == nil ?"": ui.command_shortcut(c.spec)
 }
 
-DEV_DOCK_ICONS := [Dev_Dock]Dt_Icon{.Bottom = .Dock_Bottom, .Right = .Dock_Right, .Left = .Dock_Left, .Top = .Dock_Bottom, .Floating = .Float, .Window = .Detach}
+DEV_DOCK_ICONS := [Dev_Dock]Dt_Icon {.Bottom = .Dock_Bottom, .Right = .Dock_Right, .Left = .Dock_Left, .Top = .Dock_Bottom, .Floating = .Float, .Window = .Detach}
 
-DEVTOOLS_PREFS := [5]config.Def{
+DEVTOOLS_PREFS := [5]config.Def {
 	{name = "browser.devtools.visible", kind = .Bool, default = {b = false},
 		description = "Show the developer tools: a panel with the page's console, its document tree, its requests and its storage (F12, Ctrl+Shift+I)."},
 	{name = "browser.devtools.tab", kind = .String, default = {s = "console"}, choices = {"console", "elements", "network", "application", "performance", "memory"},
@@ -86,32 +86,34 @@ register_devtools_prefs :: proc(p: ^config.Prefs) {
 }
 
 Devtools_Settings :: struct {
-	visible:                 bool,
-	panel:                   Dev_Panel,
-	font_pt:                 f32,
-	density:                 Dt_Density,
-	layout:                  string,   // owned
-	layout_default:          bool,
-	elements_layout:         string,   // owned
+	visible: bool,
+	panel:   Dev_Panel,
+	font_pt: f32,
+	density: Dt_Density,
+	layout:  string, // owned
+	layout_default:  bool,
+	elements_layout: string, // owned
 	elements_layout_default: bool,
-	show_ua:                 bool,
-	computed_all:            bool,
+	show_ua:      bool,
+	computed_all: bool,
 }
 
 devtools_settings_from_prefs :: proc(p: ^config.Prefs) -> Devtools_Settings {
 	panel := Dev_Panel.Console
-	name := config.string_of(p, "browser.devtools.tab")
+	name  := config.string_of(p, "browser.devtools.tab")
+
 	for n, x in DEV_PANEL_NAMES { if n == name { panel = x } }
+
 	return {
 		visible = config.bool_of(p, "browser.devtools.visible"),
-		panel = panel,
+		panel   = panel,
 		font_pt = f32(config.float_of(p, "browser.devtools.font_size")),
-		density = config.string_of(p, "browser.devtools.density") == "comfortable" ? .Comfortable : .Compact,
-		layout = (strings.clone(config.string_of(p, DEV_LAYOUT_PREF), context.allocator) or_else ""),
-		layout_default = config.is_default(p, config.ref_of(p, DEV_LAYOUT_PREF)),
+		density = config.string_of(p, "browser.devtools.density") == "comfortable" ? .Comfortable: .Compact,
+		layout  = (strings.clone(config.string_of(p, DEV_LAYOUT_PREF), context.allocator) or_else ""),
+		layout_default  = config.is_default(p, config.ref_of(p, DEV_LAYOUT_PREF)),
 		elements_layout = (strings.clone(config.string_of(p, DEV_ELEMENTS_LAYOUT_PREF), context.allocator) or_else ""),
 		elements_layout_default = config.is_default(p, config.ref_of(p, DEV_ELEMENTS_LAYOUT_PREF)),
-		show_ua = config.bool_of(p, "browser.devtools.elements.show_ua"),
+		show_ua      = config.bool_of(p, "browser.devtools.elements.show_ua"),
 		computed_all = config.bool_of(p, "browser.devtools.elements.computed_all"),
 	}
 }
@@ -126,29 +128,29 @@ devtools_settings_destroy :: proc(s: ^Devtools_Settings) {
 // (views.odin), wherever the person put it; they show that window's current tab, go with a tab they show that moves to
 // another window (tab_move), and close with their window.
 Devtools :: struct {
-	visible:   bool,               // the view is wanted open (devtools_view_follow)
-	dock:      Dev_Dock,           // where the view was built last (dev_dock_of), or was asked to go
-	brought:   bool,               // a tab brought them from another window: the view opens at `dock` (devtools_view_follow)
-	panel:     Dev_Panel,
-	font_pt:   f32,
-	density:   Dt_Density,
-	rect:      draw.Rect,          // where the panel was drawn last frame, in the State it was built in
-	built_in:  ^ui.State,          // ... that State: the browser window's, or its view window's (only compared, never read)
-	room:      draw.Vec2,          // its size in the frame being built (dev_width, dev_height); 0: not known before layout
-	room_checks, room_wrong: int,  // frames whose room was compared with the layout's result, and those where it differed
-	picking:   bool,               // the element picker (Ctrl+Shift+C) is on: the page shows the element under the pointer
-	find:      Dev_Panel,          // Ctrl+F asked this panel to find (`find_asked`): its search field takes the keyboard (dt_find_here)
+	visible:  bool, // the view is wanted open (devtools_view_follow)
+	dock:     Dev_Dock, // where the view was built last (dev_dock_of), or was asked to go
+	brought:  bool, // a tab brought them from another window: the view opens at `dock` (devtools_view_follow)
+	panel:    Dev_Panel,
+	font_pt:  f32,
+	density:  Dt_Density,
+	rect:     draw.Rect, // where the panel was drawn last frame, in the State it was built in
+	built_in: ^ui.State, // ... that State: the browser window's, or its view window's (only compared, never read)
+	room:     draw.Vec2, // its size in the frame being built (dev_width, dev_height); 0: not known before layout
+	room_checks, room_wrong: int, // frames whose room was compared with the layout's result, and those where it differed
+	picking:    bool, // the element picker (Ctrl+Shift+C) is on: the page shows the element under the pointer
+	find:       Dev_Panel, // Ctrl+F asked this panel to find (`find_asked`): its search field takes the keyboard (dt_find_here)
 	find_asked: bool,
-	hover_tab: int,
-	layout:    ui.Dock,            // where the panels are (browser.devtools.layout); `panel`: the one shown last
-	shown:     bit_set[Dev_Panel], // the panels the last frame showed
-	frame_tab: ^Tab,               // the tab the panel is built for this frame (what its tabs' numbers are of)
-	con:       Dev_Console,
-	els:       Dev_Elements,
-	net:       Dev_Network,
-	app:       Dev_Application,
-	perf:      Dev_Performance,
-	mem:       Dev_Memory,
+	hover_tab:  int,
+	layout:     ui.Dock, // where the panels are (browser.devtools.layout); `panel`: the one shown last
+	shown:      bit_set[Dev_Panel], // the panels the last frame showed
+	frame_tab:  ^Tab, // the tab the panel is built for this frame (what its tabs' numbers are of)
+	con:        Dev_Console,
+	els:        Dev_Elements,
+	net:        Dev_Network,
+	app:        Dev_Application,
+	perf:       Dev_Performance,
+	mem:        Dev_Memory,
 }
 
 // The developer tools of the window being framed (the front one between frames): every procedure of the panel reads these.
@@ -162,19 +164,19 @@ dev :: proc() -> ^Devtools {
 
 devtools_init :: proc(app: ^App) {
 	devtools_view_init(app, dev(), true)
-	if app.cfg.show_console && !dev().visible { dev().visible, dev().panel = true, .Console }   // browser.console.visible: the older way to ask for it
+	if app.cfg.show_console && !dev().visible { dev().visible, dev().panel = true, .Console } // browser.console.visible: the older way to ask for it
 	config.bind(&app.prefs, "browser.devtools.console.", &app.con_prefs, console_settings_from_prefs)
 	devtools_net_settings_destroy(&app.net_prefs)
 	config.bind(&app.prefs, "browser.devtools.network.", &app.net_prefs, devtools_net_settings_from_prefs, destroy = devtools_net_settings_destroy, on_change = proc(user: rawptr, name: string, p: ^config.Prefs) {
-		a := (^App)(user)
-		net_profiles_load(a.net_prefs.profiles)
-		network_sync_observer(a)
-	}, user = app)
+			a := (^App)(user)
+			net_profiles_load(a.net_prefs.profiles)
+			network_sync_observer(a)
+		}, user = app)
 	net_profiles_load(app.net_prefs.profiles)
 	network_sync_observer(app)
 	config.watch(&app.prefs, "browser.devtools.", proc(user: rawptr, name: string, p: ^config.Prefs) { devtools_pref_changed((^App)(user), name, p) }, app)
 	console_arm_all(app)
-	app.loader.observer = {user = app, event = net_observe, block = net_blocked, throttle = net_link_for}   // devtools_net_model.odin, devtools_network.odin
+	app.loader.observer = {user = app, event = net_observe, block = net_blocked, throttle = net_link_for} // devtools_net_model.odin, devtools_network.odin
 }
 
 // The developer tools of a window that opens: their tab and text from the preferences (where they sit is the view's memory);
@@ -206,13 +208,16 @@ dev_shows :: proc(d: ^Devtools, p: Dev_Panel) -> bool {
 // every window's.
 devtools_pref_changed :: proc(app: ^App, name: string, p: ^config.Prefs) {
 	if name == "browser.devtools.visible" {
-		d := dev()
+		d        := dev()
 		d.visible = app.devtools_cfg.visible
 		if !d.visible { d.picking = false }
 	}
 	view_from_prefs(app, dev(), name)
+
 	for w in collections.to_slice(&app.windows) { if w != app.active { view_from_prefs(app, &w.own.devtools, "-") } }
-	console_arm_all(app)   // (the pages describe their console arguments while a panel is open)
+
+	console_arm_all(app) // (the pages describe their console arguments while a panel is open)
+
 	for w in collections.to_slice(&app.windows) { window_invalidate(w, .Chrome) }
 }
 
@@ -245,7 +250,9 @@ devtools_destroy :: proc(app: ^App) {
 devtools_any_visible :: proc(app: ^App) -> bool {
 	if app == nil { return dev_none.visible }
 	if app.windows.count == 0 { return app.bare.own.devtools.visible }
+
 	for w in collections.to_slice(&app.windows) { if w.own.devtools.visible { return true } }
+
 	return false
 }
 
@@ -253,7 +260,9 @@ devtools_any_visible :: proc(app: ^App) -> bool {
 devtools_any_showing :: proc(app: ^App, panel: Dev_Panel) -> bool {
 	if app == nil { return dev_shows(&dev_none, panel) }
 	if app.windows.count == 0 { return dev_shows(&app.bare.own.devtools, panel) }
+
 	for w in collections.to_slice(&app.windows) { if dev_shows(&w.own.devtools, panel) { return true } }
+
 	return false
 }
 
@@ -281,6 +290,7 @@ devtools_of_window_id :: proc(app: ^App, id: int) -> (^Browser_Window, ^Devtools
 // Frames for the windows whose developer tools show `panel` for `t` (its window's current tab), or for any tab when t is nil.
 devtools_request_showing :: proc(app: ^App, t: ^Tab, panel: Dev_Panel) {
 	if app == nil { return }
+
 	for w in collections.to_slice(&app.windows) {
 		d := &w.own.devtools
 		if !dev_shows(d, panel) { continue }
@@ -296,7 +306,7 @@ devtools_save :: proc(app: ^App) {
 }
 
 set_pref_string :: proc(app: ^App, name, value: string) {
-	if config.value_string(&app.prefs, config.ref_of(&app.prefs, name)) == value { return }   // (a Float preference too: string_of asserts on one)
+	if config.value_string(&app.prefs, config.ref_of(&app.prefs, name)) == value { return } // (a Float preference too: string_of asserts on one)
 	if err := config.set_from_string(&app.prefs, name, value, .User); err != .None {
 		announce(app, .Warn, fmt.temp("{}: {}", name, config.set_error_text(err)))
 	}
@@ -310,14 +320,14 @@ dev_set_pref :: proc(app: ^App, name: string, value: string) {
 }
 
 dev_toggle_pref :: proc(app: ^App, name: string) {
-	dev_set_pref(app, name, config.bool_of(&app.prefs, name) ? "false" : "true")
+	dev_set_pref(app, name, config.bool_of(&app.prefs, name) ?"false": "true")
 }
 
 devtools_toggle :: proc(app: ^App) { devtools_set_visible(app, !dev().visible) }
 
 // The active window's developer tools wanted open or closed: its next build opens or closes the view (devtools_view_follow).
 devtools_set_visible :: proc(app: ^App, on: bool) {
-	d := dev()
+	d        := dev()
 	d.visible = on
 	if !on { d.picking = false }
 	set_pref_bool(app, "browser.devtools.visible", on)
@@ -328,7 +338,7 @@ devtools_set_visible :: proc(app: ^App, on: bool) {
 
 // The panel shown (in its stack, the folds that hid it open; put back with the one shown last when it is not in the layout).
 devtools_open :: proc(app: ^App, panel: Dev_Panel) {
-	d := dev()
+	d       := dev()
 	changed := !d.visible || !ui.dock_shown(&d.layout, u32(panel))
 	if !ui.dock_has(&d.layout, u32(panel)) { ui.dock_add(&d.layout, u32(panel), ui.dock_with(&d.layout, u32(d.panel))) }
 	ui.dock_activate(&d.layout, u32(panel))
@@ -340,7 +350,7 @@ devtools_open :: proc(app: ^App, panel: Dev_Panel) {
 }
 
 // The panels that find from Ctrl+F: their search or filter field takes the keyboard.
-DEV_FIND_PANELS :: bit_set[Dev_Panel]{.Console, .Elements, .Network, .Application}
+DEV_FIND_PANELS :: bit_set[Dev_Panel] {.Console, .Elements, .Network, .Application}
 
 // The panel the keyboard is in: the one shown in the stack that has the focus (or, nothing focused, the one shown last while
 // the pointer is over the developer tools). ok false: the keyboard is elsewhere.
@@ -359,7 +369,7 @@ devtools_keyboard_panel :: proc() -> (Dev_Panel, bool) {
 // have the keyboard: Ctrl+F finds in the panel the keyboard is in, F3 / Shift+F3 go to the Elements search's next and
 // previous match. Called by chrome_shortcuts, and by the panel itself (a window of its own has no chrome's shortcuts).
 devtools_take_keys :: proc(app: ^App) -> bool {
-	d := dev()
+	d       := dev()
 	p, mine := devtools_keyboard_panel()
 	if !mine { return false }
 	switch {
@@ -377,7 +387,6 @@ devtools_toggle_panel :: proc(app: ^App, panel: Dev_Panel) {
 	if dev_shows(dev(), panel) { devtools_toggle(app) } else { devtools_open(app, panel) }
 }
 
-
 ////////////////////////////////
 // The view
 
@@ -388,8 +397,8 @@ devtools_instance :: proc(app: ^App) -> string { return window_view_instance(act
 // The active window's developer tools go to `dock` (opened there when they were closed): a presentation of the view, which
 // the toolkit remembers.
 devtools_set_dock :: proc(app: ^App, dock: Dev_Dock) {
-	w := active_window(app)
-	vs := &app.views
+	w    := active_window(app)
+	vs   := &app.views
 	inst := devtools_instance(app)
 	if !dev().visible { devtools_set_visible(app, true) }
 	// (opened now, not at the next build: it moves at once; outside a build, its owner is named)
@@ -423,8 +432,8 @@ dev_dock_of :: proc(p: ui.View_Presentation, place: ui.View_Place) -> Dev_Dock {
 	case .Panel:
 		#partial switch place.edge {
 		case .Right: return .Right
-		case .Left:  return .Left
-		case .Top:   return .Top
+		case .Left: return .Left
+		case .Top: return .Top
 		}
 		return .Bottom
 	case .Dialog, .Internal: return .Floating
@@ -437,9 +446,9 @@ dev_dock_of :: proc(p: ui.View_Presentation, place: ui.View_Place) -> Dev_Dock {
 // preference, a tab that brought its developer tools from another window), and `visible` follows the person closing the
 // view (its stack's close, Ctrl+W in it, its window's Close view).
 devtools_view_follow :: proc(app: ^App) {
-	w := active_window(app)
-	d := &w.own.devtools
-	vs := &app.views
+	w    := active_window(app)
+	d    := &w.own.devtools
+	vs   := &app.views
 	inst := window_view_instance(w.id)
 	if _, ended := ui.view_ended(vs, DEVTOOLS_VIEW, inst); ended && d.visible { devtools_set_visible(app, false) }
 	open := ui.view_is_open(vs, DEVTOOLS_VIEW, inst)
@@ -459,14 +468,14 @@ devtools_view_follow :: proc(app: ^App) {
 devtools_view :: proc(v: ^ui.View, bw: ^Browser_Window) {
 	app := the_app
 	if app == nil || active_window(app) != bw { return }
-	d := &bw.own.devtools
+	d     := &bw.own.devtools
 	d.dock = dev_dock_of(v.presentation, v.place)
-	t := current_tab(app)
+	t     := current_tab(app)
 	if v.presentation == .External { ui.view_title(v, devtools_window_title(app, bw)) }
 	if t == nil || t.kind != .Web {
 		// (a page of the browser's own has no document of the page's to show)
 		if ui.dialog_body("dt_none") {
-			if ui.tags("weak") { ui.paragraph((strings.concatenate([]string{i18n.tr("The developer tools show a web page."), "###dt_none_text"}, ui.frame_allocator()) or_else "")) }
+			if ui.tags("weak") { ui.paragraph((strings.concatenate([]string { i18n.tr("The developer tools show a web page."), "###dt_none_text" }, ui.frame_allocator()) or_else "")) }
 		}
 		return
 	}
@@ -485,12 +494,14 @@ devtools_window_title :: proc(app: ^App, bw: ^Browser_Window) -> string {
 devtools_follow_tab :: proc(app: ^App, src, dest: ^Browser_Window) {
 	a, b := &src.own.devtools, &dest.own.devtools
 	if src == dest || !a.visible || b.visible { return }
+
 	// a panel's timer names its window: stopped, the panel sets it again when it is built
-	for d in ([2]^Devtools{a, b}) {
+	for d in ([2]^Devtools { a, b }) {
 		if d.net.tick != base.NIL_HANDLE { host.clear_timer(&app.loop, d.net.tick); d.net.tick = base.NIL_HANDLE }
 		if d.mem.tick != base.NIL_HANDLE { host.clear_timer(&app.loop, d.mem.tick); d.mem.tick = base.NIL_HANDLE }
 	}
-	a^, b^ = b^, a^
+
+	a^, b^    = b^, a^
 	b.brought = true
 	if app.net_media.owner == a { app.net_media.owner = b } else if app.net_media.owner == b { app.net_media.owner = a }
 	window_invalidate(src, .Chrome)
@@ -511,7 +522,7 @@ devtools_pick :: proc(app: ^App) {
 
 // Ctrl and + / - / 0: the text of the panel larger, smaller, as it was.
 devtools_zoom :: proc(app: ^App, step: f32) {
-	pt := step == 0 ? 12 : clamp(dev().font_pt + step, 8, 24)
+	pt := step == 0 ?12: clamp(dev().font_pt + step, 8, 24)
 	dev_set_pref(app, "browser.devtools.font_size", fmt.temp("{:g}", pt))
 	app_invalidate(app, .Style)
 }
@@ -523,8 +534,9 @@ devtools_zoom :: proc(app: ^App, step: f32) {
 // sizes its columns, tabs and fields from them is one frame behind a splitter or a window being dragged (its content looks
 // like the previous width, squeezed or stretched into the new box). The size the panel was asked for is known before
 // layout: pixels as given, else `fill` (what the caller's room is: the window), else the last frame's.
-dev_width :: proc() -> f32 { return dev().room.x > 0 ? dev().room.x : dev().rect.max.x - dev().rect.min.x }
-dev_height :: proc() -> f32 { return dev().room.y > 0 ? dev().room.y : dev().rect.max.y - dev().rect.min.y }
+dev_width :: proc() -> f32 { return dev().room.x > 0 ?dev().room.x: dev().rect.max.x - dev().rect.min.x }
+
+dev_height :: proc() -> f32 { return dev().room.y > 0 ?dev().room.y: dev().rect.max.y - dev().rect.min.y }
 
 dev_room_of :: proc(place: ui.Style_Mod, fill: draw.Vec2) -> draw.Vec2 {
 	room := fill
@@ -536,7 +548,7 @@ dev_room_of :: proc(place: ui.Style_Mod, fill: draw.Vec2) -> draw.Vec2 {
 // The panel under the box `next` sized: the dock of its panels (devtools_layout.odin), the buttons of the panel as a whole at
 // the ends of its top strips. `fill`: the room a side that is not in pixels takes (the window's size where the panel fills it;
 // 0 where it is not known before layout).
-devtools_panel :: proc(app: ^App, t: ^Tab, place: ui.Style_Mod = ui.Style_Mod{}, fill: draw.Vec2 = draw.Vec2{}) {
+devtools_panel :: proc(app: ^App, t: ^Tab, place: ui.Style_Mod = ui.Style_Mod {}, fill: draw.Vec2 = draw.Vec2 {}) {
 	dt_begin(app)
 	dev().built_in = ui.current_state()
 	// the check behind dev_width: what the last frame took for the panel's width is the width its layout gave the box (the
@@ -547,27 +559,27 @@ devtools_panel :: proc(app: ^App, t: ^Tab, place: ui.Style_Mod = ui.Style_Mod{},
 	}
 	dev().room = dev_room_of(place, fill)
 	// dense menus for the panel's own: the feel's item height for this build only (no set_feel: the platform's part stays)
-	st := ui.current_state()
+	st      := ui.current_state()
 	menu_em := st.feel.menu_item_em
-	st.feel.menu_item_em = dev().density == .Comfortable ? 2.1 : 1.85
+	st.feel.menu_item_em = dev().density == .Comfortable ?2.1: 1.85
 	defer st.feel.menu_item_em = menu_em
-	if ui.style({font_size = app.dtm.fs, text_pad = dt_px(4)}) {
+	if ui.style({ font_size = app.dtm.fs, text_pad = dt_px(4) }) {
 		mod := place
 		mod.axis, mod.radius = .Y, 0
 		ui.next(mod)
 		// (.Fits_Width: its width is the dock zone's share; with its content's least, the tab strip and the tool bars
 		// would push the page aside, whatever size the person gave the panel)
-		panel := ui.build_box({.Draw_Background, .Fits_Width}, "###dt_panel")
+		panel     := ui.build_box({.Draw_Background, .Fits_Width}, "###dt_panel")
 		dev().rect = panel.rect
 		if ui.parent(panel) {
 			devtools_take_keys(app)
 			dev_dock(app, t)
-			dev().find_asked = false   // (Ctrl+F is for the panel's field of this build)
+			dev().find_asked = false // (Ctrl+F is for the panel's field of this build)
 			// Escape that nothing of theirs took: the Console under the panel shown, or away again (Chrome's drawer; in the Console's own
 			// stack when it is not the drawer, nothing)
 			if p, mine := devtools_keyboard_panel(); mine && (p != .Console || devtools_drawer_split(dev()) != ui.DOCK_NONE) && ui.key_press(.Escape) { devtools_drawer_toggle(app) }
 		}
-		net_media_frame_end(app)   // a media that was not previewed this frame is closed
+		net_media_frame_end(app) // a media that was not previewed this frame is closed
 	}
 }
 
@@ -576,20 +588,21 @@ devtools_panel :: proc(app: ^App, t: ^Tab, place: ui.Style_Mod = ui.Style_Mod{},
 // State `s` (a browser window's, main.odin's frame; a view's window's, views_external.odin), before its build; returns the others.
 devtools_events :: proc(app: ^App, events: []platform.Event, s: ^ui.State) -> []platform.Event {
 	if !dev().visible && net_media_active(app) && app.net_media.owner == dev() { net_media_release(app) }
-	if dev().built_in != s { return events }   // (the panel's rectangle is of the State it was built in)
+	if dev().built_in != s { return events } // (the panel's rectangle is of the State it was built in)
 	if !dev().visible || dev().rect.max.x <= dev().rect.min.x || ui.menu_any_open() { return events }
 	taken := false
-	out := collections.array_make(platform.Event, len(events), context.temp_allocator)
+	out   := collections.array_make(platform.Event, len(events), context.temp_allocator)
+
 	for e in events {
 		take := false
 		#partial switch e.kind {
 		case .Scroll:
 			if .Ctrl in e.mods && draw.rect_contains(dev().rect, e.pos) {
 				take = true
-				if e.delta.y != 0 { devtools_zoom(app, e.delta.y < 0 ? 1 : -1) }
+				if e.delta.y != 0 { devtools_zoom(app, e.delta.y < 0 ?1: -1) }
 			}
 		case .Key_Press:
-			if (e.mods == {.Ctrl} || e.mods == {.Ctrl, .Shift}) && draw.rect_contains(dev().rect, ui.mouse_pos()) {
+			if (e.mods == { .Ctrl } || e.mods == { .Ctrl, .Shift }) && draw.rect_contains(dev().rect, ui.mouse_pos()) {
 				#partial switch e.key {
 				case .Equal, .Num_Add: take = true; devtools_zoom(app, 1)
 				case .Minus, .Num_Subtract: take = true; devtools_zoom(app, -1)
@@ -599,14 +612,16 @@ devtools_events :: proc(app: ^App, events: []platform.Event, s: ^ui.State) -> []
 		}
 		if take { taken = true } else { collections.append(&out, e) }
 	}
-	return taken ? collections.to_slice(&out) : events
+
+	return taken ?collections.to_slice(&out): events
 }
 
 devtools_settings_menu :: proc(app: ^App, t: ^Tab) {
 	if ui.menu_submenu("Text size###dt_m_size", icon = lucide.TYPE) {
-		for pt in ([7]f32{10, 11, 12, 13, 14, 16, 18}) {
+		for pt in ([7]f32 { 10, 11, 12, 13, 14, 16, 18 }) {
 			if ui.menu_item(fmt.temp("{:g} px###dt_m_pt{:g}", pt, pt), checked = dev().font_pt == pt).clicked { dev_set_pref(app, "browser.devtools.font_size", fmt.temp("{:g}", pt)) }
 		}
+
 		ui.menu_separator()
 		if ui.menu_item("Larger###dt_m_big", "Ctrl +", icon = lucide.ZOOM_IN).clicked { devtools_zoom(app, 1) }
 		if ui.menu_item("Smaller###dt_m_small", "Ctrl \u2212", icon = lucide.ZOOM_OUT).clicked { devtools_zoom(app, -1) }
@@ -618,6 +633,7 @@ devtools_settings_menu :: proc(app: ^App, t: ^Tab) {
 	}
 	if ui.menu_submenu("Theme###dt_m_theme", icon = lucide.PALETTE) {
 		ui.menu_heading("The panel follows the browser's theme")
+
 		for th, i in collections.to_slice(&app.themes_file.all) {
 			if ui.menu_item(fmt.temp("{}###dt_m_th{}", th.name, i), checked = base.ascii_equal_fold(app.cfg.look.theme, th.name)).clicked { dev_set_pref(app, prefs_page.THEME_PREF, th.name) }
 		}
@@ -629,7 +645,7 @@ devtools_settings_menu :: proc(app: ^App, t: ^Tab) {
 	}
 	ui.menu_separator()
 	if ui.menu_item("Select an element in the page###dt_m_pick", cmd_key(app, "view.devtools_pick"), icon = lucide.TEXT_CURSOR_INPUT).clicked { devtools_pick(app) }
-	pc := ui.palette_command()   // (the toolkit's: its keys and its icon)
+	pc := ui.palette_command() // (the toolkit's: its keys and its icon)
 	if ui.menu_item("Open the command palette###dt_m_palette", ui.command_shortcut(pc), icon = pc.icon).clicked { palette_toggle(app) }
 	// the drawer: the Console in a stack of its own under the others (Escape shows and hides it)
 	if devtools_drawer_split(dev()) == ui.DOCK_NONE {
@@ -658,7 +674,7 @@ devtools_reset_layout :: proc(app: ^App) {
 // green, border yellow). Called by page_draw for a page that is painted now.
 devtools_overlay :: proc(app: ^App, t: ^Tab, dc: ^draw.Context, area: draw.Rect) {
 	if !dev_shows(dev(), .Elements) || t == nil || t.page == nil || t.kind != .Web { return }
-	h := dev().els.hover != base.NIL_HANDLE ? dev().els.hover : dev().els.selected
+	h := dev().els.hover != base.NIL_HANDLE ?dev().els.hover: dev().els.selected
 	if dev().picking { h = dev().els.picked }
 	if h == base.NIL_HANDLE { return }
 	elements_overlay(app, t, dc, area, h)

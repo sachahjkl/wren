@@ -9,21 +9,27 @@
 // position of strings of 0 to 64 bytes.
 @(test)
 percent_coding_matches_its_reference :: proc(t: ^testing.T) {
-	specials := [13]string{"%", "+", " ", "%4", "%41", "%zz", "%%41", "é", "\xff", "~", "*", "-._", "\x00"}
-	keeps := [4]string{"", UNRESERVED, FORM_KEEP, "/:%+"}
-	for n in 0 ..= 64 {
-		for at in 0 ..= n {
+	specials := [13]string {"%", "+", " ", "%4", "%41", "%zz", "%%41", "é", "\xff", "~", "*", "-._", "\x00"}
+	keeps    := [4]string {"", UNRESERVED, FORM_KEEP, "/:%+"}
+
+	for n in 0..=64 {
+		for at in 0..=n {
 			b := strings.builder_make(allocator = context.temp_allocator)
+
 			for sp in specials {
 				strings.clear(&b)
-				for i in 0 ..< n {
+
+				for i in 0..<n {
 					if i == at { strings.builder_write_string(&b, sp) }
 					strings.builder_write_byte(&b, u8('a' + i % 26))
 				}
+
 				if at >= n { strings.builder_write_string(&b, sp) }
 				s := (strings.clone(strings.to_string(&b), context.temp_allocator) or_else "")
-				for plus in ([2]bool{false, true}) {
+
+				for plus in ([2]bool { false, true }) {
 					testing.expectf(t, percent_decode(s, plus) == percent_decode_scalar(s, plus), "decode {:q} (plus {})", s, plus)
+
 					for keep in keeps {
 						fast := strings.builder_make(allocator = context.temp_allocator)
 						slow := strings.builder_make(allocator = context.temp_allocator)
@@ -34,8 +40,10 @@ percent_coding_matches_its_reference :: proc(t: ^testing.T) {
 				}
 			}
 		}
+
 		memory.free_all(context.temp_allocator)
 	}
+
 	testing.expect_value(t, percent_decode(""), "")
 	testing.expect_value(t, percent_decode("a%41%2"), "aA%2")
 	testing.expect_value(t, percent_decode("a+b", true), "a b")

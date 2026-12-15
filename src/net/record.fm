@@ -51,18 +51,18 @@ record_event :: proc(r: ^Request, ev: ^Event) {
 	case .Data:
 		if !r.collect { collections.append_slice(&r.recorded_body, ev.data) }
 	case .Done:
-		record_write(r, r.collect ? collections.to_slice(&r.body) : collections.to_slice(&r.recorded_body))
+		record_write(r, r.collect ?collections.to_slice(&r.body): collections.to_slice(&r.recorded_body))
 	}
 }
 
 @(private = "file")
 record_write :: proc(r: ^Request, body: []byte) {
 	if r.job == nil || r.recorded_head == "" { return }
-	name := fmt.temp(RECORD_NAME, recorder.folder, recorder.next.add(1, .Acq_Rel))
+	name  := fmt.temp(RECORD_NAME, recorder.folder, recorder.next.add(1, .Acq_Rel))
 	first := fmt.temp("{} {}\n", r.job.method, r.job.url)
-	text := (memory.make_slice(byte, len(first) + len(r.recorded_head) + len(body), context.temp_allocator) or_else nil)
-	at := copy(text, first)
-	at += copy(text[at:], r.recorded_head)
+	text  := (memory.make_slice(byte, len(first) + len(r.recorded_head) + len(body), context.temp_allocator) or_else nil)
+	at    := copy(text, first)
+	at    += copy(text[at:], r.recorded_head)
 	copy(text[at:], body)
 	if err := os.write_entire_file(name, text); err != .None { _ = os.write_standard_error(fmt.temp("wren net: cannot record {}: {}\n", name, err)) }
 	memory.free(r.recorded_head, heap())
@@ -75,4 +75,4 @@ record_forget :: proc(r: ^Request) {
 	collections.destroy(&r.recorded_body)
 }
 
-_ :: base   // (used only outside a release: record_from_env)
+_ :: base // (used only outside a release: record_from_env)

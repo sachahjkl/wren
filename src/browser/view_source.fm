@@ -12,12 +12,12 @@
 #import "std:os"
 
 VIEW_SOURCE :: "view-source:"
-VIEW_SOURCE_MAX :: 8 << 20   // bytes of source shown (the rest is cut, with a note)
+VIEW_SOURCE_MAX :: 8 << 20 // bytes of source shown (the rest is cut, with a note)
 
 // Opens the source of the tab's page in a new tab.
 view_source :: proc(app: ^App, t: ^Tab) {
 	if t == nil || t.kind != .Web || t.url == "" || strings.has_prefix(t.url, VIEW_SOURCE) { return }
-	open_in_new_tab(app, (strings.concatenate([]string{VIEW_SOURCE, t.url}, context.temp_allocator) or_else ""), origin = .Replay)
+	open_in_new_tab(app, (strings.concatenate([]string {VIEW_SOURCE, t.url}, context.temp_allocator) or_else ""), origin = .Replay)
 }
 
 @(private = "file")
@@ -42,25 +42,26 @@ source_markup :: proc(src: string, colors: bool, truncated: bool) -> string {
 	strings.builder_write_string(&sb, SOURCE_STYLE)
 	strings.builder_write_string(&sb, "<pre>")
 	i := 0
+
 	for i < len(src) {
 		c := src[i]
 		if c != '<' {
-			j := strings.index_byte(src[i:], '<')
-			end := j < 0 ? len(src) : i + j
+			j   := strings.index_byte(src[i:], '<')
+			end := j < 0 ?len(src): i + j
 			base.write_escaped(&sb, src[i:end])
 			i = end
 			continue
 		}
 		if strings.has_prefix(src[i:], "<!--") {
-			j := strings.index_string(src[i + 4:], "-->")
-			end := j < 0 ? len(src) : i + 4 + j + 3
+			j   := strings.index_string(src[i + 4:], "-->")
+			end := j < 0 ?len(src): i + 4 + j + 3
 			span(&sb, "c", src[i:end], colors)
 			i = end
 			continue
 		}
 		if strings.has_prefix(src[i:], "<!") || strings.has_prefix(src[i:], "<?") {
-			j := strings.index_byte(src[i:], '>')
-			end := j < 0 ? len(src) : i + j + 1
+			j   := strings.index_byte(src[i:], '>')
+			end := j < 0 ?len(src): i + j + 1
 			span(&sb, "d", src[i:end], colors)
 			i = end
 			continue
@@ -68,39 +69,48 @@ source_markup :: proc(src: string, colors: bool, truncated: bool) -> string {
 		// a tag: < name, then attributes until >
 		k := i + 1
 		if k < len(src) && src[k] == '/' { k += 1 }
+
 		for k < len(src) && !is_space(src[k]) && src[k] != '>' && src[k] != '/' { k += 1 }
+
 		if k == i + 1 { base.write_escaped(&sb, "<"); i += 1; continue }
 		span(&sb, "t", src[i:k], colors)
+
 		for k < len(src) && src[k] != '>' {
 			if is_space(src[k]) {
 				s := k
+
 				for k < len(src) && is_space(src[k]) { k += 1 }
+
 				base.write_escaped(&sb, src[s:k])
 				continue
 			}
 			if src[k] == '/' { span(&sb, "t", "/", colors); k += 1; continue }
 			// attribute name
 			s := k
+
 			for k < len(src) && !is_space(src[k]) && src[k] != '=' && src[k] != '>' && !(src[k] == '/' && k + 1 < len(src) && src[k + 1] == '>') { k += 1 }
+
 			if k == s { k += 1 }
 			span(&sb, "n", src[s:k], colors)
 			if k < len(src) && src[k] == '=' {
 				base.write_escaped(&sb, "=")
 				k += 1
-				s = k
+				s  = k
 				if k < len(src) && (src[k] == '"' || src[k] == '\'') {
 					q := src[k]
 					e := strings.index_byte(src[k + 1:], q)
-					k = e < 0 ? len(src) : k + 1 + e + 1
+					k  = e < 0 ?len(src): k + 1 + e + 1
 				} else {
 					for k < len(src) && !is_space(src[k]) && src[k] != '>' { k += 1 }
 				}
 				span(&sb, "v", src[s:k], colors)
 			}
 		}
+
 		if k < len(src) { span(&sb, "t", ">", colors); k += 1 }
 		i = k
 	}
+
 	if truncated { span(&sb, "x", "\n[the rest of the source is not shown]", true) }
 	strings.builder_write_string(&sb, "</pre>")
 	return strings.to_string(&sb)
@@ -112,12 +122,12 @@ is_space :: proc(c: u8) -> bool { return c == ' ' || c == '\t' || c == '\n' || c
 // The loaded bytes of a view-source: navigation become the source page.
 show_source :: proc(app: ^App, load: ^Doc_Load, data: []byte) {
 	d, ok := html.decode_document(data, load.charset, app.page_settings.html.default_encoding)
-	text := ok ? string(d.text[:]) : string(data)
+	text  := ok ?string(d.text[:]): string(data)
 	defer if ok { memory.free(d.text, context.allocator) }
 	truncated := len(text) > VIEW_SOURCE_MAX
 	if truncated { text = text[:VIEW_SOURCE_MAX] }
 	markup := source_markup(text, app.ix.source_colors, truncated)
-	page.load_html(load.page, transmute([]byte)markup)
+	page.load_html(load.page, transmute([]byte) markup)
 	t := load.tab
 	memory.free(t.title, context.allocator)
 	t.title = (strings.clone(t.url, context.allocator) or_else "")

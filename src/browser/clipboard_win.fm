@@ -19,7 +19,8 @@ clipboard_set_image :: proc(app: ^App, rgba: []u8, w, h, stride: int) -> bool {
 	px := rgba
 	if stride != w * 4 {
 		px = (memory.make_slice(u8, w * h * 4, context.temp_allocator) or_else nil)
-		for y in 0 ..< h { copy(px[y * w * 4:][:w * 4], rgba[y * stride:][:w * 4]) }
+
+		for y in 0..<h { copy(px[y * w * 4:][:w * 4], rgba[y * stride:][:w * 4]) }
 	}
 	return platform.clipboard_set_image(active_window(app).win, {rgba = px[:w * h * 4], size = {w, h}})
 }
@@ -27,7 +28,7 @@ clipboard_set_image :: proc(app: ^App, rgba: []u8, w, h, stride: int) -> bool {
 // navigator.clipboard.writeText / readText (page/js_clipboard.odin decides who may; this is the clipboard they reach).
 clipboard_js_init :: proc(app: ^App) {
 	app.pages.clipboard_embedder = {
-		read = proc() -> (string, bool) { return clip_get(), the_app != nil },
+		read  = proc() -> (string, bool) { return clip_get(), the_app != nil },
 		write = proc(text: string) -> bool { return the_app != nil && clipboard_set_rich(the_app, text, "", "") },
 	}
 }

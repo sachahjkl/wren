@@ -20,7 +20,7 @@ kernel32_sd :: #foreign "system:Kernel32.lib"
 shutdown_raise_priority :: proc() { SetPriorityClass(win.GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS) }
 
 @(private)
-shutdown_force_exit :: proc() -> ! {
+shutdown_force_exit :: proc() -> !{
 	win.ExitProcess(0)
 }
 
@@ -29,7 +29,7 @@ shutdown_force_exit :: proc() -> ! {
 @(private)
 shutdown_read_stacks :: proc(program, path: string, wait_ms: int) {
 	line := fmt.temp(`"{}" ctl stacks {} --out "{}"`, program, win.GetCurrentProcessId(), path)
-	si := win.STARTUPINFOW{cb = size_of(win.STARTUPINFOW)}
+	si   := win.STARTUPINFOW {cb = size_of(win.STARTUPINFOW)}
 	pi: win.PROCESS_INFORMATION
 	if !win.CreateProcessW(nil, tkbase.utf8_to_wstring(line, context.temp_allocator), nil, nil, false, win.CREATE_NO_WINDOW | ABOVE_NORMAL_PRIORITY_CLASS, nil, nil, &si, &pi) { return }
 	win.CloseHandle(pi.hThread)
@@ -39,7 +39,7 @@ shutdown_read_stacks :: proc(program, path: string, wait_ms: int) {
 
 // The process ends now, with this code: every thread and every library left as they are (no library is told to unload: Direct3D's driver takes
 // 100 to 200 ms over that, for nothing). Whatever must reach a disk has been written before this.
-process_end :: proc(code: int) -> ! {
+process_end :: proc(code: int) -> !{
 	win.TerminateProcess(win.GetCurrentProcess(), win.UINT(code))
 	win.ExitProcess(win.UINT(code))
 }

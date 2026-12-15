@@ -18,12 +18,14 @@
 dialog_is_modal :: proc(p: ^Page, h: base.Handle) -> bool {
 	s := popover_state(p)
 	if s == nil { return false }
+
 	for m in collections.array_to_slice(&s.modals) {
 		if m == h {
-			_, open := node_attr(dom.get(p.doc, h), "open")   // (a script may remove the attribute: not modal then)
+			_, open := node_attr(dom.get(p.doc, h), "open") // (a script may remove the attribute: not modal then)
 			return open && dom.is_connected(p.doc, h)
 		}
 	}
+
 	return false
 }
 
@@ -32,7 +34,9 @@ dialog_is_modal :: proc(p: ^Page, h: base.Handle) -> bool {
 dialog_top_modal :: proc(p: ^Page) -> base.Handle {
 	s := popover_state(p)
 	if s == nil { return base.NIL_HANDLE }
+
 	#reverse for m in collections.array_to_slice(&s.modals) { if dialog_is_modal(p, m) { return m } }
+
 	return base.NIL_HANDLE
 }
 
@@ -60,7 +64,7 @@ dialog_closed_by :: proc(p: ^Page, h: base.Handle) -> Closed_By {
 	if v, ok := node_attr(dom.get(p.doc, h), "closedby"); ok {
 		for state in Closed_By { if base.ascii_equal_fold(v, closed_by_name(state)) { return state } }
 	}
-	return dialog_is_modal(p, h) ? .Close_Request : .None
+	return dialog_is_modal(p, h) ? .Close_Request: .None
 }
 
 // show() and showModal() past their checks: a cancelable "beforetoggle" first; opened unless a listener canceled it or
@@ -68,7 +72,7 @@ dialog_closed_by :: proc(p: ^Page, h: base.Handle) -> Closed_By {
 // to come back.
 @(private)
 dialog_open :: proc(p: ^Page, h: base.Handle, modal: bool) {
-	if !dispatch_event(p, h, dom.Event{type = "beforetoggle", cancelable = true, data = "open", text = "closed"}) { return }
+	if !dispatch_event(p, h, dom.Event { type = "beforetoggle", cancelable = true, data = "open", text = "closed" }) { return }
 	if _, open := node_attr(dom.get(p.doc, h), "open"); open || dom.get(p.doc, h) == nil { return }
 	if modal && (!dom.is_connected(p.doc, h) || popover_showing(p, h)) { return }
 	s := popover_state(p)
@@ -89,7 +93,7 @@ dialog_open :: proc(p: ^Page, h: base.Handle, modal: bool) {
 // it, "toggle" queued.
 @(private)
 dialog_closing :: proc(p: ^Page, h: base.Handle) {
-	dispatch_event(p, h, dom.Event{type = "beforetoggle", data = "closed", text = "open"})
+	dispatch_event(p, h, dom.Event {type = "beforetoggle", data = "closed", text = "open"})
 	if _, open := node_attr(dom.get(p.doc, h), "open"); open { element_queue_toggle(p, h, true, false) }
 }
 
@@ -98,11 +102,11 @@ dialog_closing :: proc(p: ^Page, h: base.Handle) {
 @(private)
 dialog_cancel :: proc(p: ^Page, h: base.Handle) -> bool {
 	s := popover_state(p)
-	if s == nil { return dispatch_event(p, h, dom.Event{type = "cancel", cancelable = true}) }
+	if s == nil { return dispatch_event(p, h, dom.Event { type = "cancel", cancelable = true }) }
 	if s.cancelling == h { return false }
-	outer := s.cancelling
+	outer       := s.cancelling
 	s.cancelling = h
-	go_on := dispatch_event(p, h, dom.Event{type = "cancel", cancelable = true})
+	go_on       := dispatch_event(p, h, dom.Event {type = "cancel", cancelable = true})
 	if s = popover_state(p); s != nil { s.cancelling = outer }
 	return go_on
 }
@@ -130,7 +134,7 @@ dialog_focus :: proc(p: ^Page, dialog: base.Handle, modal: bool) {
 // tree order, what is not rendered left out. NIL: none.
 @(private = "file")
 dialog_focus_delegate :: proc(p: ^Page, dialog: base.Handle) -> base.Handle {
-	f := p.formctl.model
+	f  := p.formctl.model
 	st := js_dom_styled(p)
 	area :: proc(p: ^Page, f: ^forms.Forms, st: ^style.Styled, h: base.Handle, sequential: bool) -> base.Handle {
 		if !being_rendered(p, st, h) { return base.NIL_HANDLE }
@@ -141,7 +145,8 @@ dialog_focus_delegate :: proc(p: ^Page, dialog: base.Handle) -> base.Handle {
 		}
 		return h
 	}
-	for pass in 0 ..< 2 {   // the autofocus delegate, then any
+
+	for pass in 0..<2 { // the autofocus delegate, then any
 		for cur := dom.next_in_tree(p.doc, dialog, dialog); cur != base.NIL_HANDLE; cur = dom.next_in_tree(p.doc, cur, dialog) {
 			n := dom.get(p.doc, cur)
 			if n.kind != .Element { continue }
@@ -151,6 +156,7 @@ dialog_focus_delegate :: proc(p: ^Page, dialog: base.Handle) -> base.Handle {
 			if got := area(p, f, st, cur, pass == 1); got != base.NIL_HANDLE { return got }
 		}
 	}
+
 	return base.NIL_HANDLE
 }
 
@@ -159,6 +165,7 @@ dialog_focus_delegate :: proc(p: ^Page, dialog: base.Handle) -> base.Handle {
 @(private = "file")
 being_rendered :: proc(p: ^Page, st: ^style.Styled, h: base.Handle) -> bool {
 	if st == nil { return true }
+
 	for cur := h; cur != base.NIL_HANDLE; cur = dom.flat_parent(p.doc, cur) {
 		n := dom.get(p.doc, cur)
 		if n == nil || n.kind != .Element { break }
@@ -166,6 +173,7 @@ being_rendered :: proc(p: ^Page, st: ^style.Styled, h: base.Handle) -> bool {
 		if cs == nil || cs.display == .None { return false }
 		if cur == h && cs.visibility != .Visible { return false }
 	}
+
 	return true
 }
 
@@ -173,11 +181,13 @@ being_rendered :: proc(p: ^Page, st: ^style.Styled, h: base.Handle) -> bool {
 @(private)
 node_inert :: proc(p: ^Page, h: base.Handle) -> bool {
 	if dialog_makes_inert(p, h) { return true }
+
 	for cur := h; cur != base.NIL_HANDLE; cur = dom.flat_parent(p.doc, cur) {
 		n := dom.get(p.doc, cur)
 		if n == nil { break }
 		if _, inert := node_attr(n, "inert"); inert && n.kind == .Element { return true }
 	}
+
 	return false
 }
 
@@ -190,9 +200,11 @@ dialog_note_removed :: proc(p: ^Page) {
 	open_dialogs_prune(p, s)
 	if s.modals.count == 0 { return }
 	kept := 0
+
 	for m in collections.array_to_slice(&s.modals) {
 		if dom.is_connected(p.doc, m) { s.modals.data[kept] = m; kept += 1 }
 	}
+
 	if kept == s.modals.count { return }
 	_ = collections.array_resize(&s.modals, kept)
 	popover_restyle(p)
@@ -202,10 +214,13 @@ dialog_note_removed :: proc(p: ^Page) {
 dialog_closed :: proc(p: ^Page, h: base.Handle) {
 	s := popover_state(p)
 	if s == nil { return }
+
 	for d, i in collections.array_to_slice(&s.open_dialogs) {
 		if d == h { collections.ordered_remove(&s.open_dialogs, i); break }
 	}
+
 	modal := false
+
 	for m, i in collections.array_to_slice(&s.modals) {
 		if m != h { continue }
 		collections.ordered_remove(&s.modals, i)
@@ -213,16 +228,19 @@ dialog_closed :: proc(p: ^Page, h: base.Handle) {
 		modal = true
 		break
 	}
+
 	// the focus goes back where it was before (HTML's close the dialog): from a modal dialog always, from another only
 	// when it is still in the dialog (flat tree: what moved it out meanwhile decided)
 	back := collections.map_get(&s.focus_back, h) or_else base.NIL_HANDLE
 	collections.map_remove(&s.focus_back, h)
-	f := p.formctl.model
+	f         := p.formctl.model
 	in_dialog := false
+
 	for cur := f.focus; cur != base.NIL_HANDLE && !in_dialog; cur = dom.flat_parent(p.doc, cur) { in_dialog = cur == h }
+
 	if !modal && !in_dialog { return }
 	if back != base.NIL_HANDLE && dom.is_connected(p.doc, back) && forms.focus(f, back) { return }
-	if in_dialog { forms.blur(f) }   // what has it is not rendered any more: the focus fixup rule
+	if in_dialog { forms.blur(f) } // what has it is not rendered any more: the focus fixup rule
 }
 
 @(private = "file")
@@ -231,13 +249,13 @@ Dialog_Close_Task :: struct { dialog: base.Handle }
 // HTML: "close" is fired from a task (user interaction task source).
 @(private)
 dialog_queue_close :: proc(p: ^Page, h: base.Handle) {
-	t := (memory.new(Dialog_Close_Task, context.allocator) or_else nil)
+	t       := (memory.new(Dialog_Close_Task, context.allocator) or_else nil)
 	t.dialog = h
 	post_page_task(p, proc(pg: ^Page, data: rawptr) {
-		t := (^Dialog_Close_Task)(data)
-		defer memory.free_ptr(t, context.allocator)
-		if pg != nil && dom.get(pg.doc, t.dialog) != nil { dispatch_event(pg, t.dialog, dom.Event{type = "close"}) }
-	}, t)
+			t := (^Dialog_Close_Task)(data)
+			defer memory.free_ptr(t, context.allocator)
+			if pg != nil && dom.get(pg.doc, t.dialog) != nil { dispatch_event(pg, t.dialog, dom.Event { type = "close" }) }
+		}, t)
 }
 
 // Escape: a cancelable "cancel" at the open dialog on top, closed unless a listener cancels it. True when there was one
@@ -270,28 +288,31 @@ element_queue_toggle :: proc(p: ^Page, h: base.Handle, old_open, new_open: bool)
 	s := popover_state(p)
 	if s == nil { return }
 	s.toggle_seq += 1
-	entry := Element_Toggle{element = h, old_open = old_open, new_open = new_open, seq = s.toggle_seq}
-	found := false
+	entry        := Element_Toggle {element = h, old_open = old_open, new_open = new_open, seq = s.toggle_seq}
+	found        := false
+
 	for &q in collections.array_to_slice(&s.element_toggles) {
 		if q.element == h { entry.old_open = q.old_open; q = entry; found = true }
 	}
+
 	if !found { collections.array_append(&s.element_toggles, entry) }
 	t := (memory.new(Toggle_Task, context.allocator) or_else nil)
 	t^ = {element = h, seq = entry.seq}
 	post_page_task(p, proc(pg: ^Page, data: rawptr) {
-		t := (^Toggle_Task)(data)
-		defer memory.free_ptr(t, context.allocator)
-		s := pg != nil ? popover_state(pg) : nil
-		if s == nil { return }
-		for q, i in collections.array_to_slice(&s.element_toggles) {
-			if q.element != t.element || q.seq != t.seq { continue }   // (a later toggle replaced it)
-			collections.unordered_remove(&s.element_toggles, i)
-			if dom.get(pg.doc, q.element) != nil {
-				dispatch_event(pg, q.element, dom.Event{type = "toggle", data = q.new_open ? "open" : "closed", text = q.old_open ? "open" : "closed"})
+			t := (^Toggle_Task)(data)
+			defer memory.free_ptr(t, context.allocator)
+			s := pg != nil ?popover_state(pg): nil
+			if s == nil { return }
+
+			for q, i in collections.array_to_slice(&s.element_toggles) {
+				if q.element != t.element || q.seq != t.seq { continue } // (a later toggle replaced it)
+				collections.unordered_remove(&s.element_toggles, i)
+				if dom.get(pg.doc, q.element) != nil {
+					dispatch_event(pg, q.element, dom.Event {type = "toggle", data = q.new_open ?"open": "closed", text = q.old_open ?"open": "closed"})
+				}
+				return
 			}
-			return
-		}
-	}, t)
+		}, t)
 }
 
 // HTML "light dismiss open dialogs", run by a trusted pointerdown or pointerup (dispatch_event): the press records the
@@ -320,15 +341,17 @@ dialog_light_dismiss :: proc(p: ^Page, down: bool, target: base.Handle, x, y: f6
 dialog_clicked :: proc(p: ^Page, target: base.Handle, x, y: f64) -> base.Handle {
 	if dialog_is_modal(p, target) {
 		g, _, _ := element_geometry(p, target)
-		r := g.client
+		r       := g.client
 		if g.ok && (x < r.x || y < r.y || x >= r.x + r.width || y >= r.y + r.height) { return base.NIL_HANDLE }
 	}
+
 	for cur := target; cur != base.NIL_HANDLE; cur = dom.flat_parent(p.doc, cur) {
 		n := dom.get(p.doc, cur)
 		if n == nil { break }
 		if n.kind != .Element || n.name != "dialog" || n.ns != .HTML { continue }
 		if _, open := node_attr(n, "open"); open { return cur }
 	}
+
 	return base.NIL_HANDLE
 }
 
@@ -337,16 +360,19 @@ dialog_clicked :: proc(p: ^Page, target: base.Handle, x, y: f64) -> base.Handle 
 @(private = "file")
 open_dialogs_prune :: proc(p: ^Page, s: ^Popover_State) {
 	kept := 0
+
 	for d in collections.array_to_slice(&s.open_dialogs) {
 		_, open := node_attr(dom.get(p.doc, d), "open")
 		if open && dom.is_connected(p.doc, d) { s.open_dialogs.data[kept] = d; kept += 1 }
 	}
+
 	_ = collections.array_resize(&s.open_dialogs, kept)
 }
 
 @(private = "file")
 open_dialogs_add :: proc(s: ^Popover_State, h: base.Handle) {
 	for d in collections.array_to_slice(&s.open_dialogs) { if d == h { return } }
+
 	collections.array_append(&s.open_dialogs, h)
 }
 

@@ -14,18 +14,22 @@ process_stacks_text :: proc(pid: int) -> string {
 	if err != .None { return fmt.temp("process {}: cannot read {}\n", pid, dir) }
 	out := strings.builder_make(0, context.temp_allocator)
 	fmt.write(&out, "process {}:\n", pid)
+
 	for e in entries {
 		if e.type != .Directory { continue }
 		status, why := os.read_entire_file(fmt.temp("{}/status", e.fullpath), context.temp_allocator)
-		if why != .None { continue }   // A thread can exit during the snapshot.
+		if why != .None { continue } // A thread can exit during the snapshot.
 		fmt.write(&out, "thread {}\n", e.name)
 		rest := string(status)
+
 		for line in strings.lines_iterator(&rest) {
 			if strings.has_prefix(line, "Name:") || strings.has_prefix(line, "State:") { fmt.write(&out, "{}\n", line) }
 		}
+
 		wait, werr := os.read_entire_file(fmt.temp("{}/wchan", e.fullpath), context.temp_allocator)
 		if werr == .None { fmt.write(&out, "wchan: {}\n", string(wait)) }
 	}
+
 	return strings.to_string(&out)
 }
 
@@ -39,11 +43,11 @@ copy_d3d12_test_dlls :: proc(dest: string) {}
 
 // Formula needs an image for #load. Skip tests that execute it while the image is empty.
 linux_prepare_stubs :: proc() -> (js_stub: bool) {
-	_ = os.make_directory_all("build/linux")
-	_ = os.make_directory_all("build/js")
+	_        = os.make_directory_all("build/linux")
+	_        = os.make_directory_all("build/js")
 	fi, err := os.stat("build/js/wren_js.wasm", context.temp_allocator)
 	if err != .None || fi.size == 0 {
-		_ = os.write_entire_file("build/js/wren_js.wasm", transmute([]u8)(""))
+		_       = os.write_entire_file("build/js/wren_js.wasm", transmute([]u8)(""))
 		js_stub = true
 	}
 	if !os.exists("build/wasmtime/LICENSE") {

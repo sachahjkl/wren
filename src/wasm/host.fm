@@ -38,23 +38,23 @@ NARROW :: rawptr(uintptr(0))
 WIDE :: rawptr(uintptr(1))
 
 Import :: struct {
-	module:       string,
-	name:         string,
-	fn:           Host_Fn,
-	params:       []Val_Kind,   // for a module with a 32-bit memory 0 (or none)
-	results:      []Val_Kind,
-	wide_params:  []Val_Kind,   // for a memory64 module; nil when the function has no address
+	module:  string,
+	name:    string,
+	fn:      Host_Fn,
+	params:  []Val_Kind, // for a module with a 32-bit memory 0 (or none)
+	results: []Val_Kind,
+	wide_params:  []Val_Kind, // for a memory64 module; nil when the function has no address
 	wide_results: []Val_Kind,
-	realms:       u32,          // the embedder's availability bits (which kinds of instance may import it)
+	realms:       u32, // the embedder's availability bits (which kinds of instance may import it)
 }
 
 // Compact descriptor for generated import tables: 16 bytes and 1 relocation per entry.
 Compact_Import :: struct {
 	fn:       Host_Fn,
-	name_off: u32,   // NUL-terminated name in names
-	mod_idx:  u8,    // index in modules
+	name_off: u32, // NUL-terminated name in names
+	mod_idx:  u8, // index in modules
 	realms:   u8,
-	sig_idx:  u16,   // index in sigs: params + '>' + results (i=I32, l=I64, f=F32, d=F64, p=Addr)
+	sig_idx:  u16, // index in sigs: params + '>' + results (i=I32, l=I64, f=F32, d=F64, p=Addr)
 }
 
 @(private)
@@ -63,7 +63,7 @@ sig_kind :: proc "contextless" (c: u8, wide: bool) -> Val_Kind {
 	case 'l': return .I64
 	case 'f': return .F32
 	case 'd': return .F64
-	case 'p': return wide ? .I64 : .I32
+	case 'p': return wide ? .I64: .I32
 	}
 	return .I32
 }
@@ -76,49 +76,56 @@ register_compact :: proc(modules: []string, sigs: []string, names: string, impor
 	alloc := base.arena_allocator(&arena)
 
 	Sig_Decoded :: struct {
-		params, results:           []Val_Kind,
+		params, results: []Val_Kind,
 		wide_params, wide_results: []Val_Kind,
 	}
 	decoded, _ := memory.make_slice(Sig_Decoded, len(sigs), alloc)
+
 	for s, i in sigs {
-		sep := strings.index_byte(s, '>')
-		ps := sep >= 0 ? s[:sep] : s
-		rs := sep >= 0 ? s[sep + 1:] : ""
+		sep   := strings.index_byte(s, '>')
+		ps    := sep >= 0 ?s[:sep]: s
+		rs    := sep >= 0 ?s[sep + 1:]: ""
 		has_p := strings.index_byte(s, 'p') >= 0
-		d := &decoded[i]
-		d.params, _ = memory.make_slice(Val_Kind, len(ps), alloc)
+		d     := &decoded[i]
+		d.params, _  = memory.make_slice(Val_Kind, len(ps), alloc)
 		d.results, _ = memory.make_slice(Val_Kind, len(rs), alloc)
 		if has_p {
-			d.wide_params, _ = memory.make_slice(Val_Kind, len(ps), alloc)
+			d.wide_params, _  = memory.make_slice(Val_Kind, len(ps), alloc)
 			d.wide_results, _ = memory.make_slice(Val_Kind, len(rs), alloc)
 		}
-		for c, k in transmute([]u8)ps {
+
+		for c, k in transmute([]u8) ps {
 			d.params[k] = sig_kind(c, false)
 			if has_p { d.wide_params[k] = sig_kind(c, true) }
 		}
-		for c, k in transmute([]u8)rs {
+
+		for c, k in transmute([]u8) rs {
 			d.results[k] = sig_kind(c, false)
 			if has_p { d.wide_results[k] = sig_kind(c, true) }
 		}
 	}
 
 	expanded, _ := memory.make_slice(Import, len(imports), alloc)
+
 	for ci, i in imports {
 		start := int(ci.name_off)
-		end := start
+		end   := start
+
 		for end < len(names) && names[end] != 0 { end += 1 }
+
 		d := decoded[ci.sig_idx]
-		expanded[i] = Import{
-			module       = modules[ci.mod_idx],
-			name         = names[start:end],
-			fn           = ci.fn,
-			params       = d.params,
-			results      = d.results,
+		expanded[i] = Import {
+			module  = modules[ci.mod_idx],
+			name    = names[start:end],
+			fn      = ci.fn,
+			params  = d.params,
+			results = d.results,
 			wide_params  = d.wide_params,
 			wide_results = d.wide_results,
 			realms       = u32(ci.realms),
 		}
 	}
+
 	return register(expanded)
 }
 
@@ -129,11 +136,11 @@ linker_lock: sync.Mutex
 @(private)
 registry: collections.Array(^Import)
 @(private)
-registry_index: collections.Map(string, ^Import)   // "module\x00name"
+registry_index: collections.Map(string, ^Import) // "module\x00name"
 
 @(private)
 import_key :: proc(module, name: string, allocator: Allocator = context.temp_allocator) -> string {
-	return (strings.concatenate([]string{module, "\x00", name}, allocator) or_else "")
+	return (strings.concatenate([]string {module, "\x00", name}, allocator) or_else "")
 }
 
 // Registers host functions (copied). Duplicate names within the set or with what is registered already are refused,
@@ -152,34 +159,37 @@ register_unlocked :: proc(imports: []Import) -> bool {
 	defer sync.mutex_unlock(&linker_lock)
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
 	fresh := collections.array_make(^Import, len(imports), context.temp_allocator)
-	seen := collections.map_make(string, bool, len(imports), context.temp_allocator)
-	ok := true
+	seen  := collections.map_make(string, bool, len(imports), context.temp_allocator)
+	ok    := true
+
 	for &im in imports {
-		key := import_key(im.module, im.name)
+		key         := import_key(im.module, im.name)
 		seen_val, _ := collections.get(&seen, key)
 		if im.module == "" || im.name == "" || seen_val {
-			_ = os.write_standard_error(fmt.temp("wasm: {}.{}: empty or duplicate import name\n", im.module, im.name))
+			_  = os.write_standard_error(fmt.temp("wasm: {}.{}: empty or duplicate import name\n", im.module, im.name))
 			ok = false
 			continue
 		}
 		collections.set(&seen, key, true)
 		if prev, found := collections.get(&registry_index, key); found {
 			if prev.fn == im.fn { continue }
-			_ = os.write_standard_error(fmt.temp("wasm: {}.{} is registered twice with different functions\n", im.module, im.name))
+			_  = os.write_standard_error(fmt.temp("wasm: {}.{} is registered twice with different functions\n", im.module, im.name))
 			ok = false
 			continue
 		}
 		if (im.wide_params != nil && len(im.wide_params) != len(im.params)) || (im.wide_results != nil && len(im.wide_results) != len(im.results)) {
-			_ = os.write_standard_error(fmt.temp("wasm: {}.{}: its memory64 shape does not match its 32-bit one\n", im.module, im.name))
+			_  = os.write_standard_error(fmt.temp("wasm: {}.{}: its memory64 shape does not match its 32-bit one\n", im.module, im.name))
 			ok = false
 			continue
 		}
 		collections.append(&fresh, &im)
 	}
+
 	if !ok { return false }
+
 	for src in collections.to_slice(&fresh) {
 		im, _ := memory.new(Import, context.allocator)
-		im^ = Import{
+		im^ = Import {
 			module = strings.clone(src.module, context.allocator) or_else "", name = strings.clone(src.name, context.allocator) or_else "", fn = src.fn, realms = src.realms,
 			params = clone_kinds(src.params), results = clone_kinds(src.results),
 			wide_params = clone_kinds(src.wide_params), wide_results = clone_kinds(src.wide_results),
@@ -189,6 +199,7 @@ register_unlocked :: proc(imports: []Import) -> bool {
 		if wt.engine != nil { ok &&= define_import(wt.linker, im, false) }
 		if wt.polled_linker != nil { ok &&= define_import(wt.polled_linker, im, false) }
 	}
+
 	if wt.engine != nil && fresh.count > 0 { wt.linker_gen += 1 }
 	return ok
 }
@@ -228,15 +239,18 @@ registry_destroy :: proc() {
 	sync.mutex_lock(&linker_lock)
 	defer sync.mutex_unlock(&linker_lock)
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
+
 	for im in collections.to_slice(&registry) {
 		memory.free(im.module, context.allocator); memory.free(im.name, context.allocator)
 		memory.free(im.params, context.allocator); memory.free(im.results, context.allocator); memory.free(im.wide_params, context.allocator); memory.free(im.wide_results, context.allocator)
 		memory.free(im, context.allocator)
 	}
+
 	for _me0 in registry_index.entries { if _me0.state != .Occupied do continue; k := _me0.key; memory.free(k, context.allocator) }
+
 	collections.destroy(&registry)
 	collections.destroy(&registry_index)
-	registry = {}
+	registry       = {}
 	registry_index = {}
 }
 
@@ -255,8 +269,11 @@ kind_code :: proc "contextless" (k: Val_Kind) -> u8 {
 functype_of :: proc(params, results: []Val_Kind) -> wt_functype {
 	ps: [64]rawptr
 	rs: [8]rawptr
+
 	for k, i in params { ps[i] = rawptr(wasm_valtype_new(kind_code(k))) }
+
 	for k, i in results { rs[i] = rawptr(wasm_valtype_new(kind_code(k))) }
+
 	pv, rv: wt_ptr_vec
 	if len(params) > 0 { wasm_valtype_vec_new(&pv, uint(len(params)), &ps[0]) } else { wasm_valtype_vec_new_empty(&pv) }
 	if len(results) > 0 { wasm_valtype_vec_new(&rv, uint(len(results)), &rs[0]) } else { wasm_valtype_vec_new_empty(&rv) }
@@ -269,11 +286,11 @@ define_import :: proc(l: wt_linker, im: ^Import, wide: bool) -> bool {
 		_ = os.write_standard_error(fmt.temp("wasm: {}.{} has too many parameters or results\n", im.module, im.name))
 		return false
 	}
-	ty := wide ? functype_of(im.wide_params, im.wide_results) : functype_of(im.params, im.results)
+	ty := wide ?functype_of(im.wide_params, im.wide_results): functype_of(im.params, im.results)
 	defer wasm_functype_delete(ty)
-	cb, env := host_profile_wrap(im, wide ? WIDE : NARROW)   // (host_profile.odin: WREN_HOST_PROFILE)
-	cb, env = host_trace_wrap(im, cb, env)   // (host_trace.odin: a Tracy zone)
-	err := wasmtime_linker_define_func_unchecked(l, raw_data(im.module), uint(len(im.module)), raw_data(im.name), uint(len(im.name)), ty, cb, env, nil)
+	cb, env := host_profile_wrap(im, wide ?WIDE: NARROW) // (host_profile.odin: WREN_HOST_PROFILE)
+	cb, env  = host_trace_wrap(im, cb, env) // (host_trace.odin: a Tracy zone)
+	err     := wasmtime_linker_define_func_unchecked(l, raw_data(im.module), uint(len(im.module)), raw_data(im.name), uint(len(im.name)), ty, cb, env, nil)
 	if err != nil {
 		_ = os.write_standard_error(fmt.temp("wasm: cannot define {}.{}: {}\n", im.module, im.name, wt_error_text(err, context.temp_allocator)))
 		wasmtime_error_delete(err)
@@ -285,13 +302,16 @@ define_import :: proc(l: wt_linker, im: ^Import, wide: bool) -> bool {
 // Whether a function type matches an import (its 32-bit or its 64-bit shape).
 @(private)
 import_matches :: proc(ty: wt_functype, im: ^Import, wide: bool) -> bool {
-	params := wide && im.wide_params != nil ? im.wide_params : im.params
-	results := wide && im.wide_results != nil ? im.wide_results : im.results
-	ps := wasm_functype_params(ty)
-	rs := wasm_functype_results(ty)
+	params  := wide && im.wide_params != nil ?im.wide_params: im.params
+	results := wide && im.wide_results != nil ?im.wide_results: im.results
+	ps      := wasm_functype_params(ty)
+	rs      := wasm_functype_results(ty)
 	if int(ps.size) != len(params) || int(rs.size) != len(results) { return false }
+
 	for k, i in params { if wasm_valtype_kind(wt_valtype(ps.data[i])) != kind_code(k) { return false } }
+
 	for k, i in results { if wasm_valtype_kind(wt_valtype(rs.data[i])) != kind_code(k) { return false } }
+
 	return true
 }
 
@@ -305,17 +325,17 @@ Frame :: struct {
 }
 
 frame :: #force_inline proc "contextless" (env: rawptr, caller: Caller) -> Frame {
-	return Frame{inst = (^Instance)(wasmtime_context_get_data(wasmtime_caller_context(caller))), wide = env == WIDE}
+	return Frame {inst = (^Instance)(wasmtime_context_get_data(wasmtime_caller_context(caller))), wide = env == WIDE}
 }
 
 // An address or a length argument.
 addr :: #force_inline proc "contextless" (f: ^Frame, v: Raw) -> u64 {
-	return f.wide ? u64(v.i64) : u64(u32(v.i32))
+	return f.wide ?u64(v.i64): u64(u32(v.i32))
 }
 
 // An absent optional string or bytes: the length is all ones.
 is_absent :: #force_inline proc "contextless" (f: ^Frame, length: Raw) -> bool {
-	return f.wide ? length.i64 == -1 : length.i32 == -1
+	return f.wide ?length.i64 == -1: length.i32 == -1
 }
 
 // `count` elements of `elem` bytes at `off` in memory 0, as a native pointer; false when any byte is outside.
@@ -395,15 +415,15 @@ set_exception :: proc(inst: ^Instance, code: i32, message: string) {
 // function with the same arguments (their values and the bytes of their memory ranges): any other call drops it first,
 // and so do the end of the outermost call from the host (engine.odin, wt_leave) and the end of the instance.
 Oversized :: struct {
-	data:   []u8,   // from the process allocator
-	fn:     u32,    // the import's number (generated, from 1); 0: nothing kept
-	digest: u64,    // of the arguments (digest_value, digest_bytes)
+	data:   []u8, // from the process allocator
+	fn:     u32, // the import's number (generated, from 1); 0: nothing kept
+	digest: u64, // of the arguments (digest_value, digest_bytes)
 }
 
-DIGEST_SEED :: u64(0xcbf29ce484222325)   // FNV-1a's offset basis
+DIGEST_SEED :: u64(0xcbf29ce484222325) // FNV-1a's offset basis
 
 digest_value :: #force_inline proc "contextless" (d: u64, v: u64) -> u64 {
-	b := transmute([8]u8)v
+	b := transmute([8]u8) v
 	return hash.fnv64a(b[:], d)
 }
 
@@ -418,7 +438,7 @@ oversized_keep :: proc(inst: ^Instance, fn: u32, digest: u64, result: []u8) {
 	data, err := memory.make_slice(u8, len(result), base.process_allocator())
 	if err != .None { return }
 	copy(data, result)
-	inst.oversized = Oversized{data = data, fn = fn, digest = digest}
+	inst.oversized = Oversized {data = data, fn = fn, digest = digest}
 }
 
 oversized_drop :: proc(inst: ^Instance) {
@@ -431,13 +451,13 @@ oversized_drop :: proc(inst: ^Instance) {
 // its full length in `a`. Otherwise the copy goes, and the call runs.
 oversized_serve :: proc(f: ^Frame, a: [^]Raw, out: []u8, fn: u32, digest: u64) -> bool {
 	inst := f.inst
-	o := &inst.oversized
+	o    := &inst.oversized
 	if o.fn != fn || o.digest != digest {
 		oversized_drop(inst)
 		return false
 	}
 	copy(out, o.data)
 	put_size(f, a, i64(len(o.data)))
-	if len(o.data) <= len(out) { oversized_drop(inst) }   // the guest has all of it now
+	if len(o.data) <= len(out) { oversized_drop(inst) } // the guest has all of it now
 	return true
 }

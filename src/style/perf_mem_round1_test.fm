@@ -36,7 +36,9 @@ container_query_settled_gate_and_cached_containers :: proc(t: ^testing.T) {
 
 	// Updating container sizes invalidates settled state
 	sizes := collections.map_make(base.Handle, [2]f32, 2, context.temp_allocator)
-	for h in c1 { collections.map_set(&sizes, h, {400, 200}) }
+
+	for h in c1 { collections.map_set(&sizes, h, { 400, 200 }) }
+
 	testing.expect(t, engine_set_container_sizes(f.eng, sizes), "new container sizes trigger update")
 	testing.expect(t, !engine_cq_settled(f.eng, fake_layout, 1, f.st.serial, 1), "size change clears settled gate")
 
@@ -65,9 +67,9 @@ timeline_steady_state_zero_element_alloc_and_compact_transitions :: proc(t: ^tes
 	testing.expectf(t, size_of(Transition) < 512, "Transition struct must be compact, got {} bytes", size_of(Transition))
 
 	// Trigger hover on #a: starts opacity (scalar, 0 arena blocks) and transform (slice + linear easing) transitions
-	ha := dom.find_by_id(f.doc, "a")
+	ha   := dom.find_by_id(f.doc, "a")
 	old2 := f.st
-	f.st = compute_styles(f.eng, f.doc, State{hover = ha})
+	f.st  = compute_styles(f.eng, f.doc, State {hover = ha})
 	timeline_restyled(f.tl, f.doc, old2, f.st, 100)
 	styled_destroy(old2)
 	timeline_tick(f.tl, f.doc, f.st, 100)
@@ -90,7 +92,7 @@ timeline_steady_state_zero_element_alloc_and_compact_transitions :: proc(t: ^tes
 
 	// Reverse hover at 200ms (halfway): shortening factor = 0.5 -> completes in 100ms (at 300ms)
 	old3 := f.st
-	f.st = compute_styles(f.eng, f.doc, {})
+	f.st  = compute_styles(f.eng, f.doc, {})
 	timeline_restyled(f.tl, f.doc, old3, f.st, 200)
 	styled_destroy(old3)
 	timeline_tick(f.tl, f.doc, f.st, 250)

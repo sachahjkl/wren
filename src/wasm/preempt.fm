@@ -19,10 +19,10 @@ Preempt_Hook :: proc(user: rawptr)
 Preempt :: struct {
 	hook:       Preempt_Hook,
 	user:       rawptr,
-	thread:     int,      // the thread whose guest calls are preempted
-	tick_ms:    int,      // the ticker's period while the hook is set (0: wasm.wasmtime.epoch_tick_ms)
-	preempting: bool,     // the hook runs now (its thread only reads it)
-	ran:        u64,      // hook calls (statistics)
+	thread:     int, // the thread whose guest calls are preempted
+	tick_ms:    int, // the ticker's period while the hook is set (0: wasm.wasmtime.epoch_tick_ms)
+	preempting: bool, // the hook runs now (its thread only reads it)
+	ran:        u64, // hook calls (statistics)
 }
 
 @(private)
@@ -33,7 +33,7 @@ preempt: Preempt
 set_preempt_hook :: proc(hook: Preempt_Hook, user: rawptr, tick_ms: int = 0) {
 	preempt.hook, preempt.user = hook, user
 	preempt.thread = sync.current_thread_id()
-	intrinsics.atomic_store(&preempt.tick_ms, hook != nil ? max(tick_ms, 0) : 0)
+	intrinsics.atomic_store(&preempt.tick_ms, hook != nil ?max(tick_ms, 0): 0)
 }
 
 // True while the hook runs (on its thread): no guest call may start.
@@ -56,15 +56,15 @@ preempt_tick :: proc(inst: ^Instance) {
 	if preempt.hook == nil || preempt.preempting || sync.current_thread_id() != preempt.thread { return }
 	t0 := time.monotonic_now()
 	preempt.preempting = true
-	outermost := guest_clock.depth == 1
-	guest_clock_leave()   // the hook's time is not the guest's
+	outermost         := guest_clock.depth == 1
+	guest_clock_leave() // the hook's time is not the guest's
 	preempt.hook(preempt.user)
 	guest_clock_enter()
-	if outermost && guest_clock.calls > 0 { guest_clock.calls -= 1 }   // (one call, measured in two parts)
+	if outermost && guest_clock.calls > 0 { guest_clock.calls -= 1 } // (one call, measured in two parts)
 	preempt.preempting = false
-	preempt.ran += 1
+	preempt.ran       += 1
 	spent := time.monotonic_since(t0)
-	s := &inst.wt
+	s     := &inst.wt
 	if s.deadline != 0 { s.deadline = time.monotonic_advance(s.deadline, spent) }
 	if s.soft_deadline != 0 { s.soft_deadline = time.monotonic_advance(s.soft_deadline, spent) }
 }

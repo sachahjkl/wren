@@ -22,11 +22,11 @@ time :: #import "std:temporal"
 ATTACH_TABLE_IMPORT :: "table"
 
 Attach_Stats :: struct {
-	attached:   int,   // functions put in a table
+	attached:   int, // functions put in a table
 	failed:     int,
-	bytes:      int,   // of the modules
-	compile_ns: i64,   // Cranelift (wasmtime_module_new)
-	link_ns:    i64,   // instantiation and table update
+	bytes:      int, // of the modules
+	compile_ns: i64, // Cranelift (wasmtime_module_new)
+	link_ns:    i64, // instantiation and table update
 }
 
 @(private)
@@ -61,21 +61,22 @@ attach_function :: proc(inst: ^Instance, code: []byte, max_functions: int = 0) -
 // Instantiates a compiled module next to `inst` and puts its "f" in the table.
 @(private)
 attach_module :: proc(inst: ^Instance, module: wt_module, nbytes: int, compile: time.Duration) -> (index: u32, err: string) {
-	s := &inst.wt
+	s  := &inst.wt
 	t1 := time.monotonic_now()
 	types: wt_ptr_vec
 	wasmtime_module_imports(module, &types)
 	defer wasm_importtype_vec_delete(&types)
 	imports, _ := memory.make_slice(wt_extern, int(types.size), context.temp_allocator)
-	for i in 0 ..< int(types.size) {
-		it := wt_importtype(types.data[i])
-		mv := wasm_importtype_module(it)
-		nv := wasm_importtype_name(it)
-		mod := string(mv.data[:mv.size])
+
+	for i in 0..<int(types.size) {
+		it   := wt_importtype(types.data[i])
+		mv   := wasm_importtype_module(it)
+		nv   := wasm_importtype_name(it)
+		mod  := string(mv.data[:mv.size])
 		name := string(nv.data[:nv.size])
 		if mod == "e" && name == ATTACH_TABLE_IMPORT {
 			// the maker's table, whatever its export is called: code that calls the functions attached to it
-			imports[i] = wt_extern{kind = WT_EXTERN_TABLE}
+			imports[i] = wt_extern {kind = WT_EXTERN_TABLE}
 			imports[i].of.table = s.table
 			continue
 		}
@@ -84,6 +85,7 @@ attach_module :: proc(inst: ^Instance, module: wt_module, nbytes: int, compile: 
 			return 0, fmt.temp("import {}.{} is not an export of the module", mod, name)
 		}
 	}
+
 	added: wt_instance
 	trap: wt_trap
 	if e := wasmtime_instance_new(s.ctx, module, raw_data(imports), uint(len(imports)), &added, &trap); e != nil || trap != nil {
@@ -97,7 +99,7 @@ attach_module :: proc(inst: ^Instance, module: wt_module, nbytes: int, compile: 
 		attach_count(false, nbytes, compile, time.monotonic_since(t1))
 		return 0, "the module exports no function f"
 	}
-	v := wt_val{kind = WT_FUNCREF}
+	v := wt_val {kind = WT_FUNCREF}
 	v.of.funcref = ext.of.func
 	if n := s.free_slots.count; n > 0 {
 		slot := s.free_slots.data[n - 1]
@@ -107,7 +109,7 @@ attach_module :: proc(inst: ^Instance, module: wt_module, nbytes: int, compile: 
 			attach_count(false, nbytes, compile, time.monotonic_since(t1))
 			return 0, strings.clone(msg, context.temp_allocator) or_else ""
 		}
-		_, _ = collections.pop(&s.free_slots)
+		_, _  = collections.pop(&s.free_slots)
 		index = slot
 	} else {
 		prev: u64
@@ -133,11 +135,11 @@ Attach_Job :: struct {
 	inst:       ^Instance,
 	ticket:     i32,
 	code:       []byte,
-	module:     ^Cached,   // from the module cache (shared by every instance that made the same code; memory and disk)
+	module:     ^Cached, // from the module cache (shared by every instance that made the same code; memory and disk)
 	err:        string,
 	done:       bool,
 	compile_ns: i64,
-	polled:     bool,      // for the engine of its instance
+	polled:     bool, // for the engine of its instance
 }
 
 @(private)
@@ -160,23 +162,27 @@ attach_start :: proc(inst: ^Instance, code: []byte, threads: int, max_functions:
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
 	sync.mutex_lock(&attach_pool.lock)
 	defer sync.mutex_unlock(&attach_pool.lock)
+
 	for attach_pool.threads.count < max(1, threads) {
 		// (below the interface thread, level with other programs: host.Thread_Priority)
 		t := thread.create_and_start(attach_worker)
 		if t == nil { break }
 		collections.append(&attach_pool.threads, t)
 	}
+
 	if attach_pool.threads.count == 0 { return 0, "no compile thread" }
 	attach_pool.next = attach_pool.next % max(i32) + 1
+
 	for {
 		_, taken := collections.get(&attach_pool.jobs, attach_pool.next)
 		if !taken { break }
 		attach_pool.next = attach_pool.next % max(i32) + 1
 	}
-	job, _ := memory.new(Attach_Job, context.allocator)
-	job.inst = inst
-	job.polled = inst.wt.polled
-	job.ticket = attach_pool.next
+
+	job, _     := memory.new(Attach_Job, context.allocator)
+	job.inst    = inst
+	job.polled  = inst.wt.polled
+	job.ticket  = attach_pool.next
 	job.code, _ = memory.make_slice(byte, len(code), context.allocator)
 	copy(job.code, code)
 	collections.set(&attach_pool.jobs, job.ticket, job)
@@ -222,16 +228,19 @@ attach_forget :: proc(inst: ^Instance) {
 	sync.mutex_lock(&attach_pool.lock)
 	defer sync.mutex_unlock(&attach_pool.lock)
 	gone := collections.array_make(i32, 0, context.temp_allocator)
+
 	for _me0 in attach_pool.jobs.entries { if _me0.state != .Occupied do continue; t := _me0.key; job := _me0.value;
 		if job.inst != inst { continue }
 		if job.done {
 			attach_job_free(job)
 		} else {
-			job.inst = nil   // the worker frees it when done
+			job.inst = nil // the worker frees it when done
 		}
 		collections.append(&gone, t)
 	}
+
 	for t in collections.to_slice(&gone) { collections.remove(&attach_pool.jobs, t) }
+
 	inst.wt.attach_pending = 0
 }
 
@@ -250,15 +259,22 @@ attach_stop :: proc() -> bool {
 	sync.mutex_unlock(&attach_pool.lock)
 	#if !base.TRACK_MEMORY {
 		deadline := time.monotonic_advance(time.monotonic_now(), ATTACH_STOP_WAIT)
+
 		for t in collections.to_slice(&attach_pool.threads) {
 			for !thread.is_done(t) && time.monotonic_diff(time.monotonic_now(), deadline) > 0 { thread.sleep(time.Millisecond) }
+
 			if !thread.is_done(t) { return false }
 		}
 	}
+
 	for t in collections.to_slice(&attach_pool.threads) { thread.join(t); thread.destroy(t) }
+
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
+
 	for _me0 in attach_pool.jobs.entries { if _me0.state != .Occupied do continue; job := _me0.value; attach_job_free(job) }
+
 	for job in collections.to_slice(&attach_pool.queue) { if job.inst == nil { attach_job_free(job) } }
+
 	collections.destroy(&attach_pool.threads)
 	collections.destroy(&attach_pool.jobs)
 	collections.destroy(&attach_pool.queue)
@@ -279,9 +295,12 @@ attach_job_free :: proc(job: ^Attach_Job) {
 attach_worker :: proc() {
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
 	host.thread_name_self("wren-wasm-compile")
+
 	for {
 		sync.mutex_lock(&attach_pool.lock)
+
 		for attach_pool.queue.count == 0 && !attach_pool.stopping { sync.cond_wait(&attach_pool.cond, &attach_pool.lock) }
+
 		if attach_pool.stopping { sync.mutex_unlock(&attach_pool.lock); return }
 		job := attach_pool.queue.data[0]
 		collections.ordered_remove(&attach_pool.queue, 0)
@@ -301,10 +320,10 @@ attach_worker :: proc() {
 			memory.free(job, context.allocator)
 			continue
 		}
-		job.module = module
-		job.err = msg
+		job.module     = module
+		job.err        = msg
 		job.compile_ns = ns
-		job.done = true
+		job.done       = true
 		if p := job.inst.wt.attach_done; p != nil { intrinsics.atomic_add(p, 1) }
 		sync.mutex_unlock(&attach_pool.lock)
 	}
@@ -315,7 +334,7 @@ attach_worker :: proc() {
 detach_function :: proc(inst: ^Instance, index: u32) {
 	if inst == nil || inst.dead { return }
 	s := &inst.wt
-	v := wt_val{kind = WT_FUNCREF}
+	v := wt_val {kind = WT_FUNCREF}
 	if e := wasmtime_table_set(s.ctx, &s.table, u64(index), &v); e != nil { wasmtime_error_delete(e); return }
 	_ctx_0 := context; _ctx_0.allocator = inst.allocator; context = _ctx_0
 	collections.append(&s.free_slots, index)
@@ -326,7 +345,7 @@ attach_count :: proc(ok: bool, bytes: int, compile, link: time.Duration) {
 	sync.mutex_lock(&attach_stats_lock)
 	defer sync.mutex_unlock(&attach_stats_lock)
 	if ok { attach_totals.attached += 1 } else { attach_totals.failed += 1 }
-	attach_totals.bytes += bytes
+	attach_totals.bytes      += bytes
 	attach_totals.compile_ns += i64(compile)
-	attach_totals.link_ns += i64(link)
+	attach_totals.link_ns    += i64(link)
 }

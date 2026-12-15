@@ -36,16 +36,16 @@ Source_Entry :: struct {
 	tex:     render.Texture,
 	w, h:    int,
 	version: u64,
-	pins:    int,        // lists recorded and not yet submitted that draw it
+	pins:    int, // lists recorded and not yet submitted that draw it
 	epoch:   u64,
 	uid:     u64,
-	orphan:  bool,       // not in the table any more: freed when its last list is done
+	orphan:  bool, // not in the table any more: freed when its last list is done
 }
 
 Canvas_Gpu :: struct {
 	host:    canvas2d.Gpu_Host,
 	r:       ^render.Renderer,
-	limit:   int,               // bytes of source pictures kept
+	limit:   int, // bytes of source pictures kept
 	sources: collections.Map(u64, ^Source_Entry),
 	bytes:   int,
 	epoch:   u64,
@@ -53,7 +53,6 @@ Canvas_Gpu :: struct {
 	uploads: int,
 	app:     ^App,
 }
-
 
 // Connects the canvas renderer: from now on a page's canvases draw on the GPU (unless canvas.gpu.enabled is off).
 canvas_gpu_init :: proc(app: ^App) {
@@ -66,8 +65,8 @@ canvas_gpu_setup :: proc(r: ^render.Renderer, limit: int, app: ^App) -> ^canvas2
 	app.cgpu = {}
 	app.cgpu.r, app.cgpu.limit, app.cgpu.app = r, limit, app
 	app.cgpu.sources = collections.map_make(u64, ^Source_Entry, 0, context.allocator)
-	app.cgpu.host = canvas2d.Gpu_Host{
-		user = &app.cgpu,   // (what the callbacks reach, from whichever thread draws: a worker's OffscreenCanvas too)
+	app.cgpu.host = canvas2d.Gpu_Host {
+		user = &app.cgpu, // (what the callbacks reach, from whichever thread draws: a worker's OffscreenCanvas too)
 		submit = gpu_submit, read = gpu_read, read_mask = gpu_read_mask, resolve = gpu_resolve, unpin = gpu_unpin,
 		destroy = gpu_destroy_target, generation = proc(user: rawptr) -> u64 { return (^Canvas_Gpu)(user).r.device_generation },
 	}
@@ -84,11 +83,13 @@ canvas_gpu_teardown :: proc(app: ^App) {
 	if !app.cgpu.on { return }
 	app.pages.canvas_gpu_host = nil
 	canvas2d.gpu_glyphs_destroy()
+
 	for _me0 in app.cgpu.sources.entries { if _me0.state != .Occupied do continue; e := _me0.value; render.destroy_texture(app.cgpu.r, e.tex); mem.free(e, context.allocator) }
+
 	collections.destroy(&app.cgpu.sources)
 	// (the host stays: a canvas that outlives the shell calls it, and it does nothing)
 	app.cgpu.sources = nil
-	app.cgpu.on = false
+	app.cgpu.on      = false
 }
 
 // Once per frame, before the pages are painted: the age of the pictures counts, and the ones nobody needs go.
@@ -96,6 +97,7 @@ canvas_gpu_begin_frame :: proc(app: ^App) {
 	if !app.cgpu.on { return }
 	app.cgpu.epoch += 1
 	limit := app.cgpu.limit
+
 	// pictures unused for a while, or the oldest when the budget is passed
 	for _me0 in app.cgpu.sources.entries { if _me0.state != .Occupied do continue; uid := _me0.key; e := _me0.value;
 		if e.pins > 0 { continue }
@@ -129,7 +131,7 @@ ensure_target :: proc(g: ^canvas2d.Gpu) -> bool {
 	tex := render.canvas_texture_create(r, g.w, g.h, true, min(g.w, g.h) >= 32)
 	if tex == 0 { return false }
 	render.canvas_set_opaque(r, tex, g.opaque)
-	if g.opaque { render.canvas_clear(r, tex, {0, 0, 0, 1}) }
+	if g.opaque { render.canvas_clear(r, tex, { 0, 0, 0, 1 }) }
 	g.target = i64(tex)
 	return true
 }
@@ -143,7 +145,7 @@ gpu_submit :: proc(user: rawptr, g: ^canvas2d.Gpu) -> bool {
 	if r.lost { return true }
 	if !ensure_target(g) { return false }
 	if g.cmds.count == 0 { return true }
-	l := render.Canvas_List{
+	l := render.Canvas_List {
 		insts   = ([^]render.Canvas_Inst)(g.insts.data)[:g.insts.count],
 		heap    = collections.to_slice(&g.heap),
 		paints  = ([^]render.Canvas_Paint)(g.paints.data)[:g.paints.count],
@@ -178,8 +180,8 @@ gpu_destroy_target :: proc(user: rawptr, g: ^canvas2d.Gpu) {
 
 @(private = "file")
 gpu_unpin :: proc(user: rawptr, s: ^canvas2d.Gpu_Source) {
-	cg := (^Canvas_Gpu)(user)
-	e := (^Source_Entry)(s.token)
+	cg     := (^Canvas_Gpu)(user)
+	e      := (^Source_Entry)(s.token)
 	s.token = nil
 	if e == nil || !cg.on { return }
 	e.pins -= 1
@@ -216,7 +218,7 @@ gpu_resolve :: proc(user: rawptr, s: ^canvas2d.Gpu_Source) -> (tex: i64, linear:
 			// another version of a picture that a recorded list still draws: the list keeps its texture, this one gets its own
 			collections.remove(&cg.sources, b.uid)
 			e.orphan = true
-			e = nil
+			e        = nil
 		}
 		if e == nil {
 			t := render.canvas_texture_create(r, b.w, b.h, false, true)
@@ -225,11 +227,11 @@ gpu_resolve :: proc(user: rawptr, s: ^canvas2d.Gpu_Source) -> (tex: i64, linear:
 			e.tex, e.w, e.h, e.uid = t, b.w, b.h, b.uid
 			collections.set(&cg.sources, b.uid, e)
 			cg.bytes += b.w * b.h * 4 * 4 / 3
-			fresh = true
+			fresh     = true
 		}
 		if fresh || e.version != b.version {
 			render.canvas_upload(r, e.tex, 0, 0, b.w, b.h, b.pix)
-			e.version = b.version
+			e.version   = b.version
 			cg.uploads += 1
 		}
 		e.pins += 1

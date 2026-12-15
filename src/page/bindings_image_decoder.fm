@@ -16,22 +16,22 @@
 // An ImageDecoder: its source bytes and, once decoded, the Image. One track (the primary image) is exposed; the format
 // mirrors the sniffed type. `complete` is true once the bytes are fully available (always, for a BufferSource / Blob).
 Image_Decoder_Obj :: struct {
-	page:      ^Page,
-	self:      u64,
-	mime:      string,       // the `type` option (owned)
-	data:      []u8,         // the encoded bytes (owned, page allocator), freed on close
-	opts:      images.Decode_Options,
-	decoded:   bool,         // a decode was attempted
-	img:       ^images.Image,// the decoded image (nil until decoded, or on failure)
-	info:      images.Info,  // the header info (format, frames, animated, plays), known after the first decode
-	err:       images.Error,
-	closed:    bool,
-	track_list: u64,         // the ImageTrackList object (0 until .tracks is read)
-	completed: u64,          // the `completed` promise (0 until read)
-	selected_track: int,     // the selected track index (always 0: one track)
+	page:       ^Page,
+	self:       u64,
+	mime:       string, // the `type` option (owned)
+	data:       []u8, // the encoded bytes (owned, page allocator), freed on close
+	opts:       images.Decode_Options,
+	decoded:    bool, // a decode was attempted
+	img:        ^images.Image, // the decoded image (nil until decoded, or on failure)
+	info:       images.Info, // the header info (format, frames, animated, plays), known after the first decode
+	err:        images.Error,
+	closed:     bool,
+	track_list: u64, // the ImageTrackList object (0 until .tracks is read)
+	completed:  u64, // the `completed` promise (0 until read)
+	selected_track: int, // the selected track index (always 0: one track)
 }
 
-image_decoder_vt := Object_VTable{
+image_decoder_vt := Object_VTable {
 	name = "ImageDecoder",
 	destroy = proc(p: ^Page, data: rawptr) {
 		d := (^Image_Decoder_Obj)(data)
@@ -54,21 +54,22 @@ image_decoder_drop :: proc(p: ^Page, d: ^Image_Decoder_Obj) {
 // state. One track is made (the primary image).
 Image_Track_Obj :: struct {
 	page:    ^Page,
-	decoder: u64,     // the ImageDecoder object handle
+	decoder: u64, // the ImageDecoder object handle
 	index:   int,
 }
 
-image_track_vt := Object_VTable{
-	name = "ImageTrack",
+image_track_vt := Object_VTable {
+	name    = "ImageTrack",
 	destroy = proc(p: ^Page, data: rawptr) { memory.free_ptr((^Image_Track_Obj)(data), context.allocator) },
 }
 
-image_track_list_vt := Object_VTable{
-	name = "ImageTrackList",
-	destroy = proc(p: ^Page, data: rawptr) { memory.free_ptr((^Image_Track_Obj)(data), context.allocator) },   // same shape; index is ignored for the list
+image_track_list_vt := Object_VTable {
+	name    = "ImageTrackList",
+	destroy = proc(p: ^Page, data: rawptr) { memory.free_ptr((^Image_Track_Obj)(data), context.allocator) }, // same shape; index is ignored for the list
 }
 
 lookup_ImageTrack :: proc(c: ^Call, h: u64) -> ^Image_Track_Obj { return (^Image_Track_Obj)(object_data(c.page, h, &image_track_vt)) }
+
 lookup_ImageTrackList :: proc(c: ^Call, h: u64) -> ^Image_Track_Obj { return (^Image_Track_Obj)(object_data(c.page, h, &image_track_list_vt)) }
 
 ////////////////////////////////
@@ -82,15 +83,15 @@ ImageDecoder_create :: proc(c: ^Call, data: []u8, mime: string, prefer_animation
 	if len(data) == 0 { return 0, fail(c, .Type, "TypeError: no image data.") }
 	if len(data) > p.settings.images.limits.max_encoded_bytes { return 0, fail(c, .Quota, "QuotaExceededError: the image is too large.") }
 	if p.held + len(data) > p.settings.max_fetch_bytes { return 0, fail(c, .Quota, "QuotaExceededError: page memory limit.") }
-	d := (memory.new(Image_Decoder_Obj, context.allocator) or_else nil)
+	d     := (memory.new(Image_Decoder_Obj, context.allocator) or_else nil)
 	d.page = p
 	d.mime = clone_str_heap(mime)
 	d.data = (memory.make_slice(u8, len(data), context.allocator) or_else nil)
 	copy(d.data, data)
 	p.held += len(data)
-	s := &p.settings.images
-	d.opts = images.Decode_Options{ limits = s.limits, mime = d.mime, downscale_below = 0, first_frame_only = false, allow_truncated = false }
-	d.self = object_create(p, &image_decoder_vt, d, c.owner)
+	s      := &p.settings.images
+	d.opts  = images.Decode_Options {limits = s.limits, mime = d.mime, downscale_below = 0, first_frame_only = false, allow_truncated = false}
+	d.self  = object_create(p, &image_decoder_vt, d, c.owner)
 	return d.self, .None
 }
 
@@ -106,7 +107,7 @@ clone_str_heap :: proc(s: string) -> string {
 @(private)
 image_decoder_ensure :: proc(d: ^Image_Decoder_Obj) {
 	if d.decoded || d.closed { return }
-	d.decoded = true
+	d.decoded       = true
 	img, info, err := images.decode_now(d.data, d.opts)
 	d.img, d.info, d.err = img, info, err
 }
@@ -123,7 +124,7 @@ ImageDecoder_isTypeSupported :: proc(c: ^Call, mime: string) -> bool {
 @(private)
 image_mime_supported :: proc(mime: string) -> bool {
 	f := images.format_of_mime(image_mime_essence(mime))
-	if f == .Unknown || f == .Svg { return false }   // SVG is not an ImageDecoder source
+	if f == .Unknown || f == .Svg { return false } // SVG is not an ImageDecoder source
 	return images.codec_supported(f)
 }
 
@@ -132,11 +133,13 @@ image_mime_supported :: proc(mime: string) -> bool {
 @(private)
 image_mime_essence :: proc(mime: string) -> string {
 	end := len(mime)
-	for i in 0 ..< len(mime) { if mime[i] == ';' || mime[i] == ' ' { end = i; break } }
+
+	for i in 0..<len(mime) { if mime[i] == ';' || mime[i] == ' ' { end = i; break } }
+
 	return base.ascii_lower(mime[:end])
 }
 
-ImageDecoder_type :: proc(c: ^Call, d: Api_ImageDecoder) -> string { return d.data == nil ? "" : d.data.mime }
+ImageDecoder_type :: proc(c: ^Call, d: Api_ImageDecoder) -> string { return d.data == nil ?"": d.data.mime }
 
 // complete: the bytes are all here. For a BufferSource / Blob source that is always true (we hold the full bytes).
 ImageDecoder_complete :: proc(c: ^Call, d: Api_ImageDecoder) -> bool { return d.data != nil }
@@ -153,13 +156,15 @@ ImageDecoder_decode :: proc(c: ^Call, d: Api_ImageDecoder, frame_index: u32) -> 
 	image_decoder_ensure(dec)
 	if dec.img == nil { return 0, fail(c, .Encoding, image_decode_message(dec.err)) }
 	if int(frame_index) >= len(dec.img.frames) { return 0, fail(c, .Range, "RangeError: frameIndex is out of range.") }
-	fr := dec.img.frames[frame_index]
-	w, h := dec.img.width, dec.img.height
+	fr     := dec.img.frames[frame_index]
+	w, h   := dec.img.width, dec.img.height
 	fp, ok := frame_pixels_from_rgba(c.page, fr.pixels, w, h)
 	if !ok { return 0, fail(c, .Quota, "QuotaExceededError: VideoFrame too large.") }
 	// the frame's timestamp is the cumulative animation delay to its start (microseconds)
 	ts := i64(0)
-	for i in 0 ..< int(frame_index) { ts += i64(dec.img.frames[i].delay_ms) * 1000 }
+
+	for i in 0..<int(frame_index) { ts += i64(dec.img.frames[i].delay_ms) * 1000 }
+
 	dur := i64(fr.delay_ms) * 1000
 	return video_frame_new(c.page, c.owner, fp, ts, dur, dec.info.animated), .None
 }
@@ -170,7 +175,7 @@ ImageDecoder_frameCount :: proc(c: ^Call, d: Api_ImageDecoder) -> u32 {
 	dec := d.data
 	if dec == nil { return 0 }
 	image_decoder_ensure(dec)
-	return dec.img == nil ? 0 : u32(len(dec.img.frames))
+	return dec.img == nil ?0: u32(len(dec.img.frames))
 }
 
 @(private)
@@ -201,7 +206,7 @@ ImageDecoder_tracks :: proc(c: ^Call, d: Api_ImageDecoder) -> u64 {
 	dec := d.data
 	if dec == nil { return 0 }
 	if dec.track_list == 0 {
-		dec.track_list = object_create(c.page, &image_track_list_vt, (proc(_alloc: Allocator, _val: Image_Track_Obj) -> ^Image_Track_Obj { _p := (memory.new(Image_Track_Obj, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Image_Track_Obj{page = c.page, decoder = dec.self, index = 0}), c.owner)
+		dec.track_list = object_create(c.page, &image_track_list_vt, (proc(_alloc: Allocator, _val: Image_Track_Obj) -> ^Image_Track_Obj { _p := (memory.new(Image_Track_Obj, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Image_Track_Obj { page = c.page, decoder = dec.self, index = 0 }), c.owner)
 	}
 	return dec.track_list
 }
@@ -212,14 +217,14 @@ ImageTrackList_length :: proc(c: ^Call, list: Api_ImageTrackList) -> u32 {
 	dec := image_decoder_from(c.page, list.data.decoder)
 	if dec == nil { return 0 }
 	image_decoder_ensure(dec)
-	return dec.img != nil && len(dec.img.frames) > 0 ? 1 : 0
+	return dec.img != nil && len(dec.img.frames) > 0 ?1: 0
 }
 
 ImageTrackList_item :: proc(c: ^Call, list: Api_ImageTrackList, index: u32) -> (u64, Api_Error) {
 	if list.data == nil || index != 0 { return 0, .Not_Found }
 	dec := image_decoder_from(c.page, list.data.decoder)
 	if dec == nil { return 0, .Not_Found }
-	return object_create(c.page, &image_track_vt, (proc(_alloc: Allocator, _val: Image_Track_Obj) -> ^Image_Track_Obj { _p := (memory.new(Image_Track_Obj, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Image_Track_Obj{page = c.page, decoder = list.data.decoder, index = 0}), c.owner), .None
+	return object_create(c.page, &image_track_vt, (proc(_alloc: Allocator, _val: Image_Track_Obj) -> ^Image_Track_Obj { _p := (memory.new(Image_Track_Obj, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Image_Track_Obj { page = c.page, decoder = list.data.decoder, index = 0 }), c.owner), .None
 }
 
 // The selected track index (-1 when none / not decoded yet).
@@ -241,7 +246,7 @@ ImageTrack_frameCount :: proc(c: ^Call, t: Api_ImageTrack) -> u32 {
 	dec := track_decoder(c.page, t.data)
 	if dec == nil { return 0 }
 	image_decoder_ensure(dec)
-	return dec.img == nil ? 0 : u32(len(dec.img.frames))
+	return dec.img == nil ?0: u32(len(dec.img.frames))
 }
 
 // repetitionCount: how many times an animation repeats. 0 = play once (no repeat); the host's info.plays is the total
@@ -251,7 +256,7 @@ ImageTrack_repetitionCount :: proc(c: ^Call, t: Api_ImageTrack) -> i32 {
 	if dec == nil { return 0 }
 	image_decoder_ensure(dec)
 	if !dec.info.animated { return 0 }
-	if dec.info.plays == 0 { return -1 }   // forever -> Infinity
+	if dec.info.plays == 0 { return -1 } // forever -> Infinity
 	return i32(max(dec.info.plays - 1, 0))
 }
 

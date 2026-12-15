@@ -23,13 +23,13 @@ uni :: #import "../unicode"
 #import "std:memory"
 
 Flag :: enum u8 {
-	Global,      // d g i m s u v y  -> this is `g`
+	Global, // d g i m s u v y  -> this is `g`
 	Ignore_Case, // i
-	Multiline,   // m
-	Dot_All,     // s
-	Unicode,     // u
-	Sticky,      // y
-	Indices,     // d  (recorded; affects exec result shape only)
+	Multiline, // m
+	Dot_All, // s
+	Unicode, // u
+	Sticky, // y
+	Indices, // d  (recorded; affects exec result shape only)
 	Unicode_Sets, // v
 }
 Flags :: bit_set[Flag; u16]
@@ -37,7 +37,7 @@ Flags :: bit_set[Flag; u16]
 Error :: struct {
 	message: string, // empty when compilation succeeded
 	// Byte offset in the pattern where parsing failed (best effort).
-	pos:     int,
+	pos: int,
 }
 
 // A compiled regular expression. Owns its bytecode and group-name storage on `allocator`.
@@ -46,13 +46,12 @@ Regexp :: struct {
 	flags:         Flags,
 	capture_count: int, // including the implicit whole-match group 0
 	// Character-class interval sets; Range/Range_Not operands index into this.
-	ranges:        collections.Array(uni.Char_Range),
+	ranges: collections.Array(uni.Char_Range),
 	// Parallel arrays of named groups: name -> 1-based capture index (group 0 is the whole match).
 	group_names:   collections.Array(string),
 	group_indices: collections.Array(int),
 	allocator:     Allocator,
 }
-
 
 // One capture: a half-open [start, end) span in *code unit* positions of the input, or {-1,-1} if the group did
 // not participate in the match. Index 0 is the whole match.
@@ -73,9 +72,13 @@ captures_destroy :: proc(c: ^Captures) {
 
 destroy :: proc(re: ^Regexp) {
 	collections.destroy(&re.bytecode)
+
 	for &r in collections.to_slice(&re.ranges) { uni.cr_destroy(&r) }
+
 	collections.destroy(&re.ranges)
+
 	for n in collections.to_slice(&re.group_names) { memory.free(n, re.allocator) }
+
 	collections.destroy(&re.group_names)
 	collections.destroy(&re.group_indices)
 	re^ = {}
@@ -85,12 +88,14 @@ named_group_index :: proc(re: ^Regexp, name: string) -> (int, bool) {
 	for n, i in collections.to_slice(&re.group_names) {
 		if n == name { return re.group_indices.data[i], true }
 	}
+
 	return 0, false
 }
 
 // Parse the textual flags "dgimsuvy" into a Flags set. Returns ok=false on an unknown or duplicate flag.
 parse_flags :: proc(s: string) -> (flags: Flags, ok: bool) {
 	seen: Flags
+
 	for ch in s {
 		f: Flag
 		switch ch {
@@ -102,11 +107,12 @@ parse_flags :: proc(s: string) -> (flags: Flags, ok: bool) {
 		case 'u': f = .Unicode
 		case 'v': f = .Unicode_Sets
 		case 'y': f = .Sticky
-		case:     return {}, false
+		case: return {}, false
 		}
 		if f in seen { return {}, false }
 		seen += {f}
 	}
+
 	// `u` and `v` are mutually exclusive.
 	if .Unicode in seen && .Unicode_Sets in seen { return {}, false }
 	return seen, true
@@ -115,14 +121,14 @@ parse_flags :: proc(s: string) -> (flags: Flags, ok: bool) {
 flags_to_string :: proc(flags: Flags, allocator: Allocator = context.allocator) -> string {
 	b := strings.builder_make(0, allocator)
 	// Canonical order per spec: d g i m s u v y.
-	if .Indices in flags      { strings.builder_write_byte(&b, 'd') }
-	if .Global in flags       { strings.builder_write_byte(&b, 'g') }
-	if .Ignore_Case in flags  { strings.builder_write_byte(&b, 'i') }
-	if .Multiline in flags    { strings.builder_write_byte(&b, 'm') }
-	if .Dot_All in flags      { strings.builder_write_byte(&b, 's') }
-	if .Unicode in flags      { strings.builder_write_byte(&b, 'u') }
+	if .Indices in flags { strings.builder_write_byte(&b, 'd') }
+	if .Global in flags { strings.builder_write_byte(&b, 'g') }
+	if .Ignore_Case in flags { strings.builder_write_byte(&b, 'i') }
+	if .Multiline in flags { strings.builder_write_byte(&b, 'm') }
+	if .Dot_All in flags { strings.builder_write_byte(&b, 's') }
+	if .Unicode in flags { strings.builder_write_byte(&b, 'u') }
 	if .Unicode_Sets in flags { strings.builder_write_byte(&b, 'v') }
-	if .Sticky in flags       { strings.builder_write_byte(&b, 'y') }
+	if .Sticky in flags { strings.builder_write_byte(&b, 'y') }
 	return strings.to_string(&b)
 }
 

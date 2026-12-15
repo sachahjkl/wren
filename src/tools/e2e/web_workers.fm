@@ -32,7 +32,7 @@ time :: #import "std:temporal"
 @(private = "file") ROUNDS :: 200
 @(private = "file") BUFFER_MIB :: 10
 @(private = "file") TIMER_MS :: 30
-@(private = "file") TIMER_ROUNDED_MS :: TIMER_MS - 1    // a wait is rounded to the millisecond: the time the worker's own clock can have taken at the least
+@(private = "file") TIMER_ROUNDED_MS :: TIMER_MS - 1 // a wait is rounded to the millisecond: the time the worker's own clock can have taken at the least
 @(private = "file") CHUNKS :: 120
 @(private = "file") PARALLEL :: 16
 @(private = "file") FIRST_PARALLEL_SLOT :: 40
@@ -54,15 +54,15 @@ Tab :: struct {
 	t:       ^testing.T,
 	pr:      ^Probe,
 	inst:    ^wasm.Instance,
-	running: int,         // the workers of the process before this tab
+	running: int, // the workers of the process before this tab
 }
 
 // A page running the guest (its first check). When that fails it is closed already.
 @(private = "file")
 open :: proc(t: ^testing.T, name: string) -> (tab: Tab, ok: bool) {
-	tab.t = t
+	tab.t       = t
 	tab.running = page.workers_running()
-	tab.pr = page_make(t, name, testenv.url(ADDRESS))
+	tab.pr      = page_make(t, name, testenv.url(ADDRESS))
 	image, err := os.read_entire_file(PAGE_GUEST, context.temp_allocator)
 	testing.expect(t, err == .None, "cannot read the page's guest")
 	loaded: bool
@@ -83,28 +83,28 @@ shut :: proc(tab: ^Tab, min_checks: int, loc := #caller_location) {
 @(private = "file")
 put_cmd :: proc(tab: ^Tab, s: string) -> u32 {
 	ptr, _ := wasm.call_i32(tab.inst, "cmd_ptr")
-	dst := wasm.guest_bytes(tab.inst, u64(u32(ptr)), u64(len(s)))
+	dst    := wasm.guest_bytes(tab.inst, u64(u32(ptr)), u64(len(s)))
 	copy(dst, s)
 	return u32(len(s))
 }
 
 @(private = "file")
 make_worker :: proc(tab: ^Tab, slot: int, src: string) -> bool {
-	argv := [2]u32{u32(slot), put_cmd(tab, src)}
+	argv := [2]u32 {u32(slot), put_cmd(tab, src)}
 	page.call_export(tab.pr.p, tab.inst, "make_worker", argv[:])
 	return argv[0] == 1
 }
 
 @(private = "file")
 send :: proc(tab: ^Tab, slot: int, text: string) -> i32 {
-	argv := [2]u32{u32(slot), put_cmd(tab, text)}
+	argv := [2]u32 {u32(slot), put_cmd(tab, text)}
 	page.call_export(tab.pr.p, tab.inst, "send", argv[:])
 	return i32(argv[0])
 }
 
 @(private = "file")
 call1 :: proc(tab: ^Tab, name: cstring, a: int, b: int = 0) -> i32 {
-	argv := [2]u32{u32(a), u32(b)}
+	argv := [2]u32 {u32(a), u32(b)}
 	page.call_export(tab.pr.p, tab.inst, name, argv[:])
 	return i32(argv[0])
 }
@@ -117,7 +117,7 @@ Wait_Hosts :: struct { tab: ^Tab, want: int }
 
 @(private = "file")
 wait_hosts :: proc(tab: ^Tab, want: int) -> bool {
-	return wait_until(tab.t, "the workers to be freed", Wait_Hosts{tab, want}, proc(w: Wait_Hosts) -> bool { return hosts(w.tab) == w.want })
+	return wait_until(tab.t, "the workers to be freed", Wait_Hosts { tab, want }, proc(w: Wait_Hosts) -> bool { return hosts(w.tab) == w.want })
 }
 
 @(private = "file")
@@ -128,12 +128,14 @@ wait_running :: proc(tab: ^Tab, want: int) -> bool {
 @(private = "file")
 forget_notes :: proc(tab: ^Tab) {
 	for n in collections.to_slice(&tab.pr.section.notes) { memory.free(n, context.allocator) }
+
 	collections.clear(&tab.pr.section.notes)
 }
 
 @(private = "file")
 find_note :: proc(tab: ^Tab, needle: string) -> (string, bool) {
 	for n in collections.to_slice(&tab.pr.section.notes) { if strings.contains(n, needle) { return n, true } }
+
 	return "", false
 }
 
@@ -143,10 +145,10 @@ Wait_Message :: struct { tab: ^Tab, needle: string }
 // Until the page has noted something with `needle` in it; what it noted, for the test's time.
 @(private = "file")
 wait_message :: proc(tab: ^Tab, needle: string) -> (line: string, ok: bool) {
-	ok = wait_until(tab.t, fmt.temp("{:q} from the page", needle), Wait_Message{tab, needle}, proc(w: Wait_Message) -> bool {
-		_, found := find_note(w.tab, w.needle)
-		return found
-	})
+	ok = wait_until(tab.t, fmt.temp("{:q} from the page", needle), Wait_Message { tab, needle }, proc(w: Wait_Message) -> bool {
+			_, found := find_note(w.tab, w.needle)
+			return found
+		})
 	found, _ := find_note(tab, needle)
 	return (strings.clone(found, context.temp_allocator) or_else ""), ok
 }
@@ -162,6 +164,7 @@ started :: proc(tab: ^Tab, slot: int) -> bool {
 @(private = "file")
 console_has :: proc(tab: ^Tab, needle: string) -> bool {
 	for l in collections.to_slice(&tab.pr.lines) { if strings.contains(l, needle) { return true } }
+
 	return false
 }
 
@@ -182,12 +185,14 @@ workers_messages :: proc(t: ^testing.T) {
 	_, echoed := wait_message(&tab, "msg:0:echo:hello")
 	check(tab.pr, echoed, "round trip page -> worker -> page")
 	round := 0
+
 	for round < ROUNDS {
 		forget_notes(&tab)
 		send(&tab, 0, fmt.temp("echo:{}", round))
 		if _, got := wait_message(&tab, fmt.temp("msg:0:echo:{}", round)); !got { break }
 		round += 1
 	}
+
 	check(tab.pr, round == ROUNDS, fmt.temp("{} sequential round trips ({})", ROUNDS, round))
 
 	forget_notes(&tab)
@@ -270,7 +275,7 @@ workers_timers_and_errors :: proc(t: ^testing.T) {
 	start := time.monotonic_now()
 	send(&tab, 0, fmt.temp("timer:{}", TIMER_MS))
 	_, fired := wait_message(&tab, "msg:0:timer:fired:7")
-	dt := time.duration_milliseconds(time.monotonic_since(start))
+	dt       := time.duration_milliseconds(time.monotonic_since(start))
 	check(tab.pr, fired && dt >= TIMER_ROUNDED_MS, fmt.temp("a timer fires in the worker ({:.1f} ms for 30 ms)", dt))
 	forget_notes(&tab)
 	send(&tab, 0, "trap")
@@ -316,7 +321,7 @@ workers_messages_before_the_worker_runs_and_close :: proc(t: ^testing.T) {
 	serve(t)
 	tab, ok := open(t, "close")
 	if !ok { return }
-	if !started(&tab, 0) { shut(&tab, 1); return }   // the worker that stays, whose round trip says when anything else would have come
+	if !started(&tab, 0) { shut(&tab, 1); return } // the worker that stays, whose round trip says when anything else would have come
 	forget_notes(&tab)
 	make_worker(&tab, 8, WORKER)
 	send(&tab, 8, "echo:early")
@@ -325,7 +330,7 @@ workers_messages_before_the_worker_runs_and_close :: proc(t: ^testing.T) {
 	check(tab.pr, early && ready && collections.to_slice(&tab.pr.section.notes)[0] == "msg:8:ready", "a message posted before the module ran waits for it")
 	forget_notes(&tab)
 	send(&tab, 8, "close")
-	_, after := wait_message(&tab, "msg:8:after-close")
+	_, after   := wait_message(&tab, "msg:8:after-close")
 	_, closing := find_note(&tab, "msg:8:closing")
 	check(tab.pr, after && closing, "close(): messages of the current task are still delivered")
 	check(tab.pr, wait_running(&tab, tab.running + 1), "close(): the thread ends")
@@ -347,13 +352,14 @@ workers_terminate :: proc(t: ^testing.T) {
 	serve(t)
 	tab, ok := open(t, "terminate")
 	if !ok { return }
-	for kind in ([2]string{"spin", "spin_hard"}) {
+
+	for kind in ([2]string { "spin", "spin_hard" }) {
 		forget_notes(&tab)
 		make_worker(&tab, 5, WORKER)
 		wait_message(&tab, "msg:5:ready")
 		send(&tab, 5, kind)
-		wait_message(&tab, "msg:5:spinning")   // (of "spin": after some turns of its loop)
-		before := hosts(&tab)
+		wait_message(&tab, "msg:5:spinning") // (of "spin": after some turns of its loop)
+		before  := hosts(&tab)
 		running := page.workers_running()
 		call1(&tab, "terminate", 5)
 		// spin_hard is one endless task: terminate interrupts it (epoch interruption); how long it took is the machine's
@@ -361,9 +367,12 @@ workers_terminate :: proc(t: ^testing.T) {
 		check(tab.pr, joined && page.workers_running() == running - 1, fmt.temp("terminate ({}): thread joined and instance freed", kind))
 		drain()
 		count := 0
+
 		for n in collections.to_slice(&tab.pr.section.notes) { if strings.has_prefix(n, "msg:5:") || strings.has_prefix(n, "error:5:") { count += 1 } }
+
 		check(tab.pr, count == 2, fmt.temp("nothing reaches the page after terminate ({})", kind))
 	}
+
 	forget_notes(&tab)
 	before := hosts(&tab)
 	make_worker(&tab, 7, WORKER)
@@ -383,8 +392,8 @@ workers_data_url_has_an_opaque_origin :: proc(t: ^testing.T) {
 	if !ok { return }
 	image, err := os.read_entire_file(WORKER_GUEST, context.temp_allocator)
 	testing.expect(t, err == .None, "cannot read the worker's guest")
-	b64, _ := base64.base64_encode(image, allocator = context.temp_allocator)
-	data_url := (strings.concatenate([]string{"data:application/wasm;base64,", b64}, context.temp_allocator) or_else "")
+	b64, _   := base64.base64_encode(image, allocator = context.temp_allocator)
+	data_url := (strings.concatenate([]string {"data:application/wasm;base64,", b64}, context.temp_allocator) or_else "")
 	check(tab.pr, make_worker(&tab, 11, data_url), "a data: worker is accepted")
 	wait_message(&tab, "msg:11:ready")
 	send(&tab, 11, "origin")
@@ -403,13 +412,14 @@ workers_csp_worker_src :: proc(t: ^testing.T) {
 	begin(t)
 	defer end()
 	serve(t)
-	for policy in ([2]string{"worker-src 'none'", "script-src 'none'"}) {
+
+	for policy in ([2]string { "worker-src 'none'", "script-src 'none'" }) {
 		tab: Tab
-		tab.t = t
+		tab.t       = t
 		tab.running = page.workers_running()
-		tab.pr = page_make(t, policy, testenv.url("http://127.0.0.1:8765/csp.html"))
+		tab.pr      = page_make(t, policy, testenv.url("http://127.0.0.1:8765/csp.html"))
 		page.apply_response_headers(tab.pr.p, {policy}, nil, "")
-		image, _ := os.read_entire_file(PAGE_GUEST, context.temp_allocator)
+		image, _      := os.read_entire_file(PAGE_GUEST, context.temp_allocator)
 		tab.inst, _, _ = page.load_module(tab.pr.p, image, "csp")
 		check(tab.pr, make_worker(&tab, 0, WORKER), "accepted at first")
 		line, _ := wait_message(&tab, "error:0:")
@@ -421,7 +431,9 @@ workers_csp_worker_src :: proc(t: ^testing.T) {
 @(private = "file")
 count_done :: proc(tab: ^Tab) -> int {
 	done := 0
+
 	for n in collections.to_slice(&tab.pr.section.notes) { if strings.contains(n, ":done:") { done += 1 } }
+
 	return done
 }
 
@@ -433,13 +445,20 @@ workers_16_in_parallel :: proc(t: ^testing.T) {
 	serve(t)
 	tab, ok := open(t, "16 in parallel")
 	if !ok { return }
-	for i in 0 ..< PARALLEL { make_worker(&tab, FIRST_PARALLEL_SLOT + i, WORKER) }
-	for i in 0 ..< PARALLEL { wait_message(&tab, fmt.temp("msg:{}:ready", FIRST_PARALLEL_SLOT + i)) }
+
+	for i in 0..<PARALLEL { make_worker(&tab, FIRST_PARALLEL_SLOT + i, WORKER) }
+
+	for i in 0..<PARALLEL { wait_message(&tab, fmt.temp("msg:{}:ready", FIRST_PARALLEL_SLOT + i)) }
+
 	forget_notes(&tab)
-	for i in 0 ..< PARALLEL { send(&tab, FIRST_PARALLEL_SLOT + i, fmt.temp("compute:{}", CHUNKS)) }
+
+	for i in 0..<PARALLEL { send(&tab, FIRST_PARALLEL_SLOT + i, fmt.temp("compute:{}", CHUNKS)) }
+
 	wait_until(t, "the workers' results", &tab, proc(tab: ^Tab) -> bool { return count_done(tab) >= PARALLEL })
 	check(tab.pr, count_done(&tab) == PARALLEL, fmt.temp("{} workers finished ({})", PARALLEL, count_done(&tab)))
-	for i in 0 ..< PARALLEL { call1(&tab, "release", FIRST_PARALLEL_SLOT + i) }
+
+	for i in 0..<PARALLEL { call1(&tab, "release", FIRST_PARALLEL_SLOT + i) }
+
 	check(tab.pr, wait_hosts(&tab, 0) && wait_running(&tab, tab.running), "the 16 released workers are joined")
 	shut(&tab, 3)
 }
@@ -456,7 +475,7 @@ workers_page_thread_stays_responsive_under_16 :: proc(t: ^testing.T) {
 	begin(t)
 	defer end()
 	serve(t)
-	win.timeBeginPeriod(TIMER_RESOLUTION_MS)   // 1 ms sleeps: these numbers measure the browser, not the OS tick
+	win.timeBeginPeriod(TIMER_RESOLUTION_MS) // 1 ms sleeps: these numbers measure the browser, not the OS tick
 	defer win.timeEndPeriod(TIMER_RESOLUTION_MS)
 	tab, ok := open(t, "responsive")
 	if !ok { return }
@@ -466,46 +485,56 @@ workers_page_thread_stays_responsive_under_16 :: proc(t: ^testing.T) {
 	wait_message(&tab, fmt.temp("msg:{}:done:", SOLO_SLOT))
 	alone := time.duration_milliseconds(time.monotonic_since(start))
 	call1(&tab, "terminate", SOLO_SLOT)
-	for i in 0 ..< PARALLEL { make_worker(&tab, FIRST_PARALLEL_SLOT + i, WORKER) }
-	for i in 0 ..< PARALLEL { wait_message(&tab, fmt.temp("msg:{}:ready", FIRST_PARALLEL_SLOT + i)) }
 
-	probe := Gap_Probe{last = time.monotonic_now()}
+	for i in 0..<PARALLEL { make_worker(&tab, FIRST_PARALLEL_SLOT + i, WORKER) }
+
+	for i in 0..<PARALLEL { wait_message(&tab, fmt.temp("msg:{}:ready", FIRST_PARALLEL_SLOT + i)) }
+
+	probe := Gap_Probe {last = time.monotonic_now()}
 	tick := host.set_timer(&world.loop, UI_TICK_MS, UI_TICK_MS, proc(data: rawptr) {
-		g := (^Gap_Probe)(data)
-		now := time.monotonic_now()
-		g.worst = max(g.worst, time.duration_milliseconds(time.monotonic_diff(g.last, now)))
-		g.last = now
-		g.ticks += 1
-	}, rawptr(&probe))   // (until the timer is cleared below)
+			g       := (^Gap_Probe)(data)
+			now     := time.monotonic_now()
+			g.worst  = max(g.worst, time.duration_milliseconds(time.monotonic_diff(g.last, now)))
+			g.last   = now
+			g.ticks += 1
+		}, rawptr(&probe)) // (until the timer is cleared below)
 	idle_since := time.monotonic_now()
+
 	for time.monotonic_since(idle_since) < IDLE_REFERENCE { host.loop_wait(&world.loop, UI_TICK_MS) }
+
 	idle := probe
 
 	forget_notes(&tab)
 	start = time.monotonic_now()
-	for i in 0 ..< PARALLEL { send(&tab, FIRST_PARALLEL_SLOT + i, fmt.temp("compute:{}", CHUNKS)) }
+
+	for i in 0..<PARALLEL { send(&tab, FIRST_PARALLEL_SLOT + i, fmt.temp("compute:{}", CHUNKS)) }
+
 	probe = {last = time.monotonic_now()}
 	worst_call, worst_turn: f64
+
 	for count_done(&tab) < PARALLEL && time.duration_seconds(time.monotonic_since(start)) < DEFAULT_WAIT {
-		if host.next_timeout_ms(&world.loop) != 0 { (proc(_s: ^sync.Sema, _dur: time.Duration) -> bool { if _s == nil do return false; #if target.OS == .Windows { sync.mutex_lock(&_s.mutex); defer sync.mutex_unlock(&_s.mutex); if _s.count > 0 { _s.count -= 1; return true }; if _dur <= 0 do return false; _start := time.monotonic_now(); for _s.count <= 0 { _el := time.monotonic_since(_start); if _el >= _dur do return false; _ = sync.cond_wait_with_timeout(&_s.cond, &_s.mutex, _dur - _el) }; _s.count -= 1; return true } else { _start := time.monotonic_now(); for { _cur := _s.count.load(.Acquire); if _cur > 0 { _, _ok := _s.count.compare_exchange(_cur, _cur - 1, .Acquire, .Relaxed); if _ok do return true; continue }; _el := time.monotonic_since(_start); if _el >= _dur do return false; #if target.OS == .Linux { _rem := i64(_dur - _el); _ts := linux.Time_Specification{seconds = _rem / 1_000_000_000, nanoseconds = _rem % 1_000_000_000}; _ = intrinsics.syscall(linux.SYS_FUTEX, uintptr(&_s.count), uintptr(u32(linux.FUTEX_WAIT_PRIVATE)), 0, uintptr(&_ts), 0, 0) } else { _ = sync.futex_wait_with_timeout((^sync.Futex)(rawptr(&_s.count)), 0, _dur - _el) } } } })(&world.loop.sema, NEAR_NOW) }
+		if host.next_timeout_ms(&world.loop) != 0 { (proc(_s: ^sync.Sema, _dur: time.Duration) -> bool { if _s == nil do return false; #if target.OS == .Windows { sync.mutex_lock(&_s.mutex); defer sync.mutex_unlock(&_s.mutex); if _s.count > 0 { _s.count -= 1; return true }; if _dur <= 0 do return false; _start := time.monotonic_now(); for _s.count <= 0 { _el := time.monotonic_since(_start); if _el >= _dur do return false; _ = sync.cond_wait_with_timeout(&_s.cond, &_s.mutex, _dur - _el) }; _s.count -= 1; return true } else { _start := time.monotonic_now(); for { _cur := _s.count.load(.Acquire); if _cur > 0 { _, _ok := _s.count.compare_exchange(_cur, _cur - 1, .Acquire, .Relaxed); if _ok do return true; continue }; _el := time.monotonic_since(_start); if _el >= _dur do return false; #if target.OS == .Linux { _rem := i64(_dur - _el); _ts := linux.Time_Specification { seconds = _rem / 1_000_000_000, nanoseconds = _rem % 1_000_000_000 }; _ = intrinsics.syscall(linux.SYS_FUTEX, uintptr(&_s.count), uintptr(u32(linux.FUTEX_WAIT_PRIVATE)), 0, uintptr(&_ts), 0, 0) } else { _ = sync.futex_wait_with_timeout((^sync.Futex)(rawptr(&_s.count)), 0, _dur - _el) } } } })(&world.loop.sema, NEAR_NOW) }
 		turn := time.monotonic_now()
-		host.run_ready(&world.loop)   // the page's thread's share of the work: relaying 16 workers' messages
+		host.run_ready(&world.loop) // the page's thread's share of the work: relaying 16 workers' messages
 		worst_turn = max(worst_turn, time.duration_milliseconds(time.monotonic_since(turn)))
-		c := time.monotonic_now()
+		c         := time.monotonic_now()
 		wasm.call_i32(tab.inst, "ping")
 		worst_call = max(worst_call, time.duration_milliseconds(time.monotonic_since(c)))
 	}
+
 	host.clear_timer(&world.loop, tick)
 	together := time.duration_milliseconds(time.monotonic_since(start))
 	speed_up := PARALLEL * alone / together
-	_ = os.write_standard_output(fmt.temp("MEASURE one worker alone: {:.0f} ms; {} in parallel: {:.0f} ms; speed-up {:.1f}x\n", alone, PARALLEL, together, speed_up))
-	_ = os.write_standard_output(fmt.temp("MEASURE page thread under {} workers: worst gap between 1 ms ticks {:.1f} ms over {} ticks (idle: {:.1f} ms over {} ticks in 1 s); longest turn {:.2f} ms; worst call into the page module {:.2f} ms\n", PARALLEL, probe.worst, probe.ticks, idle.worst, idle.ticks, worst_turn, worst_call))
+	_         = os.write_standard_output(fmt.temp("MEASURE one worker alone: {:.0f} ms; {} in parallel: {:.0f} ms; speed-up {:.1f}x\n", alone, PARALLEL, together, speed_up))
+	_         = os.write_standard_output(fmt.temp("MEASURE page thread under {} workers: worst gap between 1 ms ticks {:.1f} ms over {} ticks (idle: {:.1f} ms over {} ticks in 1 s); longest turn {:.2f} ms; worst call into the page module {:.2f} ms\n", PARALLEL, probe.worst, probe.ticks, idle.worst, idle.ticks, worst_turn, worst_call))
 	check(tab.pr, count_done(&tab) == PARALLEL, fmt.temp("{} workers finished", PARALLEL))
 	check(tab.pr, probe.worst < WORST_GAP_LIMIT_MS, fmt.temp("the page's timer goes on (worst gap {:.1f} ms)", probe.worst))
 	check(tab.pr, worst_turn < WORST_TURN_LIMIT_MS, fmt.temp("relaying the workers' messages takes no long turn ({:.2f} ms)", worst_turn))
 	check(tab.pr, worst_call < WORST_CALL_LIMIT_MS, fmt.temp("the page module answers (worst call {:.2f} ms)", worst_call))
 	check(tab.pr, speed_up >= MIN_SPEED_UP, fmt.temp("the workers do compute in parallel (speed-up {:.1f}x)", speed_up))
-	for i in 0 ..< PARALLEL { call1(&tab, "release", FIRST_PARALLEL_SLOT + i) }
+
+	for i in 0..<PARALLEL { call1(&tab, "release", FIRST_PARALLEL_SLOT + i) }
+
 	shut(&tab, 6)
 }
 
@@ -517,10 +546,15 @@ workers_closing_a_page_with_busy_workers :: proc(t: ^testing.T) {
 	serve(t)
 	tab, ok := open(t, "closing")
 	if !ok { return }
-	for i in 0 ..< BUSY_WORKERS { make_worker(&tab, i, WORKER) }
-	for i in 0 ..< BUSY_WORKERS { wait_message(&tab, fmt.temp("msg:{}:ready", i)) }
-	for i in 0 ..< BUSY_WORKERS { send(&tab, i, i % 2 == 0 ? "spin" : "spin_hard") }
-	for i in 0 ..< BUSY_WORKERS { wait_message(&tab, fmt.temp("msg:{}:spinning", i)) }
+
+	for i in 0..<BUSY_WORKERS { make_worker(&tab, i, WORKER) }
+
+	for i in 0..<BUSY_WORKERS { wait_message(&tab, fmt.temp("msg:{}:ready", i)) }
+
+	for i in 0..<BUSY_WORKERS { send(&tab, i, i % 2 == 0 ?"spin": "spin_hard") }
+
+	for i in 0..<BUSY_WORKERS { wait_message(&tab, fmt.temp("msg:{}:spinning", i)) }
+
 	page.page_close(tab.pr.p)
 	tab.pr.p = nil
 	check(tab.pr, page.workers_running() == tab.running, "page_close stopped and joined its 4 busy workers")

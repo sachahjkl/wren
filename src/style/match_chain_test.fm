@@ -18,8 +18,8 @@ DEEP :: 200
 
 @(private = "file")
 sel :: proc(text: string) -> css.Selector_List {
-	opt := css.Parse_Options{max_nesting_depth = 64, max_rules = 100, max_errors_kept = 0}
-	vs := css.parse_component_values(text, opt, context.temp_allocator)
+	opt      := css.Parse_Options {max_nesting_depth = 64, max_rules = 100, max_errors_kept = 0}
+	vs       := css.parse_component_values(text, opt, context.temp_allocator)
 	list, ok := css.parse_selector_list(css.trim_values(vs), context.temp_allocator, nil)
 	assert(ok, text)
 	return list
@@ -28,7 +28,7 @@ sel :: proc(text: string) -> css.Selector_List {
 @(private = "file")
 doc_of :: proc(src: string) -> ^dom.Document {
 	doc := dom.document_create(nil)
-	html.parse_into(doc, doc.root, transmute([]byte)src, 2_000_000)
+	html.parse_into(doc, doc.root, transmute([]byte) src, 2_000_000)
 	return doc
 }
 
@@ -43,12 +43,14 @@ ref_chain :: proc(m: ^Match_Ctx, el: base.Handle, c: ^css.Complex, idx: int) -> 
 		return p != base.NIL_HANDLE && ref_chain(m, p, c, idx - 1)
 	case .Descendant:
 		for p := parent_for_match(m, el); p != base.NIL_HANDLE; p = parent_for_match(m, p) { if ref_chain(m, p, c, idx - 1) { return true } }
+
 		return false
 	case .Next_Sibling:
 		p := prev_element(m, el)
 		return p != base.NIL_HANDLE && ref_chain(m, p, c, idx - 1)
 	case .Subsequent_Sibling:
 		for p := prev_element(m, el); p != base.NIL_HANDLE; p = prev_element(m, p) { if ref_chain(m, p, c, idx - 1) { return true } }
+
 		return false
 	}
 	return false
@@ -56,33 +58,39 @@ ref_chain :: proc(m: ^Match_Ctx, el: base.Handle, c: ^css.Complex, idx: int) -> 
 
 @(private = "file")
 elements_of :: proc(doc: ^dom.Document) -> []base.Handle {
-	out := collections.array_make(base.Handle, 0, context.temp_allocator)
+	out   := collections.array_make(base.Handle, 0, context.temp_allocator)
 	stack := collections.array_make(base.Handle, 0, context.temp_allocator)
 	collections.array_append(&stack, doc.root)
+
 	for stack.count > 0 {
 		h := (collections.array_pop(&stack) or_else {})
 		n := dom.get(doc, h)
 		if n.kind == .Element { collections.array_append(&out, h) }
+
 		for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).next { collections.array_append(&stack, ch) }
 	}
+
 	return collections.array_to_slice(&out)
 }
 
 // A document of a few hundred elements, nested and side by side, with classes drawn from a fixed sequence.
 @(private = "file")
 mixed_doc :: proc() -> string {
-	sb := strings.builder_make(0, context.temp_allocator)
+	sb   := strings.builder_make(0, context.temp_allocator)
 	seed := u32(12345)
 	next :: proc(s: ^u32) -> u32 { s^ = s^ * 1103515245 + 12345; return (s^ >> 16) & 0x7fff }
 	depth := 0
-	for _ in 0 ..< 400 {
+
+	for _ in 0..<400 {
 		r := next(&seed) % 4
 		if r == 0 && depth > 0 { strings.builder_write_string(&sb, "</div>"); depth -= 1; continue }
 		classes := _odin2fm_lc_0_CLASSES
-		cls := classes[next(&seed) % len(classes)]
+		cls     := classes[next(&seed) % len(classes)]
 		if r == 1 { fmt.write(&sb, `<p class="{}"></p>`, cls) } else { fmt.write(&sb, `<div class="{}">`, cls); depth += 1 }
 	}
-	for ; depth > 0; depth -= 1 { strings.builder_write_string(&sb, "</div>") }
+
+	for; depth > 0; depth -= 1 { strings.builder_write_string(&sb, "</div>") }
+
 	return strings.to_string(&sb)
 }
 
@@ -93,22 +101,25 @@ chain_matches_as_backtracking_does :: proc(t: ^testing.T) {
 	defer dom.document_destroy(doc)
 	m: Match_Ctx
 	match_ctx_init(&m, doc, {}, context.temp_allocator)
-	SELECTORS := [13]string{
+	SELECTORS := [13]string {
 		".a .b .c", ".a > .b .c", ".a ~ .b > .c", ".b + .a .c", ".a .a .a .b", "div.a > p.b", ".c ~ .c ~ .a", ".a .b + .c ~ div",
 		":is(.a, .c) .b > :not(.a)", ".a > .a > .a", "p + p ~ .c", ".b .c + p", "div > div > div .a ~ p",
 	}
 	matched := 0
+
 	for text in SELECTORS {
 		list := sel(text)
+
 		for el in elements_of(doc) {
 			for &c in list {
 				want := ref_chain(&m, el, &c, len(c.compounds) - 1)
-				got := matches_complex(&m, el, &c)
+				got  := matches_complex(&m, el, &c)
 				if want { matched += 1 }
 				testing.expectf(t, got == want, "{:q} on element {}: {}, backtracking {}", text, u64(el), got, want)
 			}
 		}
 	}
+
 	testing.expect(t, matched > 0, "some selectors match (the tree is not trivial)")
 }
 
@@ -117,7 +128,9 @@ chain_matches_as_backtracking_does :: proc(t: ^testing.T) {
 chain_steps_are_bounded :: proc(t: ^testing.T) {
 	sb := strings.builder_make(0, context.temp_allocator)
 	strings.builder_write_string(&sb, `<div class=top>`)
-	for _ in 0 ..< DEEP { strings.builder_write_string(&sb, `<div class=x>`) }
+
+	for _ in 0..<DEEP { strings.builder_write_string(&sb, `<div class=x>`) }
+
 	strings.builder_write_string(&sb, `<i id=t class=d></i>`)
 	doc := doc_of(strings.to_string(&sb))
 	defer dom.document_destroy(doc)
@@ -125,13 +138,15 @@ chain_steps_are_bounded :: proc(t: ^testing.T) {
 	match_ctx_init(&m, doc, {}, context.temp_allocator)
 	el := dom.find_by_id(doc, "t")
 	Case :: struct { text: string, want: bool }
-	for c in ([8]Case{
-		{".a .b .c .d", false}, {".x .x .x .d", true}, {".top .x .d", true}, {".x > .x > .d", true},
-		{".top > .x .d", true}, {".x + .d", false}, {".top > .d", false}, {".top .zz .x .d", false},
-	}) {
+
+	for c in ([8]Case {
+			{".a .b .c .d", false}, {".x .x .x .d", true}, {".top .x .d", true}, {".x > .x > .d", true},
+			{".top > .x .d", true}, {".x + .d", false}, {".top > .d", false}, {".top .zz .x .d", false},
+		}) {
 		testing.expectf(t, matches_list(&m, el, sel(c.text)) == c.want, "{:q}", c.text)
 		testing.expectf(t, m.steps <= 4 * (DEEP + 4), "{:q} took {} steps", c.text, m.steps)
 	}
+
 	m.max_steps = 50
 	testing.expect(t, !matches_list(&m, el, sel(".top .x .d")), "past the budget: no match")
 	m.max_steps = MATCH_MAX_STEPS_DEFAULT
@@ -147,10 +162,11 @@ has_stays_under_its_anchor :: proc(t: ^testing.T) {
 	match_ctx_init(&m, doc, {}, context.temp_allocator)
 	o := dom.find_by_id(doc, "o")
 	Case :: struct { text: string, want: bool }
-	for c in ([9]Case{
-		{"#o:has(.a .b)", true}, {"#o:has(> .b)", true}, {"#o:has(> .a > .b)", true}, {"#o:has(.o .b)", false},
-		{"#o:has(.s .b)", false}, {"#o:has(+ .a)", true}, {"#o:has(~ .a)", true}, {"#o:has(.a ~ .b)", true}, {"#o:has(> .b ~ .a)", false},
-	}) {
+
+	for c in ([9]Case {
+			{"#o:has(.a .b)", true}, {"#o:has(> .b)", true}, {"#o:has(> .a > .b)", true}, {"#o:has(.o .b)", false},
+			{"#o:has(.s .b)", false}, {"#o:has(+ .a)", true}, {"#o:has(~ .a)", true}, {"#o:has(.a ~ .b)", true}, {"#o:has(> .b ~ .a)", false},
+		}) {
 		testing.expectf(t, matches_list(&m, o, sel(c.text)) == c.want, "{:q}", c.text)
 	}
 }
@@ -182,7 +198,8 @@ var_parsed_texts_change_nothing :: proc(t: ^testing.T) {
 	s.var_parsed_bytes = 1
 	dropped := fixture_load(SRC, {set = &s})
 	defer fixture_unload(dropped)
-	for id in ([3]string{"a", "b", "c"}) {
+
+	for id in ([3]string { "a", "b", "c" }) {
 		k := style_of(kept.st, dom.find_by_id(kept.doc, id))
 		testing.expectf(t, computed_equal(k, style_of(plain.st, dom.find_by_id(plain.doc, id))), "#{} as parsed at every var()", id)
 		testing.expectf(t, computed_equal(k, style_of(dropped.st, dom.find_by_id(dropped.doc, id))), "#{} with the table dropped", id)
@@ -194,8 +211,9 @@ var_parsed_texts_change_nothing :: proc(t: ^testing.T) {
 class_words_follow_the_journal :: proc(t: ^testing.T) {
 	f := fixture_load(`<!doctype html><style>.on .t { color: rgb(255, 0, 0) } .t.k { color: rgb(0, 0, 255) }</style><div id=w><p id=p class=t>x</p></div><div class=on><p class=t>y</p></div>`, {partial = true})
 	defer fixture_unload(f)
-	w, p := dom.find_by_id(f.doc, "w"), dom.find_by_id(f.doc, "p")
-	steps := [4]struct { el: base.Handle, class: string } {{w, "on"}, {p, "t k"}, {w, ""}, {p, "t"}}
+	w, p  := dom.find_by_id(f.doc, "w"), dom.find_by_id(f.doc, "p")
+	steps := [4]struct { el: base.Handle, class: string } { { w, "on" }, { p, "t k" }, { w, "" }, { p, "t" } }
+
 	for step in steps {
 		dom.set_attribute(f.doc, step.el, "class", step.class)
 		_, ok := restyle_dom(f.eng, f.doc, f.st)
@@ -203,6 +221,7 @@ class_words_follow_the_journal :: proc(t: ^testing.T) {
 		testing.expect(t, f.eng.class_bits_doc == f.doc && f.eng.class_bits_at == f.doc.mutations, "the words are of the document as it is")
 		testing.expect_value(t, verify_styles(f.eng, f.doc, f.st, context.temp_allocator), "")
 	}
+
 	// a subtree inserted (its nodes may take the slots of others): read again
 	div := dom.create_element(f.doc, "div")
 	dom.set_attribute(f.doc, div, "class", "on")
@@ -212,7 +231,7 @@ class_words_follow_the_journal :: proc(t: ^testing.T) {
 	dom.append_child(f.doc, dom.find_first_by_tag(f.doc, "body"), div)
 	_, ok := restyle_dom(f.eng, f.doc, f.st)
 	testing.expect(t, ok, "partial")
-	testing.expect_value(t, style_of(f.st, q).color, css.Color{1, 0, 0, 1})
+	testing.expect_value(t, style_of(f.st, q).color, css.Color {1, 0, 0, 1})
 	testing.expect_value(t, verify_styles(f.eng, f.doc, f.st, context.temp_allocator), "")
 }
 
@@ -221,11 +240,11 @@ class_words_follow_the_journal :: proc(t: ^testing.T) {
 key_sets_dropped_past_their_bound :: proc(t: ^testing.T) {
 	f := fixture_load(`<!doctype html><style>.a .x { color: red } .a .y { color: blue }</style><p class=a>`)
 	defer fixture_unload(f)
-	ix := inv_index(f.eng)
+	ix  := inv_index(f.eng)
 	gen := f.eng.key_sets.gen
 	testing.expect(t, ix.keys_gen == gen && f.eng.key_sets.sets.count > 0, "made")
 	engine_rebuild(f.eng, f.doc)
-	testing.expect_value(t, f.eng.key_sets.gen, gen)   // (within the bound: kept)
+	testing.expect_value(t, f.eng.key_sets.gen, gen) // (within the bound: kept)
 	f.eng.settings.key_sets_max_bytes = 0
 	engine_rebuild(f.eng, f.doc)
 	testing.expect_value(t, f.eng.key_sets.gen, gen + 1)
@@ -241,4 +260,4 @@ styled_serials_are_new :: proc(t: ^testing.T) {
 	testing.expect(t, b > a, "increasing")
 }
 
-@(private = "file") _odin2fm_lc_0_CLASSES := [6]string{"a", "b", "c", "a b", "b c", ""}
+@(private = "file") _odin2fm_lc_0_CLASSES := [6]string {"a", "b", "c", "a b", "b c", ""}

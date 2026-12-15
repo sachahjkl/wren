@@ -13,32 +13,32 @@ base64 :: #import "std:encoding/base"
 // (analytics, tag managers, ad slots) with functions that do nothing, so a page that waits for them carries on. Images
 // and media are generated (a transparent PNG of any size, a silent MP3 frame run).
 
-@(private) JS_NOOP         :: #load("resources/noop.js", string)
-@(private) JS_GA           :: #load("resources/ga.js", string)
-@(private) JS_ANALYTICS    :: #load("resources/analytics.js", string)
-@(private) JS_GTM          :: #load("resources/gtm.js", string)
-@(private) JS_GPT          :: #load("resources/gpt.js", string)
-@(private) JS_ADSBYGOOGLE  :: #load("resources/adsbygoogle.js", string)
-@(private) JS_BEACON       :: #load("resources/beacon.js", string)
-@(private) JS_APSTAG       :: #load("resources/apstag.js", string)
-@(private) JS_NOBAB        :: #load("resources/nobab.js", string)
-@(private) JS_CHARTBEAT    :: #load("resources/chartbeat.js", string)
-@(private) JS_LINKID       :: #load("resources/inpage_linkid.js", string)
-@(private) JS_INSTREAM     :: #load("resources/instream.js", string)
-@(private) JS_OUTBRAIN     :: #load("resources/outbrain.js", string)
-@(private) CSS_NOOP        :: #load("resources/noop.css", string)
-@(private) HTML_NOOP       :: #load("resources/noop.html", string)
+@(private) JS_NOOP :: #load("resources/noop.js", string)
+@(private) JS_GA :: #load("resources/ga.js", string)
+@(private) JS_ANALYTICS :: #load("resources/analytics.js", string)
+@(private) JS_GTM :: #load("resources/gtm.js", string)
+@(private) JS_GPT :: #load("resources/gpt.js", string)
+@(private) JS_ADSBYGOOGLE :: #load("resources/adsbygoogle.js", string)
+@(private) JS_BEACON :: #load("resources/beacon.js", string)
+@(private) JS_APSTAG :: #load("resources/apstag.js", string)
+@(private) JS_NOBAB :: #load("resources/nobab.js", string)
+@(private) JS_CHARTBEAT :: #load("resources/chartbeat.js", string)
+@(private) JS_LINKID :: #load("resources/inpage_linkid.js", string)
+@(private) JS_INSTREAM :: #load("resources/instream.js", string)
+@(private) JS_OUTBRAIN :: #load("resources/outbrain.js", string)
+@(private) CSS_NOOP :: #load("resources/noop.css", string)
+@(private) HTML_NOOP :: #load("resources/noop.html", string)
 
 Resource_Kind :: enum u8 { Js, Css, Html, Text, Gif, Png, Mp3, Mp4, Empty }
 
 Stand_In :: struct {
-	name:  string,         // canonical
-	kind:  Resource_Kind,
-	text:  string,         // Js / Css / Html / Text
-	w, h:  int,            // Png
+	name: string, // canonical
+	kind: Resource_Kind,
+	text: string, // Js / Css / Html / Text
+	w, h: int, // Png
 }
 
-STAND_INS := [23]Stand_In{
+STAND_INS := [23]Stand_In {
 	{"noop.js", .Js, JS_NOOP, 0, 0},
 	{"google-analytics.com/ga.js", .Js, JS_GA, 0, 0},
 	{"google-analytics.com/analytics.js", .Js, JS_ANALYTICS, 0, 0},
@@ -104,21 +104,23 @@ resource_find :: proc(name_in: string, dest: fetch.Destination) -> (res: Resourc
 	name := name_in
 	if c := strings.last_index_byte(name, ':'); c > 0 && c + 1 < len(name) && name[c + 1] >= '0' && name[c + 1] <= '9' { name = name[:c] }
 	name = resource_alias(name)
+
 	for &s in STAND_INS {
 		if s.name != name { continue }
 		return resource_bytes(&s, dest), true
 	}
+
 	return {}, false
 }
 
-@(private, thread_local) resource_cache: collections.Map(string, []byte)   // (the thread's: its App's blocker, resources_destroy)
+@(private, thread_local) resource_cache: collections.Map(string, []byte) // (the thread's: its App's blocker, resources_destroy)
 
 @(private)
 resource_bytes :: proc(s: ^Stand_In, dest: fetch.Destination) -> Resource_Data {
 	switch s.kind {
-	case .Js: return {"text/javascript; charset=utf-8", transmute([]byte)s.text}
-	case .Css: return {"text/css; charset=utf-8", transmute([]byte)s.text}
-	case .Html: return {"text/html; charset=utf-8", transmute([]byte)s.text}
+	case .Js: return {"text/javascript; charset=utf-8", transmute([]byte) s.text}
+	case .Css: return {"text/css; charset=utf-8", transmute([]byte) s.text}
+	case .Html: return {"text/html; charset=utf-8", transmute([]byte) s.text}
 	case .Text: return {"text/plain; charset=utf-8", nil}
 	case .Empty:
 		#partial switch dest {
@@ -145,7 +147,7 @@ generated :: proc(name: string, kind: Resource_Kind, w, h: int) -> []byte {
 	switch kind {
 	case .Gif:
 		d, _ := base64.base64_decode("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7", true, context.allocator)
-		out = d
+		out   = d
 	case .Png: out = make_png(w, h)
 	case .Mp3: out = make_silent_mp3(5)
 	case .Mp4: out = make_empty_mp4()
@@ -158,33 +160,35 @@ generated :: proc(name: string, kind: Resource_Kind, w, h: int) -> []byte {
 // A fully transparent RGBA PNG (stored deflate blocks: no compressor needed).
 @(private)
 make_png :: proc(w, h: int) -> []byte {
-	raw := (memory.make_slice(byte, h * (1 + w * 4), context.temp_allocator) or_else nil)   // each row: filter 0 + RGBA zeros
+	raw := (memory.make_slice(byte, h * (1 + w * 4), context.temp_allocator) or_else nil) // each row: filter 0 + RGBA zeros
 	out := collections.array_make(byte, 0, context.allocator)
-	collections.append_slice(&out, []byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a})
+	collections.append_slice(&out, []byte {0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a})
 	chunk :: proc(out: ^collections.Array(byte), kind: string, data: []byte) {
 		n := u32(len(data))
-		collections.append_slice(out, []byte{byte(n >> 24), byte(n >> 16), byte(n >> 8), byte(n)})
+		collections.append_slice(out, []byte {byte(n >> 24), byte(n >> 16), byte(n >> 8), byte(n)})
 		start := out.count
 		collections.append_slice(out, transmute([]u8)(kind))
 		collections.append_slice(out, data)
 		crc := hash.crc32(collections.to_slice(out)[start:])
-		collections.append_slice(out, []byte{byte(crc >> 24), byte(crc >> 16), byte(crc >> 8), byte(crc)})
+		collections.append_slice(out, []byte {byte(crc >> 24), byte(crc >> 16), byte(crc >> 8), byte(crc)})
 	}
-	ihdr := []byte{byte(w >> 24), byte(w >> 16), byte(w >> 8), byte(w), byte(h >> 24), byte(h >> 16), byte(h >> 8), byte(h), 8, 6, 0, 0, 0}
+	ihdr := []byte {byte(w >> 24), byte(w >> 16), byte(w >> 8), byte(w), byte(h >> 24), byte(h >> 16), byte(h >> 8), byte(h), 8, 6, 0, 0, 0}
 	chunk(&out, "IHDR", ihdr)
 	z := collections.array_make(byte, 0, context.temp_allocator)
-	collections.append_slice(&z, []byte{0x78, 0x01})
+	collections.append_slice(&z, []byte {0x78, 0x01})
 	rest := raw
+
 	for len(rest) > 0 || z.count == 2 {
 		n := min(len(rest), 65535)
-		final: byte = n == len(rest) ? 1 : 0
-		collections.append_slice(&z, []byte{final, byte(n), byte(n >> 8), byte(~n), byte(~n >> 8)})
+		final: byte = n == len(rest) ?1: 0
+		collections.append_slice(&z, []byte {final, byte(n), byte(n >> 8), byte(~n), byte(~n >> 8)})
 		collections.append_slice(&z, rest[:n])
 		rest = rest[n:]
 		if final == 1 { break }
 	}
+
 	a := hash.adler32(raw)
-	collections.append_slice(&z, []byte{byte(a >> 24), byte(a >> 16), byte(a >> 8), byte(a)})
+	collections.append_slice(&z, []byte {byte(a >> 24), byte(a >> 16), byte(a >> 8), byte(a)})
 	chunk(&out, "IDAT", collections.to_slice(&z))
 	chunk(&out, "IEND", nil)
 	return collections.to_slice(&out)
@@ -194,26 +198,28 @@ make_png :: proc(w, h: int) -> []byte {
 @(private)
 make_silent_mp3 :: proc(frames: int) -> []byte {
 	out := (memory.make_slice(byte, frames * 417, context.allocator) or_else nil)
-	for i in 0 ..< frames {
+
+	for i in 0..<frames {
 		o := i * 417
 		out[o], out[o + 1], out[o + 2], out[o + 3] = 0xff, 0xfb, 0x90, 0x04
 	}
+
 	return out
 }
 
 // An MP4 with a file-type box and an empty movie box: a player opens it and finds nothing to play.
 @(private)
 make_empty_mp4 :: proc() -> []byte {
-	ftyp := []byte{0, 0, 0, 0x18, 'f', 't', 'y', 'p', 'i', 's', 'o', 'm', 0, 0, 2, 0, 'i', 's', 'o', 'm', 'm', 'p', '4', '1'}
-	mvhd := (memory.make_slice(byte, 108, context.temp_allocator) or_else nil)
+	ftyp   := []byte {0, 0, 0, 0x18, 'f', 't', 'y', 'p', 'i', 's', 'o', 'm', 0, 0, 2, 0, 'i', 's', 'o', 'm', 'm', 'p', '4', '1'}
+	mvhd   := (memory.make_slice(byte, 108, context.temp_allocator) or_else nil)
 	mvhd[3] = 108
 	copy(mvhd[4:8], "mvhd")
-	mvhd[20], mvhd[21], mvhd[22], mvhd[23] = 0, 0, 0x03, 0xe8   // timescale 1000
-	mvhd[32], mvhd[33] = 0x01, 0x00                              // rate 1.0
-	mvhd[36] = 0x01                                              // volume 1.0
+	mvhd[20], mvhd[21], mvhd[22], mvhd[23] = 0, 0, 0x03, 0xe8 // timescale 1000
+	mvhd[32], mvhd[33] = 0x01, 0x00 // rate 1.0
+	mvhd[36] = 0x01 // volume 1.0
 	mvhd[40], mvhd[56], mvhd[72] = 0x00, 0x00, 0x00
 	mvhd[44], mvhd[60], mvhd[76], mvhd[92] = 0x01, 0x01, 0x40, 0x00
-	moov := (memory.make_slice(byte, 8 + len(mvhd), context.temp_allocator) or_else nil)
+	moov   := (memory.make_slice(byte, 8 + len(mvhd), context.temp_allocator) or_else nil)
 	moov[3] = byte(len(moov))
 	copy(moov[4:8], "moov")
 	copy(moov[8:], mvhd)
@@ -225,6 +231,7 @@ make_empty_mp4 :: proc() -> []byte {
 
 resources_destroy :: proc() {
 	for _me0 in resource_cache.entries { if _me0.state != .Occupied do continue; k := _me0.key; v := _me0.value; memory.free(k, context.allocator); memory.free(v, context.allocator) }
+
 	collections.destroy(&resource_cache)
 	resource_cache = nil
 }

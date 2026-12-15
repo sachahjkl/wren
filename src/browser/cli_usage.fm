@@ -13,11 +13,11 @@ i18n :: #import "trame:i18n"
 // exit code, so that they print in a terminal.
 
 // The flags that ask for the version or for the usage, anywhere in the line.
-VERSION_FLAGS :: [2]string{"--version", "-V"}
-HELP_FLAGS    :: [3]string{"--help", "-h", "-?"}
+VERSION_FLAGS :: [2]string {"--version", "-V"}
+HELP_FLAGS :: [3]string {"--help", "-h", "-?"}
 
 // The first arguments that are commands of their own (`ctl` is the remote control client, main.odin).
-INFO_WORDS :: [3]string{"ctl", "help", "version"}
+INFO_WORDS :: [3]string {"ctl", "help", "version"}
 
 Cli_Info :: enum u8 { None, Version, Help }
 
@@ -26,20 +26,24 @@ cli_info_of :: proc(args: []string) -> Cli_Info {
 	if len(args) > 0 {
 		switch args[0] {
 		case "version": return .Version
-		case "help":    return .Help
+		case "help": return .Help
 		}
 	}
 	info := Cli_Info.None
+
 	for a in args {
 		for f in VERSION_FLAGS { if a == f && info == .None { info = .Version } }
+
 		for f in HELP_FLAGS { if a == f { return .Help } }
 	}
+
 	return info
 }
 
 // `ctl`, `help` or `version` written where the browser takes it for an address (after an option): it would open https://help.
 is_info_word :: proc(s: string) -> bool {
 	for w in INFO_WORDS { if s == w { return true } }
+
 	return false
 }
 
@@ -70,7 +74,9 @@ cli_usage_text :: proc() -> string {
 	row(&sb, "--remote-debugging-port[=N]", i18n.tr("CDP / WebDriver BiDi on 127.0.0.1 (Puppeteer, Playwright; see docs/cdp.md)"))
 	// (the install's command line is every program's: the toolkit's words)
 	fmt.write(&sb, "\n{}\n", i18n.tr("Installation"))
+
 	for o in setup.COMMAND_OPTIONS { row(&sb, fmt.temp("--{}", o.name), o.help) }
+
 	row(&sb, "--uninstall --purge", i18n.tr("also deletes the profile (settings, history, cookies, session)"))
 	fmt.write(&sb, "\n{}\n", i18n.tr("A file or a host named ctl, help or version is written ./ctl, ./help, ./version."))
 	return strings.to_string(&sb)
@@ -80,7 +86,7 @@ cli_usage_text :: proc() -> string {
 cli_info_text :: proc(what: Cli_Info) -> string {
 	#partial switch what {
 	case .Version: return cli_version_text()
-	case .Help:    return cli_usage_text()
+	case .Help: return cli_usage_text()
 	}
 	return ""
 }

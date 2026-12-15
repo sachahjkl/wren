@@ -6,7 +6,7 @@
 #import "std:os"
 
 @(private = "file")
-OPT :: Parse_Options{max_nesting_depth = 64, max_rules = 1000, max_errors_kept = 100}
+OPT :: Parse_Options {max_nesting_depth = 64, max_rules = 1000, max_errors_kept = 100}
 
 // The selector of a sheet's first rule, as CSSOM gives it back.
 @(private = "file")
@@ -53,7 +53,7 @@ selectors_serialize :: proc(t: ^testing.T) {
 		testing.expect_value(t, s.rules[0].nested[1].selector_text, "& .c, .d &")
 		testing.expect_value(t, s.rules[0].nested[2].selector_text, ":is(&.e)")
 		testing.expect_value(t, s.rules[0].nested[3].selector_text, "& + .f &")
-		testing.expect_value(t, len(s.rules[0].nested[3].selectors[0].compounds), 3)   // &, .f and & again
+		testing.expect_value(t, len(s.rules[0].nested[3].selectors[0].compounds), 3) // &, .f and & again
 	}
 }
 

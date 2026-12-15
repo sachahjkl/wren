@@ -8,25 +8,27 @@ fmt :: #import "std:format"
 #import "wb:e2e"
 #import "std:os"
 
-@(private = "file") SIZE :: [2]int{800, 400}
-@(private = "file") YELLOW :: [3]u8{0xff, 0xff, 0x00}
-@(private = "file") GREEN :: [3]u8{0x00, 0xff, 0x00}
-@(private = "file") BLUE :: [3]u8{0x00, 0x00, 0xff}
+@(private = "file") SIZE :: [2]int {800, 400}
+@(private = "file") YELLOW :: [3]u8 {0xff, 0xff, 0x00}
+@(private = "file") GREEN :: [3]u8 {0x00, 0xff, 0x00}
+@(private = "file") BLUE :: [3]u8 {0x00, 0x00, 0xff}
 @(private = "file") CHANNEL_WITHIN :: 24
-@(private = "file") PAINTED_LEAST :: 2000     // pixels of a background over a word, at least
-@(private = "file") GLYPHS_LEAST :: 300       // pixels of its color in the glyphs
-@(private = "file") FIRST_LINE :: e2e.Rect{0, 0, 400, 60}
-@(private = "file") SECOND_LINE :: e2e.Rect{0, 60, 400, 60}
+@(private = "file") PAINTED_LEAST :: 2000 // pixels of a background over a word, at least
+@(private = "file") GLYPHS_LEAST :: 300 // pixels of its color in the glyphs
+@(private = "file") FIRST_LINE :: e2e.Rect {0, 0, 400, 60}
+@(private = "file") SECOND_LINE :: e2e.Rect {0, 60, 400, 60}
 
 @(private = "file")
 count :: proc(img: e2e.Image, r: e2e.Rect, rgb: [3]u8) -> int {
 	n := 0
-	for y in int(r.y) ..< int(r.y + r.h) {
-		for x in int(r.x) ..< int(r.x + r.w) {
+
+	for y in int(r.y)..<int(r.y + r.h) {
+		for x in int(r.x)..<int(r.x + r.w) {
 			c := e2e.pixel(img, x, y)
 			if abs(int(c[0]) - int(rgb[0])) <= CHANNEL_WITHIN && abs(int(c[1]) - int(rgb[1])) <= CHANNEL_WITHIN && abs(int(c[2]) - int(rgb[2])) <= CHANNEL_WITHIN { n += 1 }
 		}
 	}
+
 	return n
 }
 

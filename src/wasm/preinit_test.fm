@@ -41,11 +41,11 @@ preinit_snapshot :: proc(t: ^testing.T) {
 	testing.expect(t, stats.globals == 3)
 	testing.expect(t, stats.memory_bytes == 2 * 65536)
 
-	opt := options_default()
+	opt        := options_default()
 	inst, ierr := instance_create(out, nil, nil, opt, "preinit")
 	if inst == nil { testing.fail_now(t, ierr) }
 	defer destroy(inst)
-	testing.expect(t, !has_export(inst, "init"))   // initialization does not run twice
+	testing.expect(t, !has_export(inst, "init")) // initialization does not run twice
 	c, _ := call_i32(inst, "counter")
 	testing.expect_value(t, c, 6)
 	a, _ := call_i32(inst, "answer")
@@ -55,8 +55,8 @@ preinit_snapshot :: proc(t: ^testing.T) {
 	v, _ := call_i32(inst, "load", 70000)
 	testing.expect_value(t, v, 0x01020304)
 	b, _ := call_i32(inst, "load", 16)
-	testing.expect_value(t, b & 0xffffff, 0x637a61)   // "aza": the data segment, then the change made by init
-	argv := [2]u32{}
+	testing.expect_value(t, b & 0xffffff, 0x637a61) // "aza": the data segment, then the change made by init
+	argv := [2]u32 {}
 	testing.expect(t, call_raw(inst, "wide", argv[:], 2) == .Ok)
 	testing.expect_value(t, u64(argv[0]) | u64(argv[1]) << 32, 0x123456789)
 	testing.expect(t, call_raw(inst, "f", argv[:], 2) == .Ok)
@@ -108,24 +108,24 @@ wasi_subset :: proc(t: ^testing.T) {
 	defer wasi_output = saved
 	collections.clear(&wasi_captured)
 	wasi_output = proc(inst: ^Instance, fd: i32, text: []u8) { if fd == 1 { collections.append_slice(&wasi_captured, text) } }
-	inst, err := instance_create(image, nil, nil, options_default(), "wasi")
+	inst, err  := instance_create(image, nil, nil, options_default(), "wasi")
 	if inst == nil { testing.fail_now(t, err) }
 	defer destroy(inst)
 	r, _ := call_i32(inst, "clock_ok")
 	testing.expect_value(t, r, 0)
 	r, _ = call_i32(inst, "clock_bad_ptr")
-	testing.expect_value(t, r, 21)   // EFAULT, no trap
+	testing.expect_value(t, r, 21) // EFAULT, no trap
 	r, _ = call_i32(inst, "now_nonzero")
 	testing.expect_value(t, r, 1)
 	r, _ = call_i32(inst, "write_out")
 	testing.expect_value(t, r, 5)
 	testing.expect(t, string(collections.to_slice(&wasi_captured)) == "hello")
 	r, _ = call_i32(inst, "write_file")
-	testing.expect_value(t, r, 8)    // EBADF: only the standard streams exist
+	testing.expect_value(t, r, 8) // EBADF: only the standard streams exist
 	r, _ = call_i32(inst, "open")
-	testing.expect_value(t, r, 76)   // ENOTCAPABLE: no file system
+	testing.expect_value(t, r, 76) // ENOTCAPABLE: no file system
 	r, _ = call_i32(inst, "prestat")
-	testing.expect_value(t, r, 8)    // no preopened directory
+	testing.expect_value(t, r, 8) // no preopened directory
 	collections.destroy(&wasi_captured)
 	wasi_captured = {}
 }

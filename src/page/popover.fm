@@ -27,18 +27,18 @@ POPOVER_MAX_REENTRY :: 32
 Popover_Kind :: enum u8 { None, Auto, Manual, Hint }
 
 Popover_State :: struct {
-	showing:    collections.Array(base.Handle),           // in the order they were shown
-	invokers:   collections.Map(base.Handle, base.Handle),    // the button (or element given as source) that showed each
-	focus_back: collections.Map(base.Handle, base.Handle),    // what had the focus before each was shown
-	toggles:    collections.Array(Popover_Toggle),        // queued toggle events
-	modals:     collections.Array(base.Handle),           // the dialogs shown by showModal(), bottom to top (dialog_modal.odin)
-	open_dialogs: collections.Array(base.Handle),         // the dialogs shown by show() or showModal(), in that order (HTML's open dialogs list)
-	dialog_pointerdown: base.Handle,            // the open dialog the last trusted pointerdown was in (dialog_light_dismiss)
+	showing:      collections.Array(base.Handle), // in the order they were shown
+	invokers:     collections.Map(base.Handle, base.Handle), // the button (or element given as source) that showed each
+	focus_back:   collections.Map(base.Handle, base.Handle), // what had the focus before each was shown
+	toggles:      collections.Array(Popover_Toggle), // queued toggle events
+	modals:       collections.Array(base.Handle), // the dialogs shown by showModal(), bottom to top (dialog_modal.odin)
+	open_dialogs: collections.Array(base.Handle), // the dialogs shown by show() or showModal(), in that order (HTML's open dialogs list)
+	dialog_pointerdown: base.Handle, // the open dialog the last trusted pointerdown was in (dialog_light_dismiss)
 	timer:      base.Handle,
-	busy:       int,                            // nesting of show / hide (listeners may call them again)
-	cancelling: base.Handle,                    // the dialog whose "cancel" is being fired (dialog_cancel)
-	element_toggles: collections.Array(Element_Toggle),   // queued toggle events of dialogs and <details>, apart (HTML's toggle task trackers)
-	toggle_seq: u32,
+	busy:       int, // nesting of show / hide (listeners may call them again)
+	cancelling: base.Handle, // the dialog whose "cancel" is being fired (dialog_cancel)
+	element_toggles: collections.Array(Element_Toggle), // queued toggle events of dialogs and <details>, apart (HTML's toggle task trackers)
+	toggle_seq:      u32,
 }
 
 @(private)
@@ -57,12 +57,14 @@ popover_state_destroy :: proc(p: ^Page, s: ^Popover_State) {
 }
 
 @(private)
-popover_state :: proc(p: ^Page) -> ^Popover_State { return p.formctl != nil ? &p.formctl.popover : nil }
+popover_state :: proc(p: ^Page) -> ^Popover_State { return p.formctl != nil ? & p.formctl.popover: nil }
 
 @(private)
 node_attr :: proc(n: ^dom.Node, name: string) -> (string, bool) {
 	if n == nil || n.kind != .Element { return "", false }
-	for a in n.attrs { if a.name == name && a.ns == dom.ATTR_NS_NONE { return a.value, true } }   // (names are stored in lower case)
+
+	for a in n.attrs { if a.name == name && a.ns == dom.ATTR_NS_NONE { return a.value, true } } // (names are stored in lower case)
+
 	return "", false
 }
 
@@ -80,11 +82,13 @@ popover_kind :: proc(n: ^dom.Node) -> Popover_Kind {
 popover_showing :: proc(p: ^Page, el: base.Handle) -> bool {
 	s := popover_state(p)
 	if s == nil { return false }
+
 	for h, i in collections.array_to_slice(&s.showing) {
 		if h != el { continue }
 		if !dom.is_connected(p.doc, el) { popover_forget(p, s, i); return false }
 		return true
 	}
+
 	return false
 }
 
@@ -118,13 +122,16 @@ popover_restyle :: proc(p: ^Page) {
 @(private)
 popover_stack :: proc(p: ^Page, s: ^Popover_State) -> collections.Array(base.Handle) {
 	out := collections.array_make(base.Handle, s.showing.count, context.temp_allocator)
+
 	for i := s.showing.count - 1; i >= 0; i -= 1 {
 		if !dom.is_connected(p.doc, s.showing.data[i]) { popover_forget(p, s, i) }
 	}
+
 	for h in collections.array_to_slice(&s.showing) {
 		k := popover_kind(dom.get(p.doc, h))
 		if k == .Auto || k == .Hint { collections.array_append(&out, h) }
 	}
+
 	return out
 }
 
@@ -144,13 +151,13 @@ popover_check :: proc(p: ^Page, el: base.Handle, expect_showing: bool) -> (ok: b
 popover_ancestor :: proc(p: ^Page, stack: []base.Handle, el, invoker: base.Handle) -> base.Handle {
 	best := -1
 	consider :: proc(p: ^Page, stack: []base.Handle, from: base.Handle, inclusive: bool, best: ^int) {
-		for cur := inclusive ? from : dom.parent_or_host(p.doc, from); cur != base.NIL_HANDLE; cur = dom.parent_or_host(p.doc, cur) {
+		for cur := inclusive ?from: dom.parent_or_host(p.doc, from); cur != base.NIL_HANDLE; cur = dom.parent_or_host(p.doc, cur) {
 			for h, i in stack { if h == cur && i > best^ { best^ = i } }
 		}
 	}
 	consider(p, stack, el, false, &best)
 	if invoker != base.NIL_HANDLE { consider(p, stack, invoker, true, &best) }
-	return best >= 0 ? stack[best] : base.NIL_HANDLE
+	return best >= 0 ?stack[best]: base.NIL_HANDLE
 }
 
 // "Hide all popovers until": the popovers above `endpoint` in the stack (all of them for NIL), topmost first.
@@ -158,43 +165,49 @@ popover_ancestor :: proc(p: ^Page, stack: []base.Handle, el, invoker: base.Handl
 popover_hide_until :: proc(p: ^Page, endpoint: base.Handle, focus_back, fire_events: bool) {
 	s := popover_state(p)
 	if s == nil { return }
-	for _ in 0 ..< POPOVER_HIDE_MAX_ROUNDS {
+
+	for _ in 0..<POPOVER_HIDE_MAX_ROUNDS {
 		stack := popover_stack(p, s)
 		if stack.count == 0 { return }
 		top := stack.data[stack.count - 1]
 		if top == endpoint { return }
 		if endpoint != base.NIL_HANDLE {
 			found := false
+
 			for h in collections.array_to_slice(&stack) { if h == endpoint { found = true } }
+
 			if !found { return }
 		}
 		popover_hide(p, top, focus_back, fire_events)
-		if popover_showing(p, top) { return }   // a listener showed it again: stop
+		if popover_showing(p, top) { return } // a listener showed it again: stop
 	}
 }
 
 @(private)
 popover_queue_toggle :: proc(p: ^Page, el: base.Handle, old_open, new_open: bool, source: base.Handle) {
 	s := popover_state(p)
+
 	for &t in collections.array_to_slice(&s.toggles) {
-		if t.el == el { t.new_open = new_open; t.source = source; return }   // coalesced: the first oldState stays
+		if t.el == el { t.new_open = new_open; t.source = source; return } // coalesced: the first oldState stays
 	}
-	collections.array_append(&s.toggles, Popover_Toggle{el = el, old_open = old_open, new_open = new_open, source = source})
+
+	collections.array_append(&s.toggles, Popover_Toggle {el = el, old_open = old_open, new_open = new_open, source = source})
 	if s.timer != base.NIL_HANDLE { return }
 	s.timer = host.set_timer(p.loop, 0, 0, proc(data: rawptr) {
-		p := (^Page)(data)
-		s := popover_state(p)
-		if p.closed || s == nil { return }
-		s.timer = base.NIL_HANDLE
-		batch := s.toggles
-		s.toggles = collections.array_make(Popover_Toggle, 0, context.allocator)
-		defer collections.array_destroy(&batch)
-		for t in collections.array_to_slice(&batch) {
-			if p.closed { return }
-			if dom.get(p.doc, t.el) == nil { continue }
-			dispatch_event(p, t.el, dom.Event{type = "toggle", data = t.new_open ? "open" : "closed", text = t.old_open ? "open" : "closed", object = u64(t.source)})
-		}
-	}, p, p.scope)
+			p := (^Page)(data)
+			s := popover_state(p)
+			if p.closed || s == nil { return }
+			s.timer   = base.NIL_HANDLE
+			batch    := s.toggles
+			s.toggles = collections.array_make(Popover_Toggle, 0, context.allocator)
+			defer collections.array_destroy(&batch)
+
+			for t in collections.array_to_slice(&batch) {
+				if p.closed { return }
+				if dom.get(p.doc, t.el) == nil { continue }
+				dispatch_event(p, t.el, dom.Event {type = "toggle", data = t.new_open ?"open": "closed", text = t.old_open ?"open": "closed", object = u64(t.source)})
+			}
+		}, p, p.scope)
 }
 
 // "Show popover". `invoker`: the button or source element (NIL: none).
@@ -206,11 +219,11 @@ popover_show :: proc(p: ^Page, el, invoker: base.Handle) -> (Api_Error, string) 
 	s.busy += 1
 	defer s.busy -= 1
 	if s.busy > POPOVER_MAX_REENTRY { return .None, "" }
-	if !dispatch_event(p, el, dom.Event{type = "beforetoggle", cancelable = true, data = "open", text = "closed", object = u64(invoker)}) { return .None, "" }
+	if !dispatch_event(p, el, dom.Event { type = "beforetoggle", cancelable = true, data = "open", text = "closed", object = u64(invoker) }) { return .None, "" }
 	if ok, err, msg = popover_check(p, el, false); !ok { return err, msg }
 	kind := popover_kind(dom.get(p.doc, el))
 	if kind == .Auto || kind == .Hint {
-		stack := popover_stack(p, s)
+		stack    := popover_stack(p, s)
 		ancestor := popover_ancestor(p, collections.array_to_slice(&stack), el, invoker)
 		popover_hide_until(p, ancestor, false, true)
 		if popover_kind(dom.get(p.doc, el)) != kind { return .Invalid_State, "The popover attribute changed while the popover was shown." }
@@ -232,6 +245,7 @@ popover_focus_first :: proc(p: ^Page, el: base.Handle) {
 	if f == nil { return }
 	stack := collections.array_make(base.Handle, 16, context.temp_allocator)
 	collections.array_append(&stack, el)
+
 	for stack.count > 0 {
 		h := (collections.array_pop(&stack) or_else {})
 		n := dom.get(p.doc, h)
@@ -239,6 +253,7 @@ popover_focus_first :: proc(p: ^Page, el: base.Handle) {
 		if _, ok := node_attr(n, "autofocus"); ok {
 			if forms.focus(f.model, h) { return }
 		}
+
 		for ch := n.last_child; ch != base.NIL_HANDLE; ch = dom.get(p.doc, ch).prev { collections.array_append(&stack, ch) }
 	}
 }
@@ -259,11 +274,13 @@ popover_hide :: proc(p: ^Page, el: base.Handle, focus_back: bool = true, fire_ev
 	}
 	invoker := collections.map_get(&s.invokers, el) or_else base.NIL_HANDLE
 	if fire_events {
-		dispatch_event(p, el, dom.Event{type = "beforetoggle", data = "closed", text = "open", object = u64(invoker)})
+		dispatch_event(p, el, dom.Event {type = "beforetoggle", data = "closed", text = "open", object = u64(invoker)})
 		if ok, err, msg = popover_check(p, el, true); !ok { return err, msg }
 	}
 	back := collections.map_get(&s.focus_back, el) or_else base.NIL_HANDLE
+
 	for h, i in collections.array_to_slice(&s.showing) { if h == el { popover_forget(p, s, i); break } }
+
 	if fire_events { popover_queue_toggle(p, el, true, false, invoker) }
 	// the focus goes back where it was when it is inside the popover
 	if focus_back && back != base.NIL_HANDLE && dom.is_connected(p.doc, back) {
@@ -302,9 +319,9 @@ popover_target_of :: proc(p: ^Page, invoker: base.Handle) -> base.Handle {
 popover_invoke :: proc(p: ^Page, invoker: base.Handle) {
 	target := popover_target_of(p, invoker)
 	if target == base.NIL_HANDLE { return }
-	n := dom.get(p.doc, invoker)
+	n         := dom.get(p.doc, invoker)
 	action, _ := node_attr(n, "popovertargetaction")
-	showing := popover_showing(p, target)
+	showing   := popover_showing(p, target)
 	switch {
 	case base.ascii_equal_fold(action, "show"): if !showing { popover_show(p, target, invoker) }
 	case base.ascii_equal_fold(action, "hide"): if showing { popover_hide(p, target) }
@@ -320,12 +337,14 @@ popover_light_dismiss :: proc(p: ^Page, target: base.Handle) {
 	stack := popover_stack(p, s)
 	if stack.count == 0 { return }
 	best := -1
+
 	for cur := target; cur != base.NIL_HANDLE; cur = dom.parent_or_host(p.doc, cur) {
 		for h, i in collections.array_to_slice(&stack) {
 			if (h == cur || popover_target_of(p, cur) == h) && i > best { best = i }
 		}
 	}
-	popover_hide_until(p, best >= 0 ? stack.data[best] : base.NIL_HANDLE, false, true)
+
+	popover_hide_until(p, best >= 0 ?stack.data[best]: base.NIL_HANDLE, false, true)
 }
 
 // Escape: the topmost auto popover is hidden. True when one was.
@@ -343,17 +362,17 @@ popover_close_request :: proc(p: ^Page) -> bool {
 
 Popover_show :: proc(c: ^Call, element: Api_Element, source: Api_Element) -> Api_Error {
 	err, msg := popover_show(c.page, H(element.handle), H(source.handle))
-	return err != .None ? fail(c, err, msg) : .None
+	return err != .None ?fail(c, err, msg): .None
 }
 
 Popover_hide :: proc(c: ^Call, element: Api_Element) -> Api_Error {
 	err, msg := popover_hide(c.page, H(element.handle))
-	return err != .None ? fail(c, err, msg) : .None
+	return err != .None ?fail(c, err, msg): .None
 }
 
 Popover_toggle :: proc(c: ^Call, element: Api_Element, force: i32, source: Api_Element) -> (bool, Api_Error) {
 	r, err, msg := popover_toggle(c.page, H(element.handle), force, H(source.handle))
-	return r, err != .None ? fail(c, err, msg) : .None
+	return r, err != .None ?fail(c, err, msg): .None
 }
 
 Popover_state :: proc(c: ^Call, element: Api_Element) -> i32 { return i32(popover_kind(element.data)) }

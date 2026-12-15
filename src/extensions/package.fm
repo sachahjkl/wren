@@ -20,9 +20,10 @@ package_path_normalize :: proc(p: string, allocator: Allocator = context.allocat
 	if strings.contains_rune(p, 0) || strings.contains_rune(p, '\\') { return "", false }
 	if len(p) >= 2 && p[1] == ':' { return "", false }
 	rest := strings.trim_prefix(p, "/")
-	if strings.has_prefix(rest, "/") { return "", false }   // "//host": not a path of the package
+	if strings.has_prefix(rest, "/") { return "", false } // "//host": not a path of the package
 	parts := collections.array_make(string, 8, context.temp_allocator)
-	it := rest
+	it    := rest
+
 	for seg in strings.split_iterator(&it, "/") {
 		switch seg {
 		case "", ".":
@@ -33,6 +34,7 @@ package_path_normalize :: proc(p: string, allocator: Allocator = context.allocat
 			collections.append(&parts, seg)
 		}
 	}
+
 	if parts.count == 0 { return "", true }
 	joined := (strings.join(collections.to_slice(&parts), "/", context.temp_allocator) or_else "")
 	if joined == p { return p, true }
@@ -46,15 +48,17 @@ package_index_dir :: proc(root: string, s: ^Settings, files: ^collections.Map(st
 	total: i64
 	stack := collections.array_make(string, 16, context.temp_allocator)
 	collections.append(&stack, "")
+
 	for stack.count > 0 {
-		rel := (collections.pop(&stack) or_else {})
-		dir := rel == "" ? root : (strings.concatenate([]string{root, "/", rel}, context.temp_allocator) or_else "")
+		rel        := (collections.pop(&stack) or_else {})
+		dir        := rel == "" ?root: (strings.concatenate([]string {root, "/", rel}, context.temp_allocator) or_else "")
 		infos, err := os.read_directory(dir, context.temp_allocator)
 		if err != .None { return .Unreadable }
+
 		for fi in infos {
 			name := fi.name
 			if name == "." || name == ".." { continue }
-			child := rel == "" ? (strings.clone(name, context.temp_allocator) or_else "") : (strings.concatenate([]string{rel, "/", name}, context.temp_allocator) or_else "")
+			child := rel == "" ? (strings.clone(name, context.temp_allocator) or_else ""): (strings.concatenate([]string {rel, "/", name}, context.temp_allocator) or_else "")
 			#partial switch fi.type {
 			case .Directory:
 				// (a folder Chrome writes into an unpacked extension: not part of it)
@@ -64,20 +68,21 @@ package_index_dir :: proc(root: string, s: ^Settings, files: ^collections.Map(st
 				if files.count >= s.package_max_files { return .Too_Many_Files }
 				total += fi.size
 				if total > s.package_max_bytes { return .Too_Large }
-				collections.set(files, (strings.clone(child, allocator) or_else ""), File_Entry{size = fi.size})
+				collections.set(files, (strings.clone(child, allocator) or_else ""), File_Entry {size = fi.size})
 			}
 		}
 	}
+
 	return .None
 }
 
 package_error_text :: proc(e: Package_Error) -> string {
 	switch e {
-	case .None:           return ""
-	case .Not_Found:      return "the folder does not exist"
+	case .None: return ""
+	case .Not_Found: return "the folder does not exist"
 	case .Too_Many_Files: return "the package has more files than extensions.package.max_files"
-	case .Too_Large:      return "the package is larger than extensions.package.max_bytes"
-	case .Unreadable:     return "a folder of the package cannot be read"
+	case .Too_Large: return "the package is larger than extensions.package.max_bytes"
+	case .Unreadable: return "a folder of the package cannot be read"
 	}
 	return ""
 }
@@ -86,7 +91,7 @@ package_error_text :: proc(e: Package_Error) -> string {
 package_read :: proc(root: string, files: ^collections.Map(string, File_Entry), rel: string, max_bytes: int, allocator: Allocator = context.allocator) -> ([]byte, bool) {
 	e, ok := collections.get(files, rel)
 	if !ok || e.size > i64(max_bytes) { return nil, false }
-	data, err := os.read_entire_file((strings.concatenate([]string{root, "/", rel}, context.temp_allocator) or_else ""), allocator)
+	data, err := os.read_entire_file((strings.concatenate([]string {root, "/", rel}, context.temp_allocator) or_else ""), allocator)
 	if err != .None { return nil, false }
 	return data, true
 }

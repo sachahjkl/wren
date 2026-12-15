@@ -11,7 +11,7 @@ fmt :: #import "std:format"
 #import "std:os"
 
 @(private = "file") PAGE :: `<!doctype html><style>body{margin:0} #tall{height:3000px} footer{height:40px;background:#000}</style><div id=tall></div><footer></footer>`
-@(private = "file") SIZE :: [2]int{800, 600}
+@(private = "file") SIZE :: [2]int {800, 600}
 @(private = "file") WIDTH_PREF :: "layout.scrollbar.classic.width_px"
 @(private = "file") LINE_PREF :: "browser.scroll.key_line_px"
 @(private = "file") OVERLAY_PREF :: "layout.scrollbar.overlay"
@@ -28,7 +28,7 @@ fmt :: #import "std:format"
 @(private = "file") BOX_PAGE :: `<!doctype html><style>body{margin:0} #tall{height:3000px} #box{position:fixed;left:0;top:0;width:200px;height:200px;overflow:scroll} #in{height:2000px}</style><div id=box><div id=in></div></div><div id=tall></div>`
 // How far down a bar a point of its thumb is, in widths of the bar; where the pointer goes to be on no bar; the box's side.
 @(private = "file") THUMB_AT :: 1.5
-@(private = "file") AWAY :: e2e.Point{400, 300}
+@(private = "file") AWAY :: e2e.Point {400, 300}
 @(private = "file") BOX_SIDE :: 200
 
 @(private = "file")
@@ -41,8 +41,8 @@ pref_f64 :: proc(s: ^e2e.Session, name: string) -> f64 {
 classic_page_bar_takes_room_and_its_arrows_scroll :: proc(t: ^testing.T) {
 	s := e2e.start(t, {pixels = true, size = SIZE, dpi = e2e.DPI_ONE, url = "about:blank"})
 	e2e.eval(s, fmt.temp("document.open(); document.write({:q}); document.close(); 1", PAGE))
-	bar := pref_f64(s, WIDTH_PREF)
-	inner := e2e.eval_f64(s, "innerWidth")
+	bar    := pref_f64(s, WIDTH_PREF)
+	inner  := e2e.eval_f64(s, "innerWidth")
 	client := e2e.eval_f64(s, "document.documentElement.clientWidth")
 	testing.expectf(t, inner - client == bar, "clientWidth is innerWidth less the bar: {}, {}", inner, client)
 	height := e2e.eval_f64(s, "innerHeight")
@@ -51,7 +51,7 @@ classic_page_bar_takes_room_and_its_arrows_scroll :: proc(t: ^testing.T) {
 	e2e.eval(s, "scrollTo(0, 1e6); 1")
 	e2e.wait_js(s, "scrollY > 0")
 	img := e2e.capture(s, {target = .Page})
-	y := int(height) - FOOTER_ROW_UP
+	y   := int(height) - FOOTER_ROW_UP
 	footer, track := e2e.pixel(img, int(client) - 1, y), e2e.pixel(img, int(client + bar / 2), y)
 	testing.expectf(t, footer[0] <= DARK_MAX && footer[1] <= DARK_MAX && footer[2] <= DARK_MAX, "the footer ends at the bar: ({},{},{},{})", footer[0], footer[1], footer[2], footer[3])
 	testing.expectf(t, track[0] >= LIGHT_MIN && track[1] >= LIGHT_MIN && track[2] >= LIGHT_MIN, "the bar is past the footer: ({},{},{},{})", track[0], track[1], track[2], track[3])
@@ -59,7 +59,7 @@ classic_page_bar_takes_room_and_its_arrows_scroll :: proc(t: ^testing.T) {
 	// the down arrow, at the bottom of the bar: a line; held, more
 	e2e.eval(s, "scrollTo(0, 0); 1")
 	line := pref_f64(s, LINE_PREF)
-	down := e2e.Point{inner - bar / 2, height - bar / 2}
+	down := e2e.Point {inner - bar / 2, height - bar / 2}
 	e2e.click_at(s, down)
 	e2e.wait_js(s, fmt.temp("scrollY == {}", line))
 	e2e.press(s, down)
@@ -102,8 +102,8 @@ answers_the_pointer :: proc(t: ^testing.T, s: ^e2e.Session, at: e2e.Point, what:
 a_scroll_bar_answers_the_pointer :: proc(t: ^testing.T) {
 	s := e2e.start(t, {pixels = true, size = SIZE, dpi = e2e.DPI_ONE, url = "about:blank"})
 	e2e.eval(s, fmt.temp("document.open(); document.write({:q}); document.close(); 1", BOX_PAGE))
-	bar := pref_f64(s, WIDTH_PREF)
-	inner := e2e.eval_f64(s, "innerWidth")
+	bar    := pref_f64(s, WIDTH_PREF)
+	inner  := e2e.eval_f64(s, "innerWidth")
 	height := e2e.eval_f64(s, "innerHeight")
 	answers_the_pointer(t, s, {inner - bar / 2, bar * THUMB_AT}, "the thumb")
 	// (a corner of the button, away from its triangle)

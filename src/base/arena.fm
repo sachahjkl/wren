@@ -28,6 +28,7 @@
 		a^ = memory.growing_arena_make(os.page_allocator(), min_chunk_size)
 		return true
 	}
+
 	arena_allocator :: proc(a: ^Arena) -> Allocator {
 		if a != nil && a.backing.procedure == nil {
 			a.backing = os.page_allocator()
@@ -35,13 +36,14 @@
 		}
 		return memory.growing_arena_allocator(a)
 	}
+
 	arena_allocator_proc :: proc(
 		allocator_data: rawptr,
-		mode:           memory.Allocator_Mode,
-		size:           int,
-		alignment:      int,
-		old_memory:     rawptr,
-		old_size:       int,
+		mode: memory.Allocator_Mode,
+		size: int,
+		alignment: int,
+		old_memory: rawptr,
+		old_size: int,
 		loc := #caller_location,
 	) -> (data: []u8, err: memory.Allocator_Error) {
 		a := (^Arena)(allocator_data)
@@ -50,17 +52,19 @@
 			if a.min_chunk_size <= 0 { a.min_chunk_size = 65536 }
 		}
 		alloc := memory.growing_arena_allocator(a)
-		cb := transmute(memory.Allocator_Proc)alloc.procedure
+		cb    := transmute(memory.Allocator_Proc) alloc.procedure
 		return cb(alloc.data, mode, size, alignment, old_memory, old_size, loc)
 	}
 	arena_free_all :: memory.growing_arena_clear
 	arena_destroy :: memory.growing_arena_destroy
 	arena_temp_begin :: proc "contextless" (a: ^Arena) -> Arena_Temp {
-		return Arena_Temp{arena = a, mark = memory.growing_arena_mark(a)}
+		return Arena_Temp {arena = a, mark = memory.growing_arena_mark(a)}
 	}
+
 	arena_temp_end :: proc(temp: Arena_Temp) {
 		memory.growing_arena_reset(temp.arena, temp.mark)
 	}
+
 	arena_temp_ignore :: proc "contextless" (temp: Arena_Temp) {
 		_ = temp
 	}
@@ -84,11 +88,13 @@ arena_committed :: proc(a: ^Arena) -> int {
 		_B :: struct { prev: rawptr, buffer: []u8, used: int }
 		tot := 0
 		cur := rawptr(a.current)
+
 		for cur != nil {
 			b := (^_B)(cur)
 			if b.used > size_of(_B) { tot += b.used - size_of(_B) }
 			cur = b.prev
 		}
+
 		return tot
 	}
 }

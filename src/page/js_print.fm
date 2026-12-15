@@ -16,7 +16,7 @@ Window_print :: proc(c: ^Call) {
 
 @(private = "file")
 print_notice :: proc(data: rawptr) {
-	p := page_by_id(u64(uintptr(data)))   // the page may be gone by then
+	p := page_by_id(u64(uintptr(data))) // the page may be gone by then
 	if p == nil || p.closed || p.web == nil { return }
 	p.web.print_posted = false
 	if p.web.embedder.print != nil { p.web.embedder.print(p.web.embedder.user, p) }

@@ -18,63 +18,69 @@ digit_chars := "0123456789abcdefghijklmnopqrstuvwxyz"
 @(private)
 radix_chunk :: proc(radix: u32) -> (base: Limb, digits: int) {
 	b: u64 = 1
-	d := 0
+	d     := 0
+
 	for {
 		nb := b * u64(radix)
 		if nb > u64(max(Limb)) {
 			break
 		}
-		b = nb
+		b  = nb
 		d += 1
 	}
+
 	return Limb(b), d
 }
 
 // Parse str as a base-`radix` integer (2..36). Leading '+'/'-' allowed. Returns ok=false if any
 // character is not a valid digit (the engine turns that into NaN for Number()/BigInt()).
 from_string :: proc(str: string, radix: int) -> (value: Int, ok: bool) {
-	s := transmute([]u8)str
-	i := 0
+	s   := transmute([]u8) str
+	i   := 0
 	neg := false
 	if len(s) > 0 && (s[0] == '+' || s[0] == '-') {
 		neg = s[0] == '-'
-		i += 1
+		i  += 1
 	}
 	if i >= len(s) {
-		return Int{}, false
+		return Int {}, false
 	}
 
-	r := Int{} // accumulator
+	r := Int {} // accumulator
 	base_chunk, chunk_digits := radix_chunk(u32(radix))
 
 	// Process in chunks to amortize the big multiply.
 	pos := i
+
 	for pos < len(s) {
-		chunk: Limb = 0
+		chunk: Limb    = 0
 		this_base: u64 = 1
 		cnt := 0
+
 		for cnt < chunk_digits && pos < len(s) {
 			d := digit_value(s[pos])
 			if d < 0 || d >= radix {
 				destroy(&r)
-				return Int{}, false
+				return Int {}, false
 			}
-			chunk = chunk * Limb(radix) + Limb(d)
+			chunk      = chunk * Limb(radix) + Limb(d)
 			this_base *= u64(radix)
-			pos += 1
-			cnt += 1
+			pos       += 1
+			cnt       += 1
 		}
+
 		_ = base_chunk
 		// r = r * this_base + chunk
 		mb := from_u64(this_base)
-		t := mul(r, mb)
+		t  := mul(r, mb)
 		destroy(&mb)
 		destroy(&r)
 		cv := from_u64(u64(chunk))
-		r = add(t, cv)
+		r   = add(t, cv)
 		destroy(&t)
 		destroy(&cv)
 	}
+
 	r.neg = neg && !is_zero(r)
 	return r, true
 }
@@ -82,11 +88,11 @@ from_string :: proc(str: string, radix: int) -> (value: Int, ok: bool) {
 @(private)
 digit_value :: proc(c: u8) -> int {
 	switch c {
-	case '0' ..= '9':
+	case '0'..='9':
 		return int(c - '0')
-	case 'a' ..= 'z':
+	case 'a'..='z':
 		return int(c - 'a') + 10
-	case 'A' ..= 'Z':
+	case 'A'..='Z':
 		return int(c - 'A') + 10
 	}
 	return -1
@@ -100,20 +106,20 @@ to_string :: proc(a: Int, radix: int) -> string {
 
 	// Collect digits least-significant first by repeated division by the largest chunk base.
 	base_chunk, chunk_digits := radix_chunk(u32(radix))
-	tmp := clone(a)
+	tmp    := clone(a)
 	tmp.neg = false
 	out: collections.Array(u8)
 
 	for !is_zero(tmp) {
-		qmag, rmag := mag_divmod_1(tmp.mag, base_chunk)
-		rem_val: u64 = len(rmag) > 0 ? u64(rmag[0]) : 0
+		qmag, rmag  := mag_divmod_1(tmp.mag, base_chunk)
+		rem_val: u64 = len(rmag) > 0 ?u64(rmag[0]): 0
 		memory.free(rmag, context.allocator)
 		destroy(&tmp)
 		tmp = norm(false, qmag)
 
 		// emit chunk_digits digits of rem_val (least significant first), but only pad with leading
 		// zeros when there are more chunks to come.
-		for _ in 0 ..< chunk_digits {
+		for _ in 0..<chunk_digits {
 			collections.append(&out, digit_chars[rem_val % u64(radix)])
 			rem_val /= u64(radix)
 			if is_zero(tmp) && rem_val == 0 {
@@ -121,20 +127,23 @@ to_string :: proc(a: Int, radix: int) -> string {
 			}
 		}
 	}
+
 	destroy(&tmp)
 
 	// Now `out` holds the digits least-significant first. Build the final string (reversed) with sign.
-	n := out.count
-	total := n + (a.neg ? 1 : 0)
-	buf := (memory.make_slice(u8, int(total), context.allocator) or_else nil)
-	j := 0
+	n     := out.count
+	total := n + (a.neg ?1: 0)
+	buf   := (memory.make_slice(u8, int(total), context.allocator) or_else nil)
+	j     := 0
 	if a.neg {
 		buf[0] = '-'
-		j = 1
+		j      = 1
 	}
-	for k in 0 ..< n {
+
+	for k in 0..<n {
 		buf[j + k] = out.data[n - 1 - k]
 	}
+
 	collections.destroy(&out)
 	return string(buf)
 }
@@ -143,19 +152,19 @@ to_string :: proc(a: Int, radix: int) -> string {
 
 // BigInt(n) from an integer-valued f64 (the engine checks finiteness and integrality first).
 from_f64 :: proc(d: f64) -> Int {
-	bits := transmute(u64)d
-	neg := bits >> 63 != 0
-	exp := int((bits >> 52) & 0x7ff)
+	bits := transmute(u64) d
+	neg  := bits >> 63 != 0
+	exp  := int((bits >> 52) & 0x7ff)
 	mant := bits & ((u64(1) << 52) - 1)
 	if exp == 0 && mant == 0 {
-		return Int{}
+		return Int {}
 	}
 	if exp == 0 {
 		// subnormal: |d| < 1, not an integer unless 0 (caller guards); treat as 0.
-		return Int{}
+		return Int {}
 	}
 	mant |= u64(1) << 52
-	e := exp - 1075 // value = mant * 2^e
+	e    := exp - 1075 // value = mant * 2^e
 	base := from_u64(mant)
 	defer destroy(&base)
 	r: Int
@@ -174,12 +183,12 @@ to_f64 :: proc(a: Int) -> f64 {
 		return 0
 	}
 	// Bit length of the magnitude.
-	top := a.mag[len(a.mag) - 1]
+	top     := a.mag[len(a.mag) - 1]
 	topbits := 32 - int(intrinsics.count_leading_zeros(top))
-	nbits := (len(a.mag) - 1) * LIMB_BITS + topbits
+	nbits   := (len(a.mag) - 1) * LIMB_BITS + topbits
 
 	if nbits > 1024 {
-		return a.neg ? neg_inf() : pos_inf()
+		return a.neg ?neg_inf(): pos_inf()
 	}
 
 	// Gather the top 54 bits (53 for the mantissa + 1 round bit) plus a sticky bit.
@@ -187,10 +196,11 @@ to_f64 :: proc(a: Int) -> f64 {
 	// Extract the top 53 bits and whether anything below is set (sticky).
 	want := 53
 	// index of the highest set bit (0-based)
-	hi := nbits - 1
+	hi    := nbits - 1
 	m: u64 = 0
+
 	// take bits hi down to hi-52
-	for k in 0 ..< want {
+	for k in 0..<want {
 		bit := hi - k
 		if bit < 0 {
 			m <<= 1
@@ -198,12 +208,14 @@ to_f64 :: proc(a: Int) -> f64 {
 		}
 		m = (m << 1) | u64(get_bit(a.mag, bit))
 	}
+
 	// round bit and sticky
 	round_bit := 0
-	sticky := false
-	rb := hi - want
+	sticky    := false
+	rb        := hi - want
 	if rb >= 0 {
 		round_bit = int(get_bit(a.mag, rb))
+
 		for bit := rb - 1; bit >= 0; bit -= 1 {
 			if get_bit(a.mag, bit) == 1 {
 				sticky = true
@@ -222,7 +234,7 @@ to_f64 :: proc(a: Int) -> f64 {
 
 	exp := hi // unbiased exponent of the leading bit
 	if exp > 1023 {
-		return a.neg ? neg_inf() : pos_inf()
+		return a.neg ?neg_inf(): pos_inf()
 	}
 	// assemble: 1.xxxx * 2^exp, mantissa m has 53 bits with the implicit leading 1 at bit 52.
 	frac := m & ((u64(1) << 52) - 1)
@@ -231,13 +243,13 @@ to_f64 :: proc(a: Int) -> f64 {
 	if a.neg {
 		bits |= u64(1) << 63
 	}
-	return transmute(f64)bits
+	return transmute(f64) bits
 }
 
 @(private)
 get_bit :: proc(mag: []Limb, bit: int) -> int {
 	limb := bit / LIMB_BITS
-	b := uint(bit % LIMB_BITS)
+	b    := uint(bit % LIMB_BITS)
 	if limb >= len(mag) {
 		return 0
 	}
@@ -245,6 +257,7 @@ get_bit :: proc(mag: []Limb, bit: int) -> int {
 }
 
 @(private)
-pos_inf :: proc() -> f64 { return transmute(f64)u64(0x7ff0_0000_0000_0000) }
+pos_inf :: proc() -> f64 { return transmute(f64) u64(0x7ff0_0000_0000_0000) }
+
 @(private)
-neg_inf :: proc() -> f64 { return transmute(f64)u64(0xfff0_0000_0000_0000) }
+neg_inf :: proc() -> f64 { return transmute(f64) u64(0xfff0_0000_0000_0000) }

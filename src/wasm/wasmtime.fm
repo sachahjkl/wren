@@ -6,7 +6,7 @@
 // the browser uses. Built from source inside the native/ Rust workspace so Wren links one Rust standard library and
 // omits unused Wasmtime features (pulley, winch, component-model, wasi, async, cache, coredump, addr2line, demangle).
 
-WASMTIME_VERSION :: "49.0.3"   // must match native/wasmtime_capi/Cargo.toml: part of the compiled-code cache key
+WASMTIME_VERSION :: "49.0.3" // must match native/wasmtime_capi/Cargo.toml: part of the compiled-code cache key
 
 #if target.OS == .Windows {
 	wasmtime_lib :: #foreign {
@@ -48,44 +48,44 @@ WASMTIME_VERSION :: "49.0.3"   // must match native/wasmtime_capi/Cargo.toml: pa
 	}
 }
 
-wt_config     :: distinct rawptr
-wt_engine     :: distinct rawptr
-wt_store      :: distinct rawptr
-wt_context    :: distinct rawptr
-wt_caller     :: distinct rawptr
-wt_module     :: distinct rawptr
-wt_linker     :: distinct rawptr
-wt_error      :: distinct rawptr
-wt_trap       :: distinct rawptr
-wt_frame      :: distinct rawptr
-wt_valtype    :: distinct rawptr
-wt_functype   :: distinct rawptr
+wt_config :: distinct rawptr
+wt_engine :: distinct rawptr
+wt_store :: distinct rawptr
+wt_context :: distinct rawptr
+wt_caller :: distinct rawptr
+wt_module :: distinct rawptr
+wt_linker :: distinct rawptr
+wt_error :: distinct rawptr
+wt_trap :: distinct rawptr
+wt_frame :: distinct rawptr
+wt_valtype :: distinct rawptr
+wt_functype :: distinct rawptr
 wt_importtype :: distinct rawptr
 wt_externtype :: distinct rawptr
 wt_instance_pre :: distinct rawptr
 wt_guestprofiler :: distinct rawptr
 wt_memorytype :: distinct rawptr
-wt_tabletype  :: distinct rawptr
+wt_tabletype :: distinct rawptr
 wt_globaltype :: distinct rawptr
-wt_tagtype    :: distinct rawptr
+wt_tagtype :: distinct rawptr
 
-wt_limits :: struct {   // wasm_limits_t
+wt_limits :: struct { // wasm_limits_t
 	min, max: u32,
 }
 
 WT_LIMITS_NO_MAX :: max(u32)
 WT_CONST :: u8(0)
-WT_VAR   :: u8(1)
-WT_EXTERNREF_KIND :: u8(128)   // wasm_valkind_enum (wasm.h)
-WT_FUNCREF_KIND   :: u8(129)
-WT_VAL_EXTERNREF  :: u8(6)     // wasmtime_valkind_t (wasmtime/val.h)
+WT_VAR :: u8(1)
+WT_EXTERNREF_KIND :: u8(128) // wasm_valkind_enum (wasm.h)
+WT_FUNCREF_KIND :: u8(129)
+WT_VAL_EXTERNREF :: u8(6) // wasmtime_valkind_t (wasmtime/val.h)
 
 wt_byte_vec :: struct {
 	size: uint,
 	data: [^]u8,
 }
 
-wt_ptr_vec :: struct {   // wasm_{valtype,importtype,frame}_vec_t: a vector of owned pointers
+wt_ptr_vec :: struct { // wasm_{valtype,importtype,frame}_vec_t: a vector of owned pointers
 	size: uint,
 	data: [^]rawptr,
 }
@@ -135,7 +135,7 @@ wt_table :: struct {
 	private1: u32,
 	_:        u32,
 	private2: u32,
-	_pad_1:        u32,
+	_pad_1:   u32,
 }
 
 #assert(size_of(wt_table) == 24)
@@ -169,21 +169,21 @@ wt_instance :: struct {
 // wasmtime_extern_t: kind + a union whose largest member is 24 bytes (wasmtime_global_t), 8-byte aligned.
 wt_extern :: struct {
 	kind: u8,
-	of:   struct #raw_union {
+	of: struct #raw_union {
 		func:   wt_func,
 		table:  wt_table,
 		memory: wt_memory,
 		global: wt_global,
 		tag:    wt_tag,
 		sharedmemory: rawptr,
-		raw:    [3]u64,
+		raw: [3]u64,
 	},
 }
 
 // wasmtime_val_t: kind + wasmtime_valunion_t (24 bytes with GC enabled: the reference types are 24 bytes).
 wt_val :: struct {
 	kind: u8,
-	of:   struct #raw_union {
+	of: struct #raw_union {
 		i32:     i32,
 		i64:     i64,
 		f32:     f32,
@@ -213,7 +213,7 @@ wt_unchecked_callback :: proc "c" (env: rawptr, caller: wt_caller, args_and_resu
 wt_epoch_callback :: proc "c" (ctx: wt_context, data: rawptr, delta: ^u64, kind: ^u8) -> wt_error
 wt_finalizer :: proc "c" (data: rawptr)
 
-wt_profiler_module :: struct {   // wasmtime_guestprofiler_modules_t
+wt_profiler_module :: struct { // wasmtime_guestprofiler_modules_t
 	name: ^wt_byte_vec,
 	mod:  wt_module,
 }
@@ -386,34 +386,62 @@ wt_profiler_module :: struct {   // wasmtime_guestprofiler_modules_t
 // Rust/LLVM marks `extern "C"` `u8` and `bool` parameters `zeroext` and compares the full 32-bit
 // register (`%edi`/`%esi`). Formula stores 1-byte foreign args without zeroing the upper bytes of
 // the 64-bit register slot, so widen `u8`/`bool` foreign args to `u32` at the FFI boundary.
-@(private) wasmtime_config_consume_fuel_set :: proc "contextless" (c: wt_config, v: bool) { _wasmtime_config_consume_fuel_set(c, u32(v ? 1 : 0)) }
-@(private) wasmtime_config_epoch_interruption_set :: proc "contextless" (c: wt_config, v: bool) { _wasmtime_config_epoch_interruption_set(c, u32(v ? 1 : 0)) }
-@(private) wasmtime_config_wasm_threads_set :: proc "contextless" (c: wt_config, v: bool) { _wasmtime_config_wasm_threads_set(c, u32(v ? 1 : 0)) }
-@(private) wasmtime_config_shared_memory_set :: proc "contextless" (c: wt_config, v: bool) { _wasmtime_config_shared_memory_set(c, u32(v ? 1 : 0)) }
-@(private) wasmtime_config_wasm_tail_call_set :: proc "contextless" (c: wt_config, v: bool) { _wasmtime_config_wasm_tail_call_set(c, u32(v ? 1 : 0)) }
-@(private) wasmtime_config_wasm_reference_types_set :: proc "contextless" (c: wt_config, v: bool) { _wasmtime_config_wasm_reference_types_set(c, u32(v ? 1 : 0)) }
-@(private) wasmtime_config_wasm_function_references_set :: proc "contextless" (c: wt_config, v: bool) { _wasmtime_config_wasm_function_references_set(c, u32(v ? 1 : 0)) }
-@(private) wasmtime_config_wasm_gc_set :: proc "contextless" (c: wt_config, v: bool) { _wasmtime_config_wasm_gc_set(c, u32(v ? 1 : 0)) }
-@(private) wasmtime_config_gc_support_set :: proc "contextless" (c: wt_config, v: bool) { _wasmtime_config_gc_support_set(c, u32(v ? 1 : 0)) }
-@(private) wasmtime_config_wasm_simd_set :: proc "contextless" (c: wt_config, v: bool) { _wasmtime_config_wasm_simd_set(c, u32(v ? 1 : 0)) }
-@(private) wasmtime_config_wasm_relaxed_simd_set :: proc "contextless" (c: wt_config, v: bool) { _wasmtime_config_wasm_relaxed_simd_set(c, u32(v ? 1 : 0)) }
-@(private) wasmtime_config_wasm_relaxed_simd_deterministic_set :: proc "contextless" (c: wt_config, v: bool) { _wasmtime_config_wasm_relaxed_simd_deterministic_set(c, u32(v ? 1 : 0)) }
-@(private) wasmtime_config_wasm_bulk_memory_set :: proc "contextless" (c: wt_config, v: bool) { _wasmtime_config_wasm_bulk_memory_set(c, u32(v ? 1 : 0)) }
-@(private) wasmtime_config_wasm_multi_value_set :: proc "contextless" (c: wt_config, v: bool) { _wasmtime_config_wasm_multi_value_set(c, u32(v ? 1 : 0)) }
-@(private) wasmtime_config_wasm_multi_memory_set :: proc "contextless" (c: wt_config, v: bool) { _wasmtime_config_wasm_multi_memory_set(c, u32(v ? 1 : 0)) }
-@(private) wasmtime_config_wasm_memory64_set :: proc "contextless" (c: wt_config, v: bool) { _wasmtime_config_wasm_memory64_set(c, u32(v ? 1 : 0)) }
-@(private) wasmtime_config_wasm_wide_arithmetic_set :: proc "contextless" (c: wt_config, v: bool) { _wasmtime_config_wasm_wide_arithmetic_set(c, u32(v ? 1 : 0)) }
-@(private) wasmtime_config_wasm_exceptions_set :: proc "contextless" (c: wt_config, v: bool) { _wasmtime_config_wasm_exceptions_set(c, u32(v ? 1 : 0)) }
+@(private) wasmtime_config_consume_fuel_set :: proc "contextless" (c: wt_config, v: bool) { _wasmtime_config_consume_fuel_set(c, u32(v ?1: 0)) }
+
+@(private) wasmtime_config_epoch_interruption_set :: proc "contextless" (c: wt_config, v: bool) { _wasmtime_config_epoch_interruption_set(c, u32(v ?1: 0)) }
+
+@(private) wasmtime_config_wasm_threads_set :: proc "contextless" (c: wt_config, v: bool) { _wasmtime_config_wasm_threads_set(c, u32(v ?1: 0)) }
+
+@(private) wasmtime_config_shared_memory_set :: proc "contextless" (c: wt_config, v: bool) { _wasmtime_config_shared_memory_set(c, u32(v ?1: 0)) }
+
+@(private) wasmtime_config_wasm_tail_call_set :: proc "contextless" (c: wt_config, v: bool) { _wasmtime_config_wasm_tail_call_set(c, u32(v ?1: 0)) }
+
+@(private) wasmtime_config_wasm_reference_types_set :: proc "contextless" (c: wt_config, v: bool) { _wasmtime_config_wasm_reference_types_set(c, u32(v ?1: 0)) }
+
+@(private) wasmtime_config_wasm_function_references_set :: proc "contextless" (c: wt_config, v: bool) { _wasmtime_config_wasm_function_references_set(c, u32(v ?1: 0)) }
+
+@(private) wasmtime_config_wasm_gc_set :: proc "contextless" (c: wt_config, v: bool) { _wasmtime_config_wasm_gc_set(c, u32(v ?1: 0)) }
+
+@(private) wasmtime_config_gc_support_set :: proc "contextless" (c: wt_config, v: bool) { _wasmtime_config_gc_support_set(c, u32(v ?1: 0)) }
+
+@(private) wasmtime_config_wasm_simd_set :: proc "contextless" (c: wt_config, v: bool) { _wasmtime_config_wasm_simd_set(c, u32(v ?1: 0)) }
+
+@(private) wasmtime_config_wasm_relaxed_simd_set :: proc "contextless" (c: wt_config, v: bool) { _wasmtime_config_wasm_relaxed_simd_set(c, u32(v ?1: 0)) }
+
+@(private) wasmtime_config_wasm_relaxed_simd_deterministic_set :: proc "contextless" (c: wt_config, v: bool) { _wasmtime_config_wasm_relaxed_simd_deterministic_set(c, u32(v ?1: 0)) }
+
+@(private) wasmtime_config_wasm_bulk_memory_set :: proc "contextless" (c: wt_config, v: bool) { _wasmtime_config_wasm_bulk_memory_set(c, u32(v ?1: 0)) }
+
+@(private) wasmtime_config_wasm_multi_value_set :: proc "contextless" (c: wt_config, v: bool) { _wasmtime_config_wasm_multi_value_set(c, u32(v ?1: 0)) }
+
+@(private) wasmtime_config_wasm_multi_memory_set :: proc "contextless" (c: wt_config, v: bool) { _wasmtime_config_wasm_multi_memory_set(c, u32(v ?1: 0)) }
+
+@(private) wasmtime_config_wasm_memory64_set :: proc "contextless" (c: wt_config, v: bool) { _wasmtime_config_wasm_memory64_set(c, u32(v ?1: 0)) }
+
+@(private) wasmtime_config_wasm_wide_arithmetic_set :: proc "contextless" (c: wt_config, v: bool) { _wasmtime_config_wasm_wide_arithmetic_set(c, u32(v ?1: 0)) }
+
+@(private) wasmtime_config_wasm_exceptions_set :: proc "contextless" (c: wt_config, v: bool) { _wasmtime_config_wasm_exceptions_set(c, u32(v ?1: 0)) }
+
 @(private) wasmtime_config_strategy_set :: proc "contextless" (c: wt_config, v: u8) { _wasmtime_config_strategy_set(c, u32(v)) }
+
 @(private) wasmtime_config_profiler_set :: proc "contextless" (c: wt_config, v: u8) { _wasmtime_config_profiler_set(c, u32(v)) }
-@(private) wasmtime_config_parallel_compilation_set :: proc "contextless" (c: wt_config, v: bool) { _wasmtime_config_parallel_compilation_set(c, u32(v ? 1 : 0)) }
+
+@(private) wasmtime_config_parallel_compilation_set :: proc "contextless" (c: wt_config, v: bool) { _wasmtime_config_parallel_compilation_set(c, u32(v ?1: 0)) }
+
 @(private) wasmtime_config_cranelift_opt_level_set :: proc "contextless" (c: wt_config, v: u8) { _wasmtime_config_cranelift_opt_level_set(c, u32(v)) }
-@(private) wasmtime_config_cranelift_nan_canonicalization_set :: proc "contextless" (c: wt_config, v: bool) { _wasmtime_config_cranelift_nan_canonicalization_set(c, u32(v ? 1 : 0)) }
-@(private) wasmtime_config_memory_may_move_set :: proc "contextless" (c: wt_config, v: bool) { _wasmtime_config_memory_may_move_set(c, u32(v ? 1 : 0)) }
-@(private) wasmtime_config_native_unwind_info_set :: proc "contextless" (c: wt_config, v: bool) { _wasmtime_config_native_unwind_info_set(c, u32(v ? 1 : 0)) }
+
+@(private) wasmtime_config_cranelift_nan_canonicalization_set :: proc "contextless" (c: wt_config, v: bool) { _wasmtime_config_cranelift_nan_canonicalization_set(c, u32(v ?1: 0)) }
+
+@(private) wasmtime_config_memory_may_move_set :: proc "contextless" (c: wt_config, v: bool) { _wasmtime_config_memory_may_move_set(c, u32(v ?1: 0)) }
+
+@(private) wasmtime_config_native_unwind_info_set :: proc "contextless" (c: wt_config, v: bool) { _wasmtime_config_native_unwind_info_set(c, u32(v ?1: 0)) }
+
 @(private) wasm_valtype_new :: proc "contextless" (kind: u8) -> wt_valtype { return _wasm_valtype_new(u32(kind)) }
-@(private) wasmtime_linker_allow_shadowing :: proc "contextless" (l: wt_linker, allow: bool) { _wasmtime_linker_allow_shadowing(l, u32(allow ? 1 : 0)) }
+
+@(private) wasmtime_linker_allow_shadowing :: proc "contextless" (l: wt_linker, allow: bool) { _wasmtime_linker_allow_shadowing(l, u32(allow ?1: 0)) }
+
 @(private) wasmtime_memorytype_new :: proc "contextless" (min: u64, max_present: bool, max: u64, is_64, shared: bool, page_size_log2: u8, ret: ^wt_memorytype) -> wt_error {
-	return _wasmtime_memorytype_new(min, u32(max_present ? 1 : 0), max, u32(is_64 ? 1 : 0), u32(shared ? 1 : 0), u32(page_size_log2), ret)
+	return _wasmtime_memorytype_new(min, u32(max_present ?1: 0), max, u32(is_64 ?1: 0), u32(shared ?1: 0), u32(page_size_log2), ret)
 }
+
 @(private) wasm_globaltype_new :: proc "contextless" (content: wt_valtype, mutability: u8) -> wt_globaltype { return _wasm_globaltype_new(content, u32(mutability)) }

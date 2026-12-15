@@ -25,34 +25,33 @@ fmt :: #import "std:format"
 #import "std:os"
 
 Shared_Worker :: struct {
-	id:       u64,
-	key:      string,                  // the storage key of the documents that share it
-	url:      string,                  // the script's URL as the constructor resolved it
-	name:     string,
-	module:   bool,
-	extended: bool,                    // a constructor asked for {extendedLifetime: true}
-	host_page: ^Page,                  // the page hosting the worker
-	worker:   ^Worker_Host,
-	loop:     ^host.Loop,
-	owners:   collections.Array(u64),            // open documents that connected (page ids)
-	conns:    collections.Array(^Shared_Conn),   // the SharedWorker objects
-	linger:   base.Handle,             // extended lifetime: the timer that stops it
-	gone:     bool,                    // closed, failed or stopping: not matched any more
+	id:        u64,
+	key:       string, // the storage key of the documents that share it
+	url:       string, // the script's URL as the constructor resolved it
+	name:      string,
+	module:    bool,
+	extended:  bool, // a constructor asked for {extendedLifetime: true}
+	host_page: ^Page, // the page hosting the worker
+	worker:    ^Worker_Host,
+	loop:      ^host.Loop,
+	owners:    collections.Array(u64), // open documents that connected (page ids)
+	conns:     collections.Array(^Shared_Conn), // the SharedWorker objects
+	linger:    base.Handle, // extended lifetime: the timer that stops it
+	gone:      bool, // closed, failed or stopping: not matched any more
 }
 
 // A SharedWorker object (its data).
 Shared_Conn :: struct {
-	worker: ^Shared_Worker,   // nil once the worker is gone
+	worker: ^Shared_Worker, // nil once the worker is gone
 	page:   u64,
-	self:   u64,              // the SharedWorker object in `page`
-	end:    u64,              // its port's end, until the engine takes it (SharedWorker_portEnd)
+	self:   u64, // the SharedWorker object in `page`
+	end:    u64, // its port's end, until the engine takes it (SharedWorker_portEnd)
 }
-
 
 // Shared workers of this thread's pages (for what waits on a page: one may still answer it).
 shared_workers_live :: proc() -> int { return the_pages.shared_workers.count }
 
-shared_worker_vt := Object_VTable{
+shared_worker_vt := Object_VTable {
 	name = "SharedWorker",
 	destroy = proc(p: ^Page, data: rawptr) {
 		c := (^Shared_Conn)(data)
@@ -66,14 +65,16 @@ shared_worker_vt := Object_VTable{
 
 @(private)
 shared_console :: proc(user: rawptr, level: Log_Level, message: string) {
-	s := (^Shared_Worker)(user)
-	text := strings.has_prefix(message, "[worker ") ? message : fmt.temp("[shared worker {}] {}", s.name != "" ? s.name : s.url, message)
+	s    := (^Shared_Worker)(user)
+	text := strings.has_prefix(message, "[worker ") ?message: fmt.temp("[shared worker {}] {}", s.name != "" ?s.name: s.url, message)
+
 	for id in collections.array_to_slice(&s.owners) { if pg := page_by_id(id); pg != nil && !pg.closed { log(pg, level, text) } }
 }
 
 @(private)
 shared_by_id :: proc(id: u64) -> ^Shared_Worker {
 	for s in collections.array_to_slice(&the_pages.shared_workers) { if s.id == id { return s } }
+
 	return nil
 }
 
@@ -88,7 +89,7 @@ shared_start :: proc(p: ^Page, href, name, key: string, module: bool, image: []b
 	hp := page_create(p.loop, p.loader, p.settings, the_pages.shared_scope, p.env.location.href, shared_console, s)
 	hp.web.embedder.storage = p.web.embedder.storage
 	obj := worker_create(hp, href, name, 0, javascript = true, module = module, image = image, shared = s)
-	h := (^Worker_Host)(object_data(hp, obj, &worker_vt)) if obj != 0 else nil
+	h   := (^Worker_Host)(object_data(hp, obj, &worker_vt)) if obj != 0 else nil
 	if h == nil {
 		page_close(hp)
 		shared_free(s)
@@ -110,13 +111,18 @@ shared_free :: proc(s: ^Shared_Worker) {
 @(private)
 shared_destroy :: proc(s: ^Shared_Worker) {
 	for x, i in collections.array_to_slice(&the_pages.shared_workers) { if x == s { collections.ordered_remove(&the_pages.shared_workers, i); break } }
+
 	s.gone = true
-	gone := collections.array_make(Shared_Conn, s.conns.count, context.temp_allocator)
+	gone  := collections.array_make(Shared_Conn, s.conns.count, context.temp_allocator)
+
 	for c in collections.array_to_slice(&s.conns) { c.worker = nil; collections.array_append(&gone, c^) }
+
 	collections.array_clear(&s.conns)
-	for c in collections.array_to_slice(&gone) {   // their objects may be collected now (a collection releases them: the copies are what is read)
+
+	for c in collections.array_to_slice(&gone) { // their objects may be collected now (a collection releases them: the copies are what is read)
 		if pg := page_by_id(c.page); pg != nil && !pg.closed { js_worker_gone(pg, c.self) }
 	}
+
 	if s.linger != base.NIL_HANDLE { host.clear_timer(s.loop, s.linger); s.linger = base.NIL_HANDLE }
 	if hp := s.host_page; hp != nil { s.host_page, s.worker = nil, nil; page_close(hp) }
 	shared_free(s)
@@ -141,7 +147,9 @@ shared_failed :: proc(h: ^Worker_Host, message: string) {
 	s := h.shared
 	if s == nil { return }
 	shared_console(s, .Error, message)
+
 	for c in collections.array_to_slice(&s.conns) { shared_error_later(c) }
+
 	shared_gone(h)
 }
 
@@ -153,22 +161,25 @@ shared_error_later :: proc(c: ^Shared_Conn) {
 	box := (memory.new(u64, context.allocator) or_else nil)
 	box^ = c.self
 	post_page_task(pg, proc(p: ^Page, data: rawptr) {
-		h := (^u64)(data)^
-		memory.free_ptr((^u8)(data), context.allocator)
-		if p == nil || p.closed || object_data(p, h, &shared_worker_vt) == nil { return }
-		object_dispatch(p, h, {type = "error"})
-	}, box)
+			h := (^u64)(data)^
+			memory.free_ptr((^u8)(data), context.allocator)
+			if p == nil || p.closed || object_data(p, h, &shared_worker_vt) == nil { return }
+			object_dispatch(p, h, {type = "error"})
+		}, box)
 }
 
 // A document closes: it no longer owns the shared workers it connected to; one without owners stops.
 shared_workers_page_closed :: proc(p: ^Page) {
 	if the_pages.shared_workers.count == 0 || p.web == nil { return }
 	id := p.web.id
+
 	for i := the_pages.shared_workers.count - 1; i >= 0; i -= 1 {
 		if i >= the_pages.shared_workers.count { continue }
-		s := the_pages.shared_workers.data[i]
+		s     := the_pages.shared_workers.data[i]
 		owned := false
+
 		for o, k in collections.array_to_slice(&s.owners) { if o == id { collections.ordered_remove(&s.owners, k); owned = true; break } }
+
 		if !owned || s.owners.count > 0 || s.gone { continue }
 		linger := p.settings.sw.shared_linger_ms
 		if s.extended && linger > 0 {
@@ -192,6 +203,7 @@ shared_linger_done :: proc(data: rawptr) {
 // Every shared worker stops (the profile's storage closes, or the process ends).
 shared_workers_shutdown :: proc() {
 	for the_pages.shared_workers.count > 0 { shared_destroy(the_pages.shared_workers.data[the_pages.shared_workers.count - 1]) }
+
 	collections.array_destroy(&the_pages.shared_workers)
 	the_pages.shared_workers = nil
 	if the_pages.shared_scope != nil { base.scope_close(the_pages.shared_scope); the_pages.shared_scope = nil }
@@ -205,7 +217,7 @@ SharedWorker_connect :: proc(c: ^Call, u: string, name: string, type: Api_Worker
 }
 
 SharedWorker_connectBytes :: proc(c: ^Call, u: string, name: string, type: Api_WorkerType, extended_lifetime: bool, script: []u8) -> (u64, Api_Error) {
-	return shared_connect(c, u, name, type, extended_lifetime, len(script) > 0 ? script : []u8{' '})
+	return shared_connect(c, u, name, type, extended_lifetime, len(script) > 0 ?script: []u8 {' '})
 }
 
 @(private)
@@ -221,36 +233,40 @@ shared_connect :: proc(c: ^Call, u: string, name: string, type: Api_WorkerType, 
 	if pu.scheme != "data" && !url.same_origin(fetch.url_origin(pu, context.temp_allocator), p.env.origin) {
 		return 0, fail(c, .Security, fmt.temp("SecurityError: {} is not same-origin with the document", pu.href))
 	}
-	key := storage_origin_key(p)
+	key    := storage_origin_key(p)
 	module := type == .Module
 	s: ^Shared_Worker
+
 	for x in collections.array_to_slice(&the_pages.shared_workers) { if !x.gone && x.key == key && x.url == pu.href && x.name == name { s = x; break } }
-	mismatch := s != nil && s.module != module   // HTML: an error event, no connection
+
+	mismatch := s != nil && s.module != module // HTML: an error event, no connection
 	if s == nil {
 		s = shared_start(p, pu.href, name, key, module, image)
 		if s == nil { return 0, fail(c, .Not_Allowed, "NotAllowedError: the shared worker was refused (see the console)") }
 	}
 	if extended_lifetime { s.extended = true }
 	if s.linger != base.NIL_HANDLE { host.clear_timer(s.loop, s.linger); s.linger = base.NIL_HANDLE }
-	frames_of(p)   // its cleanup tells shared_workers_page_closed (frames.odin)
-	id := page_id(p)
+	frames_of(p) // its cleanup tells shared_workers_page_closed (frames.odin)
+	id    := page_id(p)
 	known := false
+
 	for o in collections.array_to_slice(&s.owners) { if o == id { known = true; break } }
+
 	if !known { collections.array_append(&s.owners, id) }
 	conn := (memory.new(Shared_Conn, context.allocator) or_else nil)
 	conn.worker, conn.page = s, id
 	conn.self = object_create(p, &shared_worker_vt, conn, c.owner)
 	collections.array_append(&s.conns, conn)
-	a := port_pair(p)
+	a       := port_pair(p)
 	conn.end = a
 	if mismatch {
-		port_close_end(a + 1)   // the document's port stays disentangled
-		log(p, .Error, fmt.temp("SharedWorker: {} ({:q}) already runs as a {} worker", pu.href, name, s.module ? "module" : "classic"))
+		port_close_end(a + 1) // the document's port stays disentangled
+		log(p, .Error, fmt.temp("SharedWorker: {} ({:q}) already runs as a {} worker", pu.href, name, s.module ?"module": "classic"))
 		shared_error_later(conn)
 	} else {
-		m := (memory.new(Worker_Msg, context.allocator) or_else nil)
-		m.kind = .Connect
-		m.ports = (memory.make_slice(u64, 1, context.allocator) or_else nil)
+		m         := (memory.new(Worker_Msg, context.allocator) or_else nil)
+		m.kind     = .Connect
+		m.ports    = (memory.make_slice(u64, 1, context.allocator) or_else nil)
 		m.ports[0] = a + 1
 		link_send(s.worker.link, true, m)
 	}
@@ -260,7 +276,7 @@ shared_connect :: proc(c: ^Call, u: string, name: string, type: Api_WorkerType, 
 SharedWorker_portEnd :: proc(c: ^Call, w: u64) -> u64 {
 	conn := (^Shared_Conn)(object_data(c.page, w, &shared_worker_vt))
 	if conn == nil { return 0 }
-	e := conn.end
+	e       := conn.end
 	conn.end = 0
 	return e
 }

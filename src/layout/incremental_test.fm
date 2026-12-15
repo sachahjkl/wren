@@ -19,12 +19,12 @@ rand :: #import "std:random"
 Ix :: struct {
 	using fx: Fixture,
 	now:      f64,
-	sizes: collections.Map(base.Handle, [2]f32),   // natural sizes of images that "decoded"
+	sizes:    collections.Map(base.Handle, [2]f32), // natural sizes of images that "decoded"
 	images_gen, fonts_gen: u64,
-	web_font: bool,                  // the face of family "web" arrived (wider glyphs)
-	full_styles: bool,               // every mutation restyles the whole document (no style.restyle_dom)
-	partial_styles: int,             // restyles done by style.restyle_dom
-	threads: bool,                   // text measured from several threads: paragraphs laid out ahead (parallel.odin)
+	web_font:       bool, // the face of family "web" arrived (wider glyphs)
+	full_styles:    bool, // every mutation restyles the whole document (no style.restyle_dom)
+	partial_styles: int, // restyles done by style.restyle_dom
+	threads:        bool, // text measured from several threads: paragraphs laid out ahead (parallel.odin)
 }
 
 @(private = "file")
@@ -33,27 +33,30 @@ ix_font :: proc(user: rawptr, families: []string, weight: u16, italic: bool) -> 
 	if f.web_font && len(families) > 0 && families[0] == "web" { return Font(2) }
 	return Font(1)
 }
+
 @(private = "file")
 ix_width :: proc(user: rawptr, fo: Font, size: f32, text: string) -> f32 {
-	k: f32 = fo == 2 ? 0.6 : 0.5
+	k: f32 = fo == 2 ?0.6: 0.5
 	return k * size * f32(rune_count(text))
 }
+
 @(private = "file")
 ix_metrics :: proc(user: rawptr, fo: Font, size: f32) -> Font_Metrics {
-	if fo == 2 { return {ascent = 0.9 * size, descent = 0.25 * size, x_height = 0.5 * size} }
+	if fo == 2 { return { ascent = 0.9 * size, descent = 0.25 * size, x_height = 0.5 * size } }
 	return {ascent = 0.8 * size, descent = 0.2 * size, x_height = 0.5 * size}
 }
+
 @(private = "file")
 ix_intrinsic :: proc(user: rawptr, node: base.Handle) -> (w, h: f32, ok: bool) {
-	f := (^Ix)(user)
+	f        := (^Ix)(user)
 	s, found := collections.get(&f.sizes, node)
 	return s.x, s.y, found
 }
 
 @(private = "file")
 ix_input :: proc(f: ^Ix) -> Input {
-	return Input{doc = f.doc, styled = f.st, settings = &f.set, text = Text_Api{user = f, font = ix_font, width = ix_width, metrics = ix_metrics, concurrent = f.threads},
-		replaced = Replaced_Api{user = f, intrinsic = ix_intrinsic}, viewport = f.vp, scale = 1, band_h = FIXTURE_NARROW_BAND_H,
+	return Input {doc = f.doc, styled = f.st, settings = &f.set, text = Text_Api {user = f, font = ix_font, width = ix_width, metrics = ix_metrics, concurrent = f.threads},
+		replaced = Replaced_Api {user = f, intrinsic = ix_intrinsic}, viewport = f.vp, scale = 1, band_h = FIXTURE_NARROW_BAND_H,
 		images_generation = f.images_gen, fonts_generation = f.fonts_gen}
 }
 
@@ -123,6 +126,7 @@ first_text_node :: proc(f: ^Ix, h: base.Handle) -> base.Handle {
 	for ch := dom.get(f.doc, h).first_child; ch != base.NIL_HANDLE; ch = dom.get(f.doc, ch).next {
 		if dom.get(f.doc, ch).kind == .Text { return ch }
 	}
+
 	return base.NIL_HANDLE
 }
 
@@ -165,7 +169,9 @@ table{border-spacing:2px}
 page :: proc() -> string {
 	sb := strings.builder_make(0, context.temp_allocator)
 	strings.builder_write_string(&sb, PAGE)
-	for i in 0 ..< 60 { fmt.write(&sb, "<div class=sec><p>filler {} with <b>some</b> words to wrap in lines</p></div>\n", i) }
+
+	for i in 0..<60 { fmt.write(&sb, "<div class=sec><p>filler {} with <b>some</b> words to wrap in lines</p></div>\n", i) }
+
 	strings.builder_write_string(&sb, "</body>")
 	return strings.to_string(&sb)
 }
@@ -254,29 +260,37 @@ inc_removed_boxes_decide_first :: proc(t: ^testing.T) {
 	LIST_ITEMS :: 40
 	sb := strings.builder_make(0, context.temp_allocator)
 	strings.builder_write_string(&sb, `<style>body{margin:0;font-size:10px;line-height:12px}</style><body><p>list</p><ul id=list>`)
-	for i in 0 ..< LIST_ITEMS { fmt.write(&sb, "<li><span>item {}</span><b>b</b></li>", i) }
+
+	for i in 0..<LIST_ITEMS { fmt.write(&sb, "<li><span>item {}</span><b>b</b></li>", i) }
+
 	strings.builder_write_string(&sb, "</ul></body>")
 	f := ix_load(strings.to_string(&sb))
 	defer ix_unload(f)
-	ul := id(f, "list")
+	ul    := id(f, "list")
 	items := collections.array_make(base.Handle, 0, context.temp_allocator)
-	want := 0
+	want  := 0
+
 	for ch := dom.get(f.doc, ul).first_child; ch != base.NIL_HANDLE; ch = dom.get(f.doc, ch).next {
 		if dom.get(f.doc, ch).kind != .Element { continue }
 		collections.append(&items, ch)
 		want += subtree_size(&f.l, live_box(&f.l, ch))
 	}
+
 	testing.expect_value(t, items.count, LIST_ITEMS)
 	dom.remove_child(f.doc, items.data[0], dom.get(f.doc, items.data[0]).first_child)
+
 	for h in collections.to_slice(&items) { dom.remove_child(f.doc, ul, h) }
+
 	changes, ok := dom.journal_since(f.doc, f.l.mutations)
 	testing.expect(t, ok)
 	testing.expect_value(t, removed_boxes(&f.l, f.doc, changes, max(f32)), want)
 	testing.expect(t, f32(want) > f.set.inc_max_ratio * f32(f.l.boxes.count - f.l.inc.dead_boxes), "the removed boxes alone pass the limit")
-	for i in 0 ..< LIST_ITEMS {
+
+	for i in 0..<LIST_ITEMS {
 		li := add_el(f, ul, "li")
 		add_el(f, li, "span", "", fmt.temp("new {}", i))
 	}
+
 	ix_frame(f)
 	ix_check(t, f, .Full)
 	testing.expect_value(t, f.l.inc.fallback, "too much changed")
@@ -337,7 +351,8 @@ inc_grid_and_effects :: proc(t: ^testing.T) {
 	dom.set_text_content(f.doc, id(f, "bl"), "x")
 	ix_frame(f)
 	ix_check(t, f, .None)
-	for w in ([]f32{600, 333, 150, 800}) {
+
+	for w in ([]f32 { 600, 333, 150, 800 }) {
 		f.vp.x = w
 		ix_frame(f)
 		ix_check(t, f, .None)
@@ -348,11 +363,13 @@ inc_grid_and_effects :: proc(t: ^testing.T) {
 inc_viewport :: proc(t: ^testing.T) {
 	f := ix_load(page())
 	defer ix_unload(f)
-	for w in ([]f32{700, 520, 300, 801, 800}) {
+
+	for w in ([]f32 { 700, 520, 300, 801, 800 }) {
 		f.vp.x = w
 		ix_frame(f)
 		ix_check(t, f)
 	}
+
 	f.vp.y = 400
 	ix_frame(f)
 	ix_check(t, f)
@@ -361,7 +378,8 @@ inc_viewport :: proc(t: ^testing.T) {
 	// percentage heights, fixed boxes and vh follow the height
 	g := ix_load(`<style>html,body{height:100%;margin:0} .h{height:50%} .fx{position:fixed;bottom:0;height:10%;width:20px} .v{height:10vh}</style><body><div class=h id=h>half</div><div class=fx></div><div class=v>vh</div></body>`)
 	defer ix_unload(g)
-	for h in ([]f32{500, 300, 650}) {
+
+	for h in ([]f32 { 500, 300, 650 }) {
 		g.vp.y = h
 		ix_frame(g)
 		ix_check(t, g)
@@ -375,14 +393,17 @@ inc_viewport :: proc(t: ^testing.T) {
 inc_refresh_journaled :: proc(t: ^testing.T) {
 	sb := strings.builder_make(0, context.temp_allocator)
 	strings.builder_write_string(&sb, `<style>body{margin:0;font-size:10px;line-height:12px}</style><body>`)
-	for i in 0 ..< 40 { fmt.write(&sb, `<div id=d{}>text {} <span id=s{}>span</span><p>block {}</p>tail</div>`, i, i, i, i) }
+
+	for i in 0..<40 { fmt.write(&sb, `<div id=d{}>text {} <span id=s{}>span</span><p>block {}</p>tail</div>`, i, i, i, i) }
+
 	strings.builder_write_string(&sb, `</body>`)
 	f := ix_load(strings.to_string(&sb))
 	defer ix_unload(f)
 	ix_frame(f)
-	styles := [4]string{"color:red", "background:#ff0", "color:blue;background:#0f0", ""}
-	for step in 0 ..< 16 {
-		target := fmt.temp(step % 3 == 0 ? "s{}" : "d{}", (step * 7) % 40)
+	styles := [4]string {"color:red", "background:#ff0", "color:blue;background:#0f0", ""}
+
+	for step in 0..<16 {
+		target := fmt.temp(step % 3 == 0 ?"s{}": "d{}", (step * 7) % 40)
 		dom.set_attribute(f.doc, id(f, target), "style", styles[step % len(styles)])
 		ix_frame(f)
 		if !ix_check(t, f, .Refresh) { _ = os.write_standard_output(fmt.temp("{} {} {}\n", "step", step, target)); break }
@@ -398,12 +419,14 @@ inc_quirks_percent_heights :: proc(t: ^testing.T) {
 	defer ix_unload(f)
 	testing.expect(t, f.st.quirks, "no doctype: quirks mode")
 	height_of :: proc(f: ^Ix, s: string) -> f32 { return f.l.boxes.data[box_index(&f.l, id(f, s))].size.y }
-	for h in ([]f32{500, 300, 650}) {
+
+	for h in ([]f32 { 500, 300, 650 }) {
 		f.vp.y = h
 		ix_frame(f)
 		ix_check(t, f)
 		testing.expectf(t, height_of(f, "p") == h / 2, "half of a window {} tall: {}", h, height_of(f, "p"))
 	}
+
 	dom.set_attribute(f.doc, id(f, "e"), "style", "height:200px")
 	ix_frame(f)
 	ix_check(t, f)
@@ -414,9 +437,9 @@ inc_quirks_percent_heights :: proc(t: ^testing.T) {
 inc_styles :: proc(t: ^testing.T) {
 	f := ix_load(page())
 	defer ix_unload(f)
-	steps := [13]struct { id, style: string, want: Pass_Kind }{
-		{"a2", "width:300px", .Incremental},             // keeps its box: laid out again
-		{"s1", "font-size:20px", .Incremental},          // inherited by everything inside: that section rebuilt
+	steps := [13]struct { id, style: string, want: Pass_Kind } {
+		{"a2", "width:300px", .Incremental}, // keeps its box: laid out again
+		{"s1", "font-size:20px", .Incremental}, // inherited by everything inside: that section rebuilt
 		{"f2", "display:none", .Incremental},
 		{"f2", "", .Incremental},
 		{"p1", "display:inline-block", .Incremental},
@@ -427,8 +450,9 @@ inc_styles :: proc(t: ^testing.T) {
 		{"imgs", "margin-left:50px", .Incremental},
 		{"a2", "overflow:hidden;height:20px", .Incremental},
 		{"pl", "margin-top:-30px", .Incremental},
-		{"last", "position:fixed;top:0", .None},          // out of flow in the body: the body's content is rebuilt
+		{"last", "position:fixed;top:0", .None}, // out of flow in the body: the body's content is rebuilt
 	}
+
 	for s in steps {
 		dom.set_attribute(f.doc, id(f, s.id), "style", s.style)
 		ix_frame(f)
@@ -447,7 +471,7 @@ inc_foreign_object :: proc(t: ^testing.T) {
 	dom.set_text_content(f.doc, first_text_node(f, id(f, "p")), "other text, longer than it was")
 	ix_frame(f)
 	ix_check(t, f)
-	dom.set_attribute(f.doc, id(f, "box"), "style", "color:red")   // inherited by the foreignObject: a new record
+	dom.set_attribute(f.doc, id(f, "box"), "style", "color:red") // inherited by the foreignObject: a new record
 	ix_frame(f)
 	ix_check(t, f)
 	testing.expect(t, cs_of(f, fo).position == .Absolute && cs_of(f, fo).color == style.style_of(f.st, fo).color, "its own style, made again")
@@ -469,7 +493,8 @@ inc_animation :: proc(t: ^testing.T) {
 .b { animation: spin 1000ms linear infinite }
 </style><body><div class=a id=a>growing box with some text in it that wraps</div><p>below</p><div class=b>spinning</div><p>end</p></body>`)
 	defer ix_unload(f)
-	for _ in 0 ..< 10 {
+
+	for _ in 0..<10 {
 		ix_frame(f, 37)
 		ix_check(t, f, .None)
 		testing.expect(t, f.l.last_pass == .Incremental || f.l.last_pass == .Refresh, "animation frames are incremental")
@@ -488,7 +513,7 @@ inc_images_fonts :: proc(t: ^testing.T) {
 	f.images_gen += 1
 	ix_frame(f)
 	ix_check(t, f)
-	f.web_font = true
+	f.web_font   = true
 	f.fonts_gen += 1
 	ix_frame(f)
 	ix_check(t, f)
@@ -507,7 +532,7 @@ inc_attributes :: proc(t: ^testing.T) {
 	dom.set_attribute(f.doc, id(f, "im1"), "width", "120")
 	ix_frame(f)
 	ix_check(t, f)
-	dom.set_attribute(f.doc, id(f, "p1"), "data-x", "1")   // nothing for layout
+	dom.set_attribute(f.doc, id(f, "p1"), "data-x", "1") // nothing for layout
 	ix_frame(f)
 	ix_check(t, f)
 }
@@ -543,7 +568,7 @@ inc_disabled_and_garbage :: proc(t: ^testing.T) {
 	f := ix_load(page())
 	defer ix_unload(f)
 	f.set.incremental = false
-	run(&f.l, ix_input(f))   // settings changed: full
+	run(&f.l, ix_input(f)) // settings changed: full
 	dom.set_text_content(f.doc, first_text_node(f, id(f, "p2")), "changed")
 	ix_frame(f)
 	ix_check(t, f, .Full)
@@ -552,20 +577,24 @@ inc_disabled_and_garbage :: proc(t: ^testing.T) {
 	ix_check(t, f, .None)
 	// many partial rebuilds: under the floor (layout.incremental.garbage_floor_bytes) nothing is collected...
 	fulls := f.l.passes[.Full]
-	for i in 0 ..< 200 {
+
+	for i in 0..<200 {
 		dom.set_text_content(f.doc, first_text_node(f, id(f, "p2")), fmt.temp("text {}", i))
 		ix_frame(f)
 	}
+
 	ix_check(t, f, .None)
 	testing.expect_value(t, f.l.passes[.Full], fulls)
 	// ... past it, memory left behind is bounded by full passes
 	f.set.inc_garbage_floor = 0
-	ix_frame(f)   // (settings changed: a full pass)
+	ix_frame(f) // (settings changed: a full pass)
 	fulls = f.l.passes[.Full]
-	for i in 0 ..< 200 {
+
+	for i in 0..<200 {
 		dom.set_text_content(f.doc, first_text_node(f, id(f, "p2")), fmt.temp("text {}", i))
 		ix_frame(f)
 	}
+
 	ix_check(t, f, .None)
 	testing.expect(t, f.l.passes[.Full] > fulls, "garbage made some full passes")
 	testing.expect(t, f.l.passes[.Incremental] > 300, "most passes stay incremental")
@@ -591,14 +620,16 @@ inc_random :: proc(t: ^testing.T) { inc_random_run(t, false, INC_RANDOM_SEED, tr
 
 @(test)
 inc_random_seeds_1 :: proc(t: ^testing.T) { inc_random_seeds(t, 1) }
+
 @(test)
 inc_random_seeds_2 :: proc(t: ^testing.T) { inc_random_seeds(t, 1 + INC_RANDOM_SEEDS_PER_TEST) }
+
 @(test)
 inc_random_seeds_3 :: proc(t: ^testing.T) { inc_random_seeds(t, 1 + 2 * INC_RANDOM_SEEDS_PER_TEST) }
 
 @(private = "file")
 inc_random_seeds :: proc(t: ^testing.T, first: u64) {
-	for seed in first ..< first + INC_RANDOM_SEEDS_PER_TEST {
+	for seed in first..<first + INC_RANDOM_SEEDS_PER_TEST {
 		if !inc_random_run(t, false, seed, false) { return }
 	}
 }
@@ -616,15 +647,16 @@ inc_random_threads :: proc(t: ^testing.T) {
 inc_random_run :: proc(t: ^testing.T, threads: bool, seed: u64, strict: bool) -> bool {
 	context = base.ensure_temp_allocator()
 	defer memory.free_all(context.temp_allocator)
-	r := rand.random_from_seed(seed)
+	r   := rand.random_from_seed(seed)
 	gen := (&r)
 	_odin2fm_rng := gen
 	sb := strings.builder_make(0, context.temp_allocator)
 	strings.builder_write_string(&sb, `<style>body{margin:0;font-size:10px} .f{display:flex;flex-wrap:wrap;gap:3px} .f>*{flex:1 1 40px}
 .fl{float:left;width:30px;height:20px} .ab{position:absolute;right:5px;width:40px} .rl{position:relative} li{margin-left:20px}
 td{border:1px solid} .ib{display:inline-block;width:50px} .hid{display:none}</style><body>`)
-	words := [10]string{"lorem", "ipsum", "dolor", "sit", "amet", "consectetur", "adipiscing", "elit", "sed", "do"}
-	for i in 0 ..< 12 {
+	words := [10]string {"lorem", "ipsum", "dolor", "sit", "amet", "consectetur", "adipiscing", "elit", "sed", "do"}
+
+	for i in 0..<12 {
 		switch i % 6 {
 		case 0: fmt.write(&sb, `<div class=rl><p>{} {} <b>{}</b> {}</p><div class=ab>abs</div></div>`, words[i % 10], words[(i + 3) % 10], words[(i + 5) % 10], words[(i + 7) % 10])
 		case 1: fmt.write(&sb, `<div class=f><div>{}</div><div>{} {}</div><span>{}</span></div>`, words[i % 10], words[(i + 1) % 10], words[(i + 2) % 10], words[(i + 4) % 10])
@@ -634,6 +666,7 @@ td{border:1px solid} .ib{display:inline-block;width:50px} .hid{display:none}</st
 		case 5: fmt.write(&sb, `<section><h4>{}</h4>text <em>{}</em> more<div>block in {}</div>tail</section>`, words[i % 10], words[(i + 2) % 10], words[(i + 3) % 10])
 		}
 	}
+
 	strings.builder_write_string(&sb, `</body>`)
 	f := ix_load(strings.to_string(&sb), 500, 400)
 	defer ix_unload(f)
@@ -645,48 +678,58 @@ td{border:1px solid} .ib{display:inline-block;width:50px} .hid{display:none}</st
 	}
 
 	all_elements :: proc(f: ^Ix) -> collections.Array(base.Handle) {
-		out := collections.array_make(base.Handle, 0, context.temp_allocator)
-		body := dom.find_first_by_tag(f.doc, "body")
+		out   := collections.array_make(base.Handle, 0, context.temp_allocator)
+		body  := dom.find_first_by_tag(f.doc, "body")
 		stack := collections.array_make(base.Handle, 0, context.temp_allocator)
 		collections.append(&stack, body)
+
 		for stack.count > 0 {
 			h := (collections.pop(&stack) or_else {})
 			n := dom.get(f.doc, h)
 			if n.kind == .Element && h != body { collections.append(&out, h) }
+
 			for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(f.doc, ch).next { collections.append(&stack, ch) }
 		}
+
 		return out
 	}
+
 	text_nodes :: proc(f: ^Ix) -> collections.Array(base.Handle) {
-		out := collections.array_make(base.Handle, 0, context.temp_allocator)
+		out   := collections.array_make(base.Handle, 0, context.temp_allocator)
 		stack := collections.array_make(base.Handle, 0, context.temp_allocator)
 		collections.append(&stack, f.doc.root)
+
 		for stack.count > 0 {
 			h := (collections.pop(&stack) or_else {})
 			n := dom.get(f.doc, h)
 			if n.kind == .Text && dom.get(f.doc, n.parent).name != "style" { collections.append(&out, h) }
+
 			for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(f.doc, ch).next { collections.append(&stack, ch) }
 		}
+
 		return out
 	}
-	styles := [19]string{"", "width:120px", "font-size:14px", "display:none", "display:inline", "display:block", "float:right;width:40px",
+	styles := [19]string {"", "width:120px", "font-size:14px", "display:none", "display:inline", "display:block", "float:right;width:40px",
 		"position:absolute;left:3px", "position:relative;top:4px", "margin:6px", "padding:3px 9px", "display:flex", "overflow:hidden",
 		"display:inline-block", "height:30px", "line-height:20px", "text-align:center", "white-space:nowrap", "display:table-cell"}
-	tags := [8]string{"div", "span", "p", "b", "li", "img", "td", "section"}
+	tags        := [8]string {"div", "span", "p", "b", "li", "img", "td", "section"}
 	incremental := 0
-	failures := 0
-	for iter in 0 ..< 500 {
-		els := all_elements(f)
-		op := int(rand.next_bounded_u64(_odin2fm_rng, u64(10)))
+	failures    := 0
+
+	for iter in 0..<500 {
+		els  := all_elements(f)
+		op   := int(rand.next_bounded_u64(_odin2fm_rng, u64(10)))
 		what := ""
 		switch op {
 		case 0, 1:
 			tn := text_nodes(f)
 			if tn.count == 0 { continue }
-			h := tn.data[int(rand.next_bounded_u64(_odin2fm_rng, u64(tn.count)))]
-			n := int(rand.next_bounded_u64(_odin2fm_rng, u64(8)))
+			h     := tn.data[int(rand.next_bounded_u64(_odin2fm_rng, u64(tn.count)))]
+			n     := int(rand.next_bounded_u64(_odin2fm_rng, u64(8)))
 			parts := collections.array_make(string, 0, context.temp_allocator)
-			for _ in 0 ..< n { collections.append(&parts, words[int(rand.next_bounded_u64(_odin2fm_rng, u64(len(words))))]) }
+
+			for _ in 0..<n { collections.append(&parts, words[int(rand.next_bounded_u64(_odin2fm_rng, u64(len(words))))]) }
+
 			dom.set_text_content(f.doc, h, (strings.join(collections.to_slice(&parts), " ", context.temp_allocator) or_else ""))
 			what = "text"
 		case 2, 3:
@@ -694,7 +737,7 @@ td{border:1px solid} .ib{display:inline-block;width:50px} .hid{display:none}</st
 			p := els.data[int(rand.next_bounded_u64(_odin2fm_rng, u64(els.count)))]
 			if dom.get(f.doc, p).name == "img" { continue }
 			e := add_el(f, p, tags[int(rand.next_bounded_u64(_odin2fm_rng, u64(len(tags))))], styles[int(rand.next_bounded_u64(_odin2fm_rng, u64(len(styles))))], words[int(rand.next_bounded_u64(_odin2fm_rng, u64(len(words))))])
-			if dom.get(f.doc, e).name == "img" { collections.set(&f.sizes, e, {f32(10 + int(rand.next_bounded_u64(_odin2fm_rng, u64(40)))), f32(10 + int(rand.next_bounded_u64(_odin2fm_rng, u64(30))))}) }
+			if dom.get(f.doc, e).name == "img" { collections.set(&f.sizes, e, { f32(10 + int(rand.next_bounded_u64(_odin2fm_rng, u64(40)))), f32(10 + int(rand.next_bounded_u64(_odin2fm_rng, u64(30)))) }) }
 			what = "insert"
 		case 4:
 			if els.count < 10 { continue }
@@ -716,7 +759,9 @@ td{border:1px solid} .ib{display:inline-block;width:50px} .hid{display:none}</st
 			// the image of the lowest handle: a map's order follows its addresses, which other tests' allocations move, and
 			// a failure must replay
 			first := base.NIL_HANDLE
+
 			for _me0 in f.sizes.entries { if _me0.state != .Occupied do continue; h := _me0.key; if first == base.NIL_HANDLE || h < first { first = h } }
+
 			if first == base.NIL_HANDLE { continue }
 			collections.set(&f.sizes, first, {f32(5 + int(rand.next_bounded_u64(_odin2fm_rng, u64(80)))), f32(5 + int(rand.next_bounded_u64(_odin2fm_rng, u64(60))))})
 			f.images_gen += 1
@@ -724,18 +769,19 @@ td{border:1px solid} .ib{display:inline-block;width:50px} .hid{display:none}</st
 		case 9:
 			if els.count == 0 { continue }
 			h := els.data[int(rand.next_bounded_u64(_odin2fm_rng, u64(els.count)))]
-			dom.set_attribute(f.doc, h, int(rand.next_bounded_u64(_odin2fm_rng, u64(2))) == 0 ? "class" : "colspan", int(rand.next_bounded_u64(_odin2fm_rng, u64(2))) == 0 ? "f" : "2")
+			dom.set_attribute(f.doc, h, int(rand.next_bounded_u64(_odin2fm_rng, u64(2))) == 0 ?"class": "colspan", int(rand.next_bounded_u64(_odin2fm_rng, u64(2))) == 0 ?"f": "2")
 			what = "attribute"
 		}
 		ix_frame(f)
 		if f.l.last_pass == .Incremental { incremental += 1; ahead += f.l.pre_counts[1] }
 		if !ix_check(t, f, .None) {
-			_ = os.write_standard_output(fmt.temp("{} {} {} {} {}\n", "seed", seed, "iteration", iter, what))
+			_         = os.write_standard_output(fmt.temp("{} {} {} {} {}\n", "seed", seed, "iteration", iter, what))
 			failures += 1
 			if failures > 3 { break }
 		}
 		memory.free_all(context.temp_allocator)
 	}
+
 	if strict {
 		testing.expectf(t, incremental > 250, "{} of 500 passes incremental", incremental)
 		testing.expectf(t, f.partial_styles > 150, "{} partial restyles", f.partial_styles)
@@ -755,9 +801,11 @@ inc_restyle_classes :: proc(t: ^testing.T) {
 	strings.builder_write_string(&sb, `<style>body{margin:0;font-size:10px;line-height:12px} .sec{margin:4px;padding:2px}
 .hl{background:#ff0} .hl p{color:red} .wide p{padding-left:20px} .big{font-size:16px} .gone .x{display:none}
 .on + .sec{border-top:3px solid} .row{display:flex} .row > .on{flex:2} li:first-child{font-weight:bold}</style><body>`)
-	for i in 0 ..< 80 {
+
+	for i in 0..<80 {
 		fmt.write(&sb, `<div class=sec id=s{}><p>para {} with words</p><p class=x>hidden {}</p><div class=row><span>a</span><span id=r{}>b</span></div><ul><li>one<li>two</ul></div>`, i, i, i, i)
 	}
+
 	strings.builder_write_string(&sb, `</body>`)
 	f := ix_load(strings.to_string(&sb))
 	defer ix_unload(f)
@@ -765,17 +813,18 @@ inc_restyle_classes :: proc(t: ^testing.T) {
 	ix_check(t, f, .None)
 	r := rand.random_from_seed(7)
 	_odin2fm_rng := (&r)
-	classes := [6]string{"hl", "wide", "big", "gone", "on", ""}
-	before := f.partial_styles
-	for step in 0 ..< 60 {
-		k := int(rand.next_bounded_u64(_odin2fm_rng, u64(80)))
-		target := dom.find_by_id(f.doc, fmt.temp(int(rand.next_bounded_u64(_odin2fm_rng, u64(3))) == 0 ? "r{}" : "s{}", k))
-		cls := classes[int(rand.next_bounded_u64(_odin2fm_rng, u64(len(classes))))]
-		dom.set_attribute(f.doc, target, "class", (strings.concatenate([]string{"sec ", cls}, context.temp_allocator) or_else ""))
+	classes      := [6]string {"hl", "wide", "big", "gone", "on", ""}
+	before       := f.partial_styles
+
+	for step in 0..<60 {
+		k      := int(rand.next_bounded_u64(_odin2fm_rng, u64(80)))
+		target := dom.find_by_id(f.doc, fmt.temp(int(rand.next_bounded_u64(_odin2fm_rng, u64(3))) == 0 ?"r{}": "s{}", k))
+		cls    := classes[int(rand.next_bounded_u64(_odin2fm_rng, u64(len(classes))))]
+		dom.set_attribute(f.doc, target, "class", (strings.concatenate([]string {"sec ", cls}, context.temp_allocator) or_else ""))
 		if step % 7 == 0 {
 			// a list item inserted first: :first-child moves
 			ul := dom.get(f.doc, dom.get(f.doc, target).parent)
-			_ = ul
+			_   = ul
 			if lst := dom.find_first_by_tag(f.doc, "ul"); lst != base.NIL_HANDLE {
 				add_el(f, lst, "li", "", "new", dom.get(f.doc, lst).first_child)
 			}
@@ -785,6 +834,7 @@ inc_restyle_classes :: proc(t: ^testing.T) {
 		if !ix_check(t, f, .None) { _ = os.write_standard_output(fmt.temp("{} {} {}\n", "step", step, cls)); break }
 		memory.free_all(context.temp_allocator)
 	}
+
 	testing.expectf(t, f.partial_styles - before >= 55, "{} of 60 restyles partial", f.partial_styles - before)
 	testing.expect(t, f.l.passes[.Incremental] > 40)
 }
@@ -797,14 +847,16 @@ inc_shadow_trees :: proc(t: ^testing.T) {
 		<header id=hd style="height: 20px">head</header><slot name=a></slot><div id=mid style="height: 10px">mid</div><slot></slot></template>
 		<p id=pa slot=a>slotted a</p><p id=pd>default</p><p id=pu slot=nowhere>unassigned</p></div><p id=after>after</p></body>`)
 	defer ix_unload(f)
-	f.set.inc_max_ratio = 1   // a small document: any change is a large part of it
+	f.set.inc_max_ratio = 1 // a small document: any change is a large part of it
 	ix_frame(f)
 	sid :: proc(f: ^Ix, id: string) -> base.Handle {
 		for h := f.doc.root; h != base.NIL_HANDLE; h = dom.next_shadow_including(f.doc, h, f.doc.root) {
 			if v, ok := dom.get_attribute(f.doc, h, "id"); ok && v == id { return h }
 		}
+
 		return base.NIL_HANDLE
 	}
+
 	y_of :: proc(f: ^Ix, id: string) -> f32 {
 		bi := box_index(&f.l, sid(f, id))
 		if bi == NONE { return -1 }
@@ -833,13 +885,13 @@ inc_shadow_trees :: proc(t: ^testing.T) {
 	testing.expect_value(t, box_index(&f.l, sid(f, "pa")), NONE)
 	// insertions into the host and into the shadow root
 	host := sid(f, "host")
-	np := dom.create_element(f.doc, "p")
+	np   := dom.create_element(f.doc, "p")
 	dom.append_child(f.doc, np, dom.create_text(f.doc, "new light"))
 	dom.append_child(f.doc, host, np)
 	ix_frame(f)
 	ix_check(t, f)
 	root := dom.shadow_root_of(f.doc, host)
-	nd := dom.create_element(f.doc, "div")
+	nd   := dom.create_element(f.doc, "div")
 	dom.append_child(f.doc, nd, dom.create_text(f.doc, "new shadow"))
 	dom.insert_before(f.doc, root, nd, dom.get(f.doc, root).first_child)
 	ix_frame(f)
@@ -847,7 +899,7 @@ inc_shadow_trees :: proc(t: ^testing.T) {
 	// attachShadow on a rendered element hides its children
 	after := sid(f, "after")
 	r2, _ := dom.attach_shadow(f.doc, after, {mode = .Open})
-	_ = r2
+	_      = r2
 	ix_frame(f)
 	ix_check(t, f, .None)
 	testing.expect(t, f.l.inc.fallback == "" || f.l.last_pass == .Incremental || f.l.last_pass == .Full)
@@ -866,22 +918,27 @@ inc_shadow_trees :: proc(t: ^testing.T) {
 inc_fonts_reused_across_partial_restyles :: proc(t: ^testing.T) {
 	sb := strings.builder_make(0, context.temp_allocator)
 	strings.builder_write_string(&sb, `<style>.on { color: red } .c { font-family: "web", serif; padding: 2px }</style><div id=root>`)
-	for i in 0 ..< 200 { fmt.write(&sb, `<p class=c id=p{}>card <em>item {}</em></p>`, i, i) }
+
+	for i in 0..<200 { fmt.write(&sb, `<p class=c id=p{}>card <em>item {}</em></p>`, i, i) }
+
 	strings.builder_write_string(&sb, `</div>`)
 	f := ix_load(strings.to_string(&sb))
 	defer ix_unload(f)
 	fonts := f.l.fonts.count
-	for frame in 0 ..< 30 {
+
+	for frame in 0..<30 {
 		for k := frame % 10; k < 200; k += 100 {
 			h := dom.find_by_id(f.doc, fmt.temp("p{}", k))
-			dom.set_attribute(f.doc, h, "class", frame % 20 < 10 ? "c on" : "c")
+			dom.set_attribute(f.doc, h, "class", frame % 20 < 10 ?"c on": "c")
 			// and its text: its content is made again with the new style
 			em := dom.get(f.doc, h).last_child
-			_ = dom.set_text_content(f.doc, em, fmt.temp("item {}", frame))
+			_   = dom.set_text_content(f.doc, em, fmt.temp("item {}", frame))
 		}
+
 		ix_frame(f)
 		if !ix_check(t, f) { return }
 	}
+
 	testing.expectf(t, f.l.fonts.count == fonts, "fonts after 30 partial passes: {}, after the full one: {}", f.l.fonts.count, fonts)
 	testing.expect_value(t, f.l.passes[.Full], 1)
 }
@@ -894,12 +951,16 @@ inc_nested_flex_lays_out_each_level_a_few_times :: proc(t: ^testing.T) {
 	DEPTH :: 10
 	sb := strings.builder_make(0, context.temp_allocator)
 	strings.builder_write_string(&sb, `<body style="margin:0;font-size:10px;line-height:12px">`)
-	for i in 0 ..< DEPTH {
-		dir := i % 3 == 2 ? "row" : "column"
+
+	for i in 0..<DEPTH {
+		dir := i % 3 == 2 ?"row": "column"
 		fmt.write(&sb, `<div style="display:flex;flex-direction:{};padding:1px"><div style="height:3px"></div>`, dir)
 	}
+
 	strings.builder_write_string(&sb, `<p id=deep style="margin:0">some words in the deepest box</p><div>beside</div>`)
-	for _ in 0 ..< DEPTH { strings.builder_write_string(&sb, `</div>`) }
+
+	for _ in 0..<DEPTH { strings.builder_write_string(&sb, `</div>`) }
+
 	strings.builder_write_string(&sb, `</body>`)
 	f := ix_load(strings.to_string(&sb))
 	defer ix_unload(f)

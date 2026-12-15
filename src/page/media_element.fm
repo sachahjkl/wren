@@ -57,88 +57,88 @@ Media_Source_Kind :: enum u8 { None, Progressive, Media_Source }
 Media_Element :: struct {
 	page:     ^Page,
 	node:     base.Handle,
-	serial:   u64,             // told apart from an element of an earlier document that had the same handle
+	serial:   u64, // told apart from an element of an earlier document that had the same handle
 	is_video: bool,
 	// the media element's own state (HTML)
 	network_state: i32,
 	ready_state:   i32,
 	paused:        bool,
-	ended_flag:    bool,       // "ended playback"
+	ended_flag:    bool, // "ended playback"
 	seeking:       bool,
-	autoplay_ok:   bool,       // the "can autoplay flag"
+	autoplay_ok:   bool, // the "can autoplay flag"
 	default_rate, rate: f64,
-	preserves_pitch: bool,
-	volume:        f64,
-	muted:         bool,
-	duration:      f64,        // NaN: unknown
-	position:      f64,        // the official playback position, seconds
-	current_src:   string,     // owned
-	err_code:      i32,
-	err_message:   string,     // owned
+	preserves_pitch:    bool,
+	volume:      f64,
+	muted:       bool,
+	duration:    f64, // NaN: unknown
+	position:    f64, // the official playback position, seconds
+	current_src: string, // owned
+	err_code:    i32,
+	err_message: string, // owned
 	// The error attribute is set by the task that fires the error event (the standard's "queue a media element task to set the error
 	// attribute and fire an event"), not before it: a script polling `error` on a timer that came due in the same turn saw the error
 	// and not yet its event (the htmlmedia test of the CI). err_code is the element's own state, err_shown what a script sees.
-	err_shown:     bool,
-	fired:         bit_set[Media_Fired],
-	pending_play:  collections.Array(u64),
+	err_shown:    bool,
+	fired:        bit_set[Media_Fired],
+	pending_play: collections.Array(u64),
 	// the load
-	load_gen:      u32,        // bumps with each load algorithm run
-	load_ticket:   u32,        // bumps with each request for one (the last request wins)
-	kind:          Media_Source_Kind,
-	task:          base.Handle,
-	source_node:   base.Handle,   // the <source> element being tried
-	sniffed:       bool,
-	capture:       ^Web_Audio_Capture,   // a MediaElementAudioSourceNode takes its sound (bindings_webaudio.odin)
-	is_webm:       bool,
-	mp4:           ^media.Mp4_Demuxer,
-	webm:          ^media.Webm_Demuxer,
-	vstore, astore: ^media.Track_Store,
-	vtrack, atrack: int,       // indices of the chosen tracks in the container (-1: none)
-	vinfo, ainfo:  media.Track,
+	load_gen:    u32, // bumps with each load algorithm run
+	load_ticket: u32, // bumps with each request for one (the last request wins)
+	kind:        Media_Source_Kind,
+	task:        base.Handle,
+	source_node: base.Handle, // the <source> element being tried
+	sniffed:     bool,
+	capture:     ^Web_Audio_Capture, // a MediaElementAudioSourceNode takes its sound (bindings_webaudio.odin)
+	is_webm:     bool,
+	mp4:         ^media.Mp4_Demuxer,
+	webm:        ^media.Webm_Demuxer,
+	vstore, astore:       ^media.Track_Store,
+	vtrack, atrack:       int, // indices of the chosen tracks in the container (-1: none)
+	vinfo, ainfo:         media.Track,
 	has_vinfo, has_ainfo: bool,
-	got_tracks:    bool,
-	downloaded:    int,
+	got_tracks:     bool,
+	downloaded:     int,
 	content_length: int,
-	download_done: bool,
-	player:        ^media.Player,
+	download_done:  bool,
+	player:         ^media.Player,
 	// timers and bookkeeping
-	timer:         base.Handle,
-	last_timeupdate: f64,      // ms of the loop clock
-	last_progress: f64,
-	last_position: f64,        // the position of the last timeupdate
+	timer: base.Handle,
+	last_timeupdate: f64, // ms of the loop clock
+	last_progress:   f64,
+	last_position:   f64, // the position of the last timeupdate
 	played:        collections.Array([2]f64),
 	waiting_fired: bool,
-	vw, vh:        int,        // the picture's size (rotated)
-	ms:            ^Media_Source_Link,   // attached Media Source (media_source.odin)
+	vw, vh:        int, // the picture's size (rotated)
+	ms: ^Media_Source_Link, // attached Media Source (media_source.odin)
 	// statistics (getVideoPlaybackQuality)
 	frames_total, frames_dropped: int,
-	created_ms:    f64,
+	created_ms: f64,
 	// the shell
-	paint_gen:     u64,        // changes whenever a new picture is current
-	viewed_ms:     f64,        // the loop clock when the shell last asked for a picture (an element nobody paints is not shown any)
-	unseen:        bool,       // media_update made a picture current that the shell has not seen
+	paint_gen:      u64, // changes whenever a new picture is current
+	viewed_ms:      f64, // the loop clock when the shell last asked for a picture (an element nobody paints is not shown any)
+	unseen:         bool, // media_update made a picture current that the shell has not seen
 	user_active_ms: f64,
-	notify_pending: b32,       // atomic: a notice of the player is waiting in the loop
-	blob_ms:       u64,        // the Media Source the src attribute named when it was set (0: none) ...
-	blob_href:     string,     // ... and the URL it did so by (owned)
-	timer_tok:     ^Media_Notice,   // the data of `timer` until it fires (freed with the element when it never does)
-	src_channel:   ^Mse_Channel,    // srcObject: a worker's MediaSource (its handle's channel, a reference; mse_worker.odin)
+	notify_pending: b32, // atomic: a notice of the player is waiting in the loop
+	blob_ms:        u64, // the Media Source the src attribute named when it was set (0: none) ...
+	blob_href:      string, // ... and the URL it did so by (owned)
+	timer_tok:      ^Media_Notice, // the data of `timer` until it fires (freed with the element when it never does)
+	src_channel:    ^Mse_Channel, // srcObject: a worker's MediaSource (its handle's channel, a reference; mse_worker.odin)
 	// requestVideoFrameCallback (media_rvfc.odin): callbacks waiting for the next presented picture, and the id counter
-	rvfc:          collections.Array(Rvfc_Callback),
-	rvfc_next_id:  u64,
-	rvfc_meta:     Rvfc_Metadata,   // the metadata of the frame whose callbacks are running (videoFrameMetadata reads it)
-	rvfc_meta_id:  u64,             // the callback id videoFrameMetadata is being asked about (0: none running)
+	rvfc:         collections.Array(Rvfc_Callback),
+	rvfc_next_id: u64,
+	rvfc_meta:    Rvfc_Metadata, // the metadata of the frame whose callbacks are running (videoFrameMetadata reads it)
+	rvfc_meta_id: u64, // the callback id videoFrameMetadata is being asked about (0: none running)
 	// track lists (media_tracks.odin / media_texttracks.odin): the host objects, made on first access and cached.
-	tracks:        ^Media_Tracks,
+	tracks: ^Media_Tracks,
 }
 
 Page_Media :: struct {
-	elements: collections.Map(base.Handle, ^Media_Element),
-	doc:      ^dom.Document,
-	serial:   u64,
-	activated: bool,       // the page had a click or key press
-	urls:     collections.Map(string, u64),   // object URL (URL.createObjectURL) -> Media Source handle
-	audio_graphs: collections.Array(^Web_Audio_Graph),   // the AudioContexts that are not closed (bindings_webaudio.odin)
+	elements:  collections.Map(base.Handle, ^Media_Element),
+	doc:       ^dom.Document,
+	serial:    u64,
+	activated: bool, // the page had a click or key press
+	urls:      collections.Map(string, u64), // object URL (URL.createObjectURL) -> Media Source handle
+	audio_graphs: collections.Array(^Web_Audio_Graph), // the AudioContexts that are not closed (bindings_webaudio.odin)
 }
 
 Media_Notice :: struct {
@@ -153,15 +153,17 @@ media_pm :: proc(p: ^Page) -> ^Page_Media {
 	if p.media == nil {
 		p.media = (mem.new(Page_Media, context.allocator) or_else nil)
 		p.media.elements = collections.map_make(base.Handle, ^Media_Element, 0, context.allocator)
-		p.media.urls = collections.map_make(string, u64, 0, context.allocator)
-		p.media.doc = p.doc
+		p.media.urls     = collections.map_make(string, u64, 0, context.allocator)
+		p.media.doc      = p.doc
 	}
 	return p.media
 }
 
 media_destroy :: proc(p: ^Page) {
 	if p.media == nil { return }
+
 	for _me0 in p.media.elements.entries { if _me0.state != .Occupied do continue; el := _me0.value; media_element_free(p, el, true) }
+
 	collections.map_destroy(&p.media.elements)
 	collections.map_destroy(&p.media.urls)
 	collections.array_destroy(&p.media.audio_graphs)
@@ -206,18 +208,19 @@ media_element :: proc(p: ^Page, node: base.Handle) -> ^Media_Element {
 	if pm.doc != p.doc { media_document_adopted(p) }
 	if el, found := collections.map_get(&pm.elements, node); found { return el }
 	pm.serial += 1
-	el := (mem.new(Media_Element, context.allocator) or_else nil)
+	el        := (mem.new(Media_Element, context.allocator) or_else nil)
 	el.page, el.node, el.serial, el.is_video = p, node, pm.serial, is_video
-	el.paused = true
+	el.paused      = true
 	el.autoplay_ok = true
 	el.default_rate, el.rate = 1, 1
-	el.preserves_pitch = true
-	el.volume = 1
+	el.preserves_pitch       = true
+	el.volume   = 1
 	el.duration = math.nan_f64()
 	el.vtrack, el.atrack = -1, -1
-	el.created_ms = page_now_ms(p)
+	el.created_ms        = page_now_ms(p)
 	el.muted = media_has_attr(p.doc, node, "muted")
 	collections.map_set(&pm.elements, node, el)
+
 	// the <track> children the parser made (media_note_inserted only hears of the ones a script inserts)
 	for c := n.first_child; c != base.NIL_HANDLE; {
 		cn := dom.get(p.doc, c)
@@ -225,6 +228,7 @@ media_element :: proc(p: ^Page, node: base.Handle) -> ^Media_Element {
 		if cn.kind == .Element && cn.name == "track" { media_track_element_added(p, node, c) }
 		c = cn.next
 	}
+
 	// a <video src>, <video><source>: the resource selection algorithm runs when the element is made (parser-created)
 	if media_has_attr(p.doc, node, "src") || media_has_source_child(p, node) {
 		media_schedule_load(el)
@@ -236,12 +240,14 @@ media_element :: proc(p: ^Page, node: base.Handle) -> ^Media_Element {
 media_has_source_child :: proc(p: ^Page, node: base.Handle) -> bool {
 	n := dom.get(p.doc, node)
 	if n == nil { return false }
+
 	for c := n.first_child; c != base.NIL_HANDLE; {
 		cn := dom.get(p.doc, c)
 		if cn == nil { break }
 		if cn.kind == .Element && cn.name == "source" { return true }
 		c = cn.next
 	}
+
 	return false
 }
 
@@ -255,7 +261,9 @@ media_element_free :: proc(p: ^Page, el: ^Media_Element, page_closing: bool) {
 	media_teardown(el)
 	ms_named_change(p, el.blob_ms, -1)
 	if el.capture != nil { mem.free_ptr(el.capture, base.process_allocator()) }
+
 	for pr in collections.array_to_slice(&el.pending_play) { if !page_closing { promise_reject(p, pr, i64(Api_Error.Abort), "AbortError: the media element was removed") } }
+
 	collections.array_destroy(&el.pending_play)
 	collections.array_destroy(&el.played)
 	collections.array_destroy(&el.rvfc)
@@ -264,7 +272,7 @@ media_element_free :: proc(p: ^Page, el: ^Media_Element, page_closing: bool) {
 	mem.free_string(el.err_message, context.allocator)
 	if el.src_channel != nil { mse_channel_release(el.src_channel) }
 	if el.tracks != nil { media_tracks_free(p, el, page_closing) }
-	if el.timer != base.NIL_HANDLE { host.clear_timer(p.loop, el.timer); mem.free_ptr(el.timer_tok, context.allocator) }   // (a timer cleared before it fires does not free its data)
+	if el.timer != base.NIL_HANDLE { host.clear_timer(p.loop, el.timer); mem.free_ptr(el.timer_tok, context.allocator) } // (a timer cleared before it fires does not free its data)
 	mem.free_ptr(el, context.allocator)
 }
 
@@ -272,17 +280,21 @@ media_element_free :: proc(p: ^Page, el: ^Media_Element, page_closing: bool) {
 // themselves.
 media_document_adopted :: proc(p: ^Page) {
 	pm := media_pm(p)
+
 	for _me0 in pm.elements.entries { if _me0.state != .Occupied do continue; el := _me0.value; media_element_free(p, el, true) }
+
 	collections.map_clear(&pm.elements)
 	pm.doc = p.doc
 	if !p.settings.media.enabled { return }
 	stack := collections.array_make(base.Handle, 64, context.temp_allocator)
 	collections.array_append(&stack, p.doc.root)
+
 	for stack.count > 0 {
 		h := (collections.array_pop(&stack) or_else {})
 		n := dom.get(p.doc, h)
 		if n == nil { continue }
 		if _, ok := is_media_node(n); ok { media_element(p, h) }
+
 		for c := n.last_child; c != base.NIL_HANDLE; c = dom.get(p.doc, c).prev { collections.array_append(&stack, c) }
 	}
 }
@@ -310,11 +322,13 @@ media_note_inserted :: proc(p: ^Page, node: base.Handle) {
 	}
 	stack := collections.array_make(base.Handle, 16, context.temp_allocator)
 	collections.array_append(&stack, node)
+
 	for stack.count > 0 {
 		h := (collections.array_pop(&stack) or_else {})
 		x := dom.get(p.doc, h)
 		if x == nil { continue }
 		if _, ok := is_media_node(x); ok { media_element(p, h) }
+
 		for c := x.last_child; c != base.NIL_HANDLE; c = dom.get(p.doc, c).prev { collections.array_append(&stack, c) }
 	}
 }
@@ -347,6 +361,7 @@ media_note_attribute :: proc(p: ^Page, node: base.Handle, name: string) {
 // A node left the tree: media elements that are no longer in a document pause (HTML "removing steps").
 media_note_removed :: proc(p: ^Page) {
 	if p.media == nil { return }
+
 	for _me0 in p.media.elements.entries { if _me0.state != .Occupied do continue; h := _me0.key; el := _me0.value;
 		if !el.paused && !dom.is_connected(p.doc, h) { media_pause(el) }
 	}
@@ -358,21 +373,24 @@ media_note_removed :: proc(p: ^Page) {
 @(private)
 media_schedule_load :: proc(el: ^Media_Element) {
 	p := el.page
-	el.load_ticket += 1
-	el.network_state = NETWORK_NO_SOURCE   // (until the algorithm decides)
+	el.load_ticket  += 1
+	el.network_state = NETWORK_NO_SOURCE // (until the algorithm decides)
+
 	// the synchronous part of the load algorithm: what play() promised before is aborted, the element is paused
 	for pr in collections.array_to_slice(&el.pending_play) { promise_reject(p, pr, i64(Api_Error.Abort), "AbortError: the play() request was interrupted by a new load request") }
+
 	collections.array_clear(&el.pending_play)
 	el.paused = true
 	post_page_task(p, proc(pg: ^Page, data: rawptr) {
-		tok := (^Media_Notice)(data)
-		defer mem.free_ptr(tok, context.allocator)
-		if pg == nil || pg.closed || pg.media == nil { return }
-		el, ok := collections.map_get(&pg.media.elements, tok.node)
-		if !ok || el.serial != tok.serial || el.load_ticket != tok.ticket { return }   // (a later request supersedes)
-		media_load(el, true)
-	}, (proc(_alloc: Allocator, _val: Media_Notice) -> ^Media_Notice { _p := (mem.new(Media_Notice, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Media_Notice{node = el.node, serial = el.serial, ticket = el.load_ticket}))
+			tok := (^Media_Notice)(data)
+			defer mem.free_ptr(tok, context.allocator)
+			if pg == nil || pg.closed || pg.media == nil { return }
+			el, ok := collections.map_get(&pg.media.elements, tok.node)
+			if !ok || el.serial != tok.serial || el.load_ticket != tok.ticket { return } // (a later request supersedes)
+			media_load(el, true)
+		}, (proc(_alloc: Allocator, _val: Media_Notice) -> ^Media_Notice { _p := (mem.new(Media_Notice, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Media_Notice { node = el.node, serial = el.serial, ticket = el.load_ticket }))
 }
+
 // Aborts a load in progress and releases everything it made.
 @(private)
 media_teardown :: proc(el: ^Media_Element) {
@@ -389,7 +407,7 @@ media_teardown :: proc(el: ^Media_Element) {
 	el.vtrack, el.atrack = -1, -1
 	el.got_tracks, el.sniffed, el.download_done = false, false, false
 	el.downloaded, el.content_length = 0, 0
-	el.kind = .None
+	el.kind      = .None
 	el.vw, el.vh = 0, 0
 }
 
@@ -406,21 +424,22 @@ media_load :: proc(el: ^Media_Element, scheduled: bool = false) {
 	// asked since belongs to this load: video.src = url; video.play() is how every player starts)
 	if !scheduled {
 		for pr in collections.array_to_slice(&el.pending_play) { promise_reject(p, pr, i64(Api_Error.Abort), "AbortError: the play() request was interrupted by a new load request") }
+
 		collections.array_clear(&el.pending_play)
 	}
 	if had_resource {
 		media_fire(el, "emptied")
 	}
-	el.err_code = 0
+	el.err_code  = 0
 	el.err_shown = false
 	mem.free_string(el.err_message, context.allocator); el.err_message = ""
-	el.fired = {}
-	el.ready_state = HAVE_NOTHING
-	el.seeking = false
-	el.ended_flag = false
+	el.fired         = {}
+	el.ready_state   = HAVE_NOTHING
+	el.seeking       = false
+	el.ended_flag    = false
 	el.waiting_fired = false
-	el.duration = math.nan_f64()
-	el.position = 0
+	el.duration      = math.nan_f64()
+	el.position      = 0
 	collections.array_clear(&el.played)
 	if !el.paused && !scheduled { el.paused = true }
 	if !scheduled || el.paused { el.autoplay_ok = true }
@@ -434,7 +453,7 @@ media_load :: proc(el: ^Media_Element, scheduled: bool = false) {
 	if el.src_channel != nil {
 		el.network_state = NETWORK_LOADING
 		media_fire(el, "loadstart")
-		mse_attach_channel(el)   // mse_worker.odin
+		mse_attach_channel(el) // mse_worker.odin
 		return
 	}
 	// neither a src attribute nor a <source> child: nothing to select (HTML resource selection step: NETWORK_EMPTY, no error)
@@ -459,7 +478,8 @@ media_next_source :: proc(el: ^Media_Element, after: base.Handle) {
 	p := el.page
 	n := dom.get(p.doc, el.node)
 	if n == nil { return }
-	c := after == base.NIL_HANDLE ? n.first_child : dom.get(p.doc, after).next
+	c := after == base.NIL_HANDLE ?n.first_child: dom.get(p.doc, after).next
+
 	for c != base.NIL_HANDLE {
 		cn := dom.get(p.doc, c)
 		if cn == nil { break }
@@ -478,6 +498,7 @@ media_next_source :: proc(el: ^Media_Element, after: base.Handle) {
 		}
 		c = cn.next
 	}
+
 	// no usable candidate
 	el.network_state = NETWORK_NO_SOURCE
 	media_error(el, MEDIA_ERR_SRC_NOT_SUPPORTED, "no supported source was found")
@@ -501,20 +522,20 @@ media_try :: proc(el: ^Media_Element, raw: string, type: string) {
 	if strings.has_prefix(u.href, "blob:") {
 		if media_source_attach_url(el, u.href) { return }
 	}
-	mode: fetch.Mode = .No_Cors
+	mode: fetch.Mode        = .No_Cors
 	cred: fetch.Credentials = .Include
 	if co, has := dom.get_attribute(p.doc, el.node, "crossorigin"); has {
 		mode = .Cors
-		cred = base.ascii_equal_fold(strings.trim_space(co), "use-credentials") ? .Include : .Same_Origin
+		cred = base.ascii_equal_fold(strings.trim_space(co), "use-credentials") ? .Include: .Same_Origin
 	}
 	el.kind = .Progressive
 	el.task = fetch.start(p.loader, {
-		request = {
-			url = u.href, mode = mode, credentials = cred, destination = el.is_video ? .Video : .Audio, initiator = &p.env,
-			max_body = p.settings.media.progressive_max,
-		},
-		on_event = media_fetch_event, user = el, scope = p.scope, collect = false,
-	})
+			request = {
+				url = u.href, mode = mode, credentials = cred, destination = el.is_video ? .Video: .Audio, initiator = &p.env,
+				max_body = p.settings.media.progressive_max,
+			},
+			on_event = media_fetch_event, user = el, scope = p.scope, collect = false,
+		})
 }
 
 // The candidate failed: the next <source>, or the element's error.
@@ -539,14 +560,16 @@ media_teardown_keep_gen :: proc(el: ^Media_Element) {
 @(private)
 media_error :: proc(el: ^Media_Element, code: i32, message: string) {
 	p := el.page
-	el.err_code = code
+	el.err_code  = code
 	el.err_shown = false
 	set_string(&el.err_message, message)
 	if code == MEDIA_ERR_SRC_NOT_SUPPORTED { el.network_state = NETWORK_NO_SOURCE } else { el.network_state = NETWORK_IDLE }
+
 	for pr in collections.array_to_slice(&el.pending_play) { promise_reject(p, pr, i64(Api_Error.Not_Supported), fmt.temp("NotSupportedError: {}", message)) }
+
 	collections.array_clear(&el.pending_play)
-	el.paused = true
-	el.seeking = false   // (nothing will finish it)
+	el.paused  = true
+	el.seeking = false // (nothing will finish it)
 	log(p, .Warn, fmt.temp("media: {} ({})", message, el.current_src))
 	queue_element_event(p, el.node, "error", media_error = true)
 }
@@ -560,7 +583,7 @@ media_has_attr :: proc(d: ^dom.Document, node: base.Handle, name: string) -> boo
 @(private)
 media_fetch_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
 	el := (^Media_Element)(user)
-	p := el.page
+	p  := el.page
 	switch ev.kind {
 	case .Response:
 		r := ev.response
@@ -585,23 +608,25 @@ media_fetch_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
 	case .Failed:
 		el.task = base.NIL_HANDLE
 		if el.got_tracks {
-			media_error(el, MEDIA_ERR_NETWORK, ev.detail != "" ? ev.detail : "the download failed")
+			media_error(el, MEDIA_ERR_NETWORK, ev.detail != "" ?ev.detail: "the download failed")
 		} else {
-			media_failed(el, MEDIA_ERR_NETWORK, ev.detail != "" ? ev.detail : "the download failed")
+			media_failed(el, MEDIA_ERR_NETWORK, ev.detail != "" ?ev.detail: "the download failed")
 		}
 	}
 }
 
 @(private)
 parse_int_or :: proc(s: string, fallback: int) -> int {
-	v := 0
+	v   := 0
 	any := false
+
 	for c in strings.trim_space(s) {
 		if c < '0' || c > '9' { break }
-		v = v * 10 + int(c - '0')
+		v   = v * 10 + int(c - '0')
 		any = true
 	}
-	return any ? v : fallback
+
+	return any ?v: fallback
 }
 
 // Download bytes into the container parser.
@@ -614,15 +639,15 @@ media_feed :: proc(el: ^Media_Element, data: []byte) {
 		switch {
 		case len(data) >= 4 && data[0] == 0x1A && data[1] == 0x45 && data[2] == 0xDF && data[3] == 0xA3: el.is_webm = true
 		case len(data) >= 8:
-		case: el.sniffed = false; return   // (needs a few bytes more: delivered chunks are not that small in practice)
+		case: el.sniffed = false; return // (needs a few bytes more: delivered chunks are not that small in practice)
 		}
-		sink := media.Demux_Sink{user = el, tracks = media_sink_tracks, sample = media_sink_sample}
+		sink := media.Demux_Sink {user = el, tracks = media_sink_tracks, sample = media_sink_sample}
 		if el.is_webm {
 			el.webm = (mem.new(media.Webm_Demuxer, context.allocator) or_else nil)
 			media.webm_init(el.webm, sink)
 		} else {
 			el.mp4 = (mem.new(media.Mp4_Demuxer, context.allocator) or_else nil)
-			lim := media.MP4_LIMITS_DEFAULT
+			lim   := media.MP4_LIMITS_DEFAULT
 			lim.max_retain_bytes = p.settings.media.progressive_max
 			media.mp4_init(el.mp4, sink, lim)
 		}
@@ -647,9 +672,10 @@ media_feed :: proc(el: ^Media_Element, data: []byte) {
 @(private)
 media_sink_tracks :: proc(user: rawptr, tracks: []media.Track, duration: media.Time) {
 	el := (^Media_Element)(user)
-	p := el.page
-	if el.got_tracks { return }   // (a second moov: ignored)
+	p  := el.page
+	if el.got_tracks { return } // (a second moov: ignored)
 	st := p.settings.media
+
 	for t, i in tracks {
 		switch t.kind {
 		case .Video:
@@ -659,7 +685,8 @@ media_sink_tracks :: proc(user: rawptr, tracks: []media.Track, duration: media.T
 		case .Other:
 		}
 	}
-	if el.vtrack < 0 && el.atrack < 0 { return }   // nothing playable: media_fetch_event reports it
+
+	if el.vtrack < 0 && el.atrack < 0 { return } // nothing playable: media_fetch_event reports it
 	el.got_tracks = true
 	if el.vtrack >= 0 {
 		el.vstore = media.store_create()
@@ -680,9 +707,9 @@ media_sink_tracks :: proc(user: rawptr, tracks: []media.Track, duration: media.T
 	// the audio/video track lists: every track the container announced, the chosen ones enabled/selected (media_tracks.odin)
 	if p.settings.media.tracks { media_tracks_from_container(el, tracks, el.vtrack, el.atrack) }
 	images_init(p)
-	p.images.sizes = next_serial()   // (layout reads the natural size of the video again)
+	p.images.sizes   = next_serial() // (layout reads the natural size of the video again)
 	el.network_state = NETWORK_LOADING
-	el.ready_state = HAVE_METADATA
+	el.ready_state   = HAVE_METADATA
 	media_fire(el, "durationchange")
 	media_fire(el, "loadedmetadata")
 	el.fired += {.Loadedmetadata}
@@ -719,24 +746,24 @@ media_make_player :: proc(el: ^Media_Element) {
 @(private)
 media_player_notify :: proc(user: rawptr) {
 	el := (^Media_Element)(user)
-	p := el.page
+	p  := el.page
 	// one notice in flight is enough: it looks at the whole state when it runs (a decoder thread notifies for every
 	// block it makes)
 	if _, swapped := intrinsics.atomic_compare_exchange_strong(&el.notify_pending, false, true); !swapped { return }
 	tok := (mem.new(Media_Notice, context.allocator) or_else nil)
-	tok^ = Media_Notice{page_id = p.web.id, node = el.node, serial = el.serial}
+	tok^ = Media_Notice {page_id = p.web.id, node = el.node, serial = el.serial}
 	host.post(p.loop, proc(d: rawptr) {
-		tok := (^Media_Notice)(d)
-		defer mem.free_ptr(tok, context.allocator)
-		p := page_by_id(tok.page_id)
-		if p == nil || p.closed || p.media == nil { return }
-		el, ok := collections.map_get(&p.media.elements, tok.node)
-		if !ok || el.serial != tok.serial { return }
-		intrinsics.atomic_store(&el.notify_pending, false)   // (before looking: a notice meanwhile posts another)
-		host.quiet_note(p.loop)   // the pictures are drawn on their own timer; what this changes in the page asks for its frame
-		if el.player != nil { media.player_seen(el.player) }
-		media_update(el)
-	}, tok)
+			tok := (^Media_Notice)(d)
+			defer mem.free_ptr(tok, context.allocator)
+			p := page_by_id(tok.page_id)
+			if p == nil || p.closed || p.media == nil { return }
+			el, ok := collections.map_get(&p.media.elements, tok.node)
+			if !ok || el.serial != tok.serial { return }
+			intrinsics.atomic_store(&el.notify_pending, false) // (before looking: a notice meanwhile posts another)
+			host.quiet_note(p.loop) // the pictures are drawn on their own timer; what this changes in the page asks for its frame
+			if el.player != nil { media.player_seen(el.player) }
+			media_update(el)
+		}, tok)
 }
 
 ////////////////////////////////
@@ -754,13 +781,17 @@ media_fire :: proc(el: ^Media_Element, type: string) {
 @(private)
 media_listened :: proc(el: ^Media_Element, type: string) -> bool {
 	d := el.page.doc
+
 	for h := el.node; h != base.NIL_HANDLE; {
 		n := dom.get(d, h)
 		if n == nil { break }
+
 		for l in dom.node_listeners(d, h) { if !l.removed && l.type == type { return true } }
+
 		h = n.parent
 	}
-	_, has := dom.get_attribute(d, el.node, (strings.concatenate([]string{"on", type}, context.temp_allocator) or_else ""))
+
+	_, has := dom.get_attribute(d, el.node, (strings.concatenate([]string {"on", type}, context.temp_allocator) or_else ""))
 	return has
 }
 
@@ -775,10 +806,10 @@ media_fire_at :: proc(el: ^Media_Element, node: base.Handle, type: string) {
 // How much is buffered ahead of `t`, in seconds, over the tracks that play.
 @(private)
 media_buffered_ahead :: proc(el: ^Media_Element, t: f64) -> f64 {
-	gap := p_settings(el).gap_tolerance
+	gap   := p_settings(el).gap_tolerance
 	ahead := math.inf_f64(1)
-	any := false
-	tt := media.seconds_time(t)
+	any   := false
+	tt    := media.seconds_time(t)
 	if el.vstore != nil { ahead = min(ahead, media.time_seconds(media.store_buffered_ahead(el.vstore, tt, gap))); any = true }
 	if el.astore != nil { ahead = min(ahead, media.time_seconds(media.store_buffered_ahead(el.astore, tt, gap))); any = true }
 	if !any { return 0 }
@@ -813,7 +844,7 @@ media_update :: proc(el: ^Media_Element) {
 	}
 	// a seek finished
 	if el.seeking && media.player_seek_done(el.player) {
-		el.seeking = false
+		el.seeking  = false
 		el.position = media.time_seconds(media.player_time(el.player))
 		media_fire(el, "timeupdate")
 		media_fire(el, "seeked")
@@ -821,16 +852,16 @@ media_update :: proc(el: ^Media_Element) {
 	// readyState
 	old := el.ready_state
 	if el.got_tracks {
-		ahead := media_buffered_ahead(el, t)
+		ahead        := media_buffered_ahead(el, t)
 		have_picture := !el.is_video || el.vstore == nil || media.player_has_picture(el.player)
-		complete := el.download_done || (el.ms != nil && media_source_ended(el))
-		dur := el.duration
+		complete     := el.download_done || (el.ms != nil && media_source_ended(el))
+		dur    := el.duration
 		at_end := !math.is_nan(dur) && !math.is_inf(dur) && t >= dur - MEDIA_AT_END_TOLERANCE_S
 		rs: i32 = HAVE_METADATA
 		if have_picture && (ahead > 0 || complete) { rs = HAVE_CURRENT_DATA }
 		if have_picture && (ahead * 1e9 >= f64(st.future_ahead) || at_end || (complete && ahead > 0)) && !stalled { rs = HAVE_FUTURE_DATA }
 		if rs == HAVE_FUTURE_DATA && (ahead * 1e9 >= f64(st.enough_ahead) || complete || at_end) { rs = HAVE_ENOUGH_DATA }
-		if el.seeking { rs = HAVE_METADATA }   // (a seek: back to the metadata until the new position has data)
+		if el.seeking { rs = HAVE_METADATA } // (a seek: back to the metadata until the new position has data)
 		el.ready_state = rs
 	}
 	media_ready_events(el, old, el.ready_state, playing, stalled)
@@ -846,7 +877,7 @@ media_update :: proc(el: ^Media_Element) {
 	if playing && !el.paused {
 		if now - el.last_timeupdate >= st.timeupdate_ms {
 			el.last_timeupdate = now
-			el.position = t
+			el.position        = t
 			media_fire(el, "timeupdate")
 			media_note_played(el, el.last_position, t)
 			el.last_position = t
@@ -855,7 +886,7 @@ media_update :: proc(el: ^Media_Element) {
 	}
 	// the end
 	if ended && !el.ended_flag && !el.paused {
-		el.position = math.is_nan(el.duration) ? t : max(t, el.duration)
+		el.position = math.is_nan(el.duration) ?t: max(t, el.duration)
 		if el.duration > 0 && !math.is_nan(el.duration) && !math.is_inf(el.duration) { el.position = el.duration }
 		media_note_played(el, el.last_position, el.position)
 		if media_has_attr(p.doc, el.node, "loop") {
@@ -863,7 +894,7 @@ media_update :: proc(el: ^Media_Element) {
 			media.player_play(el.player)
 		} else {
 			el.ended_flag = true
-			el.paused = true
+			el.paused     = true
 			media_fire(el, "timeupdate")
 			media_fire(el, "pause")
 			media_fire(el, "ended")
@@ -898,7 +929,7 @@ media_note_played :: proc(el: ^Media_Element, from, to: f64) {
 		el.played.data[n - 1][1] = max(el.played.data[n - 1][1], to)
 		el.played.data[n - 1][0] = min(el.played.data[n - 1][0], from)
 	} else {
-		collections.array_append(&el.played, [2]f64{from, to})
+		collections.array_append(&el.played, [2]f64 {from, to})
 	}
 }
 
@@ -935,6 +966,7 @@ media_ready_events :: proc(el: ^Media_Element, old, now: i32, playing, stalled: 
 @(private)
 media_resolve_play :: proc(el: ^Media_Element) {
 	for pr in collections.array_to_slice(&el.pending_play) { promise_resolve(el.page, pr, 0) }
+
 	collections.array_clear(&el.pending_play)
 }
 
@@ -942,19 +974,19 @@ media_resolve_play :: proc(el: ^Media_Element) {
 media_arm_timer :: proc(el: ^Media_Element) {
 	p := el.page
 	if el.timer != base.NIL_HANDLE { return }
-	el.timer_tok = (proc(_alloc: Allocator, _val: Media_Notice) -> ^Media_Notice { _p := (mem.new(Media_Notice, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Media_Notice{page_id = p.web.id, node = el.node, serial = el.serial})
+	el.timer_tok = (proc(_alloc: Allocator, _val: Media_Notice) -> ^Media_Notice { _p := (mem.new(Media_Notice, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Media_Notice { page_id = p.web.id, node = el.node, serial = el.serial })
 	el.timer = host.set_timer(p.loop, max(p.settings.media.timeupdate_ms / 2, 8), 0, proc(data: rawptr) {
-		tok := (^Media_Notice)(data)
-		defer mem.free_ptr(tok, context.allocator)
-		p := page_by_id(tok.page_id)
-		if p == nil || p.closed || p.media == nil { return }
-		el, ok := collections.map_get(&p.media.elements, tok.node)
-		if !ok || el.serial != tok.serial { return }
-		el.timer = base.NIL_HANDLE
-		el.timer_tok = nil
-		host.quiet_note(p.loop)
-		media_update(el)
-	}, el.timer_tok, p.scope)
+			tok := (^Media_Notice)(data)
+			defer mem.free_ptr(tok, context.allocator)
+			p := page_by_id(tok.page_id)
+			if p == nil || p.closed || p.media == nil { return }
+			el, ok := collections.map_get(&p.media.elements, tok.node)
+			if !ok || el.serial != tok.serial { return }
+			el.timer     = base.NIL_HANDLE
+			el.timer_tok = nil
+			host.quiet_note(p.loop)
+			media_update(el)
+		}, el.timer_tok, p.scope)
 }
 
 @(private)
@@ -994,9 +1026,11 @@ media_note_input :: proc(p: ^Page, ev: dom.Event) {
 media_pause :: proc(el: ^Media_Element) {
 	p := el.page
 	if !el.paused {
-		el.paused = true
+		el.paused      = true
 		el.autoplay_ok = false
+
 		for pr in collections.array_to_slice(&el.pending_play) { promise_reject(p, pr, i64(Api_Error.Abort), "AbortError: the play() request was interrupted by a call to pause()") }
+
 		collections.array_clear(&el.pending_play)
 		if el.player != nil {
 			media.player_pause(el.player)
@@ -1015,15 +1049,15 @@ media_pause :: proc(el: ^Media_Element) {
 media_seek :: proc(el: ^Media_Element, t: f64) {
 	p := el.page
 	if el.ready_state == HAVE_NOTHING || el.player == nil {
-		el.position = max(t, 0)   // (taken at the start of playback)
+		el.position = max(t, 0) // (taken at the start of playback)
 		return
 	}
 	target := t
 	if !math.is_nan(el.duration) && !math.is_inf(el.duration) { target = min(target, el.duration) }
-	target = max(target, 0)
-	el.seeking = true
+	target        = max(target, 0)
+	el.seeking    = true
 	el.ended_flag = false
-	el.position = target
+	el.position   = target
 	el.last_position = target
 	el.waiting_fired = false
 	media_fire(el, "seeking")
@@ -1041,16 +1075,27 @@ media_arm_seek_poll :: proc(el: ^Media_Element) { media_arm_timer(el) }
 // API (api/media_element.widl)
 
 HTMLMediaElement_currentSrc :: proc(c: ^Call, e: Api_HTMLMediaElement) -> string { return e.data.current_src }
+
 HTMLMediaElement_networkState :: proc(c: ^Call, e: Api_HTMLMediaElement) -> i32 { return e.data.network_state }
+
 HTMLMediaElement_readyState :: proc(c: ^Call, e: Api_HTMLMediaElement) -> i32 { return e.data.ready_state }
+
 HTMLMediaElement_seeking :: proc(c: ^Call, e: Api_HTMLMediaElement) -> bool { return e.data.seeking }
+
 HTMLMediaElement_duration :: proc(c: ^Call, e: Api_HTMLMediaElement) -> f64 { return e.data.duration }
+
 HTMLMediaElement_paused :: proc(c: ^Call, e: Api_HTMLMediaElement) -> bool { return e.data.paused }
+
 HTMLMediaElement_ended :: proc(c: ^Call, e: Api_HTMLMediaElement) -> bool { return e.data.ended_flag }
+
 HTMLMediaElement_defaultPlaybackRate :: proc(c: ^Call, e: Api_HTMLMediaElement) -> f64 { return e.data.default_rate }
+
 HTMLMediaElement_playbackRate :: proc(c: ^Call, e: Api_HTMLMediaElement) -> f64 { return e.data.rate }
+
 HTMLMediaElement_preservesPitch :: proc(c: ^Call, e: Api_HTMLMediaElement) -> bool { return e.data.preserves_pitch }
+
 HTMLMediaElement_volume :: proc(c: ^Call, e: Api_HTMLMediaElement) -> f64 { return e.data.volume }
+
 HTMLMediaElement_muted :: proc(c: ^Call, e: Api_HTMLMediaElement) -> bool { return e.data.muted }
 
 HTMLMediaElement_currentTime :: proc(c: ^Call, e: Api_HTMLMediaElement) -> f64 {
@@ -1105,6 +1150,7 @@ HTMLMediaElement_set_muted :: proc(c: ^Call, e: Api_HTMLMediaElement, value: boo
 }
 
 HTMLMediaElement_load :: proc(c: ^Call, e: Api_HTMLMediaElement) { media_load(e.data) }
+
 HTMLMediaElement_pause :: proc(c: ^Call, e: Api_HTMLMediaElement) { media_pause(e.data) }
 
 HTMLMediaElement_canPlayType :: proc(c: ^Call, e: Api_HTMLMediaElement, type: string) -> string {
@@ -1118,7 +1164,7 @@ HTMLMediaElement_canPlayType :: proc(c: ^Call, e: Api_HTMLMediaElement, type: st
 
 HTMLMediaElement_play :: proc(c: ^Call, e: Api_HTMLMediaElement) -> u64 {
 	el := e.data
-	p := c.page
+	p  := c.page
 	pr := promise_create(p, c.owner)
 	if el.err_code == MEDIA_ERR_SRC_NOT_SUPPORTED || (el.kind == .None && el.ms == nil && !media_has_attr(p.doc, el.node, "src") && !media_has_source_child(p, el.node)) {
 		promise_reject(p, pr, i64(Api_Error.Not_Supported), "NotSupportedError: the media element has no supported source")
@@ -1131,7 +1177,7 @@ HTMLMediaElement_play :: proc(c: ^Call, e: Api_HTMLMediaElement) -> u64 {
 	if el.network_state == NETWORK_EMPTY { media_load(el) }
 	if el.ended_flag && el.player != nil { media_seek(el, 0) }
 	if el.paused {
-		el.paused = false
+		el.paused      = false
 		el.autoplay_ok = false
 		media_fire(el, "play")
 		if el.player != nil { media.player_play(el.player); media_arm_timer(el) }
@@ -1152,6 +1198,7 @@ HTMLMediaElement_play :: proc(c: ^Call, e: Api_HTMLMediaElement) -> u64 {
 }
 
 HTMLVideoElement_videoWidth :: proc(c: ^Call, e: Api_HTMLMediaElement) -> u32 { return u32(e.data.vw) }
+
 HTMLVideoElement_videoHeight :: proc(c: ^Call, e: Api_HTMLMediaElement) -> u32 { return u32(e.data.vh) }
 
 ////////////////////////////////
@@ -1172,11 +1219,11 @@ media_buffered_ranges :: proc(el: ^Media_Element) -> [][2]f64 {
 		for a in var_a {
 			for b in var_b {
 				s, e := max(a.start, b.start), min(a.end, b.end)
-				if e > s { collections.array_append(&out, [2]f64{media.time_seconds(s), media.time_seconds(e)}) }
+				if e > s { collections.array_append(&out, [2]f64 { media.time_seconds(s), media.time_seconds(e) }) }
 			}
 		}
-	case el.vstore != nil: for a in var_a { collections.array_append(&out, [2]f64{media.time_seconds(a.start), media.time_seconds(a.end)}) }
-	case el.astore != nil: for b in var_b { collections.array_append(&out, [2]f64{media.time_seconds(b.start), media.time_seconds(b.end)}) }
+	case el.vstore != nil: for a in var_a { collections.array_append(&out, [2]f64 { media.time_seconds(a.start), media.time_seconds(a.end) }) }
+	case el.astore != nil: for b in var_b { collections.array_append(&out, [2]f64 { media.time_seconds(b.start), media.time_seconds(b.end) }) }
 	}
 	slice.sort_by(collections.array_to_slice(&out), proc(a, b: [2]f64) -> bool { return a[0] < b[0] })
 	return collections.array_to_slice(&out)
@@ -1195,23 +1242,24 @@ HTMLMediaElement_ranges :: proc(c: ^Call, e: Api_HTMLMediaElement, which: i32) -
 		if !el.got_tracks { return nil }
 		if el.ms != nil { return ranges_bytes(media_source_seekable(el)) }
 		end := el.duration
-		r := media_buffered_ranges(el)
+		r   := media_buffered_ranges(el)
 		// a progressive file is seekable over what is downloaded
-		if !math.is_nan(end) && !math.is_inf(end) && el.download_done { r = {{0, end}} }
+		if !math.is_nan(end) && !math.is_inf(end) && el.download_done { r = { { 0, end } } }
 		return ranges_bytes(r)
 	}
 	return nil
 }
 
-HTMLMediaElement_errorCode :: proc(c: ^Call, e: Api_HTMLMediaElement) -> i32 { return e.data.err_shown ? i32(e.data.err_code) : 0 }
-HTMLMediaElement_errorMessage :: proc(c: ^Call, e: Api_HTMLMediaElement) -> string { return e.data.err_shown ? e.data.err_message : "" }
+HTMLMediaElement_errorCode :: proc(c: ^Call, e: Api_HTMLMediaElement) -> i32 { return e.data.err_shown ?i32(e.data.err_code): 0 }
+
+HTMLMediaElement_errorMessage :: proc(c: ^Call, e: Api_HTMLMediaElement) -> string { return e.data.err_shown ?e.data.err_message: "" }
 
 // The numbers of a VideoPlaybackQuality from the native player's counters (Media Playback Quality): creationTime (the
 // page's clock, ms), droppedVideoFrames, totalVideoFrames (decoded: shown or dropped), corruptedVideoFrames (the
 // decoders report no damaged picture: a decoding error stops the playback instead, so 0, as in Chromium) and
 // totalFrameDelay (seconds the pictures shown were late, added up: Firefox's, from the old draft). Pure.
 video_quality_numbers :: proc(now_ms: f64, s: media.Player_Stats, has_player: bool) -> [5]f64 {
-	if !has_player { return {now_ms, 0, 0, 0, 0} }
+	if !has_player { return { now_ms, 0, 0, 0, 0 } }
 	total := max(s.decoded, s.presented + s.dropped)
 	return {now_ms, f64(s.dropped), f64(total), 0, f64(s.delay_ns) / 1e9}
 }
@@ -1221,7 +1269,7 @@ HTMLVideoElement_playbackQuality :: proc(c: ^Call, e: Api_HTMLMediaElement) -> [
 	el := e.data
 	s: media.Player_Stats
 	if el.player != nil { s = media.player_stats(el.player) }
-	q := video_quality_numbers(page_now_ms(c.page), s, el.player != nil)
+	q   := video_quality_numbers(page_now_ms(c.page), s, el.player != nil)
 	out := (mem.make_slice(u8, size_of(q), context.temp_allocator) or_else nil)
 	intrinsics.mem_copy(raw_data(out), &q, size_of(q))
 	return out
@@ -1231,21 +1279,21 @@ HTMLVideoElement_playbackQuality :: proc(c: ^Call, e: Api_HTMLMediaElement) -> [
 // The shell
 
 Media_View :: struct {
-	frame:    ^media.Video_Frame,   // the picture to show (valid until the next call), nil: nothing decoded
-	changed:  bool,                  // it is not the one the last call returned
-	width, height: int,              // the video's size (rotation applied)
-	ready:    bool,                  // the metadata is known
-	paused:   bool,
-	ended:    bool,
+	frame:         ^media.Video_Frame, // the picture to show (valid until the next call), nil: nothing decoded
+	changed:       bool, // it is not the one the last call returned
+	width, height: int, // the video's size (rotation applied)
+	ready:         bool, // the metadata is known
+	paused:        bool,
+	ended:         bool,
 	position, duration: f64,
-	buffered_end: f64,
-	volume:   f64,
-	muted:    bool,
-	stalled:  bool,
-	next_due_ns: i64,                // until the next picture is due (< 0: none known)
-	has_audio: bool,
-	hardware: bool,
-	decoder:  string,
+	buffered_end:       f64,
+	volume:      f64,
+	muted:       bool,
+	stalled:     bool,
+	next_due_ns: i64, // until the next picture is due (< 0: none known)
+	has_audio:   bool,
+	hardware:    bool,
+	decoder:     string,
 	dropped, decoded: int,
 }
 
@@ -1257,16 +1305,16 @@ media_view :: proc(p: ^Page, node: base.Handle, present: bool = true, ahead_ns: 
 	v.width, v.height = el.vw, el.vh
 	v.ready = el.ready_state >= HAVE_METADATA
 	v.paused, v.ended = el.paused, el.ended_flag
-	v.duration = el.duration
+	v.duration        = el.duration
 	v.volume, v.muted = el.volume, el.muted
-	v.has_audio = el.astore != nil
-	v.next_due_ns = -1
+	v.has_audio       = el.astore != nil
+	v.next_due_ns     = -1
 	if el.player == nil { return v, true }
 	media.player_tick(el.player)
 	if present {
 		v.frame, v.changed = media.player_present(el.player, ahead_ns)
-		v.changed = v.changed || el.unseen
-		el.unseen = false
+		v.changed    = v.changed || el.unseen
+		el.unseen    = false
 		el.viewed_ms = page_now_ms(p)
 	}
 	v.position = media.time_seconds(media.player_time(el.player))
@@ -1308,7 +1356,7 @@ media_control :: proc(p: ^Page, node: base.Handle, action: Media_Action, value: 
 	case .Toggle_Play:
 		if el.paused {
 			if el.ended_flag { media_seek(el, 0) }
-			el.paused = false
+			el.paused      = false
 			el.autoplay_ok = false
 			media_fire(el, "play")
 			if el.player != nil { media.player_play(el.player); media_arm_timer(el) }
@@ -1334,16 +1382,20 @@ Media_Action :: enum u8 { Toggle_Play, Seek, Set_Volume, Toggle_Mute }
 // pending (a headless embedder that waits for a page to settle looks at this).
 media_busy :: proc(p: ^Page) -> bool {
 	if p == nil || p.media == nil { return false }
+
 	for _me0 in p.media.elements.entries { if _me0.state != .Occupied do continue; el := _me0.value;
 		if (!el.paused && !el.ended_flag) || el.seeking || el.task != base.NIL_HANDLE || el.timer != base.NIL_HANDLE { return true }
 		if el.ms != nil && el.ms.ms != nil && ms_updating(el.ms.ms) { return true }
 	}
+
 	return false
 }
 
 // Whether any media element is playing (the shell keeps the frame loop awake for its pictures).
 media_playing :: proc(p: ^Page) -> bool {
 	if p == nil || p.media == nil { return false }
+
 	for _me0 in p.media.elements.entries { if _me0.state != .Occupied do continue; el := _me0.value; if !el.paused && !el.ended_flag { return true } }
+
 	return false
 }

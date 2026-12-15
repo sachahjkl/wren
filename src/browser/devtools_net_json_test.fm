@@ -32,18 +32,18 @@ network_preview_json_uses_the_selected_body :: proc(t: ^testing.T) {
 	v: Dev_Network
 	defer net_detail_destroy(app, &v.detail)
 	v.detail.tab = 2
-	e := Net_Entry{id = 1, mime = "application/json"}
+	e := Net_Entry {id = 1, mime = "application/json"}
 	defer collections.destroy(&e.body)
-	collections.append_slice(&e.body, transmute([]byte)`{"x":[1],/*ok*/"n":9007199254740993,}`)
+	collections.append_slice(&e.body, transmute([]byte) `{"x":[1],/*ok*/"n":9007199254740993,}`)
 	frame :: proc(app: ^App, s: ^ui.State, v: ^Dev_Network, e: ^Net_Entry) {
 		Panel :: struct { app: ^App, view: ^Dev_Network, entry: ^Net_Entry }
 		ui.build_frame(s, {
-			window_size = {800, 600}, dt = 1.0 / 60, animations = false, dpi_scale = 1,
-			base = ui.Style{pref = {.X = ui.text_size(), .Y = ui.px(24)}, font = app.ui_font, font_size = 12},
-		}, Panel{app, v, e}, proc(panel: Panel) {
-			dt_begin(panel.app)
-			net_detail_panel(panel.app, nil, panel.view, panel.entry)
-		})
+				window_size = {800, 600}, dt = 1.0 / 60, animations = false, dpi_scale = 1,
+				base = ui.Style {pref = {.X = ui.text_size(), .Y = ui.px(24)}, font = app.ui_font, font_size = 12},
+			}, Panel { app, v, e }, proc(panel: Panel) {
+				dt_begin(panel.app)
+				net_detail_panel(panel.app, nil, panel.view, panel.entry)
+			})
 	}
 	frame(app, s, &v, &e)
 	testing.expect(t, tasks.wait_rest(ui.chores(), 5 * time.Second))

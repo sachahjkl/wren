@@ -39,8 +39,8 @@ THREAD_PRIORITY_LOWEST :: -2
 native_thread_start :: proc(t: ^Thread, stack_bytes: int) -> bool {
 	t.native.handle = win.CreateThread(nil, uint(stack_bytes), thread_entry, t, STACK_SIZE_PARAM_IS_A_RESERVATION | win.CREATE_SUSPENDED, &t.native.id)
 	if t.native.handle == nil { return false }
-	if t.name_len > 0 { SetThreadDescription(t.native.handle, tkbase.utf8_to_wstring(thread_name(t), context.temp_allocator)) }   // what debuggers and Process Explorer show
-	if t.priority == .Lowest { SetThreadPriority(t.native.handle, THREAD_PRIORITY_LOWEST) }   // (Below_Normal: see Thread_Priority)
+	if t.name_len > 0 { SetThreadDescription(t.native.handle, tkbase.utf8_to_wstring(thread_name(t), context.temp_allocator)) } // what debuggers and Process Explorer show
+	if t.priority == .Lowest { SetThreadPriority(t.native.handle, THREAD_PRIORITY_LOWEST) } // (Below_Normal: see Thread_Priority)
 	win.ResumeThread(t.native.handle)
 	return true
 }
@@ -55,7 +55,7 @@ thread_raise_interface :: proc() { SetThreadPriority(win.GetCurrentThread(), THR
 thread_entry :: proc "system" (arg: rawptr) -> win.DWORD {
 	t := (^Thread)(arg)
 	guarantee: u32 = OVERFLOW_HANDLER_STACK_BYTES
-	SetThreadStackGuarantee(&guarantee)   // (a stack smaller than this refuses it: the thread runs anyway)
+	SetThreadStackGuarantee(&guarantee) // (a stack smaller than this refuses it: the thread runs anyway)
 	context = t.ctx
 	thread_run(t)
 	return 0

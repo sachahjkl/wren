@@ -32,22 +32,22 @@ ANIM_REARM_SLACK_MS :: 0.5
 Pending_Anim_Event :: struct {
 	kind:    style.Anim_Event_Kind,
 	node:    base.Handle,
-	name:    string,    // owned
-	elapsed: f64,       // ms
+	name:    string, // owned
+	elapsed: f64, // ms
 }
 
 Page_Animations :: struct {
-	timeline:     ^style.Timeline,
-	pending:      collections.Array(Pending_Anim_Event),
-	flush_timer:  base.Handle,
-	wake_timer:   base.Handle,
-	wake_at:      f64,          // document clock (ms) the wake timer is set for
-	frame_time:   f64,
-	pinned:       bool,
-	task_time:    f64,          // the clock as the task under way first read it (task_held; the checkpoint that ends it lets go)
-	task_held:    bool,
-	scripted:     ^Web_Anims,   // Web Animations of scripts (web_animations.odin), made on first use
-	seen:         Anim_Seen,    // what the layout says of who sees an animated element, during a tick (animations_seen.odin)
+	timeline:    ^style.Timeline,
+	pending:     collections.Array(Pending_Anim_Event),
+	flush_timer: base.Handle,
+	wake_timer:  base.Handle,
+	wake_at:     f64, // document clock (ms) the wake timer is set for
+	frame_time:  f64,
+	pinned:      bool,
+	task_time:   f64, // the clock as the task under way first read it (task_held; the checkpoint that ends it lets go)
+	task_held:   bool,
+	scripted:    ^Web_Anims, // Web Animations of scripts (web_animations.odin), made on first use
+	seen:        Anim_Seen, // what the layout says of who sees an animated element, during a tick (animations_seen.odin)
 }
 
 @(private)
@@ -64,7 +64,9 @@ animations_destroy :: proc(p: ^Page) {
 	web_anims_destroy(p)
 	style.timeline_destroy(p.anim.timeline, p.styled)
 	p.anim.timeline = nil
+
 	for e in collections.to_slice(&p.anim.pending) { memory.free(e.name, context.allocator) }
+
 	collections.destroy(&p.anim.pending)
 }
 
@@ -81,7 +83,7 @@ document_time_ms :: proc(p: ^Page) -> f64 {
 
 // Pins the clock for the frame being drawn (ms, the loop clock's scale); `unpin` returns to the live clock.
 set_frame_time :: proc(p: ^Page, ms: f64, unpin: bool = false) {
-	p.anim.pinned = !unpin
+	p.anim.pinned     = !unpin
 	p.anim.frame_time = ms
 }
 
@@ -112,10 +114,11 @@ animations_compositor_values :: proc(p: ^Page, wall_ms: f64, shown: []style.Show
 // After `styles` stepped the timeline: queue its events, arm the timers.
 @(private)
 animations_after_tick :: proc(p: ^Page) {
-	tl := p.anim.timeline
+	tl  := p.anim.timeline
 	evs := style.timeline_events(tl)
 	if len(evs) > 0 {
-		for e in evs { collections.append(&p.anim.pending, Pending_Anim_Event{kind = e.kind, node = e.node, name = (strings.clone(e.name, context.allocator) or_else ""), elapsed = e.elapsed}) }
+		for e in evs { collections.append(&p.anim.pending, Pending_Anim_Event { kind = e.kind, node = e.node, name = (strings.clone(e.name, context.allocator) or_else ""), elapsed = e.elapsed }) }
+
 		style.timeline_clear_events(tl)
 		if p.anim.flush_timer == base.NIL_HANDLE {
 			p.anim.flush_timer = host.set_timer(p.loop, 0, 0, flush_anim_events, p, p.scope)
@@ -127,7 +130,7 @@ animations_after_tick :: proc(p: ^Page) {
 		if p.anim.wake_timer == base.NIL_HANDLE || at < p.anim.wake_at - ANIM_REARM_SLACK_MS {
 			if p.anim.wake_timer != base.NIL_HANDLE { host.clear_timer(p.loop, p.anim.wake_timer) }
 			p.anim.wake_timer = host.set_timer(p.loop, next, 0, wake_for_animation, p, p.scope)
-			p.anim.wake_at = at
+			p.anim.wake_at    = at
 		}
 	}
 }
@@ -144,18 +147,20 @@ flush_anim_events :: proc(data: rawptr) {
 	p := (^Page)(data)
 	p.anim.flush_timer = base.NIL_HANDLE
 	if p.closed { return }
-	batch := p.anim.pending
-	p.anim.pending = collections.array_make(Pending_Anim_Event, 0, context.allocator)   // listeners may restyle and queue more
+	batch         := p.anim.pending
+	p.anim.pending = collections.array_make(Pending_Anim_Event, 0, context.allocator) // listeners may restyle and queue more
 	defer {
 		for e in collections.to_slice(&batch) { memory.free(e.name, context.allocator) }
+
 		collections.destroy(&batch)
 	}
+
 	for e in collections.to_slice(&batch) {
 		if p.closed { return }
 		if dom.get(p.doc, e.node) == nil { continue }
-		dispatch_event(p, e.node, dom.Event{
-			type = style.ANIM_EVENT_TYPES[e.kind], bubbles = true, cancelable = false,
-			data = e.name, code = i64(e.elapsed * 1000),
-		})
+		dispatch_event(p, e.node, dom.Event {
+				type = style.ANIM_EVENT_TYPES[e.kind], bubbles = true, cancelable = false,
+				data = e.name, code = i64(e.elapsed * 1000),
+			})
 	}
 }

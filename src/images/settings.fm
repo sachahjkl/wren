@@ -7,25 +7,25 @@ config :: #import "trame:config"
 // The page package reads them into its Settings; the shell's texture cache reads `images.gpu.*`.
 
 Settings :: struct {
-	enabled:           bool,
-	limits:            Limits,
-	animate:           bool,
-	decode_threads:    int,     // -1 = automatic
-	downscale:         bool,
-	downscale_below:   f32,
-	allow_truncated:   bool,
-	cache_max_bytes:   int,
-	share_cache:       bool,
-	max_parallel:      int,
-	max_per_page:      int,
-	lazy_margin_px:    f32,
-	guest_max_bytes:   int,
-	gpu_max_bytes:     int,
-	background_tiles:  int,
-	broken_icon_px:    int,
+	enabled:        bool,
+	limits:         Limits,
+	animate:        bool,
+	decode_threads: int, // -1 = automatic
+	downscale:      bool,
+	downscale_below:    f32,
+	allow_truncated:    bool,
+	cache_max_bytes:    int,
+	share_cache:        bool,
+	max_parallel:       int,
+	max_per_page:       int,
+	lazy_margin_px:     f32,
+	guest_max_bytes:    int,
+	gpu_max_bytes:      int,
+	background_tiles:   int,
+	broken_icon_px:     int,
 	decode_stack_bytes: int,
-	decode_idle_ms:    int,     // a decoding thread idle this long ends (0 = never)
-	svg_max_rasters:   int,     // rasters of one SVG image kept at once (one per size it is shown at)
+	decode_idle_ms:     int, // a decoding thread idle this long ends (0 = never)
+	svg_max_rasters:    int, // rasters of one SVG image kept at once (one per size it is shown at)
 	svg_inline_enabled: bool,
 	svg_inline_max_bytes: int,
 }
@@ -33,7 +33,7 @@ Settings :: struct {
 // Stack reserved per decoding thread (committed as used). SVG rendering recurses per nesting level.
 DECODER_STACK_DEFAULT :: 16 << 20
 
-PREFS := [36]config.Def{
+PREFS := [36]config.Def {
 	{name = "images.enabled", kind = .Bool, default = {b = true},
 		description = "Load and show images. Off: <img> elements show their placeholder (or alt text) and CSS images are not fetched."},
 	{name = "images.max_encoded_bytes", kind = .Int, default = {i = 64 << 20}, bounded = true, min = 1 << 10, max = (1 << 32) - 1, value_kind = .Size,
@@ -111,46 +111,46 @@ PREFS := [36]config.Def{
 register_prefs :: proc(p: ^config.Prefs) { config.register(p, PREFS[:]) }
 
 settings_from_prefs :: proc(p: ^config.Prefs) -> Settings {
-	return Settings{
+	return Settings {
 		enabled = config.bool_of(p, "images.enabled"),
-		limits = Limits{
+		limits = Limits {
 			max_encoded_bytes = int(config.int_of(p, "images.max_encoded_bytes")),
-			max_dimension = int(config.int_of(p, "images.max_dimension")),
-			max_pixels = config.int_of(p, "images.max_pixels"),
-			max_frames = int(config.int_of(p, "images.max_frames")),
-			max_image_bytes = config.int_of(p, "images.max_image_bytes"),
-			min_delay_ms = int(config.int_of(p, "images.animation.min_delay_ms")),
-			default_delay_ms = int(config.int_of(p, "images.animation.default_delay_ms")),
-			color_manage = config.bool_of(p, "images.color_management"),
-			system_decoders = config.bool_of(p, "images.decode.system_codecs"),
-			svg = Svg_Limits{
-				enabled = config.bool_of(p, "images.svg.enabled"),
-				max_nodes = int(config.int_of(p, "images.svg.max_nodes")),
-				max_depth = int(config.int_of(p, "images.svg.max_depth")),
-				max_expansion = config.int_of(p, "images.svg.max_entity_expansion"),
+			max_dimension     = int(config.int_of(p, "images.max_dimension")),
+			max_pixels        = config.int_of(p, "images.max_pixels"),
+			max_frames        = int(config.int_of(p, "images.max_frames")),
+			max_image_bytes   = config.int_of(p, "images.max_image_bytes"),
+			min_delay_ms      = int(config.int_of(p, "images.animation.min_delay_ms")),
+			default_delay_ms  = int(config.int_of(p, "images.animation.default_delay_ms")),
+			color_manage      = config.bool_of(p, "images.color_management"),
+			system_decoders   = config.bool_of(p, "images.decode.system_codecs"),
+			svg = Svg_Limits {
+				enabled         = config.bool_of(p, "images.svg.enabled"),
+				max_nodes       = int(config.int_of(p, "images.svg.max_nodes")),
+				max_depth       = int(config.int_of(p, "images.svg.max_depth")),
+				max_expansion   = config.int_of(p, "images.svg.max_entity_expansion"),
 				max_render_cost = config.int_of(p, "images.svg.max_render_cost"),
-				text = config.bool_of(p, "images.svg.text"),
+				text        = config.bool_of(p, "images.svg.text"),
 				data_images = config.bool_of(p, "images.svg.data_images"),
 			},
 		},
-		animate = config.bool_of(p, "images.animation.enabled"),
-		decode_threads = int(config.int_of(p, "images.decode.threads")),
-		downscale = config.bool_of(p, "images.decode.downscale"),
+		animate         = config.bool_of(p, "images.animation.enabled"),
+		decode_threads  = int(config.int_of(p, "images.decode.threads")),
+		downscale       = config.bool_of(p, "images.decode.downscale"),
 		downscale_below = f32(config.float_of(p, "images.decode.downscale_below")),
 		allow_truncated = config.bool_of(p, "images.decode.allow_truncated"),
 		cache_max_bytes = int(config.int_of(p, "images.cache.max_bytes")),
-		share_cache = config.bool_of(p, "images.cache.share_between_pages"),
-		max_parallel = int(config.int_of(p, "images.max_parallel_loads")),
-		max_per_page = int(config.int_of(p, "images.max_per_page")),
-		lazy_margin_px = f32(config.float_of(p, "images.lazy.margin_px")),
+		share_cache     = config.bool_of(p, "images.cache.share_between_pages"),
+		max_parallel    = int(config.int_of(p, "images.max_parallel_loads")),
+		max_per_page    = int(config.int_of(p, "images.max_per_page")),
+		lazy_margin_px  = f32(config.float_of(p, "images.lazy.margin_px")),
 		guest_max_bytes = int(config.int_of(p, "images.guest_decode_max_bytes")),
-		gpu_max_bytes = int(config.int_of(p, "images.gpu.max_bytes")),
-		background_tiles = int(config.int_of(p, "images.background.max_tiles")),
-		broken_icon_px = int(config.int_of(p, "images.broken.icon_px")),
-		decode_stack_bytes = int(config.int_of(p, "images.decode.stack_bytes")),
-		decode_idle_ms = int(config.int_of(p, "images.decode.thread_idle_ms")),
-		svg_max_rasters = int(config.int_of(p, "images.svg.max_rasters")),
-		svg_inline_enabled = config.bool_of(p, "images.svg.inline"),
+		gpu_max_bytes   = int(config.int_of(p, "images.gpu.max_bytes")),
+		background_tiles     = int(config.int_of(p, "images.background.max_tiles")),
+		broken_icon_px       = int(config.int_of(p, "images.broken.icon_px")),
+		decode_stack_bytes   = int(config.int_of(p, "images.decode.stack_bytes")),
+		decode_idle_ms       = int(config.int_of(p, "images.decode.thread_idle_ms")),
+		svg_max_rasters      = int(config.int_of(p, "images.svg.max_rasters")),
+		svg_inline_enabled   = config.bool_of(p, "images.svg.inline"),
 		svg_inline_max_bytes = int(config.int_of(p, "images.svg.inline_max_bytes")),
 	}
 }

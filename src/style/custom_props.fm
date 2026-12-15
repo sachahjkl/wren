@@ -18,8 +18,10 @@ CUSTOM_DIGEST_PRIME :: 0x100000001b3
 custom_get :: proc(p: ^Custom_Props, name: string) -> (string, bool) {
 	for l := p; l != nil; l = l.parent {
 		if v, ok := collections.map_get(&l.values, name); ok { return v, true }
+
 		for r in l.removed { if r == name { return "", false } }
 	}
+
 	return "", false
 }
 
@@ -31,7 +33,7 @@ custom_has :: proc(p: ^Custom_Props, name: string) -> bool {
 
 // Every name of the set with its value, in a new map.
 custom_flatten :: proc(p: ^Custom_Props, allocator: Allocator) -> collections.Map(string, string) {
-	out := collections.map_make(string, string, max(p != nil ? p.total : 0, 1), allocator)
+	out := collections.map_make(string, string, max(p != nil ?p.total: 0, 1), allocator)
 	custom_flatten_into(p, &out)
 	return out
 }
@@ -40,7 +42,9 @@ custom_flatten :: proc(p: ^Custom_Props, allocator: Allocator) -> collections.Ma
 custom_flatten_into :: proc(p: ^Custom_Props, out: ^collections.Map(string, string)) {
 	if p == nil { return }
 	custom_flatten_into(p.parent, out)
+
 	for r in p.removed { collections.map_remove(out, r) }
+
 	for _me0 in p.values.entries { if _me0.state != .Occupied do continue; k := _me0.key; v := _me0.value; collections.map_set(out, k, v) }
 }
 
@@ -51,13 +55,13 @@ custom_begin :: proc(parent: ^Custom_Props, max_layers: int, a: Allocator) -> ^C
 	if parent != nil { p.digest = parent.digest }
 	if parent != nil && parent.depth + 1 > max_layers {
 		p.values = custom_flatten(parent, a)
-		p.total = p.values.count
+		p.total  = p.values.count
 		return p
 	}
 	p.values = collections.map_make(string, string, 0, a)
 	p.parent = parent
-	p.total = parent != nil ? parent.total : 0
-	p.depth = parent != nil ? parent.depth + 1 : 0
+	p.total  = parent != nil ?parent.total: 0
+	p.depth  = parent != nil ?parent.depth + 1: 0
 	return p
 }
 
@@ -65,9 +69,13 @@ custom_begin :: proc(parent: ^Custom_Props, max_layers: int, a: Allocator) -> ^C
 @(private)
 custom_pair_digest :: proc(name, value: string) -> u64 {
 	h := u64(CUSTOM_DIGEST_BASIS)
-	for i in 0 ..< len(name) { h = (h ~ u64(name[i])) * CUSTOM_DIGEST_PRIME }
+
+	for i in 0..<len(name) { h = (h ~ u64(name[i])) * CUSTOM_DIGEST_PRIME }
+
 	h *= CUSTOM_DIGEST_PRIME
-	for i in 0 ..< len(value) { h = (h ~ u64(value[i])) * CUSTOM_DIGEST_PRIME }
+
+	for i in 0..<len(value) { h = (h ~ u64(value[i])) * CUSTOM_DIGEST_PRIME }
+
 	return h
 }
 
@@ -75,7 +83,7 @@ custom_pair_digest :: proc(name, value: string) -> u64 {
 // from the rules (a rebuild of the rule index frees them), while the previous styles of a page stay alive until the next
 // pass has been compared with them (transitions: timeline_restyled).
 custom_set :: proc(p: ^Custom_Props, name, value: string) {
-	a := p.values.allocator
+	a        := p.values.allocator
 	p.digest += custom_pair_digest(name, value)
 	if old, own := collections.map_get(&p.values, name); !own {
 		if i := removed_index(p, name); i >= 0 {
@@ -112,19 +120,20 @@ custom_remove :: proc(p: ^Custom_Props, name: string, a: Allocator) {
 	copy(grown, p.removed)
 	grown[len(p.removed)] = (strings.clone(name, a) or_else "")
 	p.removed = grown
-	p.total -= 1
+	p.total  -= 1
 }
 
 @(private)
 removed_index :: proc(p: ^Custom_Props, name: string) -> int {
 	for r, i in p.removed { if r == name { return i } }
+
 	return -1
 }
 
 @(private)
 unordered_remove_string :: proc(s: ^[]string, i: int) {
 	s[i] = s[len(s) - 1]
-	s^ = s[:len(s) - 1]
+	s^   = s[:len(s) - 1]
 }
 
 // Value equality of two sets (whatever their layering): by what they hash to, each name with its value. Reading them was 4 % of cnn.com's

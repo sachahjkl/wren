@@ -36,7 +36,7 @@ Field :: enum i32 {
 Conn :: struct { node: ^Node, output: int }
 
 // An edge seen from its source, to take it away from the other end.
-Out_Edge :: struct { node: ^Node, input: int, param: int, output: int }   // param -1: the edge goes to an input
+Out_Edge :: struct { node: ^Node, input: int, param: int, output: int } // param -1: the edge goes to an input
 
 Input :: struct {
 	conns: collections.Array(Conn),
@@ -47,27 +47,27 @@ Node :: struct {
 	g:        ^Graph,
 	id:       i32,
 	kind:     Kind,
-	released: bool,                // the page's object is gone: nothing can start it or connect to it any more
+	released: bool, // the page's object is gone: nothing can start it or connect to it any more
 	inputs:   []Input,
 	outputs:  []Bus,
 	outs:     collections.Array(Out_Edge),
 	channel_count: int,
-	mode:     Channel_Mode,
-	interp:   Channel_Interp,
-	params:   []Param,
-	sched:    Schedule,
-	data:     Node_Data,
-	mark:     u8,                  // of the walk that orders the graph
-	deps:     collections.Array(^Node),      // of the same
-	in_cycle: bool,                // a DelayNode that closes a cycle: read before its inputs are known, written after
-	muted:    bool,                // in a cycle without a delay: silent (the specification)
-	active_until: i64,             // the frame its tail lasts to, once its input has gone
+	mode:         Channel_Mode,
+	interp:       Channel_Interp,
+	params:       []Param,
+	sched:        Schedule,
+	data:         Node_Data,
+	mark:         u8, // of the walk that orders the graph
+	deps:         collections.Array(^Node), // of the same
+	in_cycle:     bool, // a DelayNode that closes a cycle: read before its inputs are known, written after
+	muted:        bool, // in a cycle without a delay: silent (the specification)
+	active_until: i64, // the frame its tail lasts to, once its input has gone
 }
 
 // What a scheduled source was told.
 Schedule :: struct {
 	start, stop: f64,
-	started:     bool,    // start() was called
+	started:     bool, // start() was called
 	stop_set:    bool,
 	finished:    bool,
 	ended_sent:  bool,
@@ -80,29 +80,29 @@ Event_Type :: enum i32 { State_Changed = 1, Ended = 2, Script_Block = 3, Offline
 Event :: struct { type: Event_Type, node, value: i32 }
 
 Graph :: struct {
-	mu:        sync.Mutex,
-	page_waiting: i32,             // atomic: threads other than the render thread waiting for mu (graph_lock)
-	rate:      f64,
-	frame:     i64,                // the next frame to render: currentTime
-	channels:  int,                // of the destination
-	state:     Graph_State,
-	offline:   bool,
-	nodes:     collections.Array(^Node),     // by id; nil once removed
-	free_ids:  collections.Array(i32),
-	order:     collections.Array(^Node),
+	mu: sync.Mutex,
+	page_waiting: i32, // atomic: threads other than the render thread waiting for mu (graph_lock)
+	rate:         f64,
+	frame:        i64, // the next frame to render: currentTime
+	channels:     int, // of the destination
+	state:        Graph_State,
+	offline:      bool,
+	nodes:        collections.Array(^Node), // by id; nil once removed
+	free_ids:     collections.Array(i32),
+	order:        collections.Array(^Node),
 	order_dirty, sweep_due: bool,
-	delayed:   collections.Array(^Node),     // DelayNodes in cycles, written at the end of the quantum
-	walk:      collections.Array(Walk_Step),
-	events:    collections.Array(Event),
-	notify:    proc(user: rawptr), // an event is waiting (any thread); nil: nobody asks
+	delayed:     collections.Array(^Node), // DelayNodes in cycles, written at the end of the quantum
+	walk:        collections.Array(Walk_Step),
+	events:      collections.Array(Event),
+	notify:      proc(user: rawptr), // an event is waiting (any thread); nil: nobody asks
 	notify_user: rawptr,
-	notified:  bool,
-	basic:     [Oscillator_Type]^Wave,   // the tables of the basic types, made when first used
-	output:    Bus,                // what the last quantum gave the destination
-	listener:  ^Node,
+	notified:    bool,
+	basic:       [Oscillator_Type]^Wave, // the tables of the basic types, made when first used
+	output:      Bus, // what the last quantum gave the destination
+	listener:    ^Node,
 	// the thread (render.odin)
-	thread:    Render_Thread,
-	worklet:   ^Worklet,           // the realm of its AudioWorklet (worklet.odin), once it has one
+	thread:  Render_Thread,
+	worklet: ^Worklet, // the realm of its AudioWorklet (worklet.odin), once it has one
 }
 
 alloc :: #force_inline proc "contextless" () -> Allocator { return base.process_allocator() }
@@ -131,7 +131,8 @@ __graph_guard_impl :: proc(g: ^Graph) -> bool {
 
 // The lock, for the render thread between two quanta: whoever is waiting goes first.
 render_lock :: proc(g: ^Graph) {
-	for intrinsics.atomic_load(&g.page_waiting) > 0 { threads.yield() }   // (yields the processor: the one it waits for is ready to run)
+	for intrinsics.atomic_load(&g.page_waiting) > 0 { threads.yield() } // (yields the processor: the one it waits for is ready to run)
+
 	sync.mutex_lock(&g.mu)
 }
 
@@ -141,8 +142,8 @@ graph_new :: proc(rate: f64, channels: int, offline: bool) -> ^Graph {
 	g.rate, g.channels, g.offline = rate, channels, offline
 	dst := add_node(g, .Destination, 1, 1)
 	dst.channel_count = channels
-	dst.mode = .Explicit
-	lst := add_node(g, .Listener, 0, 0)
+	dst.mode   = .Explicit
+	lst       := add_node(g, .Listener, 0, 0)
 	g.listener = lst
 	params_listener(lst)
 	return g
@@ -151,14 +152,18 @@ graph_new :: proc(rate: f64, channels: int, offline: bool) -> ^Graph {
 graph_destroy :: proc(g: ^Graph) {
 	_ctx_0 := context; _ctx_0.allocator = alloc(); context = _ctx_0
 	thread_stop(g)
+
 	for n in collections.to_slice(&g.nodes) { if n != nil { node_destroy(n) } }
+
 	collections.destroy(&g.nodes)
 	collections.destroy(&g.free_ids)
 	collections.destroy(&g.order)
 	collections.destroy(&g.delayed)
 	collections.destroy(&g.walk)
 	collections.destroy(&g.events)
+
 	for w in g.basic { wave_release(w) }
+
 	bus_destroy(&g.output)
 	worklet_graph_gone(g)
 	memory.free(g, context.allocator)
@@ -166,7 +171,7 @@ graph_destroy :: proc(g: ^Graph) {
 
 @(private)
 add_node :: proc(g: ^Graph, kind: Kind, inputs, outputs: int) -> ^Node {
-	n, _ := memory.new(Node, context.allocator)
+	n, _       := memory.new(Node, context.allocator)
 	n.g, n.kind = g, kind
 	if g.free_ids.count > 0 {
 		n.id, _ = collections.pop(&g.free_ids)
@@ -175,12 +180,14 @@ add_node :: proc(g: ^Graph, kind: Kind, inputs, outputs: int) -> ^Node {
 		n.id = i32(g.nodes.count)
 		collections.append(&g.nodes, n)
 	}
-	n.inputs, _ = memory.make_slice(Input, inputs, context.allocator)
+	n.inputs, _  = memory.make_slice(Input, inputs, context.allocator)
 	n.outputs, _ = memory.make_slice(Bus, outputs, context.allocator)
+
 	for &o in n.outputs { bus_clear(&o, 1) }
+
 	n.channel_count = 2
-	n.active_until = -1
-	g.order_dirty = true
+	n.active_until  = -1
+	g.order_dirty   = true
 	return n
 }
 
@@ -188,13 +195,16 @@ add_node :: proc(g: ^Graph, kind: Kind, inputs, outputs: int) -> ^Node {
 @(private)
 node_remove :: proc(n: ^Node) {
 	g := n.g
+
 	// what feeds it
 	for &in_put, i in n.inputs {
 		for c in collections.to_slice(&in_put.conns) { drop_out_edge(c.node, c.output, n, i, -1) }
 	}
+
 	for &p, pi in n.params {
 		for c in collections.to_slice(&p.inputs) { drop_out_edge(c.node, c.output, n, 0, pi) }
 	}
+
 	// what it feeds
 	for e in collections.to_slice(&n.outs) {
 		if e.param >= 0 {
@@ -203,6 +213,7 @@ node_remove :: proc(n: ^Node) {
 			drop_conn(&e.node.inputs[e.input].conns, n, e.output)
 		}
 	}
+
 	g.nodes.data[n.id] = nil
 	collections.append(&g.free_ids, n.id)
 	g.order_dirty = true
@@ -212,11 +223,16 @@ node_remove :: proc(n: ^Node) {
 @(private)
 node_destroy :: proc(n: ^Node) {
 	for &in_put in n.inputs { collections.destroy(&in_put.conns); bus_destroy(&in_put.mix) }
+
 	memory.free(n.inputs, context.allocator)
+
 	for &o in n.outputs { bus_destroy(&o) }
+
 	memory.free(n.outputs, context.allocator)
 	collections.destroy(&n.outs)
+
 	for &p in n.params { param_destroy(&p) }
+
 	memory.free(n.params, context.allocator)
 	collections.destroy(&n.deps)
 	node_data_destroy(n)
@@ -228,6 +244,7 @@ drop_conn :: proc(conns: ^collections.Array(Conn), node: ^Node, output: int) -> 
 	for c, i in collections.to_slice(conns) {
 		if c.node == node && c.output == output { collections.unordered_remove(conns, i); return true }
 	}
+
 	return false
 }
 
@@ -249,7 +266,7 @@ node_create :: proc(g: ^Graph, kind: Kind, a: f64 = 0, b: f64 = 0) -> i32 {
 	graph_guard(g)
 	if !node_args_valid(kind, a, b) { return -1 }
 	n := node_init(g, kind, a, b)
-	return n != nil ? n.id : -1
+	return n != nil ?n.id: -1
 }
 
 // The page's object of a node is gone. It leaves the graph once nothing can come out of it any more (node_sweep).
@@ -259,7 +276,7 @@ node_release :: proc(g: ^Graph, id: i32) {
 	n := node_of(g, id)
 	if n == nil { return }
 	if id == DESTINATION_ID || id == LISTENER_ID { return }
-	n.released = true
+	n.released  = true
 	g.sweep_due = true
 }
 
@@ -269,9 +286,11 @@ connect :: proc(g: ^Graph, from: i32, output: int, to: i32, input: int) -> bool 
 	graph_guard(g)
 	a, b := node_of(g, from), node_of(g, to)
 	if a == nil || b == nil || output >= len(a.outputs) || input >= len(b.inputs) { return false }
+
 	for c in collections.to_slice(&b.inputs[input].conns) { if c.node == a && c.output == output { return true } }
-	collections.append(&b.inputs[input].conns, Conn{a, output})
-	collections.append(&a.outs, Out_Edge{b, input, -1, output})
+
+	collections.append(&b.inputs[input].conns, Conn {a, output})
+	collections.append(&a.outs, Out_Edge {b, input, -1, output})
 	g.order_dirty = true
 	return true
 }
@@ -281,9 +300,11 @@ connect_param :: proc(g: ^Graph, from: i32, output: int, to: i32, param: int) ->
 	graph_guard(g)
 	a, b := node_of(g, from), node_of(g, to)
 	if a == nil || b == nil || output >= len(a.outputs) || param >= len(b.params) { return false }
+
 	for c in collections.to_slice(&b.params[param].inputs) { if c.node == a && c.output == output { return true } }
-	collections.append(&b.params[param].inputs, Conn{a, output})
-	collections.append(&a.outs, Out_Edge{b, 0, param, output})
+
+	collections.append(&b.params[param].inputs, Conn {a, output})
+	collections.append(&a.outs, Out_Edge {b, 0, param, output})
 	g.order_dirty = true
 	return true
 }
@@ -296,11 +317,12 @@ disconnect :: proc(g: ^Graph, from: i32, output: int, to: i32, input: int, param
 	a := node_of(g, from)
 	if a == nil { return 0 }
 	removed := 0
+
 	#reverse for e, i in collections.to_slice(&a.outs) {
 		if output >= 0 && e.output != output { continue }
 		if to >= 0 {
 			if e.node.id != to || (e.param >= 0) != param { continue }
-			if input >= 0 && (param ? e.param : e.input) != input { continue }
+			if input >= 0 && (param ?e.param: e.input) != input { continue }
 		}
 		if e.param >= 0 {
 			drop_conn(&e.node.params[e.param].inputs, a, e.output)
@@ -310,16 +332,17 @@ disconnect :: proc(g: ^Graph, from: i32, output: int, to: i32, input: int, param
 		collections.unordered_remove(&a.outs, i)
 		removed += 1
 	}
+
 	if removed > 0 {
 		g.order_dirty = true
-		g.sweep_due = true
+		g.sweep_due   = true
 	}
 	return removed
 }
 
 // An event for the page (the lock held).
 post_event :: proc(g: ^Graph, type: Event_Type, node, value: i32) {
-	collections.append(&g.events, Event{type, node, value})
+	collections.append(&g.events, Event {type, node, value})
 	if !g.notified && g.notify != nil {
 		g.notified = true
 		g.notify(g.notify_user)
@@ -331,7 +354,7 @@ take_events :: proc(g: ^Graph, allocator: Allocator = context.allocator) -> []Ev
 	_ctx_0 := context; _ctx_0.allocator = alloc(); context = _ctx_0
 	graph_guard(g)
 	g.notified = false
-	out, _ := memory.make_slice(Event, g.events.count, allocator)
+	out, _    := memory.make_slice(Event, g.events.count, allocator)
 	copy(out, collections.to_slice(&g.events))
 	collections.clear(&g.events)
 	return out
@@ -352,7 +375,9 @@ gather_deps :: proc(n: ^Node) {
 	if !n.in_cycle {
 		for &in_put in n.inputs { for c in collections.to_slice(&in_put.conns) { collections.append(&n.deps, c.node) } }
 	}
+
 	for &p in n.params { for c in collections.to_slice(&p.inputs) { collections.append(&n.deps, c.node) } }
+
 	if n.kind == .Panner { collections.append(&n.deps, n.g.listener) }
 }
 
@@ -362,16 +387,21 @@ gather_deps :: proc(n: ^Node) {
 @(private = "file")
 order_graph :: proc(g: ^Graph) {
 	for n in collections.to_slice(&g.nodes) { if n != nil { n.in_cycle = false; n.muted = false } }
+
 	again := true
+
 	for again {
 		again = false
 		collections.clear(&g.order)
+
 		for n in collections.to_slice(&g.nodes) { if n != nil { n.mark = MARK_NONE; gather_deps(n) } }
+
 		walking: for root in collections.to_slice(&g.nodes) {
 			if root == nil || root.mark != MARK_NONE { continue }
 			collections.clear(&g.walk)
-			collections.append(&g.walk, Walk_Step{root, 0})
+			collections.append(&g.walk, Walk_Step {root, 0})
 			root.mark = MARK_OPEN
+
 			for g.walk.count > 0 {
 				top := &g.walk.data[g.walk.count - 1]
 				if top.next >= top.node.deps.count {
@@ -380,29 +410,37 @@ order_graph :: proc(g: ^Graph) {
 					_, _ = collections.pop(&g.walk)
 					continue
 				}
-				dep := top.node.deps.data[top.next]
+				dep      := top.node.deps.data[top.next]
 				top.next += 1
 				if dep.mark == MARK_NONE {
 					dep.mark = MARK_OPEN
-					collections.append(&g.walk, Walk_Step{dep, 0})
+					collections.append(&g.walk, Walk_Step {dep, 0})
 				} else if dep.mark == MARK_OPEN {
 					// a cycle: from `dep` to the top of the walk
 					first := 0
+
 					for s, i in collections.to_slice(&g.walk) { if s.node == dep { first = i; break } }
+
 					delay: ^Node
+
 					for s in collections.to_slice(&g.walk)[first:] { if s.node.kind == .Delay && !s.node.in_cycle { delay = s.node; break } }
+
 					if delay != nil {
 						delay.in_cycle = true
 						again = true
 						break walking
 					}
+
 					for s in collections.to_slice(&g.walk)[first:] { s.node.muted = true }
 				}
 			}
 		}
 	}
+
 	collections.clear(&g.delayed)
+
 	for n in collections.to_slice(&g.nodes) { if n != nil && n.in_cycle { collections.append(&g.delayed, n) } }
+
 	g.order_dirty = false
 }
 
@@ -410,9 +448,11 @@ order_graph :: proc(g: ^Graph) {
 @(private = "file")
 node_sweep :: proc(g: ^Graph) {
 	g.sweep_due = false
-	again := true
+	again      := true
+
 	for again {
 		again = false
+
 		for n in collections.to_slice(&g.nodes) {
 			if n == nil || !n.released { continue }
 			if node_has_feed(n) { continue }
@@ -427,7 +467,9 @@ node_sweep :: proc(g: ^Graph) {
 @(private = "file")
 node_has_feed :: proc(n: ^Node) -> bool {
 	for &in_put in n.inputs { if in_put.conns.count > 0 { return true } }
+
 	for &p in n.params { if p.inputs.count > 0 { return true } }
+
 	return false
 }
 
@@ -435,8 +477,11 @@ node_has_feed :: proc(n: ^Node) -> bool {
 render_quantum :: proc(g: ^Graph) {
 	_ctx_0 := context; _ctx_0.allocator = alloc(); context = _ctx_0
 	if g.order_dirty { order_graph(g) }
+
 	for n in collections.to_slice(&g.order) { node_process(g, n) }
+
 	for n in collections.to_slice(&g.delayed) { delay_write(n) }
+
 	if g.worklet != nil { worklet_quantum_end(g.worklet) }
 	dst := g.nodes.data[DESTINATION_ID]
 	bus_copy(&g.output, &dst.inputs[0].mix)
@@ -453,10 +498,12 @@ mix_input :: proc(n: ^Node, in_put: ^Input) {
 		channels = n.channel_count
 	case .Max, .Clamped_Max:
 		for c in collections.to_slice(&in_put.conns) { channels = max(channels, c.node.outputs[c.output].channels) }
+
 		channels = max(channels, 1)
 		if n.mode == .Clamped_Max { channels = min(channels, n.channel_count) }
 	}
 	bus_clear(&in_put.mix, channels)
+
 	for c in collections.to_slice(&in_put.conns) { bus_sum(&in_put.mix, &c.node.outputs[c.output], n.interp) }
 }
 
@@ -464,6 +511,7 @@ mix_input :: proc(n: ^Node, in_put: ^Input) {
 mix_param :: proc(p: ^Param) {
 	if p.inputs.count == 0 { p.mix.silent = true; return }
 	bus_clear(&p.mix, 1)
+
 	for c in collections.to_slice(&p.inputs) { bus_sum(&p.mix, &c.node.outputs[c.output], .Speakers) }
 }
 
@@ -473,13 +521,16 @@ node_process :: proc(g: ^Graph, n: ^Node) {
 	if !n.in_cycle {
 		for &in_put in n.inputs { mix_input(n, &in_put) }
 	}
+
 	for &p in n.params {
 		param_advance(&p, g.frame, g.rate)
 		mix_param(&p)
 		param_finish(&p)
 	}
+
 	if n.muted {
 		for &o in n.outputs { bus_clear(&o, max(o.channels, 1)) }
+
 		return
 	}
 	node_run(g, n)
@@ -489,12 +540,15 @@ node_process :: proc(g: ^Graph, n: ^Node) {
 @(private = "file")
 delay_write :: proc(n: ^Node) {
 	for &in_put in n.inputs { mix_input(n, &in_put) }
+
 	delay_store(n)
 }
 
 live_nodes :: proc(g: ^Graph) -> int {
 	graph_guard(g)
 	n := 0
+
 	for node in collections.to_slice(&g.nodes) { if node != nil { n += 1 } }
+
 	return n
 }

@@ -16,7 +16,7 @@ Blob_Url :: struct {
 	bytes:  []byte,
 	mime:   string,
 	origin: url.Origin,
-	refs:   i32,   // the store's, and each load's
+	refs:   i32, // the store's, and each load's
 }
 
 @(private = "file")
@@ -28,7 +28,7 @@ blob_store: struct {
 @(private = "file")
 blob_key :: proc(href: string) -> string {
 	i := strings.index_byte(href, '#')
-	return i >= 0 ? href[:i] : href
+	return i >= 0 ?href[:i]: href
 }
 
 @(private = "file")
@@ -43,7 +43,7 @@ blob_release :: proc(b: ^Blob_Url) {
 
 blob_url_register :: proc(href, mime: string, bytes: []byte, origin: url.Origin) {
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
-	b := (memory.new(Blob_Url, context.allocator) or_else nil)
+	b      := (memory.new(Blob_Url, context.allocator) or_else nil)
 	b.bytes = (memory.make_slice(byte, len(bytes), context.allocator) or_else nil)
 	copy(b.bytes, bytes)
 	b.mime, b.origin, b.refs = (strings.clone(mime, context.allocator) or_else ""), url.origin_clone(origin), 1
@@ -98,6 +98,6 @@ blob_hop :: proc(t: ^Task) {
 	if b == nil { fail(t, .Bad_URL, "this blob: URL names nothing (it was revoked, or its realm has gone)"); return }
 	defer blob_release(b)
 	if t.mode != .Navigate && !url.same_origin(t.origin, b.origin) { fail(t, .Blocked_Same_Origin, "a blob: URL of another origin"); return }
-	t.taint = .Basic   // (as a data: response: readable by whoever may ask for it)
+	t.taint = .Basic // (as a data: response: readable by whoever may ask for it)
 	synthetic(t, 200, b.mime, b.bytes)
 }

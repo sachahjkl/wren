@@ -20,32 +20,32 @@ time :: #import "std:temporal"
 #import "wb:dom"
 #import "std:os"
 
-IMAGE_ZOOM_STEP :: f32(1.25)         // one notch of the wheel, one + or - press
+IMAGE_ZOOM_STEP :: f32(1.25) // one notch of the wheel, one + or - press
 IMAGE_ZOOM_MIN :: f32(0.05)
 IMAGE_ZOOM_MAX :: f32(32)
-IMAGE_CLICK_SLOP_PX :: f32(4)       // a press that moves less than this before its release is a click, farther a drag
+IMAGE_CLICK_SLOP_PX :: f32(4) // a press that moves less than this before its release is a click, farther a drag
 IMAGE_QUARTER_TURNS :: 4
 IMAGE_QUARTER_DEG :: 90
 
 Image_Drag :: enum u8 { Idle, Pressed, Dragging }
 
 Image_Document :: struct {
-	img:           base.Handle,   // NIL: the document is no image document
-	view:          [2]f32,        // the view's size
-	fit:           bool,          // the zoom follows the view (the whole image, at most its natural size)
-	zoom:          f32,           // view px per image px, when not `fit`
-	offset:        [2]f32,        // the image's center from the view's
-	turns:         int,           // quarter turns clockwise, 0 ..< IMAGE_QUARTER_TURNS
-	drag:          Image_Drag,
-	press_at:      [2]f32,
-	press_offset:  [2]f32,        // `offset` at the press
-	last_click:    time.Monotonic_Instant,     // the last click, for a double click
+	img:      base.Handle, // NIL: the document is no image document
+	view:     [2]f32, // the view's size
+	fit:      bool, // the zoom follows the view (the whole image, at most its natural size)
+	zoom:     f32, // view px per image px, when not `fit`
+	offset:   [2]f32, // the image's center from the view's
+	turns:    int, // quarter turns clockwise, 0 ..< IMAGE_QUARTER_TURNS
+	drag:     Image_Drag,
+	press_at: [2]f32,
+	press_offset:  [2]f32, // `offset` at the press
+	last_click:    time.Monotonic_Instant, // the last click, for a double click
 	last_click_at: [2]f32,
 }
 
 // Called by the shell once it wrote an image document: its <img> becomes the viewer's.
 image_document_begin :: proc(p: ^Page) {
-	p.image_document = Image_Document{img = dom.find_first_by_tag(p.doc, "img"), fit = true, zoom = 1}
+	p.image_document = Image_Document {img = dom.find_first_by_tag(p.doc, "img"), fit = true, zoom = 1}
 }
 
 // The document is an image document whose image is decoded: the viewer has its natural size.
@@ -56,7 +56,7 @@ image_document_active :: proc(p: ^Page) -> bool {
 
 // The shell's view size, each frame (the fit follows it); the style is written when it changes.
 image_document_frame :: proc(p: ^Page, view: [2]f32) {
-	d := &p.image_document
+	d     := &p.image_document
 	d.view = view
 	apply(p)
 }
@@ -86,7 +86,7 @@ image_document_fit :: proc(p: ^Page) {
 
 // A quarter turn: 1 clockwise, -1 the other way.
 image_document_rotate :: proc(p: ^Page, dir: int) {
-	d := &p.image_document
+	d      := &p.image_document
 	d.turns = ((d.turns + dir) % IMAGE_QUARTER_TURNS + IMAGE_QUARTER_TURNS) % IMAGE_QUARTER_TURNS
 	apply(p)
 }
@@ -112,18 +112,18 @@ image_document_move :: proc(p: ^Page, at: [2]f32) {
 	if d.drag == .Idle { return }
 	moved := at - d.press_at
 	if d.drag == .Pressed && max(abs(moved.x), abs(moved.y)) < IMAGE_CLICK_SLOP_PX { return }
-	d.drag = .Dragging
+	d.drag   = .Dragging
 	d.offset = d.press_offset + moved
 	apply(p)
 }
 
 // The release of a press: a drag ends; a click toggles fit and 100 %, a second one soon after at the same place resets.
 image_document_release :: proc(p: ^Page, at: [2]f32, double_click_ms: f64) {
-	d := &p.image_document
-	was := d.drag
+	d     := &p.image_document
+	was   := d.drag
 	d.drag = .Idle
 	if was != .Pressed { apply(p); return }
-	now := time.monotonic_now()
+	now  := time.monotonic_now()
 	near := at - d.last_click_at
 	if d.last_click != {} && time.duration_milliseconds(time.monotonic_diff(d.last_click, now)) <= double_click_ms && max(abs(near.x), abs(near.y)) < IMAGE_CLICK_SLOP_PX {
 		d.last_click = {}
@@ -154,7 +154,7 @@ natural_of :: proc(p: ^Page) -> ([2]f32, bool) {
 
 // The natural size as turned.
 @(private = "file")
-turned :: proc(d: ^Image_Document, nat: [2]f32) -> [2]f32 { return d.turns % 2 == 1 ? [2]f32{nat.y, nat.x} : nat }
+turned :: proc(d: ^Image_Document, nat: [2]f32) -> [2]f32 { return d.turns % 2 == 1 ? [2]f32 { nat.y, nat.x }: nat }
 
 @(private = "file")
 fit_zoom :: proc(d: ^Image_Document, nat: [2]f32) -> f32 {
@@ -164,10 +164,10 @@ fit_zoom :: proc(d: ^Image_Document, nat: [2]f32) -> f32 {
 
 @(private = "file")
 current_zoom :: proc(p: ^Page) -> f32 {
-	d := &p.image_document
+	d       := &p.image_document
 	nat, ok := natural_of(p)
 	if !ok { return 1 }
-	return d.fit ? fit_zoom(d, nat) : d.zoom
+	return d.fit ?fit_zoom(d, nat): d.zoom
 }
 
 // Zoom `z`, the image's point under `at` staying there.
@@ -175,9 +175,9 @@ current_zoom :: proc(p: ^Page) -> f32 {
 zoom_to :: proc(p: ^Page, z: f32, at: [2]f32) {
 	d := &p.image_document
 	if _, ok := natural_of(p); !ok { return }
-	from := current_zoom(p)
-	to := clamp(z, IMAGE_ZOOM_MIN, IMAGE_ZOOM_MAX)
-	rel := at - d.view / 2
+	from    := current_zoom(p)
+	to      := clamp(z, IMAGE_ZOOM_MIN, IMAGE_ZOOM_MAX)
+	rel     := at - d.view / 2
 	d.offset = rel - (to / from) * (rel - d.offset)
 	d.fit, d.zoom = false, to
 	apply(p)
@@ -186,8 +186,8 @@ zoom_to :: proc(p: ^Page, z: f32, at: [2]f32) {
 // The offset kept inside: on an axis where the image is larger than the view, no edge comes inside it; else centered.
 @(private = "file")
 clamp_offset :: proc(d: ^Image_Document, shown: [2]f32) {
-	for i in 0 ..< 2 {
-		room := max((shown[i] - d.view[i]) / 2, 0)
+	for i in 0..<2 {
+		room       := max((shown[i] - d.view[i]) / 2, 0)
 		d.offset[i] = clamp(d.offset[i], -room, room)
 	}
 }
@@ -195,19 +195,19 @@ clamp_offset :: proc(d: ^Image_Document, shown: [2]f32) {
 // The image's style attribute from the state (written only when it changes).
 @(private = "file")
 apply :: proc(p: ^Page) {
-	d := &p.image_document
+	d       := &p.image_document
 	nat, ok := natural_of(p)
 	if !ok || d.view.x <= 0 || d.view.y <= 0 { return }
-	z := d.fit ? fit_zoom(d, nat) : d.zoom
+	z     := d.fit ?fit_zoom(d, nat): d.zoom
 	shown := turned(d, nat) * z
 	clamp_offset(d, shown)
 	larger := shown.x > d.view.x || shown.y > d.view.y
 	cursor := "default"
 	switch {
 	case d.drag == .Dragging: cursor = "grabbing"
-	case larger:              cursor = "grab"
+	case larger: cursor = "grab"
 	case d.fit && fit_zoom(d, nat) < 1: cursor = "zoom-in"
-	case !d.fit:              cursor = "zoom-out"
+	case !d.fit: cursor = "zoom-out"
 	}
 	text := fmt.temp("position: absolute; left: 50%; top: 50%; display: block; margin: 0; margin-left: {:.3f}px; margin-top: {:.3f}px; width: {:.3f}px; height: {:.3f}px; max-width: none; max-height: none; transform: rotate({}deg) scale({:.5f}); cursor: {}", d.offset.x - nat.x / 2, d.offset.y - nat.y / 2, nat.x, nat.y, d.turns * IMAGE_QUARTER_DEG, z, cursor)
 	if now, has := dom.get_attribute(p.doc, d.img, "style"); has && now == text { return }

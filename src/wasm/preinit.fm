@@ -29,39 +29,41 @@ fmt :: #import "std:format"
 @(private)
 Section :: struct {
 	id:         u8,
-	start, end: int,   // the whole section, header included
-	body:       int,   // start of its contents
+	start, end: int, // the whole section, header included
+	body:       int, // start of its contents
 }
 
 @(private)
 Pre_Global :: struct {
-	kind:    u8,       // valtype byte
-	type_at: int,      // where its type starts in the image
+	kind:    u8, // valtype byte
+	type_at: int, // where its type starts in the image
 	mutable: bool,
-	init:    [2]int,   // the init expression in the image (end opcode included)
+	init:    [2]int, // the init expression in the image (end opcode included)
 }
 
 Preinit_Stats :: struct {
-	memory_bytes:   int,   // size of memory 0 after initialization
-	data_bytes:     int,   // bytes stored in the new data segments
-	segments:       int,
-	globals:        int,   // mutable globals captured
+	memory_bytes: int, // size of memory 0 after initialization
+	data_bytes:   int, // bytes stored in the new data segments
+	segments:     int,
+	globals:      int, // mutable globals captured
 }
 
 @(private)
 sections_of :: proc(image: []byte, allocator: Allocator = context.temp_allocator) -> (out: collections.Array(Section), err: string) {
-	out = collections.array_make(Section, 0, allocator)
+	out    = collections.array_make(Section, 0, allocator)
 	magic := WASM_MAGIC
 	if len(image) < 8 || string(image[:8]) != string(magic[:]) { return out, "not a WebAssembly module" }
-	r := Reader{b = image, pos = 8}
+	r := Reader {b = image, pos = 8}
+
 	for r.pos < len(image) {
 		start := r.pos
-		id := rd_byte(&r)
-		size := int(rd_leb(&r, 32))
+		id    := rd_byte(&r)
+		size  := int(rd_leb(&r, 32))
 		if r.bad || r.pos + size > len(image) { return out, "malformed module: truncated section" }
-		collections.append(&out, Section{id = id, start = start, end = r.pos + size, body = r.pos})
+		collections.append(&out, Section {id = id, start = start, end = r.pos + size, body = r.pos})
 		r.pos += size
 	}
+
 	return out, ""
 }
 
@@ -71,16 +73,16 @@ skip_const_expr :: proc(r: ^Reader) {
 	for !r.bad {
 		op := rd_byte(r)
 		switch op {
-		case 0x0b: return                               // end
-		case 0x41: rd_leb(r, 32)                        // i32.const (signed: the reader only skips)
-		case 0x42: rd_leb(r, 64)                        // i64.const
-		case 0x43: r.pos += 4                           // f32.const
-		case 0x44: r.pos += 8                           // f64.const
-		case 0x23: rd_leb(r, 32)                        // global.get
-		case 0xd0: rd_reftype_heap(r)                   // ref.null ht
-		case 0xd2: rd_leb(r, 32)                        // ref.func
-		case 0x6a, 0x6b, 0x6c, 0x7c, 0x7d, 0x7e:        // extended-const add / sub / mul
-		case 0xfd:                                      // v128.const
+		case 0x0b: return // end
+		case 0x41: rd_leb(r, 32) // i32.const (signed: the reader only skips)
+		case 0x42: rd_leb(r, 64) // i64.const
+		case 0x43: r.pos += 4 // f32.const
+		case 0x44: r.pos += 8 // f64.const
+		case 0x23: rd_leb(r, 32) // global.get
+		case 0xd0: rd_reftype_heap(r) // ref.null ht
+		case 0xd2: rd_leb(r, 32) // ref.func
+		case 0x6a, 0x6b, 0x6c, 0x7c, 0x7d, 0x7e: // extended-const add / sub / mul
+		case 0xfd: // v128.const
 			if rd_leb(r, 32) != 12 { r.bad = true; return }
 			r.pos += 16
 		case: r.bad = true; return
@@ -95,9 +97,10 @@ rd_reftype_heap :: proc(r: ^Reader) { rd_leb(r, 33) }
 @(private)
 put_sleb :: proc(b: ^collections.Array(byte), v: i64) {
 	v := v
+
 	for {
-		c := u8(v & 0x7f)
-		v >>= 7
+		c    := u8(v & 0x7f)
+		v   >>= 7
 		done := (v == 0 && c & 0x40 == 0) || (v == -1 && c & 0x40 != 0)
 		if done { collections.append(b, c); return }
 		collections.append(b, c | 0x80)
@@ -114,7 +117,7 @@ put_section :: proc(out: ^collections.Array(byte), id: u8, body: []byte) {
 @(private)
 put_name :: proc(b: ^collections.Array(byte), s: string) {
 	put_leb(b, u64(len(s)))
-	collections.append_slice(b, transmute([]byte)s)
+	collections.append_slice(b, transmute([]byte) s)
 }
 
 // Runs `init` (exports, in order) on a fresh instance of `image` and returns the pre-initialized module. `drop_exports`
@@ -124,16 +127,18 @@ preinitialize :: proc(image: []byte, init: []string, drop_exports: []string = ni
 	if serr != "" { return nil, stats, serr }
 
 	imported_globals := 0
-	globals := collections.array_make(Pre_Global, 0, context.temp_allocator)
-	memories := 0
-	memory64 := false
+	globals    := collections.array_make(Pre_Global, 0, context.temp_allocator)
+	memories   := 0
+	memory64   := false
 	export_sec := -1
+
 	for s, si in collections.to_slice(&secs) {
-		r := Reader{b = image[:s.end], pos = s.body}
+		r := Reader {b = image[:s.end], pos = s.body}
 		switch s.id {
 		case 2:
 			n := int(rd_leb(&r, 32))
-			for _ in 0 ..< n {
+
+			for _ in 0..<n {
 				if r.bad { break }
 				rd_name(&r); rd_name(&r)
 				switch rd_byte(&r) {
@@ -150,16 +155,17 @@ preinitialize :: proc(image: []byte, init: []string, drop_exports: []string = ni
 				}
 			}
 		case 5:
-			n := int(rd_leb(&r, 32))
+			n        := int(rd_leb(&r, 32))
 			memories += n
 			if n > 0 { memory64 = rd_limits(&r) & 0x04 != 0 }
 		case 6:
 			n := int(rd_leb(&r, 32))
-			for _ in 0 ..< n {
+
+			for _ in 0..<n {
 				if r.bad { break }
 				g: Pre_Global
 				g.type_at = r.pos
-				g.kind = rd_byte(&r)
+				g.kind    = rd_byte(&r)
 				if g.kind == 0x63 || g.kind == 0x64 { rd_leb(&r, 33) }
 				g.mutable = rd_byte(&r) == 1
 				g.init[0] = r.pos
@@ -171,7 +177,9 @@ preinitialize :: proc(image: []byte, init: []string, drop_exports: []string = ni
 		}
 		if r.bad { return nil, stats, fmt.temp("malformed module: section {} cannot be read", s.id) }
 	}
+
 	if memories != 1 { return nil, stats, fmt.temp("pre-initialization needs exactly one memory (the module has {})", memories) }
+
 	for g in collections.to_slice(&globals) {
 		if g.mutable && (g.kind < 0x7c || g.kind > 0x7f) { return nil, stats, "pre-initialization: a mutable global is not a number (v128 or reference)" }
 	}
@@ -179,6 +187,7 @@ preinitialize :: proc(image: []byte, init: []string, drop_exports: []string = ni
 	// 1. instrument: export every mutable global
 	extra := collections.array_make(byte, 0, context.temp_allocator)
 	nextra: u64
+
 	for g, i in collections.to_slice(&globals) {
 		if !g.mutable { continue }
 		put_name(&extra, fmt.temp("{}{}", PREINIT_GLOBAL_EXPORT, i))
@@ -186,17 +195,18 @@ preinitialize :: proc(image: []byte, init: []string, drop_exports: []string = ni
 		put_leb(&extra, u64(imported_globals + i))
 		nextra += 1
 	}
+
 	instrumented := collections.array_make(byte, 0, context.temp_allocator)
 	; {
 		count: u64
 		old_entries: []byte
 		insert_at := len(image)
 		if export_sec >= 0 {
-			s := secs.data[export_sec]
-			r := Reader{b = image[:s.end], pos = s.body}
+			s    := secs.data[export_sec]
+			r    := Reader {b = image[:s.end], pos = s.body}
 			count = rd_leb(&r, 32)
 			old_entries = image[r.pos:s.end]
-			insert_at = s.start
+			insert_at   = s.start
 		} else {
 			for s in collections.to_slice(&secs) { if s.id != 0 && section_rank(s.id) > section_rank(7) { insert_at = s.start; break } }
 		}
@@ -206,7 +216,7 @@ preinitialize :: proc(image: []byte, init: []string, drop_exports: []string = ni
 		collections.append_slice(&body, collections.to_slice(&extra))
 		collections.append_slice(&instrumented, image[:insert_at])
 		put_section(&instrumented, 7, collections.to_slice(&body))
-		skip_to := export_sec >= 0 ? secs.data[export_sec].end : insert_at
+		skip_to := export_sec >= 0 ?secs.data[export_sec].end: insert_at
 		collections.append_slice(&instrumented, image[skip_to:])
 	}
 
@@ -216,17 +226,20 @@ preinitialize :: proc(image: []byte, init: []string, drop_exports: []string = ni
 	inst, ierr := instance_create(collections.to_slice(&instrumented), nil, nil, o, "preinit")
 	if inst == nil { return nil, stats, ierr }
 	defer destroy(inst)
+
 	for name in init {
 		cname, _ := strings.clone_to_cstring(name, context.temp_allocator)
-		res := call_raw(inst, cname)
+		res      := call_raw(inst, cname)
 		if res != .Ok { return nil, stats, fmt.temp("pre-initialization: {} failed ({}): {}", name, res, inst.last_error) }
 	}
+
 	if !inst.wt.has_memory { return nil, stats, "pre-initialization: memory 0 is not reachable" }
-	mem := wasmtime_memory_data(inst.wt.ctx, &inst.wt.memory)
+	mem      := wasmtime_memory_data(inst.wt.ctx, &inst.wt.memory)
 	mem_size := int(wasmtime_memory_data_size(inst.wt.ctx, &inst.wt.memory))
 	stats.memory_bytes = mem_size
 
 	values, _ := memory.make_slice(wt_val, globals.count, context.temp_allocator)
+
 	for g, i in collections.to_slice(&globals) {
 		if !g.mutable { continue }
 		name := fmt.temp("{}{}", PREINIT_GLOBAL_EXPORT, i)
@@ -244,6 +257,7 @@ preinitialize :: proc(image: []byte, init: []string, drop_exports: []string = ni
 	collections.append_slice(&drop, drop_exports)
 	is_dropped :: proc(drop: []string, name: string) -> bool {
 		for d in drop { if d == name { return true } }
+
 		return false
 	}
 
@@ -252,43 +266,49 @@ preinitialize :: proc(image: []byte, init: []string, drop_exports: []string = ni
 	runs := collections.array_make(Run, 0, context.temp_allocator)
 	; {
 		i := 0
+
 		for i < mem_size {
 			for i < mem_size && mem[i] == 0 { i += 1 }
+
 			if i >= mem_size { break }
 			start := i
-			last := i
+			last  := i
+
 			for i < mem_size {
 				if mem[i] != 0 { last = i; i += 1; continue }
 				if i - last > PREINIT_MERGE_GAP { break }
 				i += 1
 			}
-			collections.append(&runs, Run{start, last + 1})
+
+			collections.append(&runs, Run {start, last + 1})
 		}
 	}
 
 	res := collections.array_make(byte, int(len(image) + mem_size / 2), allocator)
 	collections.append_slice(&res, image[:8])
 	old_data_count := -1
+
 	for s in collections.to_slice(&secs) {
-		r := Reader{b = image[:s.end], pos = s.body}
+		r := Reader {b = image[:s.end], pos = s.body}
 		switch s.id {
 		case 5:
 			body := collections.array_make(byte, 0, context.temp_allocator)
-			n := rd_leb(&r, 32)
+			n    := rd_leb(&r, 32)
 			put_leb(&body, n)
-			flags := rd_byte(&r)
-			bits: uint = flags & 0x04 != 0 ? 64 : 32
-			rd_leb(&r, bits)   // old minimum
+			flags     := rd_byte(&r)
+			bits: uint = flags & 0x04 != 0 ?64: 32
+			rd_leb(&r, bits) // old minimum
 			collections.append(&body, flags)
 			put_leb(&body, u64(mem_size / 65536))
-			collections.append_slice(&body, image[r.pos:s.end])   // maximum (and page size), unchanged
+			collections.append_slice(&body, image[r.pos:s.end]) // maximum (and page size), unchanged
 			put_section(&res, 5, collections.to_slice(&body))
 		case 6:
 			body := collections.array_make(byte, 0, context.temp_allocator)
 			put_leb(&body, u64(globals.count))
+
 			for g, i in collections.to_slice(&globals) {
 				if !g.mutable {
-					collections.append_slice(&body, image[g.type_at:g.init[1]])   // type, mutability and initializer as they were
+					collections.append_slice(&body, image[g.type_at:g.init[1]]) // type, mutability and initializer as they were
 					continue
 				}
 				collections.append(&body, g.kind)
@@ -297,19 +317,21 @@ preinitialize :: proc(image: []byte, init: []string, drop_exports: []string = ni
 				switch g.kind {
 				case 0x7f: collections.append(&body, 0x41); put_sleb(&body, i64(v.of.i32))
 				case 0x7e: collections.append(&body, 0x42); put_sleb(&body, v.of.i64)
-				case 0x7d: collections.append(&body, 0x43); bits := transmute([4]u8)v.of.f32; collections.append_slice(&body, bits[:])
-				case 0x7c: collections.append(&body, 0x44); bits := transmute([8]u8)v.of.f64; collections.append_slice(&body, bits[:])
+				case 0x7d: collections.append(&body, 0x43); bits := transmute([4]u8) v.of.f32; collections.append_slice(&body, bits[:])
+				case 0x7c: collections.append(&body, 0x44); bits := transmute([8]u8) v.of.f64; collections.append_slice(&body, bits[:])
 				}
 				collections.append(&body, 0x0b)
 			}
+
 			put_section(&res, 6, collections.to_slice(&body))
 		case 7:
-			body := collections.array_make(byte, 0, context.temp_allocator)
+			body    := collections.array_make(byte, 0, context.temp_allocator)
 			entries := collections.array_make(byte, 0, context.temp_allocator)
-			n := int(rd_leb(&r, 32))
+			n       := int(rd_leb(&r, 32))
 			kept: u64
-			for _ in 0 ..< n {
-				at := r.pos
+
+			for _ in 0..<n {
+				at   := r.pos
 				name := rd_name(&r)
 				rd_byte(&r)
 				rd_leb(&r, 32)
@@ -317,6 +339,7 @@ preinitialize :: proc(image: []byte, init: []string, drop_exports: []string = ni
 				collections.append_slice(&entries, image[at:r.pos])
 				kept += 1
 			}
+
 			put_leb(&body, kept)
 			collections.append_slice(&body, collections.to_slice(&entries))
 			put_section(&res, 7, collections.to_slice(&body))
@@ -329,22 +352,23 @@ preinitialize :: proc(image: []byte, init: []string, drop_exports: []string = ni
 			put_section(&res, 12, collections.to_slice(&body))
 		case 11:
 			body := collections.array_make(byte, 0, context.temp_allocator)
-			n := int(rd_leb(&r, 32))
+			n    := int(rd_leb(&r, 32))
 			put_leb(&body, u64(n + runs.count))
-			for _ in 0 ..< n {
+
+			for _ in 0..<n {
 				flag := rd_leb(&r, 32)
 				switch flag {
-				case 0:   // active, memory 0: now empty and passive
+				case 0: // active, memory 0: now empty and passive
 					skip_const_expr(&r)
 					sz := int(rd_leb(&r, 32)); r.pos += sz
 					collections.append(&body, 1); put_leb(&body, 0)
-				case 1:   // passive: unchanged
+				case 1: // passive: unchanged
 					sz := int(rd_leb(&r, 32))
 					collections.append(&body, 1)
 					put_leb(&body, u64(sz))
 					collections.append_slice(&body, image[r.pos:r.pos + sz])
 					r.pos += sz
-				case 2:   // active with an explicit memory index
+				case 2: // active with an explicit memory index
 					if rd_leb(&r, 32) != 0 { return nil, stats, "pre-initialization: a data segment targets another memory" }
 					skip_const_expr(&r)
 					sz := int(rd_leb(&r, 32)); r.pos += sz
@@ -354,15 +378,17 @@ preinitialize :: proc(image: []byte, init: []string, drop_exports: []string = ni
 				}
 				if r.bad { return nil, stats, "malformed module: data section" }
 			}
+
 			for run in collections.to_slice(&runs) {
 				collections.append(&body, 0)
-				collections.append(&body, memory64 ? 0x42 : 0x41)
+				collections.append(&body, memory64 ?0x42: 0x41)
 				put_sleb(&body, i64(run.off))
 				collections.append(&body, 0x0b)
 				put_leb(&body, u64(run.end - run.off))
 				collections.append_slice(&body, mem[run.off:run.end])
 				stats.data_bytes += run.end - run.off
 			}
+
 			stats.segments = runs.count
 			put_section(&res, 11, collections.to_slice(&body))
 		case:
@@ -370,21 +396,26 @@ preinitialize :: proc(image: []byte, init: []string, drop_exports: []string = ni
 		}
 		if r.bad { return nil, stats, fmt.temp("malformed module: section {}", s.id) }
 	}
+
 	has_data := false
+
 	for s in collections.to_slice(&secs) { if s.id == 11 { has_data = true } }
+
 	if !has_data && runs.count > 0 {
 		// no data section at all: add one (and the data count, required before the code when bulk memory is used)
 		body := collections.array_make(byte, 0, context.temp_allocator)
 		put_leb(&body, u64(runs.count))
+
 		for run in collections.to_slice(&runs) {
 			collections.append(&body, 0)
-			collections.append(&body, memory64 ? 0x42 : 0x41)
+			collections.append(&body, memory64 ?0x42: 0x41)
 			put_sleb(&body, i64(run.off))
 			collections.append(&body, 0x0b)
 			put_leb(&body, u64(run.end - run.off))
 			collections.append_slice(&body, mem[run.off:run.end])
 			stats.data_bytes += run.end - run.off
 		}
+
 		stats.segments = runs.count
 		put_section(&res, 11, collections.to_slice(&body))
 	}

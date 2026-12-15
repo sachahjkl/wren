@@ -14,19 +14,20 @@ fmt :: #import "std:format"
 SAMPLE :: #load("../../examples/a11y/page.html", string)
 
 Fx :: struct {
-	doc: ^dom.Document,
-	u:   platform.A11y_Update,
-	by_id: collections.Map(string, int),   // html id -> node index
+	doc:   ^dom.Document,
+	u:     platform.A11y_Update,
+	by_id: collections.Map(string, int), // html id -> node index
 }
 
 @(private = "file")
 open :: proc(f: ^Fx, src: string, focus_id: string = "") {
 	f.doc = dom.document_create()
-	html.parse_into(f.doc, f.doc.root, transmute([]byte)src, 100_000)
-	v := View{src = {doc = f.doc}, title = "Sample", url = "http://test/"}
+	html.parse_into(f.doc, f.doc.root, transmute([]byte) src, 100_000)
+	v := View {src = {doc = f.doc}, title = "Sample", url = "http://test/"}
 	if focus_id != "" { v.focus = dom.find_by_id(f.doc, focus_id) }
 	build(&v, &f.u)
 	f.by_id = collections.map_make(string, int, 0, context.allocator)
+
 	for _, i in collections.to_slice(&f.u.nodes) {
 		if id := platform.a11y_node_string(&f.u, i, .Html_Id); id != "" { collections.set(&f.by_id, id, i) }
 	}
@@ -44,13 +45,14 @@ close :: proc(f: ^Fx) {
 Expect :: struct {
 	id:    string,
 	role:  Role,
-	name:  string,          // "-": not checked
+	name:  string, // "-": not checked
 	flags: platform.A11y_Flags,
 }
 
 @(private = "file")
 prop :: proc(f: ^Fx, i: int, kind: platform.A11y_Prop_Kind) -> (platform.A11y_Prop, bool) {
 	for p in platform.a11y_node_props(&f.u, i) { if p.kind == kind { return p, true } }
+
 	return {}, false
 }
 
@@ -59,7 +61,7 @@ roles_names_states :: proc(t: ^testing.T) {
 	f: Fx
 	open(&f, SAMPLE)
 	defer close(&f)
-	cases := []Expect{
+	cases := []Expect {
 		{"top", .Banner, "-", {}},
 		{"home", .Link, "Home", {}},
 		{"nav", .Navigation, "Main", {}},
@@ -111,6 +113,7 @@ roles_names_states :: proc(t: ^testing.T) {
 		{"ok", .Button, "OK", {}},
 		{"foot", .Content_Info, "-", {}},
 	}
+
 	for c in cases {
 		i, ok := collections.get(&f.by_id, c.id)
 		if !testing.expectf(t, ok, "{}: a node", c.id) { continue }
@@ -121,12 +124,14 @@ roles_names_states :: proc(t: ^testing.T) {
 			if Role(n.role) == .Label { name = platform.a11y_node_string(&f.u, i, .Value) }
 			testing.expectf(t, name == c.name, "{}: name {:q}, expected {:q}", c.id, name, c.name)
 		}
+
 		for fl in c.flags { testing.expectf(t, fl in n.flags, "{}: {}", c.id, (proc "contextless" (_v: platform.A11y_Flag) -> string { #partial switch _v { case .Hidden: return "Hidden"; case .Multiselectable: return "Multiselectable"; case .Required: return "Required"; case .Visited: return "Visited"; case .Busy: return "Busy"; case .Live_Atomic: return "Live_Atomic"; case .Modal: return "Modal"; case .Touch_Transparent: return "Touch_Transparent"; case .Read_Only: return "Read_Only"; case .Disabled: return "Disabled"; case .Italic: return "Italic"; case .Clips_Children: return "Clips_Children"; case .Line_Breaking_Object: return "Line_Breaking_Object"; case .Page_Breaking_Object: return "Page_Breaking_Object"; case .Spelling_Error: return "Spelling_Error"; case .Grammar_Error: return "Grammar_Error"; case .Search_Match: return "Search_Match"; case .Suggestion: return "Suggestion"; case .Has_Expanded: return "Has_Expanded"; case .Expanded: return "Expanded"; case .Has_Selected: return "Has_Selected"; case .Selected: return "Selected"; case .Has_Bounds: return "Has_Bounds"; }; return "" })(fl)) }
+
 		if .Selected not_in c.flags && .Has_Selected in c.flags { testing.expectf(t, .Selected not_in n.flags, "{}: not selected", c.id) }
 	}
 
 	// left out: aria-hidden, hidden, inert; a presentation role is no node (its text is)
-	for id in ([]string{"hidden1", "hb", "hidden2", "hb2", "inert", "ib", "decor"}) {
+	for id in ([]string { "hidden1", "hb", "hidden2", "hb2", "inert", "ib", "decor" }) {
 		_, there := collections.get(&f.by_id, id)
 		testing.expectf(t, !there, "{} is left out", id)
 	}
@@ -149,16 +154,16 @@ roles_names_states :: proc(t: ^testing.T) {
 		testing.expect_value(t, platform.a11y_node_string(&f.u, i, .Placeholder), "First and last name")
 		testing.expect(t, .Set_Value in f.u.nodes.data[i].actions && .Focus in f.u.nodes.data[i].actions, "a field can be set and focused")
 		kids := platform.a11y_node_children(&f.u, i)
-		testing.expect_value(t, len(kids), 1)   // its text run
+		testing.expect_value(t, len(kids), 1) // its text run
 	}
 	if i, ok := collections.get(&f.by_id, "pw"); ok {
-		testing.expect_value(t, platform.a11y_node_string(&f.u, i, .Value), "")   // a password is not read out
+		testing.expect_value(t, platform.a11y_node_string(&f.u, i, .Value), "") // a password is not read out
 	}
 	if i, ok := collections.get(&f.by_id, "email"); ok {
 		testing.expect_value(t, platform.a11y_node_string(&f.u, i, .Description), "We never share it.")
 	}
 	if i, ok := collections.get(&f.by_id, "vol"); ok {
-		p, _ := prop(&f, i, .Numeric_Value)
+		p, _  := prop(&f, i, .Numeric_Value)
 		lo, _ := prop(&f, i, .Min_Numeric_Value)
 		hi, _ := prop(&f, i, .Max_Numeric_Value)
 		testing.expect(t, p.f == 4 && lo.f == 0 && hi.f == 10, "the range's value and bounds")
@@ -167,14 +172,16 @@ roles_names_states :: proc(t: ^testing.T) {
 		p, _ := prop(&f, i, .Numeric_Value)
 		testing.expect(t, p.f > 0.29 && p.f < 0.31, "the progress's value")
 	}
-	for c in ([][2]string{{"title", "1"}, {"h-level", "5"}, {"form-h", "2"}}) {
+
+	for c in ([][2]string { { "title", "1" }, { "h-level", "5" }, { "form-h", "2" } }) {
 		if i, ok := collections.get(&f.by_id, c[0]); ok {
 			p, _ := prop(&f, i, .Level)
 			testing.expectf(t, p.a == u64(c[1][0] - '0'), "{}: level {}", c[0], p.a)
 		}
 	}
+
 	if i, ok := collections.get(&f.by_id, "li2"); ok {
-		pos, _ := prop(&f, i, .Position_In_Set)
+		pos, _  := prop(&f, i, .Position_In_Set)
 		size, _ := prop(&f, i, .Size_Of_Set)
 		testing.expect(t, pos.a == 2 && size.a == 3, "the second of three items")
 	}
@@ -203,7 +210,9 @@ roles_names_states :: proc(t: ^testing.T) {
 	// the root: the document, its title; every child a node
 	testing.expect_value(t, Role(f.u.nodes.data[f.u.nodes.count - 1].role), Role.Document)
 	ids := collections.map_make(u64, bool, f.u.nodes.count, context.temp_allocator)
+
 	for n in collections.to_slice(&f.u.nodes) { testing.expect(t, !(collections.get(&ids, n.id) or_else {}), "ids are unique"); collections.set(&ids, n.id, true) }
+
 	for _, i in collections.to_slice(&f.u.nodes) { for c in platform.a11y_node_children(&f.u, i) { testing.expect(t, (collections.get(&ids, c) or_else {}), "a child that is a node") } }
 }
 

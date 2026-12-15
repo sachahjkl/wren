@@ -2,7 +2,6 @@
 //   runwasm.exe build\hello.wasm
 #module runwasm
 
-
 fmt :: #import "std:format"
 #import "std:os"
 time :: #import "std:temporal"
@@ -13,15 +12,15 @@ time :: #import "std:temporal"
 // console.console_log(message: usvstring), written against the raw interface the generated bindings use.
 log_native :: proc "c" (env: rawptr, caller: wasm.Caller, a: [^]wasm.Raw, _: uint) -> wasm.Trap {
 	context = base.process_context()
-	f := wasm.frame(env, caller)
-	n := wasm.addr(&f, a[1])
-	p, ok := wasm.span(&f, wasm.addr(&f, a[0]), n)
+	f      := wasm.frame(env, caller)
+	n      := wasm.addr(&f, a[1])
+	p, ok  := wasm.span(&f, wasm.addr(&f, a[0]), n)
 	if !ok { return wasm.trap_bounds(&f, "console.console_log", "message") }
 	_ = os.write_standard_output(fmt.to_string("[guest] {}\n", string(p[:n])))
 	return nil
 }
 
-IMPORTS := [1]wasm.Import{
+IMPORTS := [1]wasm.Import {
 	{module = "console", name = "console_log", fn = log_native, params = {.I32, .I32}, wide_params = {.I64, .I64}, wide_results = {}},
 }
 
@@ -35,22 +34,22 @@ main :: proc() {
 
 	opts := wasm.options_default()
 	opts.max_call_ms = 100
-	doc := base.scope_make("document")
+	doc     := base.scope_make("document")
 	inst, e := wasm.instance_create(image, nil, doc, opts)
 	if inst == nil { _ = os.write_standard_error(fmt.to_string("{}\n", e)); os.exit(1) }
 
-	_ = os.write_standard_output(fmt.to_string("{} {}\n", "wb_main  ->", int(wasm.call_raw(inst, "wb_main"))))
+	_       = os.write_standard_output(fmt.to_string("{} {}\n", "wb_main  ->", int(wasm.call_raw(inst, "wb_main"))))
 	r, res := wasm.call_i32(inst, "add", 40, 2)
-	_ = os.write_standard_output(fmt.to_string("{} {} {}\n", "add(40,2) ->", r, int(res)))
-	_ = os.write_standard_output(fmt.to_string("{} {}\n", "missing  ->", int(wasm.call_raw(inst, "nope"))))
+	_       = os.write_standard_output(fmt.to_string("{} {} {}\n", "add(40,2) ->", r, int(res)))
+	_       = os.write_standard_output(fmt.to_string("{} {}\n", "missing  ->", int(wasm.call_raw(inst, "nope"))))
 
 	started := time.monotonic_now()
-	res = wasm.call_raw(inst, "spin")
-	_ = os.write_standard_output(fmt.to_string("spin (deadline) -> {} after {:.0f} ms: {}\n", int(res), time.duration_milliseconds(time.monotonic_since(started)), inst.last_error))
-	r, res = wasm.call_i32(inst, "add", 1, 2)
-	_ = os.write_standard_output(fmt.to_string("{} {} {}\n", "instance still usable: add(1,2) ->", r, int(res)))
+	res      = wasm.call_raw(inst, "spin")
+	_        = os.write_standard_output(fmt.to_string("spin (deadline) -> {} after {:.0f} ms: {}\n", int(res), time.duration_milliseconds(time.monotonic_since(started)), inst.last_error))
+	r, res   = wasm.call_i32(inst, "add", 1, 2)
+	_        = os.write_standard_output(fmt.to_string("{} {} {}\n", "instance still usable: add(1,2) ->", r, int(res)))
 
-	base.scope_close(doc)   // frees the instance
+	base.scope_close(doc) // frees the instance
 	wasm.runtime_destroy()
 	_ = os.write_standard_output("closed cleanly\n")
 }

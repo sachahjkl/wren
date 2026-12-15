@@ -17,7 +17,7 @@ toolbox :: #import "trame:toolbox"
 toolkit_root :: proc(override: string = "") -> string {
 	if override != "" { return override }
 	root := os.get_env("WREN_TOOLKIT", context.temp_allocator)
-	return root != "" ? root : "ext/trame"
+	return root != "" ?root: "ext/trame"
 }
 
 // #load does not resolve collection names. Use the same toolkit for data and imports.
@@ -25,8 +25,8 @@ toolkit_defines :: proc(defines: []string, toolkit: string = "") -> []string {
 	root := toolkit_root(toolkit)
 	if root == "ext/trame" { return defines }
 	path := os.absolute_path(root, context.temp_allocator) or_else root
-	path = strings.replace_all(path, "\\", "/", context.temp_allocator) or_else path
-	out := collections.array_make(string, len(defines) + 1, context.temp_allocator)
+	path  = strings.replace_all(path, "\\", "/", context.temp_allocator) or_else path
+	out  := collections.array_make(string, len(defines) + 1, context.temp_allocator)
 	collections.append_slice(&out, defines)
 	collections.append(&out, fmt.temp("WREN_TOOLKIT={}", path))
 	return collections.to_slice(&out)
@@ -35,17 +35,17 @@ toolkit_defines :: proc(defines: []string, toolkit: string = "") -> []string {
 // Run Trame's fetch commands from Wren so the toolkit can stay read-only.
 build_trame_tool :: proc(log: string) -> (string, bool) {
 	root := toolkit_root()
-	exe := os.absolute_path("build/trame.exe", context.temp_allocator) or { return "", false }
+	exe  := os.absolute_path("build/trame.exe", context.temp_allocator) or { return "", false }
 	return exe, formula_build_exe({
-		pkg = fmt.temp("{}/tools/trame", root),
-		out = exe,
-		collections = toolbox.toolkit_collections(root),
-		log = log,
-	})
+			pkg         = fmt.temp("{}/tools/trame", root),
+			out         = exe,
+			collections = toolbox.toolkit_collections(root),
+			log         = log,
+		})
 }
 
 // Windows system libraries Wren's native code and platform modules need beyond toolbox.WINDOWS_SYSTEM_LIBS.
-WREN_WINDOWS_EXTRA_LIBS :: [6]string{
+WREN_WINDOWS_EXTRA_LIBS :: [6]string {
 	"avrt.lib",
 	"d3dcompiler.lib",
 	"iphlpapi.lib",
@@ -56,41 +56,41 @@ WREN_WINDOWS_EXTRA_LIBS :: [6]string{
 
 // Standard collections for compiling Wren packages: wb=src, trame=<toolkit>/src, vendor=<toolkit>/vendor.
 wren_collections :: proc(toolkit: string = "", allocator: Allocator = context.temp_allocator) -> [][2]string {
-	tk := toolkit_root(toolkit)
+	tk  := toolkit_root(toolkit)
 	out := collections.array_make([2]string, 3, allocator)
-	collections.append(&out, [2]string{"wb", "src"})
-	collections.append(&out, [2]string{"trame", fmt.to_string("{}/src", tk, allocator = allocator)})
-	collections.append(&out, [2]string{"vendor", fmt.to_string("{}/vendor", tk, allocator = allocator)})
+	collections.append(&out, [2]string {"wb", "src"})
+	collections.append(&out, [2]string {"trame", fmt.to_string("{}/src", tk, allocator = allocator)})
+	collections.append(&out, [2]string {"vendor", fmt.to_string("{}/vendor", tk, allocator = allocator)})
 	return collections.to_slice(&out)
 }
 
 // Options for compiling and linking a Wren host executable (or test executable) with Formula.
 Formula_Options :: struct {
-	pkg:              string,
-	out:              string,
-	toolkit:          string,        // "": ext/trame
-	target:           string,        // "", "linux", "windows"
-	collections:      [][2]string,   // nil: wren_collections(toolkit)
-	defines:          []string,      // "K=V" (legacy "-define:K=V" accepted)
-	release:          bool,          // --release
-	test:             bool,          // --test
-	link_native:      bool,          // link NATIVE_LIBRARY (+ platform system libs)
-	link_lexbor:      bool,          // link LEXBOR_LIBRARY
-	link_tracy:       bool,          // Windows: link build/tracy/tracy.lib + libcpmt.lib
-	stack_bytes:      int,           // Windows: /STACK:<bytes>
-	windows_gui:      bool,          // Windows: /SUBSYSTEM:WINDOWS
-	windows_system32: bool,          // Windows: /DEPENDENTLOADFLAG:0x800
-	windows_res:      string,        // Windows: compiled .res path
-	extra_libs:       []string,      // additional static libraries
-	extra_link_flags: []string,      // additional linker flags (one token per entry)
-	dir:              string,        // working directory ("": current)
-	log:              string,        // log file ("": stdout/stderr)
+	pkg:         string,
+	out:         string,
+	toolkit:     string, // "": ext/trame
+	target:      string, // "", "linux", "windows"
+	collections: [][2]string, // nil: wren_collections(toolkit)
+	defines:     []string, // "K=V" (legacy "-define:K=V" accepted)
+	release:     bool, // --release
+	test:        bool, // --test
+	link_native: bool, // link NATIVE_LIBRARY (+ platform system libs)
+	link_lexbor: bool, // link LEXBOR_LIBRARY
+	link_tracy:  bool, // Windows: link build/tracy/tracy.lib + libcpmt.lib
+	stack_bytes: int, // Windows: /STACK:<bytes>
+	windows_gui: bool, // Windows: /SUBSYSTEM:WINDOWS
+	windows_system32: bool, // Windows: /DEPENDENTLOADFLAG:0x800
+	windows_res:      string, // Windows: compiled .res path
+	extra_libs:       []string, // additional static libraries
+	extra_link_flags: []string, // additional linker flags (one token per entry)
+	dir: string, // working directory ("": current)
+	log: string, // log file ("": stdout/stderr)
 }
 
 // Computes the compile and link command plan for a Wren host executable (or test executable) with Formula.
 formula_build_plan :: proc(o: Formula_Options, allocator: Allocator = context.temp_allocator) -> toolbox.Formula_Build_Plan {
-	tk := toolkit_root(o.toolkit)
-	cols := len(o.collections) > 0 ? o.collections : wren_collections(tk, allocator)
+	tk   := toolkit_root(o.toolkit)
+	cols := len(o.collections) > 0 ?o.collections: wren_collections(tk, allocator)
 
 	eff_target := toolbox.formula_target(o.target)
 	if eff_target == "" {
@@ -102,50 +102,54 @@ formula_build_plan :: proc(o: Formula_Options, allocator: Allocator = context.te
 	}
 
 	libs := collections.array_make(string, 4, allocator)
-	if o.link_native { collections.append(&libs, eff_target == "windows" ? "build/native/wren_native.lib" : "build/native-linux/libwren_native.a") }
-	if o.link_lexbor { collections.append(&libs, eff_target == "windows" ? "build/lexbor/lexbor.lib" : "build/lexbor-linux/liblexbor.a") }
+	if o.link_native { collections.append(&libs, eff_target == "windows" ?"build/native/wren_native.lib": "build/native-linux/libwren_native.a") }
+	if o.link_lexbor { collections.append(&libs, eff_target == "windows" ?"build/lexbor/lexbor.lib": "build/lexbor-linux/liblexbor.a") }
 	if o.link_tracy && eff_target == "windows" { collections.append(&libs, "build/tracy/tracy.lib") }
+
 	for lib in o.extra_libs { collections.append(&libs, lib) }
 
 	link_flags := collections.array_make(string, 16, allocator)
 	if eff_target == "windows" {
 		if o.windows_res != "" { collections.append(&libs, o.windows_res) }
 		// Emit both a PDB (for native C/Rust CodeView info) and the PE COFF symbol table (for Formula procs).
-		collections.append_slice(&link_flags, []string{"/DEBUG", "/DEBUG:SYMTAB"})
+		collections.append_slice(&link_flags, []string {"/DEBUG", "/DEBUG:SYMTAB"})
 		if o.stack_bytes > 0 {
 			collections.append(&link_flags, fmt.to_string("/STACK:{}", o.stack_bytes, allocator = allocator))
 		}
 		if o.link_native {
 			extra_win := WREN_WINDOWS_EXTRA_LIBS
+
 			for sl in extra_win { collections.append(&link_flags, sl) }
 		}
 		if o.link_tracy {
 			collections.append(&link_flags, "libcpmt.lib")
 		}
+
 		for flag in o.extra_link_flags { collections.append(&link_flags, flag) }
 	} else {
 		for flag in o.extra_link_flags { collections.append(&link_flags, flag) }
+
 		if o.link_native {
-			collections.append_slice(&link_flags, []string{"-lopus", "-lasound"})
+			collections.append_slice(&link_flags, []string {"-lopus", "-lasound"})
 		}
 	}
 
 	return toolbox.formula_build_plan({
-		pkg              = o.pkg,
-		out              = o.out,
-		root             = tk,
-		target           = eff_target,
-		collections      = cols,
-		defines          = toolkit_defines(o.defines, tk),
-		release          = o.release,
-		test             = o.test,
-		link_native      = false,   // Wren links its own wren_native (which embeds Trame's text/a11y crates)
-		link_fontconfig  = o.link_native && eff_target == "linux",
-		windows_gui      = o.windows_gui,
-		windows_system32 = o.windows_system32,
-		extra_libs       = collections.to_slice(&libs),
-		extra_link_flags = collections.to_slice(&link_flags),
-	}, allocator)
+			pkg         = o.pkg,
+			out         = o.out,
+			root        = tk,
+			target      = eff_target,
+			collections = cols,
+			defines     = toolkit_defines(o.defines, tk),
+			release     = o.release,
+			test        = o.test,
+			link_native = false, // Wren links its own wren_native (which embeds Trame's text/a11y crates)
+			link_fontconfig  = o.link_native && eff_target == "linux",
+			windows_gui      = o.windows_gui,
+			windows_system32 = o.windows_system32,
+			extra_libs       = collections.to_slice(&libs),
+			extra_link_flags = collections.to_slice(&link_flags),
+		}, allocator)
 }
 
 @(private = "file")
@@ -166,16 +170,16 @@ formula_build_exe :: proc(o: Formula_Options) -> bool {
 	defer if plan.obj_path != "" {
 		_ = os.remove(join_dir(o.dir, plan.obj_path))
 	}
-	if run({command = plan.compile_cmd, dir = o.dir, log = o.log}) != 0 { return false }
+	if run({ command = plan.compile_cmd, dir = o.dir, log = o.log }) != 0 { return false }
 	if len(plan.link_cmd) > 0 {
-		if run({command = plan.link_cmd, dir = o.dir, log = o.log}) != 0 { return false }
+		if run({ command = plan.link_cmd, dir = o.dir, log = o.log }) != 0 { return false }
 	}
 	return true
 }
 
 // Rebuilds `o.out` with Formula only when missing, built with different flags (`stamp_key`), or older than any source or native archive.
 formula_build_if_stale :: proc(o: Formula_Options, stamp_key: string) -> bool {
-	stamp := (strings.concatenate([]string{o.out, ".flags"}, context.temp_allocator) or_else "")
+	stamp := (strings.concatenate([]string {o.out, ".flags"}, context.temp_allocator) or_else "")
 	if built, ok := modified(o.out); ok {
 		text, err := os.read_entire_file(stamp, context.temp_allocator)
 		if err == .None && string(text) == stamp_key {
@@ -197,20 +201,21 @@ formula_build_if_stale :: proc(o: Formula_Options, stamp_key: string) -> bool {
 // Runs `formula check` on `pkg` for `target` and captures combined stdout/stderr and exit code.
 formula_check_capture :: proc(pkg, target: string, defines: []string = nil, toolkit: string = "", limit := time.Duration(0), allocator: Allocator = context.temp_allocator) -> (text: string, code: int) {
 	cmd := toolbox.formula_check_cmd({
-		pkg         = pkg,
-		target      = target,
-		collections = wren_collections(toolkit),
-		defines     = toolkit_defines(defines, toolkit),
-	})
+			pkg         = pkg,
+			target      = target,
+			collections = wren_collections(toolkit),
+			defines     = toolkit_defines(defines, toolkit),
+		})
 	return capture(cmd, allocator = allocator, limit = limit)
 }
 
 // Parses space-separated extra build flags (WREN_FORMULA_EXTRA) into defines, linker flags, and --release.
 // Accepts both Formula flags (`--define K=V`, `--define=K=V`, `--release`) and legacy `-define:K=V` tokens.
 formula_split_extra_flags :: proc(extra: string, allocator: Allocator = context.temp_allocator) -> (defines: []string, link_flags: []string, release: bool) {
-	defs := collections.array_make(string, 0, allocator)
+	defs   := collections.array_make(string, 0, allocator)
 	lflags := collections.array_make(string, 0, allocator)
 	tokens := (strings.fields(extra, context.temp_allocator) or_else nil)
+
 	for i := 0; i < len(tokens); i += 1 {
 		tok := tokens[i]
 		if (tok == "--define" || tok == "-D") && i + 1 < len(tokens) {
@@ -226,5 +231,6 @@ formula_split_extra_flags :: proc(extra: string, allocator: Allocator = context.
 			collections.append(&lflags, (strings.clone(tok, allocator) or_else ""))
 		}
 	}
+
 	return collections.to_slice(&defs), collections.to_slice(&lflags), release
 }

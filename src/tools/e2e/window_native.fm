@@ -16,6 +16,7 @@ user32_native :: #foreign "system:User32.lib"
 @(private)
 hwnd_of :: proc(s: ^e2e.Session, loc := #caller_location) -> win.HWND {
 	for w in e2e.windows(s, loc) { if w.front { return win.HWND(uintptr(w.hwnd)) } }
+
 	return win.HWND(uintptr(e2e.windows(s, loc)[0].hwnd))
 }
 
@@ -36,7 +37,7 @@ show_unseen :: proc(h: win.HWND) {
 // The window at this point of its client area, for a message that takes the screen's.
 @(private)
 to_screen :: proc(h: win.HWND, p: e2e.Point) -> win.POINT {
-	pt := win.POINT{i32(p.x), i32(p.y)}
+	pt := win.POINT {i32(p.x), i32(p.y)}
 	win.ClientToScreen(h, &pt)
 	return pt
 }

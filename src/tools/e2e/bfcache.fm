@@ -9,7 +9,7 @@ fmt :: #import "std:format"
 #import "wb:e2e"
 #import "std:os"
 
-@(private = "file") BFCACHE_SIZE :: [2]int{1000, 700}
+@(private = "file") BFCACHE_SIZE :: [2]int {1000, 700}
 @(private = "file") FIRST_PAGE :: "/site/history/other.html"
 @(private = "file") SECOND_PAGE :: "/site/history/next.html"
 
@@ -24,7 +24,7 @@ back_to :: proc(s: ^e2e.Session, traversals: int) {
 @(test)
 bfcache_hit_refusal_and_miss :: proc(t: ^testing.T) {
 	server := e2e.test_server(t)
-	s := e2e.start(t, {size = BFCACHE_SIZE})
+	s      := e2e.start(t, {size = BFCACHE_SIZE})
 	e2e.navigate(s, e2e.url(server, FIRST_PAGE))
 	e2e.navigate(s, e2e.url(server, SECOND_PAGE))
 	back_to(s, 1)
@@ -35,9 +35,11 @@ bfcache_hit_refusal_and_miss :: proc(t: ^testing.T) {
 	e2e.eval(s, `addEventListener("unload", () => {}); 1`)
 	e2e.navigate(s, e2e.url(server, SECOND_PAGE))
 	back_to(s, 2)
-	b = e2e.stats(s).bfcache
+	b       = e2e.stats(s).bfcache
 	unload := 0
+
 	for r in b.reasons { if strings.contains(r.reason, "Unload") { unload = r.count } }
+
 	testing.expect(t, b.refusals >= 1 && unload >= 1, fmt.temp("a page with an unload handler is refused, its reason counted: got refusals={} unload={}", b.refusals, unload))
 	testing.expect(t, b.misses >= 1 && b.traversals >= 2, fmt.temp("going back to it is a miss: got misses={} traversals={}", b.misses, b.traversals))
 }

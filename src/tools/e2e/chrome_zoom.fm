@@ -7,10 +7,10 @@
 #import "wb:e2e"
 fmt :: #import "std:format"
 
-@(private = "file") ZOOM_SIZE :: [2]int{1000, 600}
-@(private = "file") ON_THE_TOOLBAR :: e2e.Point{300, 10}   // window pixels, near the top of the window
-@(private = "file") ON_THE_PAGE :: e2e.Point{500, 400}
-@(private = "file") ZOOM_IN :: -1.0                        // a notch of the wheel, upwards
+@(private = "file") ZOOM_SIZE :: [2]int {1000, 600}
+@(private = "file") ON_THE_TOOLBAR :: e2e.Point {300, 10} // window pixels, near the top of the window
+@(private = "file") ON_THE_PAGE :: e2e.Point {500, 400}
+@(private = "file") ZOOM_IN :: -1.0 // a notch of the wheel, upwards
 @(private = "file") ZOOM_OUT :: 1.0
 
 // The page's own measures: its scale, its width, and the height the chrome leaves it.
@@ -29,7 +29,7 @@ page_height_back :: proc(s: ^e2e.Session, m: Measures) -> bool { return measures
 
 @(test)
 chrome_zoom_end_to_end :: proc(t: ^testing.T) {
-	s := e2e.start(t, {size = ZOOM_SIZE, url = e2e.url(e2e.test_server(t), "/")})
+	s  := e2e.start(t, {size = ZOOM_SIZE, url = e2e.url(e2e.test_server(t), "/")})
 	m0 := measures(s)
 
 	// the pointer on the toolbar

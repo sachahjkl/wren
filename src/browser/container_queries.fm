@@ -17,15 +17,18 @@ settle_container_queries :: proc(app: ^App, t: ^Tab, styled: ^style.Styled, size
 	passes := t.layout.passes[.Full] + t.layout.passes[.Incremental]
 	if style.engine_cq_settled(e, &t.layout, passes, t.layout.serial, scale) { return styled }
 	st := styled
-	for _ in 0 ..< e.settings.cq_max_rounds {
+
+	for _ in 0..<e.settings.cq_max_rounds {
 		containers := style.engine_containers(e, st)
 		if len(containers) == 0 && e.container_sizes.count == 0 { break }
 		sizes := collections.map_make(base.Handle, [2]f32, len(containers), context.temp_allocator)
+
 		for h in containers {
 			csz, ok := lay.content_size(&t.layout, h)
 			if !ok { continue }
 			collections.set(&sizes, h, {csz.x / scale, csz.y / scale})
 		}
+
 		if !style.engine_set_container_sizes(e, sizes) { break }
 		st = page.styles(t.page, size.x / scale, size.y / scale, f64(scale))
 		if layout_stale(&t.layout, t.page.doc, st, size, scale, t.image_sizes, fonts_gen) {
@@ -36,9 +39,10 @@ settle_container_queries :: proc(app: ^App, t: ^Tab, styled: ^style.Styled, size
 			}
 		}
 	}
+
 	style.engine_cq_mark_settled(e, &t.layout, t.layout.passes[.Full] + t.layout.passes[.Incremental], t.layout.serial, scale)
 	return st
 }
 
 @(private = "file")
-page_engine :: proc(p: ^page.Page) -> ^style.Engine { return p != nil ? p.engine : nil }
+page_engine :: proc(p: ^page.Page) -> ^style.Engine { return p != nil ?p.engine: nil }

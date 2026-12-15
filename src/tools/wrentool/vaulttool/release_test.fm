@@ -43,31 +43,37 @@ Release_Fixture :: struct {
 // key is the test's.
 @(private = "file")
 release_fixture :: proc(name: string) -> (r: Release_Fixture) {
-	r.dir = (strings.concatenate([]string{base.temp_dir(context.temp_allocator), "/vault-release-test-", name, "-", base.unique_name(context.temp_allocator)}, context.temp_allocator) or_else "")
-	_ = os.make_directory_all(r.dir)
-	for i in 0 ..< 32 { r.seed[i] = u8(i * 7 + 1) }
-	pub, _ := signing.public_key_of(r.seed[:], context.temp_allocator)
+	r.dir = (strings.concatenate([]string {base.temp_dir(context.temp_allocator), "/vault-release-test-", name, "-", base.unique_name(context.temp_allocator)}, context.temp_allocator) or_else "")
+	_     = os.make_directory_all(r.dir)
+
+	for i in 0..<32 { r.seed[i] = u8(i * 7 + 1) }
+
+	pub, _   := signing.public_key_of(r.seed[:], context.temp_allocator)
 	r.product = vault_pin.PRODUCT
 	r.product.public_key = pub
+
 	for platform in update.PLATFORMS {
-		data := (memory.make_slice(byte, int(update.MIN_BINARY + 17), context.temp_allocator) or_else nil)
-		magic := platform == update.PLATFORM_WINDOWS_X64 ? "MZ" : "\x7fELF"
+		data  := (memory.make_slice(byte, int(update.MIN_BINARY + 17), context.temp_allocator) or_else nil)
+		magic := platform == update.PLATFORM_WINDOWS_X64 ?"MZ": "\x7fELF"
 		copy(data, magic)
-		data[len(data) - 1] = platform == update.PLATFORM_WINDOWS_X64 ? 1 : 2
+		data[len(data) - 1] = platform == update.PLATFORM_WINDOWS_X64 ?1: 2
 		_ = os.write_entire_file(fmt.temp("{}/{}", r.dir, update.expected_file_name(r.product, "0.6.0", platform, context.temp_allocator)), data)
 	}
+
 	return
 }
 
 @(private = "file")
 signed_of :: proc(dir: string) -> []Signed_Manifest {
 	out := (memory.make_slice(Signed_Manifest, len(update.PLATFORMS), context.temp_allocator) or_else nil)
+
 	for platform, i in update.PLATFORMS {
-		name := update.manifest_name(platform, "", context.temp_allocator)
-		m, _ := os.read_entire_file(fmt.temp("{}/{}", dir, name), context.temp_allocator)
-		s, _ := os.read_entire_file(fmt.temp("{}/{}.sig", dir, name), context.temp_allocator)
+		name  := update.manifest_name(platform, "", context.temp_allocator)
+		m, _  := os.read_entire_file(fmt.temp("{}/{}", dir, name), context.temp_allocator)
+		s, _  := os.read_entire_file(fmt.temp("{}/{}.sig", dir, name), context.temp_allocator)
 		out[i] = {platform = platform, manifest = m, signature = string(s)}
 	}
+
 	return out
 }
 
@@ -84,11 +90,12 @@ a_signed_release_becomes_the_pin :: proc(t: ^testing.T) {
 	// (the pin's text reads back to the same, and the programs are what it pins)
 	q, bad := vault_pin.parse(vault_pin.text_of(p, context.temp_allocator))
 	testing.expect_value(t, bad, "")
+
 	for platform in update.PLATFORMS {
 		a, has := vault_pin.asset_of(q, platform)
 		testing.expect(t, has)
 		data, _ := os.read_entire_file(fmt.temp("{}/{}", r.dir, vault_pin.file_name("0.6.0", platform, context.temp_allocator)), context.temp_allocator)
-		m := vault_pin.manifest_of(q.version, a, context.temp_allocator)
+		m       := vault_pin.manifest_of(q.version, a, context.temp_allocator)
 		testing.expect_value(t, update.check_binary(m, data), update.Error.None)
 	}
 }
@@ -100,7 +107,7 @@ a_release_no_pin_could_check_is_not_signed :: proc(t: ^testing.T) {
 	other := r.product
 	other.public_key = ""
 	testing.expect(t, sign_release(other, r.seed, r.dir, "0.6.0", "") != "", "no key built in")
-	other.public_key = vault_pin.PRODUCT.public_key != "" ? vault_pin.PRODUCT.public_key : "FFmnzv9bVZfK9x7LFk-R2M2m5SDs7YozvY46N17Hsws"
+	other.public_key = vault_pin.PRODUCT.public_key != "" ?vault_pin.PRODUCT.public_key: "FFmnzv9bVZfK9x7LFk-R2M2m5SDs7YozvY46N17Hsws"
 	testing.expect(t, sign_release(other, r.seed, r.dir, "0.6.0", "") != "", "another key than the one built in")
 	_ = os.remove(fmt.temp("{}/{}", r.dir, update.expected_file_name(r.product, "0.6.0", update.PLATFORM_LINUX_X64, context.temp_allocator)))
 	testing.expect(t, sign_release(r.product, r.seed, r.dir, "0.6.0", "") != "", "a platform's program is missing")
@@ -139,10 +146,12 @@ a_pin_refuses_what_the_release_did_not_sign :: proc(t: ^testing.T) {
 the_bundle_is_the_program_its_licence_and_its_source :: proc(t: ^testing.T) {
 	files := bundle_files("build/vault/pinned/0.5.0", update.PLATFORM_LINUX_X64, context.temp_allocator)
 	names := collections.array_make(string, 0, context.temp_allocator)
+
 	for f in files {
 		collections.append(&names, f.name)
 		testing.expect(t, strings.has_prefix(f.from, "build/vault/pinned/0.5.0/"))
 	}
+
 	testing.expect_value(t, names.count, 3)
 	testing.expect_value(t, names.data[0], "wren-vault")
 	testing.expect_value(t, names.data[1], LICENSE_NAME)

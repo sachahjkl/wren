@@ -17,13 +17,13 @@
 
 Form_Data :: struct {
 	entries: collections.Array(forms.Entry),
-	held:    int,   // bytes of its blob entries, counted in p.held like the buffers they were copied from
+	held:    int, // bytes of its blob entries, counted in p.held like the buffers they were copied from
 }
 
-formdata_vt := Object_VTable{
+formdata_vt := Object_VTable {
 	name = "FormData",
 	destroy = proc(p: ^Page, data: rawptr) {
-		fd := (^Form_Data)(data)
+		fd     := (^Form_Data)(data)
 		p.held -= fd.held
 		forms.entries_destroy(&fd.entries)
 		memory.free_ptr(fd, context.allocator)
@@ -44,10 +44,10 @@ formdata_event :: proc(user: rawptr, form: base.Handle, entries: ^collections.Ar
 	if p.closed { return }
 	h, fd := formdata_create(p, 0)
 	fd.entries, entries^ = entries^, nil
-	dispatch_event(p, form, dom.Event{type = "formdata", bubbles = true, object = h})
+	dispatch_event(p, form, dom.Event {type = "formdata", bubbles = true, object = h})
 	if back := formdata_get(p, h); back != nil {
 		entries^, back.entries = back.entries, nil
-		p.held -= back.held   // the bytes leave the page's objects with the submission
+		p.held   -= back.held // the bytes leave the page's objects with the submission
 		back.held = 0
 	}
 	object_release(p, h)
@@ -62,11 +62,11 @@ fd_blob_entry :: proc(p: ^Page, fd: ^Form_Data, name: string, bytes: []byte, fil
 	if len(bytes) > p.settings.max_fetch_bytes - p.held { return {}, false }
 	data := (memory.make_slice(byte, len(bytes), context.allocator) or_else nil)
 	copy(data, bytes)
-	p.held += len(data)
+	p.held  += len(data)
 	fd.held += len(data)
-	return forms.Entry{name = (strings.clone(name, context.allocator) or_else ""), is_file = true, file = forms.File{
-		name = (strings.clone(filename == "" ? "blob" : filename, context.allocator) or_else ""), mime = (strings.clone(mime, context.allocator) or_else ""), size = i64(len(data)), data = data,
-	}}, true
+	return forms.Entry {name = (strings.clone(name, context.allocator) or_else ""), is_file = true, file = forms.File {
+			name = (strings.clone(filename == "" ?"blob": filename, context.allocator) or_else ""), mime = (strings.clone(mime, context.allocator) or_else ""), size = i64(len(data)), data = data,
+		}}, true
 }
 
 // Destroys an entry of `fd` (no longer in its list), giving back the bytes it counted.
@@ -90,7 +90,7 @@ FormData_create :: proc(c: ^Call, form: Api_Element, submitter: Api_Element) -> 
 		list, ok = forms.construct_entry_list(pf, H(form.handle), H(submitter.handle))
 		if !ok { return 0, fail(c, .Invalid_State, "InvalidStateError: the form is already constructing its entry list") }
 	}
-	h, fd := formdata_create(p, c.owner)
+	h, fd     := formdata_create(p, c.owner)
 	fd.entries = list
 	return h, .None
 }
@@ -98,7 +98,7 @@ FormData_create :: proc(c: ^Call, form: Api_Element, submitter: Api_Element) -> 
 FormData_append :: proc(c: ^Call, data: Api_FormData, name, value: string) -> Api_Error {
 	fd := data.data
 	if too_many(c.page, fd) { return fail(c, .Invalid_Argument, "too many entries (forms.max_entries)") }
-	collections.array_append(&fd.entries, forms.Entry{name = (strings.clone(name, context.allocator) or_else ""), value = (strings.clone(value, context.allocator) or_else "")})
+	collections.array_append(&fd.entries, forms.Entry {name = (strings.clone(name, context.allocator) or_else ""), value = (strings.clone(value, context.allocator) or_else "")})
 	return .None
 }
 
@@ -115,7 +115,8 @@ FormData_appendBlob :: proc(c: ^Call, data: Api_FormData, name: string, blob: Ap
 @(private)
 fd_remove_all :: proc(p: ^Page, fd: ^Form_Data, name: string) -> (first: int) {
 	first = -1
-	i := 0
+	i    := 0
+
 	for i < fd.entries.count {
 		if fd.entries.data[i].name == name {
 			if first < 0 { first = i }
@@ -125,6 +126,7 @@ fd_remove_all :: proc(p: ^Page, fd: ^Form_Data, name: string) -> (first: int) {
 		}
 		i += 1
 	}
+
 	return
 }
 
@@ -132,7 +134,7 @@ fd_remove_all :: proc(p: ^Page, fd: ^Form_Data, name: string) -> (first: int) {
 FormData_set :: proc(c: ^Call, data: Api_FormData, name, value: string) -> Api_Error {
 	fd := data.data
 	at := fd_remove_all(c.page, fd, name)
-	e := forms.Entry{name = (strings.clone(name, context.allocator) or_else ""), value = (strings.clone(value, context.allocator) or_else "")}
+	e  := forms.Entry {name = (strings.clone(name, context.allocator) or_else ""), value = (strings.clone(value, context.allocator) or_else "")}
 	if at < 0 {
 		if too_many(c.page, fd) { forms.entry_destroy(&e); return fail(c, .Invalid_Argument, "too many entries (forms.max_entries)") }
 		collections.array_append(&fd.entries, e)
@@ -146,27 +148,32 @@ FormData_delete :: proc(c: ^Call, data: Api_FormData, name: string) { fd_remove_
 
 FormData_has :: proc(c: ^Call, data: Api_FormData, name: string) -> bool {
 	for e in collections.array_to_slice(&data.data.entries) { if e.name == name { return true } }
+
 	return false
 }
 
 // The number of entries named `name` (getAll().length).
 FormData_count :: proc(c: ^Call, data: Api_FormData, name: string) -> i32 {
 	n: i32
+
 	for e in collections.array_to_slice(&data.data.entries) { if e.name == name { n += 1 } }
+
 	return n
 }
 
 @(private)
-entry_text :: proc(e: forms.Entry) -> string { return e.is_file ? e.file.name : e.value }
+entry_text :: proc(e: forms.Entry) -> string { return e.is_file ?e.file.name: e.value }
 
 // getAll(name)[i]: the value (a file entry gives its file name). Not_Found when there is no such entry.
 FormData_getAt :: proc(c: ^Call, data: Api_FormData, name: string, index: i32) -> (string, Api_Error) {
 	k: i32
+
 	for e in collections.array_to_slice(&data.data.entries) {
 		if e.name != name { continue }
 		if k == index { return entry_text(e), .None }
 		k += 1
 	}
+
 	return "", .Not_Found
 }
 
@@ -220,7 +227,7 @@ Body_Job :: struct {
 	fetch:     base.Handle,
 	cleanup:   base.Cleanup_Id,
 	cancelled: bool,
-	sub:       forms.Submission,   // entries + enctype in, body + content type out
+	sub:       forms.Submission, // entries + enctype in, body + content type out
 	settings:  forms.Settings,
 	ok:        bool,
 	message:   string,
@@ -235,9 +242,11 @@ start_fetch_with_body :: proc(p: ^Page, f: ^Fetch, target, method, headers: stri
 	pairs := collections.array_make(fetch.Header_Pair, 0, context.temp_allocator)
 	parse_header_lines(headers, &pairs)
 	has_ct := false
+
 	for hp in collections.array_to_slice(&pairs) { if base.ascii_equal_fold(hp.name, "content-type") { has_ct = true } }
-	if !has_ct && content_type != "" { collections.array_append(&pairs, fetch.Header_Pair{"Content-Type", content_type}) }
-	o := options
+
+	if !has_ct && content_type != "" { collections.array_append(&pairs, fetch.Header_Pair { "Content-Type", content_type }) }
+	o    := options
 	mode := fetch.Mode.Cors
 	switch o & 3 { case 1: mode = .Same_Origin; case 2: mode = .No_Cors }
 	creds := fetch.Credentials.Same_Origin
@@ -247,14 +256,14 @@ start_fetch_with_body :: proc(p: ^Page, f: ^Fetch, target, method, headers: stri
 	policy := fetch.Referrer_Policy((o >> 6) & 0xF)
 	if policy > .Unsafe_Url { policy = .Default }
 	f.task = fetch.start(p.loader, {
-		request = {
-			url = target, method = method, headers = collections.array_to_slice(&pairs), body = body,
-			mode = mode, credentials = creds, redirect = redirect, destination = .Empty,
-			referrer_policy = policy, no_referrer = o & (1 << 10) != 0,
-			initiator = &p.env, guard = .Request,
-		},
-		on_event = fetch_event, user = f, scope = p.scope, collect = false,
-	})
+			request = {
+				url = target, method = method, headers = collections.array_to_slice(&pairs), body = body,
+				mode = mode, credentials = creds, redirect = redirect, destination = .Empty,
+				referrer_policy = policy, no_referrer = o & (1 << 10) != 0,
+				initiator = &p.env, guard = .Request,
+			},
+			on_event = fetch_event, user = f, scope = p.scope, collect = false,
+		})
 }
 
 @(private)
@@ -262,8 +271,8 @@ fail_fetch :: proc(p: ^Page, f: ^Fetch, message: string) {
 	f.state, f.error, f.error_kind = 3, (strings.clone(message, context.allocator) or_else ""), .Body_Too_Large
 	log(p, .Error, message)
 	if inst := instance_by_index(p, f.instance); inst != nil {
-		h := f.self
-		argv := [4]u32{f.user, u32(u64(h)), u32(u64(h) >> 32), u32(f.state)}
+		h    := f.self
+		argv := [4]u32 {f.user, u32(u64(h)), u32(u64(h) >> 32), u32(f.state)}
 		call_guest(p, inst, f.callback, argv[:])
 	}
 }
@@ -271,25 +280,27 @@ fail_fetch :: proc(p: ^Page, f: ^Fetch, message: string) {
 // Fetch with a FormData body: the Content-Type (with its boundary) is set unless the headers name one. Same options and
 // callback as Fetch_start.
 Fetch_startFormData :: proc(c: ^Call, target: string, data: Api_FormData, callback: u32, user: i32, method: string, headers: string, enctype: Api_FormEnctype, options: Api_FetchOptions) -> u64 {
-	p := c.page
-	fd := data.data
-	h, f := base.pool_insert(&p.fetches, Fetch{page = p, instance = c.owner, callback = callback, user = u32(user)})
+	p     := c.page
+	fd    := data.data
+	h, f  := base.pool_insert(&p.fetches, Fetch {page = p, instance = c.owner, callback = callback, user = u32(user)})
 	f.self = h
-	abs := target
+	abs   := target
 	if u, ok := url.parse(abs, &p.env.location, context.temp_allocator); ok { abs = u.href }
 
 	job := (memory.new(Body_Job, context.allocator) or_else nil)
 	job.page, job.fetch = p, h
-	job.settings = p.settings.forms
+	job.settings        = p.settings.forms
 	switch enctype {
-	case .Multipart:  job.sub.enctype = .Multipart
+	case .Multipart: job.sub.enctype = .Multipart
 	case .Urlencoded: job.sub.enctype = .Urlencoded
 	case .Text_Plain: job.sub.enctype = .Text_Plain
 	}
+
 	for e in collections.array_to_slice(&fd.entries) { collections.array_append(&job.sub.entries, forms.entry_clone(e)) }
+
 	job.target, job.method, job.headers, job.options = (strings.clone(abs, context.allocator) or_else ""), (strings.clone(method, context.allocator) or_else ""), (strings.clone(headers, context.allocator) or_else ""), fetch_options_pack(options)
 
-	if p.loader == nil {   // a worker's requests go through its page, which this API does not relay
+	if p.loader == nil { // a worker's requests go through its page, which this API does not relay
 		job.ok, job.message = false, (strings.clone("FormData bodies cannot be sent from a worker", context.allocator) or_else "")
 	} else if !forms.needs_file_reads(collections.array_to_slice(&job.sub.entries)) {
 		body_job_work(job)
@@ -297,20 +308,21 @@ Fetch_startFormData :: proc(c: ^Call, target: string, data: Api_FormData, callba
 	if p.loader == nil || !forms.needs_file_reads(collections.array_to_slice(&job.sub.entries)) {
 		// finished in a task of its own: a failure calls the guest back, never from inside this call
 		post_page_task(p, proc(pg: ^Page, data: rawptr) {
-			job := (^Body_Job)(data)
-			if pg == nil { job.cancelled = true }
-			body_job_finish(job)
-		}, job)
+				job := (^Body_Job)(data)
+				if pg == nil { job.cancelled = true }
+				body_job_finish(job)
+			}, job)
 		return u64(h)
 	}
 	job.cleanup = base.on_close(p.scope, proc(data: rawptr) { (^Body_Job)(data).cancelled = true }, job)
 	host.run_blocking(p.loader.blocking, body_job_work, proc(data: rawptr) {
-		job := (^Body_Job)(data)
-		if !job.cancelled { base.forget_cleanup(job.page.scope, job.cleanup) }
-		body_job_finish(job)
-	}, job)
+			job := (^Body_Job)(data)
+			if !job.cancelled { base.forget_cleanup(job.page.scope, job.cleanup) }
+			body_job_finish(job)
+		}, job)
 	return u64(h)
 }
+
 @(private)
 body_job_work :: proc(data: rawptr) {
 	job := (^Body_Job)(data)
@@ -328,7 +340,7 @@ body_job_finish :: proc(job: ^Body_Job) {
 	if job.cancelled { return }
 	p := job.page
 	f := base.pool_get(&p.fetches, job.fetch)
-	if f == nil || p.closed { return }   // the guest released the request meanwhile
+	if f == nil || p.closed { return } // the guest released the request meanwhile
 	if !job.ok { fail_fetch(p, f, job.message); return }
 	start_fetch_with_body(p, f, job.target, job.method, job.headers, job.sub.content_type, job.sub.body, job.options)
 }

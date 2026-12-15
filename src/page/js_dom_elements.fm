@@ -25,7 +25,7 @@ jd_qualified_name :: proc(d: ^dom.Document, h: base.Handle, upper: bool) -> stri
 	n := dom.get(d, h)
 	if n == nil { return "" }
 	qualified := jd_local_name(n)
-	if prefix := dom.ns_prefix(d, h); prefix != "" { qualified = (strings.concatenate([]string{prefix, ":", qualified}, context.temp_allocator) or_else "") }
+	if prefix := dom.ns_prefix(d, h); prefix != "" { qualified = (strings.concatenate([]string { prefix, ":", qualified }, context.temp_allocator) or_else "") }
 	if n.ns == .HTML && upper && n.xml != .Element { qualified = base.ascii_upper(qualified) }
 	return qualified
 }
@@ -73,10 +73,12 @@ jd_attr_name :: proc(n: ^dom.Node, name: string) -> string {
 
 Element_attributeNames :: proc(c: ^Call, element: Api_Element) -> string {
 	b := strings.builder_make(0, context.temp_allocator)
+
 	for a in element.data.attrs {
 		strings.builder_write_string(&b, jd_attr_name(element.data, a.name))
 		strings.builder_write_byte(&b, 0)
 	}
+
 	return strings.to_string(&b)
 }
 
@@ -109,10 +111,12 @@ Element_attributeIndexNS :: proc(c: ^Call, element: Api_Element, namespace: Mayb
 // case; -1 when none.
 @(private)
 find_attr_ns :: proc(d: ^dom.Document, n: ^dom.Node, namespace: Maybe(string), local_name: string) -> int {
-	uri, _ := namespace.?
+	uri, _    := namespace.?
 	ns, known := dom.attr_ns_find(d, uri)
 	if !known { return -1 }
+
 	for a, i in n.attrs { if a.ns == ns && jd_attr_name(n, dom.attr_local(a)) == local_name { return i } }
+
 	return -1
 }
 
@@ -144,10 +148,10 @@ Element_setAttributeOfAttr :: proc(c: ^Call, element: Api_Element, namespace: Ma
 // case is kept in the browser's lower-case form (what the renderer reads).
 @(private = "file")
 set_attribute_ns :: proc(c: ^Call, element: Api_Element, ns, qualified_name, value: string, replace_prefix: bool = false) -> Api_Error {
-	d := c.page.doc
-	n := element.data
-	lower := base.ascii_lower(qualified_name)
-	stored := n.ns == .SVG && jd_attr_name(n, lower) == qualified_name ? lower : qualified_name
+	d      := c.page.doc
+	n      := element.data
+	lower  := base.ascii_lower(qualified_name)
+	stored := n.ns == .SVG && jd_attr_name(n, lower) == qualified_name ?lower: qualified_name
 	return dom_error(dom.set_attribute_ns(d, H(element.handle), dom.attr_ns_of(d, ns), stored, value, replace_prefix))
 }
 
@@ -161,8 +165,8 @@ Element_removeAttributeNS :: proc(c: ^Call, element: Api_Element, namespace: May
 
 Element_toggleAttributeChecked :: proc(c: ^Call, element: Api_Element, name: string, force: i32) -> (bool, Api_Error) {
 	if !valid_attribute_name(name) { return false, fail(c, .Invalid_Character, "The attribute name provided is not a valid name.") }
-	d := c.page.doc
-	h := H(element.handle)
+	d      := c.page.doc
+	h      := H(element.handle)
 	_, has := dom.get_attribute_exact(d, h, name)
 	if !has {
 		if force == 0 { return false, .None }
@@ -200,7 +204,7 @@ HTMLTemplateElement_content :: proc(c: ^Call, element: Api_Element) -> u64 {
 HTMLElement_hiddenState :: proc(c: ^Call, element: Api_Element) -> i32 {
 	v, ok := dom.get_attribute(c.page.doc, H(element.handle), "hidden")
 	if !ok { return 0 }
-	return base.ascii_equal_fold(v, "until-found") ? 2 : 1
+	return base.ascii_equal_fold(v, "until-found") ?2: 1
 }
 
 HTMLElement_dir :: proc(c: ^Call, element: Api_Element) -> string {
@@ -225,6 +229,7 @@ inherited_flag :: proc(d: ^dom.Document, h: base.Handle, attr, yes, no: string, 
 		}
 		cur = n.parent
 	}
+
 	return default
 }
 
@@ -233,7 +238,7 @@ HTMLElement_translate :: proc(c: ^Call, element: Api_Element) -> bool {
 }
 
 HTMLElement_set_translate :: proc(c: ^Call, element: Api_Element, value: bool) -> Api_Error {
-	return dom_error(dom.set_attribute(c.page.doc, H(element.handle), "translate", value ? "yes" : "no"))
+	return dom_error(dom.set_attribute(c.page.doc, H(element.handle), "translate", value ?"yes": "no"))
 }
 
 HTMLElement_draggable :: proc(c: ^Call, element: Api_Element) -> bool {
@@ -251,7 +256,7 @@ HTMLElement_draggable :: proc(c: ^Call, element: Api_Element) -> bool {
 }
 
 HTMLElement_set_draggable :: proc(c: ^Call, element: Api_Element, value: bool) -> Api_Error {
-	return dom_error(dom.set_attribute(c.page.doc, H(element.handle), "draggable", value ? "true" : "false"))
+	return dom_error(dom.set_attribute(c.page.doc, H(element.handle), "draggable", value ?"true": "false"))
 }
 
 HTMLElement_spellcheck :: proc(c: ^Call, element: Api_Element) -> bool {
@@ -259,7 +264,7 @@ HTMLElement_spellcheck :: proc(c: ^Call, element: Api_Element) -> bool {
 }
 
 HTMLElement_set_spellcheck :: proc(c: ^Call, element: Api_Element, value: bool) -> Api_Error {
-	return dom_error(dom.set_attribute(c.page.doc, H(element.handle), "spellcheck", value ? "true" : "false"))
+	return dom_error(dom.set_attribute(c.page.doc, H(element.handle), "spellcheck", value ?"true": "false"))
 }
 
 HTMLElement_accessKeyLabel :: proc(c: ^Call, element: Api_Element) -> string { return "" }
@@ -287,11 +292,13 @@ focusable_by_default :: proc(d: ^dom.Document, h: base.Handle, n: ^dom.Node) -> 
 // HTML "rules for parsing integers"
 @(private)
 parse_html_int :: proc(s: string) -> (int, bool) {
-	t := strings.trim_left(s, " \t\n\f\r")
+	t    := strings.trim_left(s, " \t\n\f\r")
 	sign := 1
 	if len(t) > 0 && (t[0] == '-' || t[0] == '+') { if t[0] == '-' { sign = -1 }; t = t[1:] }
 	end := 0
+
 	for end < len(t) && t[end] >= '0' && t[end] <= '9' { end += 1 }
+
 	if end == 0 { return 0, false }
 	v, ok := strconv.parse_i64(t[:min(end, REFLECTED_INT_MAX_DIGITS)])
 	if !ok { return 0, false }
@@ -304,7 +311,7 @@ HTMLOrSVGOrMathMLElement_tabIndex :: proc(c: ^Call, element: Api_Element) -> i32
 	if v, ok := dom.get_attribute(d, h, "tabindex"); ok {
 		if x, good := parse_html_int(v); good { return i32(clamp(x, int(min(i32)), int(max(i32)))) }
 	}
-	return focusable_by_default(d, h, element.data) ? 0 : -1
+	return focusable_by_default(d, h, element.data) ?0: -1
 }
 
 HTMLOrSVGOrMathMLElement_set_tabIndex :: proc(c: ^Call, element: Api_Element, value: i32) -> Api_Error {
@@ -345,6 +352,7 @@ ElementContentEditable_set_contentEditable :: proc(c: ^Call, element: Api_Elemen
 
 ElementContentEditable_isContentEditable :: proc(c: ^Call, element: Api_Element) -> bool {
 	d := c.page.doc
+
 	for cur := H(element.handle); cur != base.NIL_HANDLE; {
 		n := dom.get(d, cur)
 		if n == nil || n.kind != .Element { break }
@@ -354,6 +362,7 @@ ElementContentEditable_isContentEditable :: proc(c: ^Call, element: Api_Element)
 		}
 		cur = n.parent
 	}
+
 	return false
 }
 
@@ -364,7 +373,7 @@ ElementContentEditable_isContentEditable :: proc(c: ^Call, element: Api_Element)
 // "encoding-parse a URL"). What links followed by a script or by the user go to.
 resolve_link :: proc(p: ^Page, href: string, from: base.Handle, allocator: Allocator = context.temp_allocator) -> (url.URL, bool) {
 	b, ok := url.parse_absolute(document_base_url(p), context.temp_allocator)
-	return url.parse(href, ok ? &b : nil, allocator, node_encoding(p, from))
+	return url.parse(href, ok ? & b: nil, allocator, node_encoding(p, from))
 }
 
 @(private)
@@ -387,7 +396,7 @@ HTMLHyperlinkElementUtils_set_href :: proc(c: ^Call, element: Api_Element, value
 @(private)
 link_component :: proc(c: ^Call, element: Api_Element, comp: url.Component) -> string {
 	u, ok := link_url(c, element)
-	if !ok { return comp == .Origin ? "" : "" }
+	if !ok { return comp == .Origin ?"": "" }
 	return url.component(u, comp, context.temp_allocator)
 }
 
@@ -402,26 +411,44 @@ link_set_component :: proc(c: ^Call, element: Api_Element, comp: url.Component, 
 }
 
 HyperlinkElementUtils_origin :: proc(c: ^Call, element: Api_Element) -> string { return link_component(c, element, .Origin) }
+
 HyperlinkElementUtils_protocol :: proc(c: ^Call, element: Api_Element) -> string {
 	if _, ok := link_url(c, element); !ok { return ":" }
 	return link_component(c, element, .Protocol)
 }
+
 HyperlinkElementUtils_set_protocol :: proc(c: ^Call, element: Api_Element, value: string) -> Api_Error { return link_set_component(c, element, .Protocol, value) }
+
 HyperlinkElementUtils_username :: proc(c: ^Call, element: Api_Element) -> string { return link_component(c, element, .Username) }
+
 HyperlinkElementUtils_set_username :: proc(c: ^Call, element: Api_Element, value: string) -> Api_Error { return link_set_component(c, element, .Username, value) }
+
 HyperlinkElementUtils_password :: proc(c: ^Call, element: Api_Element) -> string { return link_component(c, element, .Password) }
+
 HyperlinkElementUtils_set_password :: proc(c: ^Call, element: Api_Element, value: string) -> Api_Error { return link_set_component(c, element, .Password, value) }
+
 HyperlinkElementUtils_host :: proc(c: ^Call, element: Api_Element) -> string { return link_component(c, element, .Host) }
+
 HyperlinkElementUtils_set_host :: proc(c: ^Call, element: Api_Element, value: string) -> Api_Error { return link_set_component(c, element, .Host, value) }
+
 HyperlinkElementUtils_hostname :: proc(c: ^Call, element: Api_Element) -> string { return link_component(c, element, .Hostname) }
+
 HyperlinkElementUtils_set_hostname :: proc(c: ^Call, element: Api_Element, value: string) -> Api_Error { return link_set_component(c, element, .Hostname, value) }
+
 HyperlinkElementUtils_port :: proc(c: ^Call, element: Api_Element) -> string { return link_component(c, element, .Port) }
+
 HyperlinkElementUtils_set_port :: proc(c: ^Call, element: Api_Element, value: string) -> Api_Error { return link_set_component(c, element, .Port, value) }
+
 HyperlinkElementUtils_pathname :: proc(c: ^Call, element: Api_Element) -> string { return link_component(c, element, .Pathname) }
+
 HyperlinkElementUtils_set_pathname :: proc(c: ^Call, element: Api_Element, value: string) -> Api_Error { return link_set_component(c, element, .Pathname, value) }
+
 HyperlinkElementUtils_search :: proc(c: ^Call, element: Api_Element) -> string { return link_component(c, element, .Search) }
+
 HyperlinkElementUtils_set_search :: proc(c: ^Call, element: Api_Element, value: string) -> Api_Error { return link_set_component(c, element, .Search, value) }
+
 HyperlinkElementUtils_hash :: proc(c: ^Call, element: Api_Element) -> string { return link_component(c, element, .Hash) }
+
 HyperlinkElementUtils_set_hash :: proc(c: ^Call, element: Api_Element, value: string) -> Api_Error { return link_set_component(c, element, .Hash, value) }
 
 HTMLAnchorElement_text :: proc(c: ^Call, element: Api_Element) -> string { return dom.text_content(c.page.doc, H(element.handle)) }
@@ -436,8 +463,8 @@ HTMLAnchorElement_set_text :: proc(c: ^Call, element: Api_Element, value: string
 document_last_modified :: proc(p: ^Page) -> string {
 	now := time.instant_now()
 	off := f64(js_timezone_minutes(now)) * 60
-	t := time.instant_add(now, time.Duration(-off * f64(time.Second)))
-	dt := time.plain_date_time_from_instant_utc(t)
+	t   := time.instant_add(now, time.Duration(-off * f64(time.Second)))
+	dt  := time.plain_date_time_from_instant_utc(t)
 	return fmt.temp("{:02d}/{:02d}/{:04d} {:02d}:{:02d}:{:02d}", int(dt.date.month), int(dt.date.day), int(dt.date.year), int(dt.time.hour), int(dt.time.minute), int(dt.time.second))
 }
 

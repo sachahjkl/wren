@@ -20,16 +20,18 @@ id_from_bytes :: proc(data: []byte, allocator: Allocator = context.allocator) ->
 	digest: [sha2.DIGEST_SIZE]byte
 	_digest_0 := sha2.final(&c); _ = memory.bytes_copy(digest[:], _digest_0[:])
 	out := (memory.make_slice(byte, int(ID_LEN), allocator) or_else nil)
-	for i in 0 ..< ID_LEN / 2 {
-		out[2 * i] = 'a' + (digest[i] >> 4)
+
+	for i in 0..<ID_LEN / 2 {
+		out[2 * i]     = 'a' + (digest[i] >> 4)
 		out[2 * i + 1] = 'a' + (digest[i] & 0x0F)
 	}
+
 	return string(out)
 }
 
 // The id of a manifest "key" (base64 of the DER key). False when it is not base64.
 id_from_key :: proc(key: string, allocator: Allocator = context.allocator) -> (string, bool) {
-	trimmed := strings.trim_space(key)
+	trimmed  := strings.trim_space(key)
 	der, err := base64.base64_decode(trimmed, true, context.temp_allocator)
 	if err != .None || len(der) == 0 { return "", false }
 	return id_from_bytes(der, allocator), true
@@ -37,12 +39,14 @@ id_from_key :: proc(key: string, allocator: Allocator = context.allocator) -> (s
 
 // The id of an unpacked extension without a key: the hash of its absolute path.
 id_from_path :: proc(abs_path: string, allocator: Allocator = context.allocator) -> string {
-	return id_from_bytes(transmute([]byte)abs_path, allocator)
+	return id_from_bytes(transmute([]byte) abs_path, allocator)
 }
 
 // Whether `s` has the form of an id (32 letters 'a' to 'p'): a URL host is checked against this before any lookup.
 id_valid :: proc(s: string) -> bool {
 	if len(s) != ID_LEN { return false }
-	for c in transmute([]byte)s { if c < 'a' || c > 'p' { return false } }
+
+	for c in transmute([]byte) s { if c < 'a' || c > 'p' { return false } }
+
 	return true
 }

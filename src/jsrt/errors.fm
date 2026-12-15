@@ -4,7 +4,7 @@
 
 #import "std:strings"
 
-ERROR_STACK_MAX_FRAMES :: 32   // the frames an error's "stack" names
+ERROR_STACK_MAX_FRAMES :: 32 // the frames an error's "stack" names
 
 // Concatenate message parts in scratch memory.
 cat :: proc(ctx: ^_Pkg_Context, parts: ..string) -> string {
@@ -12,7 +12,7 @@ cat :: proc(ctx: ^_Pkg_Context, parts: ..string) -> string {
 }
 
 error_proto_for :: proc(ctx: ^_Pkg_Context, kind: Error_Kind) -> ^Object {
-	if kind == .plain {return ctx.class_proto[.error]}
+	if kind == .plain { return ctx.class_proto[.error] }
 	return ctx.native_error_proto[kind]
 }
 
@@ -25,18 +25,22 @@ make_error :: proc(ctx: ^_Pkg_Context, kind: Error_Kind, msg: string) -> Value {
 }
 
 throw_error :: proc(ctx: ^_Pkg_Context, kind: Error_Kind, msg: string) -> Value {
-	if ctx.rt.uncatchable {return EXCEPTION}
+	if ctx.rt.uncatchable { return EXCEPTION }
 	return throw(ctx, make_error(ctx, kind, msg))
 }
 
-throw_type_error :: proc(ctx: ^_Pkg_Context, msg: string) -> Value {return throw_error(ctx, .type, msg)}
-throw_range_error :: proc(ctx: ^_Pkg_Context, msg: string) -> Value {return throw_error(ctx, .range, msg)}
-throw_reference_error :: proc(ctx: ^_Pkg_Context, msg: string) -> Value {return throw_error(ctx, .reference, msg)}
-throw_syntax_error :: proc(ctx: ^_Pkg_Context, msg: string) -> Value {return throw_error(ctx, .syntax, msg)}
-throw_internal_error :: proc(ctx: ^_Pkg_Context, msg: string) -> Value {return throw_error(ctx, .internal, msg)}
+throw_type_error :: proc(ctx: ^_Pkg_Context, msg: string) -> Value { return throw_error(ctx, .type, msg) }
+
+throw_range_error :: proc(ctx: ^_Pkg_Context, msg: string) -> Value { return throw_error(ctx, .range, msg) }
+
+throw_reference_error :: proc(ctx: ^_Pkg_Context, msg: string) -> Value { return throw_error(ctx, .reference, msg) }
+
+throw_syntax_error :: proc(ctx: ^_Pkg_Context, msg: string) -> Value { return throw_error(ctx, .syntax, msg) }
+
+throw_internal_error :: proc(ctx: ^_Pkg_Context, msg: string) -> Value { return throw_error(ctx, .internal, msg) }
 
 throw_reference_error_uninit :: proc(ctx: ^_Pkg_Context, a: Atom) -> Value {
-	name := a == ATOM_NULL ? "lexical variable" : atom_utf8(ctx.rt, a)
+	name := a == ATOM_NULL ?"lexical variable": atom_utf8(ctx.rt, a)
 	return throw_reference_error(ctx, cat(ctx, name, " is not initialized"))
 }
 
@@ -56,9 +60,10 @@ throw_not_object :: proc(ctx: ^_Pkg_Context) -> Value {
 error_add_stack :: proc(ctx: ^_Pkg_Context, o: ^Object) {
 	rt := ctx.rt
 	sb := sb_init(rt, 64)
-	n := 0
+	n  := 0
+
 	for f := rt.cur_frame; f != nil && n < ERROR_STACK_MAX_FRAMES; f = f.prev {
-		if f.bc == nil {continue}
+		if f.bc == nil { continue }
 		sb_ascii(&sb, "    at ")
 		name := f.bc.func_name
 		if name == ATOM_NULL || name == pa(.A_empty_string) {
@@ -83,6 +88,7 @@ error_add_stack :: proc(ctx: ^_Pkg_Context, o: ^Object) {
 		sb_ascii(&sb, "\n")
 		n += 1
 	}
+
 	s := sb_finish(&sb)
 	if o.class == .error {
 		// [[ErrorData]]: read through the Error.prototype.stack accessor
@@ -95,8 +101,8 @@ error_add_stack :: proc(ctx: ^_Pkg_Context, o: ^Object) {
 // A place that is in no frame, first in the stack of error `e`: where a script that does not parse went wrong, which is what
 // an uncaught error reports.
 error_add_location :: proc(ctx: ^_Pkg_Context, e: Value, filename: string, line, col: int) {
-	if e.tag != .object || as_obj(e).class != .error || filename == "" {return}
-	o := as_obj(e)
+	if e.tag != .object || as_obj(e).class != .error || filename == "" { return }
+	o  := as_obj(e)
 	rt := ctx.rt
 	sb := sb_init(rt, 64)
 	sb_ascii(&sb, "    at <anonymous> (")
@@ -106,29 +112,29 @@ error_add_location :: proc(ctx: ^_Pkg_Context, e: Value, filename: string, line,
 	sb_ascii(&sb, ":")
 	sb_str(&sb, str_from_u64(rt, u64(max(col, 1))))
 	sb_ascii(&sb, ")\n")
-	if pd, ok := o.data.(^Prim_Data); ok && is_string(pd.v) {sb_str(&sb, as_str(pd.v))}
+	if pd, ok := o.data.(^Prim_Data); ok && is_string(pd.v) { sb_str(&sb, as_str(pd.v)) }
 	set_prim(rt, o, mk_str(sb_finish(&sb)))
 }
 
 error_stack_get :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
-	if this.tag != .object {return throw_not_object(ctx)}
+	if this.tag != .object { return throw_not_object(ctx) }
 	o := as_obj(this)
-	if o.class != .error {return UNDEFINED}
-	if pd, ok := o.data.(^Prim_Data); ok {return pd.v}
+	if o.class != .error { return UNDEFINED }
+	if pd, ok := o.data.(^Prim_Data); ok { return pd.v }
 	return UNDEFINED
 }
 
 error_stack_set :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
-	if this.tag != .object {return throw_not_object(ctx)}
+	if this.tag != .object { return throw_not_object(ctx) }
 	v := arg(args, 0)
-	if v.tag != .string {return throw_type_error(ctx, "Error.prototype.stack setter expects a string")}
+	if v.tag != .string { return throw_type_error(ctx, "Error.prototype.stack setter expects a string") }
 	o := as_obj(this)
-	if o == ctx.class_proto[.error] {return throw_type_error(ctx, "Error.prototype.stack setter called on the home object")}
+	if o == ctx.class_proto[.error] { return throw_type_error(ctx, "Error.prototype.stack setter called on the home object") }
 	d: Prop_Desc
 	r := get_own_property(ctx, o, pa(.A_stack), &d)
-	if r < 0 {return EXCEPTION}
+	if r < 0 { return EXCEPTION }
 	if r == 0 {
-		if define_own_property(ctx, o, pa(.A_stack), data_desc(v, CWE), true) < 0 {return EXCEPTION}
+		if define_own_property(ctx, o, pa(.A_stack), data_desc(v, CWE), true) < 0 { return EXCEPTION }
 	} else if set_property(ctx, this, pa(.A_stack), v, this, true) < 0 {
 		return EXCEPTION
 	}

@@ -16,14 +16,14 @@ fmt :: #import "std:format"
 @(private = "file") LAYOUT_PAGE :: "/site/remote/layout-sized.htm"
 @(private = "file") LINE_PX :: "browser.scroll.key_line_px"
 @(private = "file") SCALE :: "browser.ui.scale"
-@(private = "file") SMALL_WINDOW := [2]int{640, 480}
+@(private = "file") SMALL_WINDOW := [2]int {640, 480}
 @(private = "file") WAIT_NEVER_ANSWERED :: `{"id":7,"method":"Wren.wait","params":{"for":"selector","selector":"#never","timeout":20000}}`
 @(private = "file") SAME_SCALE_WITHIN :: 0.001
 
 // A failure this test asks for: the call's error, and why.
 @(private = "file")
 refused :: proc(s: ^api.Session, call: proc(s: ^api.Session) -> api.Error) -> (api.Error, string) {
-	on_failure := s.on_failure
+	on_failure  := s.on_failure
 	s.on_failure = nil
 	defer s.on_failure = on_failure
 	e := call(s)
@@ -46,9 +46,9 @@ dirty :: proc(s: ^api.Session, url, second: string) {
 reset_puts_back_all_it_names :: proc(t: ^testing.T, p: ^e2e.Wren_Process, server: ^e2e.Server) {
 	s := p.s
 	url, second := e2e.url(server, FIXTURE), e2e.url(server, LAYOUT_PAGE)
-	w0, _ := api.window_bounds(s)
-	line_px, _ := api.pref_get(s, LINE_PX)
-	scale, _ := api.pref_get(s, SCALE)
+	w0, _       := api.window_bounds(s)
+	line_px, _  := api.pref_get(s, LINE_PX)
+	scale, _    := api.pref_get(s, SCALE)
 
 	dirty(s, url, second)
 	d, _ := api.stats(s)
@@ -66,7 +66,7 @@ reset_puts_back_all_it_names :: proc(t: ^testing.T, p: ^e2e.Wren_Process, server
 	line, e := api.read_line(&waiter, time.monotonic_advance(time.monotonic_now(), api.CALL_WAIT_MS * time.Millisecond))
 	testing.expectf(t, e == .None && strings.contains(line, `"id":7`) && strings.contains(line, "cancelled by a reset"), "a command another client was waiting on ends with an error: {}, {:q}", int(e), line)
 
-	st, _ := api.stats(s)
+	st, _      := api.stats(s)
 	targets, _ := api.targets(s)
 	testing.expectf(t, len(targets.tabs) == 1 && targets.tabs[0].url == "about:blank", "one blank tab: count={}", len(targets.tabs))
 	testing.expectf(t, st.cookies == 0 && st.storage_sites == 0 && st.cache_entries == 0 && st.history_visits == 0 && st.closed_tabs == 0, "nothing left in the numbers: {} {} {} {} {}", st.cookies, st.storage_sites, st.cache_entries, st.history_visits, st.closed_tabs)
@@ -81,7 +81,9 @@ reset_puts_back_all_it_names :: proc(t: ^testing.T, p: ^e2e.Wren_Process, server
 	lines, _ := api.console(s)
 	testing.expect_value(t, len(lines), 0)
 	net, _ := api.network(s)
+
 	for q in net.requests { testing.expectf(t, !strings.contains(q.url, "fixture") && !strings.contains(q.url, "layout-sized"), "the network log holds nothing of the page before: {}", q.url) }
+
 	// what a page sees: the same origin as before holds nothing
 	api.navigate(s, url)
 	seen, _ := api.eval(s, `JSON.stringify([document.cookie, localStorage.getItem("reset_key"), sessionStorage.getItem("reset_session")])`)
@@ -89,7 +91,7 @@ reset_puts_back_all_it_names :: proc(t: ^testing.T, p: ^e2e.Wren_Process, server
 
 	// `keep` leaves the named parts alone
 	dirty(s, url, second)
-	r, _ = api.reset(s, keep = "prefs,window")
+	r, _   = api.reset(s, keep = "prefs,window")
 	w2, _ := api.window_bounds(s)
 	got, _ = api.pref_get(s, LINE_PX)
 	testing.expectf(t, got == "77" && w2.width == SMALL_WINDOW.x && r.closed_tabs == 2 && r.cookies >= 1, "keep prefs,window: they stay, tabs and data go: {}, {}, closed={} cookies={}", got, w2.width, r.closed_tabs, r.cookies)
@@ -107,7 +109,7 @@ reset_puts_back_all_it_names :: proc(t: ^testing.T, p: ^e2e.Wren_Process, server
 
 // Save, change everything, restore.
 checkpoints_restore_what_they_saved :: proc(t: ^testing.T, p: ^e2e.Wren_Process, server: ^e2e.Server) {
-	s := p.s
+	s   := p.s
 	url := e2e.url(server, FIXTURE)
 	api.navigate(s, url)
 	api.eval(s, `document.cookie = "cp_session=A; path=/"; document.cookie = "cp_long=B; path=/; max-age=3600"; localStorage.setItem("cp_key", "one"); "set"`)
@@ -117,8 +119,10 @@ checkpoints_restore_what_they_saved :: proc(t: ^testing.T, p: ^e2e.Wren_Process,
 	saved, _ := api.checkpoint_save(s, "one")
 	testing.expectf(t, saved.tabs == 2 && saved.cookies == 2 && saved.storage_origins == 1, "it says what it holds: tabs={} cookies={} origins={}", saved.tabs, saved.cookies, saved.storage_origins)
 	list, _ := api.checkpoint_list(s)
-	listed := false
+	listed  := false
+
 	for c in list { if c.name == "one" { listed = true } }
+
 	testing.expect(t, listed, "it is listed")
 
 	api.reset(s)
@@ -134,9 +138,9 @@ checkpoints_restore_what_they_saved :: proc(t: ^testing.T, p: ^e2e.Wren_Process,
 	}
 	got, _ := api.pref_get(s, LINE_PX)
 	testing.expect_value(t, got, "51")
-	s.tab = targets.tabs[0].id
+	s.tab    = targets.tabs[0].id
 	seen, _ := api.eval(s, `[document.cookie, localStorage.getItem("cp_key"), localStorage.getItem("cp_new")].join("|")`)
-	s.tab = 0
+	s.tab    = 0
 	testing.expectf(t, strings.contains(seen, "cp_session=A") && strings.contains(seen, "cp_long=B") && !strings.contains(seen, "cp_other") && !strings.contains(seen, "changed") && strings.has_suffix(seen, "|one|"), "the cookies (the session one too) and the localStorage are the saved ones: {:q}", seen)
 	d, _ := api.window_bounds(s)
 	testing.expectf(t, d.page_scale > d.ui_scale, "the zoom of the tab: page {}, interface {}", d.page_scale, d.ui_scale)
@@ -152,7 +156,7 @@ checkpoints_restore_what_they_saved :: proc(t: ^testing.T, p: ^e2e.Wren_Process,
 @(test)
 reset_of_a_driven_wren :: proc(t: ^testing.T) {
 	server := e2e.test_server(t)
-	p := e2e.launch(t)
+	p      := e2e.launch(t)
 	reset_puts_back_all_it_names(t, p, server)
 	testing.expect_value(t, e2e.quit(p), 0)
 }
@@ -160,7 +164,7 @@ reset_of_a_driven_wren :: proc(t: ^testing.T) {
 @(test)
 checkpoints_of_a_driven_wren :: proc(t: ^testing.T) {
 	server := e2e.test_server(t)
-	p := e2e.launch(t)
+	p      := e2e.launch(t)
 	checkpoints_restore_what_they_saved(t, p, server)
 	testing.expect_value(t, e2e.quit(p), 0)
 }

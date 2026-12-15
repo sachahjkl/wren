@@ -12,7 +12,7 @@ fmt :: #import "std:format"
 #import "wb:e2e"
 #import "std:os"
 
-@(private = "file") HISTORY_SIZE :: [2]int{1280, 800}
+@(private = "file") HISTORY_SIZE :: [2]int {1280, 800}
 @(private = "file") LONG_PAGE :: "/site/history/long.html"
 @(private = "file") NEXT_PAGE :: "next.html"
 // The page's first part and its late one, in rows (long.html): the document is tall enough for its position only with the second.
@@ -29,13 +29,14 @@ at_address :: proc(s: ^e2e.Session, part: string) -> bool { return strings.conta
 @(private = "file")
 timed_line :: proc(s: ^e2e.Session) -> string {
 	for l in e2e.console(s) { if strings.contains(l.text, TIMED_LINE) { return l.text } }
+
 	return ""
 }
 
 @(private = "file")
 back_restores :: proc(t: ^testing.T, prefs: []string, persisted: string, how: string) {
 	server := e2e.test_server(t)
-	s := e2e.start(t, {size = HISTORY_SIZE, prefs = prefs, url = e2e.url(server, LONG_PAGE)})
+	s      := e2e.start(t, {size = HISTORY_SIZE, prefs = prefs, url = e2e.url(server, LONG_PAGE)})
 	e2e.wait_js(s, ALL_ROWS)
 	e2e.eval(s, SCROLL_AND_FILL)
 	e2e.wait_js(s, SCROLLED)
@@ -70,7 +71,7 @@ back_restores :: proc(t: ^testing.T, prefs: []string, persisted: string, how: st
 @(test)
 back_in_a_frame :: proc(t: ^testing.T) {
 	server := e2e.test_server(t)
-	s := e2e.start(t, {size = HISTORY_SIZE, url = e2e.url(server, FRAMED_PAGE)})
+	s      := e2e.start(t, {size = HISTORY_SIZE, url = e2e.url(server, FRAMED_PAGE)})
 	e2e.wait_load(s)
 	e2e.wait_js(s, FRAME_FIRST)
 	e2e.eval(s, `frames[0].document.getElementById("next").click(); 1`)
@@ -94,7 +95,7 @@ back_in_a_frame :: proc(t: ^testing.T) {
 @(test)
 back_to_a_page_loaded_again_shows_its_frames_entries :: proc(t: ^testing.T) {
 	server := e2e.test_server(t)
-	s := e2e.start(t, {size = HISTORY_SIZE, prefs = {"history.bfcache.enabled=false"}, url = e2e.url(server, FRAMED_PAGE)})
+	s      := e2e.start(t, {size = HISTORY_SIZE, prefs = {"history.bfcache.enabled=false"}, url = e2e.url(server, FRAMED_PAGE)})
 	e2e.wait_load(s)
 	e2e.wait_js(s, FRAME_FIRST)
 	start := e2e.eval(s, "String(history.length)")
@@ -107,7 +108,7 @@ back_to_a_page_loaded_again_shows_its_frames_entries :: proc(t: ^testing.T) {
 	e2e.key(s, "Alt+Left")
 	e2e.wait_until(s, string(FRAMED_PAGE), at_address, "the framed page again")
 	e2e.wait_js(s, FRAME_SECOND_AGAIN)
-	e2e.expect_eval(s, (strings.concatenate([]string{"String(history.length - ", start, ")"}, context.temp_allocator) or_else ""), "2", "loaded again (no cache), the frame on its second page, the line as long (the frame's step and the next page)")
+	e2e.expect_eval(s, (strings.concatenate([]string {"String(history.length - ", start, ")"}, context.temp_allocator) or_else ""), "2", "loaded again (no cache), the frame on its second page, the line as long (the frame's step and the next page)")
 
 	e2e.key(s, "Alt+Left")
 	e2e.wait_js(s, `frames[0].location.pathname.endsWith("frame_a.html")`)
@@ -134,26 +135,26 @@ back_loads_the_page_again :: proc(t: ^testing.T) {
 @(test)
 window_open_keeps_the_initial_window :: proc(t: ^testing.T) {
 	server := e2e.test_server(t)
-	s := e2e.start(t, {size = HISTORY_SIZE, url = e2e.url(server, LONG_PAGE)})
+	s      := e2e.start(t, {size = HISTORY_SIZE, url = e2e.url(server, LONG_PAGE)})
 	e2e.wait_load(s)
 	e2e.eval(s, OPEN_SAME)
 	e2e.wait_js(s, OPENED_SAME)
 	e2e.expect_eval(s, `String(opener.location.pathname.endsWith("long.html"))`, "true", "the opened window's document has the Window the opener set its expando and onload on")
 	other, _ := strings.replace_all(e2e.url(server, "/site/history/other.html"), "127.0.0.1", "localhost", context.temp_allocator)
-	e2e.eval(s, (strings.concatenate([]string{`const o = window.open("`, other, `"); o.kept = "yes"; 1`}, context.temp_allocator) or_else ""))
+	e2e.eval(s, (strings.concatenate([]string {`const o = window.open("`, other, `"); o.kept = "yes"; 1`}, context.temp_allocator) or_else ""))
 	e2e.wait_until(s, string(OTHER_HOST), at_address, "the window opened to another origin")
 	e2e.wait_load(s)
 	e2e.expect_eval(s, "String(window.kept)", "undefined", "a window opened to another origin has a Window of its own")
 }
 
 // The side buttons of the mouse, as X11 and Wayland give them: the release goes through the history, and the page hears of neither.
-@(private = "file") SIDE_BUTTON_AT :: e2e.Point{100, 100}
+@(private = "file") SIDE_BUTTON_AT :: e2e.Point {100, 100}
 @(private = "file") ON_NEXT :: `location.pathname.endsWith("next.html")`
 
 @(test)
 the_side_buttons_of_the_mouse_go_through_the_history :: proc(t: ^testing.T) {
 	server := e2e.test_server(t)
-	s := e2e.start(t, {size = HISTORY_SIZE, url = e2e.url(server, LONG_PAGE), prefs = {"history.bfcache.enabled=false"}})
+	s      := e2e.start(t, {size = HISTORY_SIZE, url = e2e.url(server, LONG_PAGE), prefs = {"history.bfcache.enabled=false"}})
 	e2e.wait_load(s)
 	e2e.navigate(s, e2e.url(server, "/site/history/next.html"))
 	e2e.eval(s, `window.heard = 0; addEventListener("mousedown", () => heard++); addEventListener("mouseup", () => heard++); 1`)

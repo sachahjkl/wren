@@ -12,8 +12,8 @@ uni :: #import "../unicode"
 @(private)
 vm_run :: proc(vm: ^VM, start_pc: int, start_pos: int) -> Exec_Status {
 	code := collections.to_slice(&vm.re.bytecode)
-	pc := start_pc
-	pos := start_pos
+	pc   := start_pc
+	pos  := start_pos
 
 	for {
 		vm.steps += 1
@@ -121,8 +121,9 @@ vm_run :: proc(vm: ^VM, start_pc: int, start_pos: int) -> Exec_Status {
 		case .Save_Reset:
 			a := get_u16(code, pc); pc += 2
 			b := get_u16(code, pc); pc += 2
+
 			for i := int(a); i <= int(b); i += 1 {
-				vm.caps[2 * i] = -1
+				vm.caps[2 * i]     = -1
 				vm.caps[2 * i + 1] = -1
 			}
 
@@ -153,8 +154,8 @@ vm_run :: proc(vm: ^VM, start_pc: int, start_pos: int) -> Exec_Status {
 			neg := code[pc]; pc += 1
 			sub_len := get_i32(code, pc); pc += 4
 			sub_start := pc
-			matched := run_sub(vm, sub_start, pos, false)
-			pc = pc + int(sub_len)
+			matched   := run_sub(vm, sub_start, pos, false)
+			pc         = pc + int(sub_len)
 			if (neg == 0) != matched {
 				if !backtrack(vm, &pc, &pos) { return .No_Match }; continue
 			}
@@ -163,15 +164,15 @@ vm_run :: proc(vm: ^VM, start_pc: int, start_pos: int) -> Exec_Status {
 			neg := code[pc]; pc += 1
 			sub_len := get_i32(code, pc); pc += 4
 			sub_start := pc
-			matched := run_sub(vm, sub_start, pos, true)
-			pc = pc + int(sub_len)
+			matched   := run_sub(vm, sub_start, pos, true)
+			pc         = pc + int(sub_len)
 			if (neg == 0) != matched {
 				if !backtrack(vm, &pc, &pos) { return .No_Match }; continue
 			}
 
 		case .Prev:
 			_, w := read_back(vm, pos)
-			pos -= w
+			pos  -= w
 
 		case .Match:
 			return .Match
@@ -185,7 +186,7 @@ push_backtrack :: proc(vm: ^VM, pc, pos: int) -> bool {
 	if vm.stack.count >= vm.max_stack { return false }
 	snap := (memory.make_slice(int, len(vm.caps), vm.allocator) or_else nil)
 	copy(snap, vm.caps)
-	collections.append(&vm.stack, Backtrack{pc = pc, pos = pos, caps = snap, guard_len = vm.guards.count})
+	collections.append(&vm.stack, Backtrack {pc = pc, pos = pos, caps = snap, guard_len = vm.guards.count})
 	return true
 }
 
@@ -193,8 +194,8 @@ push_backtrack :: proc(vm: ^VM, pc, pos: int) -> bool {
 @(private)
 backtrack :: proc(vm: ^VM, pc: ^int, pos: ^int) -> bool {
 	if vm.stack.count == 0 { return false }
-	bt := (collections.pop(&vm.stack) or_else {})
-	pc^ = bt.pc
+	bt  := (collections.pop(&vm.stack) or_else {})
+	pc^  = bt.pc
 	pos^ = bt.pos
 	copy(vm.caps, bt.caps)
 	memory.free(bt.caps, vm.allocator)

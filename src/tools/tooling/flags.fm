@@ -8,19 +8,22 @@ fmt :: #import "std:format"
 
 // A command's flags, as test_all reads its own: `-Name` or `-Name value`, the case does not matter; what does not begin with a dash is a positional argument.
 Flags :: struct {
-	values: collections.Map(string, string),   // by lower-case name, with its dash; a switch has ""
+	values: collections.Map(string, string), // by lower-case name, with its dash; a switch has ""
 	rest:   []string,
 }
 
 // `spec` names the flags, space-separated: `-Check -Version= -Out=` (`=`: it takes a value). A repeated flag joins its values with a comma. ok false: said on standard error.
 parse_flags :: proc(args: []string, spec: string, allocator: Allocator = context.allocator) -> (f: Flags, ok: bool) {
 	_ctx_0 := context; _ctx_0.allocator = allocator; context = _ctx_0
-	known := collections.map_make(string, bool, 0, context.temp_allocator)   // the name: does it take a value
+	known := collections.map_make(string, bool, 0, context.temp_allocator) // the name: does it take a value
+
 	for s in (strings.fields(spec, context.temp_allocator) or_else nil) {
 		name := (strings.to_lower(strings.trim_suffix(s, "="), context.temp_allocator) or_else "")
 		collections.set(&known, name, strings.has_suffix(s, "="))
 	}
+
 	rest := collections.array_make(string, 0, context.allocator)
+
 	for i := 0; i < len(args); i += 1 {
 		a := args[i]
 		if !strings.has_prefix(a, "-") || len(a) == 1 { collections.append(&rest, a); continue }
@@ -36,6 +39,7 @@ parse_flags :: proc(args: []string, spec: string, allocator: Allocator = context
 		if was, again := collections.get(&f.values, name); again { value = fmt.to_string("{},{}", was, value) }
 		collections.set(&f.values, name, value)
 	}
+
 	f.rest = collections.to_slice(&rest)
 	return f, true
 }
@@ -58,5 +62,5 @@ flag_int :: proc(f: Flags, name: string, otherwise: int) -> int {
 	v, ok := collections.get(&f.values, (strings.to_lower(name, context.temp_allocator) or_else ""))
 	if !ok { return otherwise }
 	n, good := strconv.parse_int(v)
-	return good ? n : otherwise
+	return good ?n: otherwise
 }

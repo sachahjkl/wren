@@ -8,18 +8,18 @@
 #import "std:memory"
 #import "std:os"
 
-SELECT_SIZE_SATURATE :: 1 << 20   // a select's size attribute stops growing here
+SELECT_SIZE_SATURATE :: 1 << 20 // a select's size attribute stops growing here
 
 // Values (§4.10.5 value modes and sanitization, §4.10.11 textarea), checkedness (with radio groups), option selectedness
 // (§4.10.7 selectedness setting algorithm) and files.
 
 Error :: enum i32 {
-	None              = 0,
-	Invalid_Handle    = -1,
-	Not_Supported     = -4,   // the attribute does not apply to this control (the web API throws or ignores)
-	Invalid_State     = -11,  // InvalidStateError
-	Index_Size        = -12,  // IndexSizeError
-	Not_Allowed       = -13,
+	None = 0,
+	Invalid_Handle = -1,
+	Not_Supported  = -4, // the attribute does not apply to this control (the web API throws or ignores)
+	Invalid_State  = -11, // InvalidStateError
+	Index_Size     = -12, // IndexSizeError
+	Not_Allowed    = -13,
 }
 
 value_mode :: proc(t: Input_Type) -> Value_Mode {
@@ -38,7 +38,9 @@ value_mode :: proc(t: Input_Type) -> Value_Mode {
 strip_newlines :: proc(s: string) -> string {
 	if strings.index_any(s, "\r\n") < 0 { return s }
 	sb := strings.builder_make(0, context.temp_allocator)
-	for i in 0 ..< len(s) { if s[i] != '\r' && s[i] != '\n' { strings.builder_write_byte(&sb, s[i]) } }
+
+	for i in 0..<len(s) { if s[i] != '\r' && s[i] != '\n' { strings.builder_write_byte(&sb, s[i]) } }
+
 	return strings.to_string(&sb)
 }
 
@@ -47,20 +49,25 @@ is_ascii_ws :: #force_inline proc(c: u8) -> bool { return c == ' ' || c == '\t' 
 
 trim_ascii_ws :: proc(s: string) -> string {
 	a, b := 0, len(s)
+
 	for a < b && is_ascii_ws(s[a]) { a += 1 }
+
 	for b > a && is_ascii_ws(s[b - 1]) { b -= 1 }
+
 	return s[a:b]
 }
 
 // "Strip and collapse ASCII whitespace".
 collapse_ws :: proc(s: string, allocator: Allocator = context.temp_allocator) -> string {
-	sb := strings.builder_make(0, allocator)
+	sb      := strings.builder_make(0, allocator)
 	pending := false
-	for i in 0 ..< len(s) {
+
+	for i in 0..<len(s) {
 		if is_ascii_ws(s[i]) { pending = strings.builder_len(&sb) > 0; continue }
 		if pending { strings.builder_write_byte(&sb, ' '); pending = false }
 		strings.builder_write_byte(&sb, s[i])
 	}
+
 	return strings.to_string(&sb)
 }
 
@@ -68,6 +75,7 @@ collapse_ws :: proc(s: string, allocator: Allocator = context.temp_allocator) ->
 normalize_newlines :: proc(s: string, allocator: Allocator = context.temp_allocator) -> string {
 	if strings.index_byte(s, '\r') < 0 { return s }
 	sb := strings.builder_make(0, allocator)
+
 	for i := 0; i < len(s); i += 1 {
 		if s[i] == '\r' {
 			strings.builder_write_byte(&sb, '\n')
@@ -76,13 +84,16 @@ normalize_newlines :: proc(s: string, allocator: Allocator = context.temp_alloca
 		}
 		strings.builder_write_byte(&sb, s[i])
 	}
+
 	return strings.to_string(&sb)
 }
 
 // Number of UTF-16 code units (JavaScript's length).
 utf16_len :: proc(s: string) -> int {
 	n := 0
-	for r in s { n += r >= 0x10000 ? 2 : 1 }
+
+	for r in s { n += r >= 0x10000 ?2: 1 }
+
 	return n
 }
 
@@ -90,21 +101,25 @@ utf16_len :: proc(s: string) -> int {
 utf16_to_byte :: proc(s: string, u: int) -> int {
 	if u <= 0 { return 0 }
 	n := 0
+
 	for r, i in s {
-		w := r >= 0x10000 ? 2 : 1
+		w := r >= 0x10000 ?2: 1
 		if n + w > u { return i }
 		n += w
 		if n == u { return i + utf8.rune_size(r) }
 	}
+
 	return len(s)
 }
 
 byte_to_utf16 :: proc(s: string, b: int) -> int {
 	n := 0
+
 	for r, i in s {
 		if i >= b { break }
-		n += r >= 0x10000 ? 2 : 1
+		n += r >= 0x10000 ?2: 1
 	}
+
 	return n
 }
 
@@ -113,7 +128,9 @@ byte_to_utf16 :: proc(s: string, b: int) -> int {
 cap_bytes :: proc(s: string, max_bytes: int) -> string {
 	if len(s) <= max_bytes { return s }
 	end := max_bytes
+
 	for end > 0 && (s[end] & 0xC0) == 0x80 { end -= 1 }
+
 	return s[:end]
 }
 
@@ -137,27 +154,34 @@ is_valid_email :: proc(s: string) -> bool {
 	at := strings.index_byte(s, '@')
 	if at <= 0 || at == len(s) - 1 { return false }
 	local, domain := s[:at], s[at + 1:]
-	for c in transmute([]u8)local {
+
+	for c in transmute([]u8) local {
 		ok := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || is_digit(c) || strings.index_byte(".!#$%&'*+/=?^_`{|}~-", c) >= 0
 		if !ok { return false }
 	}
+
 	labels := domain
+
 	for label in strings.split_iterator(&labels, ".") {
 		if len(label) == 0 || len(label) > 63 { return false }
 		if label[0] == '-' || label[len(label) - 1] == '-' { return false }
-		for c in transmute([]u8)label {
+
+		for c in transmute([]u8) label {
 			if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || is_digit(c) || c == '-') { return false }
 		}
 	}
+
 	return true
 }
 
 @(private)
 is_valid_simple_color :: proc(s: string) -> bool {
 	if len(s) != 7 || s[0] != '#' { return false }
-	for c in transmute([]u8)s[1:] {
+
+	for c in transmute([]u8) s[1:] {
 		if !(is_digit(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) { return false }
 	}
+
 	return true
 }
 
@@ -169,27 +193,29 @@ sanitize :: proc(f: ^Forms, n: ^dom.Node, t: Input_Type, s: string) -> string {
 	case .Email:
 		v := strip_newlines(s)
 		if !has_attr(n, "multiple") { return trim_ascii_ws(v) }
-		sb := strings.builder_make(0, context.temp_allocator)
+		sb    := strings.builder_make(0, context.temp_allocator)
 		parts := v
 		first := true
+
 		for part in strings.split_iterator(&parts, ",") {
 			if !first { strings.builder_write_byte(&sb, ',') }
 			first = false
 			strings.builder_write_string(&sb, trim_ascii_ws(part))
 		}
+
 		return strings.to_string(&sb)
-	case .Number: return is_valid_float(s) ? s : ""
+	case .Number: return is_valid_float(s) ?s: ""
 	case .Range:
 		v, ok := parse_float(s)
-		lim := limits(f, n, t)
+		lim   := limits(f, n, t)
 		if !ok { v = range_default(lim) }
 		if lim.has_min && v < lim.min { v = lim.min }
 		if lim.has_max && lim.max >= lim.min && v > lim.max { v = lim.max }
 		if st, has := allowed_step(f, n, t); has {
 			base := step_base(f, n, t)
-			k := (v - base) / st
+			k    := (v - base) / st
 			if !is_integral(k) {
-				r := round_half_up(k)
+				r  := round_half_up(k)
 				nv := base + r * st
 				if lim.has_max && nv > lim.max { nv = base + (r - 1) * st }
 				v = nv
@@ -202,7 +228,7 @@ sanitize :: proc(f: ^Forms, n: ^dom.Node, t: Input_Type, s: string) -> string {
 	case .Datetime_Local:
 		ms, ok := parse_datetime_local(s)
 		if !ok { return "" }
-		return format_datetime_local(ms)   // normalized: 'T', shortest time
+		return format_datetime_local(ms) // normalized: 'T', shortest time
 	case .Color:
 		if is_valid_simple_color(s) { return base.ascii_lower(s) }
 		return "#000000"
@@ -219,10 +245,12 @@ child_text :: proc(f: ^Forms, h: base.Handle) -> string {
 	n := dom.get(f.doc, h)
 	if n == nil { return "" }
 	sb := strings.builder_make(0, context.temp_allocator)
+
 	for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(f.doc, ch).next {
 		cn := dom.get(f.doc, ch)
 		if cn.kind == .Text { strings.builder_write_string(&sb, cn.text) }
 	}
+
 	return strings.to_string(&sb)
 }
 
@@ -260,7 +288,7 @@ sync_type :: proc(f: ^Forms, c: ^Control, n: ^dom.Node) {
 		new_mode := value_mode(t)
 		if old_mode == .Value && new_mode != .Value {
 			// the value is kept in the `value` attribute when it was dirty
-			if c.dirty_value && c.value != "" && (new_mode == .Default || new_mode == .Default_On) { dom.set_attribute(f.doc, c.node, "value", c.value) }   // (HTML: only a non-empty value)
+			if c.dirty_value && c.value != "" && (new_mode == .Default || new_mode == .Default_On) { dom.set_attribute(f.doc, c.node, "value", c.value) } // (HTML: only a non-empty value)
 		} else if old_mode != .Value && new_mode == .Value {
 			v, _ := attr(n, "value")
 			replace_owned(&c.value, v)
@@ -273,7 +301,7 @@ sync_type :: proc(f: ^Forms, c: ^Control, n: ^dom.Node) {
 		c.has_edit = false
 		c.sel_start, c.sel_end = 0, 0
 	}
-	c.type_seen = t
+	c.type_seen  = t
 	c.type_known = true
 }
 
@@ -298,10 +326,10 @@ value :: proc(f: ^Forms, h: base.Handle) -> string {
 			return v
 		case .Default_On:
 			v, ok := attr(n, "value")
-			return ok ? v : "on"
+			return ok ?v: "on"
 		case .Filename:
 			if c.files.count == 0 { return "" }
-			return (strings.concatenate([]string{"C:\\fakepath\\", c.files.data[0].name}, context.temp_allocator) or_else "")
+			return (strings.concatenate([]string {"C:\\fakepath\\", c.files.data[0].name}, context.temp_allocator) or_else "")
 		}
 	case .Textarea:
 		c := control_of(f, h)
@@ -309,6 +337,7 @@ value :: proc(f: ^Forms, h: base.Handle) -> string {
 		return cap_bytes(normalize_newlines(child_text(f, h)), f.settings.max_value_bytes)
 	case .Select:
 		for o in select_options_synced(f, h) { if option_selected_raw(f, o) { return option_value(f, o) } }
+
 		return ""
 	case .Option: return option_value(f, h)
 	case .Button:
@@ -331,14 +360,14 @@ set_value :: proc(f: ^Forms, h: base.Handle, v: string, by_user: bool = false) -
 		switch value_mode(t) {
 		case .Value:
 			old := (strings.clone(value(f, h), context.temp_allocator) or_else "")
-			nv := cap_bytes(sanitize(f, n, t, v), f.settings.max_value_bytes)
+			nv  := cap_bytes(sanitize(f, n, t, v), f.settings.max_value_bytes)
 			replace_owned(&c.value, nv)
 			c.dirty_value = true
 			c.user_edited = by_user
-			c.has_edit = false
+			c.has_edit    = false
 			if !by_user {
 				undo_clear(&c.undo); undo_clear(&c.redo)
-				c.vault_filled = false   // (a script's value replaced the filled one)
+				c.vault_filled = false // (a script's value replaced the filled one)
 			}
 			if old != nv {
 				end := len(nv)
@@ -348,14 +377,16 @@ set_value :: proc(f: ^Forms, h: base.Handle, v: string, by_user: bool = false) -
 			dom.set_attribute(f.doc, h, "value", v)
 		case .Filename:
 			if v != "" { return .Invalid_State }
+
 			for &fl in collections.to_slice(&c.files) { file_destroy(&fl) }
+
 			collections.clear(&c.files)
 		}
 		changed(f, h)
 	case .Textarea:
-		c := control_of(f, h)
+		c   := control_of(f, h)
 		old := (strings.clone(value(f, h), context.temp_allocator) or_else "")
-		nv := cap_bytes(normalize_newlines(v), f.settings.max_value_bytes)
+		nv  := cap_bytes(normalize_newlines(v), f.settings.max_value_bytes)
 		replace_owned(&c.value, nv)
 		c.dirty_value = true
 		c.user_edited = by_user
@@ -364,12 +395,14 @@ set_value :: proc(f: ^Forms, h: base.Handle, v: string, by_user: bool = false) -
 		changed(f, h)
 	case .Select:
 		found := false
+
 		for o in select_options_synced(f, h) {
-			oc := control_of(f, o)
+			oc         := control_of(f, o)
 			oc.selected = !found && option_value(f, o) == v
 			oc.dirty_selected = true
 			if oc.selected { found = true }
 		}
+
 		changed_widely(f)
 	case .Option, .Button:
 		dom.set_attribute(f.doc, h, "value", v)
@@ -409,15 +442,15 @@ set_edit_text :: proc(f: ^Forms, h: base.Handle, text: string) {
 	if kind_of(n) == .Input { sync_type(f, c, n); t = c.type_seen }
 	capped := cap_bytes(text, f.settings.max_value_bytes)
 	if kind_of(n) == .Textarea || t in TEXT_LIKE {
-		replace_owned(&c.value, kind_of(n) == .Textarea ? capped : sanitize(f, n, t, capped))
+		replace_owned(&c.value, kind_of(n) == .Textarea ?capped: sanitize(f, n, t, capped))
 		c.dirty_value = true
-		c.has_edit = false
+		c.has_edit    = false
 	} else {
 		replace_owned(&c.edit, capped)
 		c.has_edit = true
-		parsed := sanitize(f, n, t, capped)
-		accepted := parsed
-		if t == .Color && !is_valid_simple_color(capped) { accepted = "" }   // a half-typed color keeps the old value
+		parsed    := sanitize(f, n, t, capped)
+		accepted  := parsed
+		if t == .Color && !is_valid_simple_color(capped) { accepted = "" } // a half-typed color keeps the old value
 		if t == .Color && accepted == "" { accepted = value(f, h) }
 		replace_owned(&c.value, accepted)
 		c.dirty_value = true
@@ -447,7 +480,7 @@ sync_checked :: proc(f: ^Forms, h: base.Handle, n: ^dom.Node, c: ^Control) {
 	present := has_attr(n, "checked")
 	if !c.checked_init {
 		c.checked_init = true
-		c.checked = present
+		c.checked      = present
 		c.checked_attr = present
 		if present { f.serial += 1; c.checked_seq = next_seq(f) }
 	} else if present != c.checked_attr {
@@ -476,6 +509,7 @@ sync_radio_group :: proc(f: ^Forms, h: base.Handle) {
 	}
 	best: ^Control
 	count := 0
+
 	for g in group {
 		gc := control_of(f, g)
 		sync_checked(f, g, element(f, g), gc)
@@ -484,6 +518,7 @@ sync_radio_group :: proc(f: ^Forms, h: base.Handle) {
 			if best == nil || gc.checked_seq > best.checked_seq { best = gc }
 		}
 	}
+
 	if count > 1 {
 		for g in group {
 			gc := control_of(f, g)
@@ -516,13 +551,13 @@ set_checked :: proc(f: ^Forms, h: base.Handle, v: bool, dirty: bool = true) -> E
 		if t == .Radio {
 			for g in radio_group(f, h) {
 				if g == h { continue }
-				gc := control_of(f, g)
+				gc        := control_of(f, g)
 				gc.checked = false
 			}
 		}
 	}
 	changed(f, h)
-	if t == .Radio { changed_widely(f) }   // (its group; a checkbox's form follows from the control: scripts set this on page after page, a full style pass each)
+	if t == .Radio { changed_widely(f) } // (its group; a checkbox's form follows from the control: scripts set this on page after page, a full style pass each)
 	return .None
 }
 
@@ -530,7 +565,7 @@ default_checked :: proc(f: ^Forms, h: base.Handle) -> bool { return has_attr(ele
 
 set_default_checked :: proc(f: ^Forms, h: base.Handle, v: bool) {
 	if v { dom.set_attribute(f.doc, h, "checked", "") } else { dom.remove_attribute(f.doc, h, "checked") }
-	checked(f, h)   // apply the attribute change steps now
+	checked(f, h) // apply the attribute change steps now
 	changed_widely(f)
 }
 
@@ -554,17 +589,20 @@ option_value :: proc(f: ^Forms, o: base.Handle) -> string {
 
 // option.text: descendant text (script excluded), whitespace stripped and collapsed.
 option_text :: proc(f: ^Forms, o: base.Handle) -> string {
-	sb := strings.builder_make(0, context.temp_allocator)
+	sb    := strings.builder_make(0, context.temp_allocator)
 	stack := collections.array_make(base.Handle, 0, context.temp_allocator)
 	collections.append(&stack, o)
+
 	for stack.count > 0 {
 		cur := (collections.pop(&stack) or_else {})
-		n := dom.get(f.doc, cur)
+		n   := dom.get(f.doc, cur)
 		if n == nil { continue }
 		if n.kind == .Text { strings.builder_write_string(&sb, n.text); continue }
 		if n.kind == .Element && (n.name == "script") && cur != o { continue }
+
 		for ch := n.last_child; ch != base.NIL_HANDLE; ch = dom.get(f.doc, ch).prev { collections.append(&stack, ch) }
 	}
+
 	return collapse_ws(strings.to_string(&sb))
 }
 
@@ -577,11 +615,11 @@ option_label :: proc(f: ^Forms, o: base.Handle) -> string {
 // dirty): `asks` when that changed it, or when the option is seen for the first time (one the parser inserted).
 @(private)
 sync_option :: proc(f: ^Forms, o: base.Handle) -> (c: ^Control, asks: bool) {
-	c = control_of(f, o)
+	c        = control_of(f, o)
 	present := has_attr(element(f, o), "selected")
 	if !c.selected_init {
 		c.selected_init = true
-		c.selected = present
+		c.selected      = present
 		c.selected_attr = present
 		return c, true
 	}
@@ -605,13 +643,15 @@ option_selected_raw :: proc(f: ^Forms, o: base.Handle) -> bool {
 display_size :: proc(f: ^Forms, sel: base.Handle) -> int {
 	n := element(f, sel)
 	if v, ok := attr(n, "size"); ok {
-		x := 0
-		s := trim_ascii_ws(v)
+		x     := 0
+		s     := trim_ascii_ws(v)
 		valid := len(s) > 0
-		for c in transmute([]u8)s { if !is_digit(c) { valid = false; break }; x = min(x * 10 + int(c - '0'), SELECT_SIZE_SATURATE) }
+
+		for c in transmute([]u8) s { if !is_digit(c) { valid = false; break }; x = min(x * 10 + int(c - '0'), SELECT_SIZE_SATURATE) }
+
 		if valid && x > 0 { return x }
 	}
-	return has_attr(n, "multiple") ? 4 : 1
+	return has_attr(n, "multiple") ?4: 1
 }
 
 is_dropdown :: proc(f: ^Forms, sel: base.Handle) -> bool { return !has_attr(element(f, sel), "multiple") && display_size(f, sel) == 1 }
@@ -624,24 +664,28 @@ is_dropdown :: proc(f: ^Forms, sel: base.Handle) -> bool { return !has_attr(elem
 // attribute just selected stays, else the last.
 @(private)
 select_run_selectedness :: proc(f: ^Forms, sel: base.Handle) {
-	sc := control_of(f, sel)
-	opts := select_options(f, sel)
-	chosen := base.NIL_HANDLE   // what its selected attribute just selected
+	sc     := control_of(f, sel)
+	opts   := select_options(f, sel)
+	chosen := base.NIL_HANDLE // what its selected attribute just selected
+
 	for o in opts {
 		c, asks := sync_option(f, o)
 		if !asks { continue }
 		sc.select_settled = false
 		if c.selected { chosen = o }
 	}
+
 	if sc.select_settled { return }
 	sc.select_settled = true
 	if has_attr(element(f, sel), "multiple") { return }
 	selected := 0
+
 	for o in opts {
 		c := control_of(f, o)
 		if chosen != base.NIL_HANDLE && o != chosen { c.selected = false }
 		if c.selected { selected += 1 }
 	}
+
 	if selected == 0 && display_size(f, sel) == 1 {
 		for o in opts {
 			if !is_disabled(f, o) { control_of(f, o).selected = true; return }
@@ -649,7 +693,9 @@ select_run_selectedness :: proc(f: ^Forms, sel: base.Handle) {
 	} else if selected > 1 {
 		// keep the last selected (tree order)
 		last := -1
+
 		for o, i in opts { if control_of(f, o).selected { last = i } }
+
 		for o, i in opts { if i != last { control_of(f, o).selected = false } }
 	}
 }
@@ -693,7 +739,7 @@ option_selected :: proc(f: ^Forms, o: base.Handle) -> bool {
 set_option_selected :: proc(f: ^Forms, o: base.Handle, v: bool) {
 	sel := option_select(f, o)
 	if sel != base.NIL_HANDLE { select_run_selectedness(f, sel) }
-	c, _ := sync_option(f, o)
+	c, _      := sync_option(f, o)
 	c.selected = v
 	c.dirty_selected = true
 	if sel != base.NIL_HANDLE && v && !has_attr(element(f, sel), "multiple") {
@@ -716,16 +762,19 @@ set_default_selected :: proc(f: ^Forms, o: base.Handle, v: bool) {
 
 selected_index :: proc(f: ^Forms, sel: base.Handle) -> int {
 	for o, i in select_options_synced(f, sel) { if control_of(f, o).selected { return i } }
+
 	return -1
 }
 
 set_selected_index :: proc(f: ^Forms, sel: base.Handle, index: int) {
 	opts := select_options_synced(f, sel)
+
 	for o, i in opts {
-		c := control_of(f, o)
+		c         := control_of(f, o)
 		c.selected = i == index
 		c.dirty_selected = true
 	}
+
 	select_run_selectedness(f, sel)
 	changed_widely(f)
 }
@@ -733,7 +782,9 @@ set_selected_index :: proc(f: ^Forms, sel: base.Handle, index: int) {
 option_index :: proc(f: ^Forms, o: base.Handle) -> int {
 	sel := option_select(f, o)
 	if sel == base.NIL_HANDLE { return 0 }
+
 	for x, i in select_options(f, sel) { if x == o { return i } }
+
 	return 0
 }
 
@@ -750,8 +801,9 @@ files :: proc(f: ^Forms, h: base.Handle) -> []File {
 // types ("image/png") and the wildcards audio/*, video/*, image/*; ASCII case-insensitive. An empty or absent list
 // takes everything; a list with no valid token too.
 accept_matches :: proc(accept, name, mime: string) -> bool {
-	rest := accept
+	rest      := accept
 	any_token := false
+
 	for tok in strings.split_iterator(&rest, ",") {
 		t := strings.trim_space(tok)
 		if t == "" { continue }
@@ -760,7 +812,7 @@ accept_matches :: proc(accept, name, mime: string) -> bool {
 			any_token = true
 			if len(name) >= len(t) && base.ascii_equal_fold(name[len(name) - len(t):], t) { return true }
 		case strings.has_suffix(t, "/*"):
-			major := t[:len(t) - 1]   // "image/"
+			major := t[:len(t) - 1] // "image/"
 			if !base.ascii_equal_fold(major, "audio/") && !base.ascii_equal_fold(major, "video/") && !base.ascii_equal_fold(major, "image/") { continue }
 			any_token = true
 			if len(mime) > len(major) && base.ascii_equal_fold(mime[:len(major)], major) { return true }
@@ -769,6 +821,7 @@ accept_matches :: proc(accept, name, mime: string) -> bool {
 			if base.ascii_equal_fold(t, mime) { return true }
 		}
 	}
+
 	return !any_token
 }
 
@@ -777,12 +830,16 @@ accept_matches :: proc(accept, name, mime: string) -> bool {
 set_files_quiet :: proc(f: ^Forms, h: base.Handle, list: []File) {
 	c := control_of(f, h)
 	if c == nil { for &fl in list { file_destroy(&fl) }; return }
+
 	for &fl in collections.to_slice(&c.files) { file_destroy(&fl) }
+
 	collections.clear(&c.files)
 	keep := min(len(list), f.settings.upload_max_files)
-	for i in 0 ..< len(list) {
+
+	for i in 0..<len(list) {
 		if i < keep { collections.append(&c.files, list[i]) } else { file_destroy(&list[i]) }
 	}
+
 	changed(f, h)
 }
 
@@ -791,17 +848,21 @@ set_files_quiet :: proc(f: ^Forms, h: base.Handle, list: []File) {
 set_files :: proc(f: ^Forms, h: base.Handle, list: []File) {
 	c := control_of(f, h)
 	if c == nil { for &fl in list { file_destroy(&fl) }; return }
-	n := element(f, h)
+	n    := element(f, h)
 	keep := len(list)
 	if !has_attr(n, "multiple") { keep = min(keep, 1) }
-	keep = min(keep, f.settings.upload_max_files)
+	keep  = min(keep, f.settings.upload_max_files)
 	same := keep == c.files.count
-	if same { for i in 0 ..< keep { if c.files.data[i].path != list[i].path || c.files.data[i].name != list[i].name { same = false; break } } }
+	if same { for i in 0..<keep { if c.files.data[i].path != list[i].path || c.files.data[i].name != list[i].name { same = false; break } } }
+
 	for &fl in collections.to_slice(&c.files) { file_destroy(&fl) }
+
 	collections.clear(&c.files)
-	for i in 0 ..< len(list) {
+
+	for i in 0..<len(list) {
 		if i < keep { collections.append(&c.files, list[i]) } else { file_destroy(&list[i]) }
 	}
+
 	c.user_validity = true
 	changed(f, h)
 	if !same {

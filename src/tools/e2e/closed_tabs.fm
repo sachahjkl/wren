@@ -22,10 +22,12 @@ titled :: proc(dir, title: string) -> string {
 @(private = "file")
 strip :: proc(s: ^e2e.Session) -> string {
 	sb := strings.builder_make(0, context.temp_allocator)
+
 	for x, i in e2e.targets(s).tabs {
 		if i > 0 { strings.builder_write_byte(&sb, ' ') }
-		strings.builder_write_string(&sb, x.pinned ? fmt.temp("[{}]", x.title) : x.title)
+		strings.builder_write_string(&sb, x.pinned ?fmt.temp("[{}]", x.title): x.title)
 	}
+
 	return strings.to_string(&sb)
 }
 
@@ -52,8 +54,8 @@ wait_strip :: proc(s: ^e2e.Session, want: string, loc := #caller_location) {
 // A tab back at its place, with its history, shown.
 @(test)
 a_closed_tab_comes_back_at_its_place_with_its_history :: proc(t: ^testing.T) {
-	dir := e2e.temp_folder(t)
-	s := e2e.start(t, {url = titled(dir, "One")})
+	dir    := e2e.temp_folder(t)
+	s      := e2e.start(t, {url = titled(dir, "One")})
 	middle := add_tab(s, titled(dir, "Two"))
 	e2e.navigate(s, titled(dir, "Three"))
 	add_tab(s, titled(dir, "Four"))
@@ -75,7 +77,7 @@ a_closed_tab_comes_back_at_its_place_with_its_history :: proc(t: ^testing.T) {
 // The start page and a tab that never went anywhere are nothing to reopen.
 @(test)
 a_tab_that_showed_nothing_is_not_kept :: proc(t: ^testing.T) {
-	s := e2e.start(t, {url = "about:blank"})
+	s     := e2e.start(t, {url = "about:blank"})
 	blank := e2e.new_tab(s, "about:blank")
 	e2e.wait_load(s)
 	e2e.close_tab(s, blank)
@@ -86,9 +88,9 @@ a_tab_that_showed_nothing_is_not_kept :: proc(t: ^testing.T) {
 @(test)
 a_closed_tab_goes_back_in_its_group :: proc(t: ^testing.T) {
 	dir := e2e.temp_folder(t)
-	s := e2e.start(t, {url = titled(dir, "One")})
+	s   := e2e.start(t, {url = titled(dir, "One")})
 	e2e.run_command(s, "tab.group_new")
-	group := e2e.targets(s).groups[0].id
+	group  := e2e.targets(s).groups[0].id
 	second := add_tab(s, titled(dir, "Two"))
 	; {
 		context = s.ctx
@@ -100,15 +102,16 @@ a_closed_tab_goes_back_in_its_group :: proc(t: ^testing.T) {
 	wait_strip(s, "One Two")
 	got := e2e.targets(s)
 	testing.expect_value(t, len(got.groups), 1)
+
 	for x in got.tabs { testing.expectf(t, x.group == group, "{} is in group {}, not {}", x.title, x.group, group) }
 }
 
 // A run that started on the start page: the tabs of the run before come back at one stroke, in its place.
 @(test)
 the_session_before_comes_back_after_a_restart :: proc(t: ^testing.T) {
-	dir := e2e.temp_folder(t)
+	dir     := e2e.temp_folder(t)
 	profile := e2e.temp_profile(t)
-	s := e2e.start(t, {profile = profile, url = titled(dir, "One")})
+	s       := e2e.start(t, {profile = profile, url = titled(dir, "One")})
 	add_tab(s, titled(dir, "Two"))
 	e2e.navigate(s, titled(dir, "Three"))
 
@@ -127,10 +130,10 @@ the_session_before_comes_back_after_a_restart :: proc(t: ^testing.T) {
 // A start on an address of the command line with the option on does not lose the session either.
 @(test)
 a_start_on_an_address_keeps_the_session_to_reopen :: proc(t: ^testing.T) {
-	dir := e2e.temp_folder(t)
+	dir     := e2e.temp_folder(t)
 	profile := e2e.temp_profile(t)
-	prefs := []string{"browser.session.restore=true"}
-	s := e2e.start(t, {profile = profile, prefs = prefs, url = titled(dir, "One")})
+	prefs   := []string {"browser.session.restore=true"}
+	s       := e2e.start(t, {profile = profile, prefs = prefs, url = titled(dir, "One")})
 	add_tab(s, titled(dir, "Two"))
 
 	s = e2e.restart(s, {profile = profile, prefs = prefs, url = titled(dir, "Three")})
@@ -142,10 +145,10 @@ a_start_on_an_address_keeps_the_session_to_reopen :: proc(t: ^testing.T) {
 // What was closed in a run is still there in the next, behind the session.
 @(test)
 closed_tabs_outlive_a_restart :: proc(t: ^testing.T) {
-	dir := e2e.temp_folder(t)
+	dir     := e2e.temp_folder(t)
 	profile := e2e.temp_profile(t)
-	s := e2e.start(t, {profile = profile, url = titled(dir, "One")})
-	gone := add_tab(s, titled(dir, "Two"))
+	s       := e2e.start(t, {profile = profile, url = titled(dir, "One")})
+	gone    := add_tab(s, titled(dir, "Two"))
 	e2e.navigate(s, titled(dir, "Three"))
 	e2e.close_tab(s, gone)
 
@@ -167,12 +170,12 @@ closed_tabs_outlive_a_restart :: proc(t: ^testing.T) {
 // A window closes with all its tabs: they come back together, in a window of their own.
 @(test)
 a_closed_window_comes_back_with_its_tabs :: proc(t: ^testing.T) {
-	dir := e2e.temp_folder(t)
-	s := e2e.start(t, {url = titled(dir, "One")})
+	dir   := e2e.temp_folder(t)
+	s     := e2e.start(t, {url = titled(dir, "One")})
 	first := e2e.windows(s)[0].id
 	e2e.run_command(s, "window.new")
-	wins := e2e.windows(s)
-	second := wins[0].id != first ? wins[0].id : wins[1].id
+	wins   := e2e.windows(s)
+	second := wins[0].id != first ?wins[0].id: wins[1].id
 	e2e.in_window(s, second)
 	e2e.navigate(s, titled(dir, "Two"))
 	add_tab(s, titled(dir, "Three"))
@@ -192,13 +195,13 @@ a_closed_window_comes_back_with_its_tabs :: proc(t: ^testing.T) {
 // Every window of the session comes back.
 @(test)
 a_session_of_two_windows_comes_back_whole :: proc(t: ^testing.T) {
-	dir := e2e.temp_folder(t)
+	dir     := e2e.temp_folder(t)
 	profile := e2e.temp_profile(t)
-	s := e2e.start(t, {profile = profile, url = titled(dir, "One")})
-	first := e2e.windows(s)[0].id
+	s       := e2e.start(t, {profile = profile, url = titled(dir, "One")})
+	first   := e2e.windows(s)[0].id
 	e2e.run_command(s, "window.new")
 	wins := e2e.windows(s)
-	e2e.in_window(s, wins[0].id != first ? wins[0].id : wins[1].id)
+	e2e.in_window(s, wins[0].id != first ?wins[0].id: wins[1].id)
 	e2e.navigate(s, titled(dir, "Two"))
 
 	s = e2e.restart(s, {profile = profile, no_address = true})
@@ -213,9 +216,9 @@ a_session_of_two_windows_comes_back_whole :: proc(t: ^testing.T) {
 // The pinned tabs come back at start-up by themselves: the session does not bring them a second time.
 @(test)
 reopening_the_session_does_not_double_the_pinned_tabs :: proc(t: ^testing.T) {
-	dir := e2e.temp_folder(t)
+	dir     := e2e.temp_folder(t)
 	profile := e2e.temp_profile(t)
-	s := e2e.start(t, {profile = profile, url = titled(dir, "One")})
+	s       := e2e.start(t, {profile = profile, url = titled(dir, "One")})
 	e2e.run_command(s, "tab.pin")
 	add_tab(s, titled(dir, "Two"))
 
@@ -230,9 +233,9 @@ reopening_the_session_does_not_double_the_pinned_tabs :: proc(t: ^testing.T) {
 // The menu's command is the option: it stays from one run to the next, and the tabs come back by themselves. Off again, they wait for Ctrl+Shift+T.
 @(test)
 the_option_reopens_the_session_at_start_up :: proc(t: ^testing.T) {
-	dir := e2e.temp_folder(t)
+	dir     := e2e.temp_folder(t)
 	profile := e2e.temp_profile(t)
-	s := e2e.start(t, {profile = profile, url = titled(dir, "One")})
+	s       := e2e.start(t, {profile = profile, url = titled(dir, "One")})
 	add_tab(s, titled(dir, "Two"))
 	e2e.run_command(s, "browser.session_restore")
 	testing.expect_value(t, e2e.pref_get(s, "browser.session.restore"), "true")
@@ -250,8 +253,8 @@ the_option_reopens_the_session_at_start_up :: proc(t: ^testing.T) {
 // Clearing the history clears what was closed in that time.
 @(test)
 clearing_the_history_forgets_what_was_closed :: proc(t: ^testing.T) {
-	dir := e2e.temp_folder(t)
-	s := e2e.start(t, {url = titled(dir, "One")})
+	dir  := e2e.temp_folder(t)
+	s    := e2e.start(t, {url = titled(dir, "One")})
 	gone := add_tab(s, titled(dir, "Two"))
 	e2e.close_tab(s, gone)
 	testing.expect_value(t, closed_count(s), 1)

@@ -18,22 +18,25 @@
 
 // The fetch directives default-src stands for.
 @(private = "file")
-FETCH_DIRECTIVES :: [15]string{"script-src", "script-src-elem", "script-src-attr", "style-src", "style-src-elem", "style-src-attr",
+FETCH_DIRECTIVES :: [15]string {"script-src", "script-src-elem", "script-src-attr", "style-src", "style-src-elem", "style-src-attr",
 	"connect-src", "img-src", "font-src", "media-src", "manifest-src", "object-src", "worker-src", "frame-src", "child-src"}
 
 // The keywords that allow more than a list without them (the others say nothing of what loads).
 @(private = "file")
-WIDENING_KEYWORDS :: [5]Keyword{.Unsafe_Inline, .Unsafe_Eval, .Wasm_Unsafe_Eval, .Strict_Dynamic, .Unsafe_Hashes}
+WIDENING_KEYWORDS :: [5]Keyword {.Unsafe_Inline, .Unsafe_Eval, .Wasm_Unsafe_Eval, .Strict_Dynamic, .Unsafe_Hashes}
 
 policy_list_subsumes :: proc(l: ^Policy_List, required: ^Policy, self: url.Origin) -> bool {
 	for &want in collections.to_slice(&required.directives) {
 		found := false
+
 		for &pol in collections.to_slice(&l.policies) {
 			if pol.disposition != .Enforce { continue }
 			if directive_subsumed(&pol, &want, required, self) { found = true; break }
 		}
+
 		if !found { return false }
 	}
+
 	return true
 }
 
@@ -45,18 +48,23 @@ directive_subsumed :: proc(pol: ^Policy, want: ^Directive, required: ^Policy, se
 		have := find(pol, "sandbox")
 		if have == nil { return false }
 		allowed := split_ws(want.raw)
+
 		next: for tok in split_ws(have.raw) {
 			for a in allowed { if a == tok { continue next } }
+
 			return false
 		}
+
 		return true
 	case "default-src":
 		have := find(pol, "default-src")
 		if have == nil || !sources_subsumed(have, want, self) { return false }
+
 		for name in FETCH_DIRECTIVES {
-			if find(required, name) != nil { continue }   // (its own directive of the required policy decides)
+			if find(required, name) != nil { continue } // (its own directive of the required policy decides)
 			if own := find(pol, name); own != nil && !sources_subsumed(own, want, self) { return false }
 		}
+
 		return true
 	}
 	have := effective_named(pol, want.name)
@@ -68,6 +76,7 @@ directive_subsumed :: proc(pol: ^Policy, want: ^Directive, required: ^Policy, se
 @(private = "file")
 find :: proc(p: ^Policy, name: string) -> ^Directive {
 	for &d in collections.to_slice(&p.directives) { if d.name == name { return &d } }
+
 	return nil
 }
 
@@ -77,14 +86,17 @@ effective_named :: proc(p: ^Policy, name: string) -> ^Directive {
 	chain: []string
 	switch name {
 	case "script-src-elem", "script-src-attr": chain = {name, "script-src", "default-src"}
-	case "style-src-elem", "style-src-attr":   chain = {name, "style-src", "default-src"}
-	case "worker-src":                         chain = {name, "child-src", "script-src", "default-src"}
-	case "frame-src":                          chain = {name, "child-src", "default-src"}
+	case "style-src-elem", "style-src-attr": chain = {name, "style-src", "default-src"}
+	case "worker-src": chain = {name, "child-src", "script-src", "default-src"}
+	case "frame-src": chain = {name, "child-src", "default-src"}
 	case:
 		chain = {name}
-		for f in FETCH_DIRECTIVES { if f == name { chain = {name, "default-src"}; break } }
+
+		for f in FETCH_DIRECTIVES { if f == name { chain = { name, "default-src" }; break } }
 	}
+
 	for n in chain { if d := find(p, n); d != nil { return d } }
+
 	return nil
 }
 
@@ -93,7 +105,9 @@ is_source_list :: proc(name: string) -> bool {
 	switch name {
 	case "default-src", "base-uri", "form-action", "frame-ancestors", "navigate-to": return true
 	}
+
 	for f in FETCH_DIRECTIVES { if f == name { return true } }
+
 	return false
 }
 
@@ -102,23 +116,30 @@ is_source_list :: proc(name: string) -> bool {
 sources_subsumed :: proc(have, want: ^Directive, self: url.Origin) -> bool {
 	if allows_none(have) { return true }
 	if allows_none(want) { return false }
+
 	for k in WIDENING_KEYWORDS {
 		if has_keyword(have, k) && !has_keyword(want, k) { return false }
 	}
+
 	next: for &s in collections.to_slice(&have.sources) {
 		switch s.kind {
 		case .Keyword:
 			if s.keyword != .Self { continue }
+
 			for &w in collections.to_slice(&want.sources) { if self_within(w, self) { continue next } }
+
 			return false
 		case .Nonce, .Hash:
 			for &w in collections.to_slice(&want.sources) { if w.kind == s.kind && w.value == s.value && w.algo == s.algo { continue next } }
+
 			return false
 		case .Scheme, .Host:
 			for &w in collections.to_slice(&want.sources) { if source_within(s, w, self) { continue next } }
+
 			return false
 		}
 	}
+
 	return true
 }
 
@@ -126,6 +147,7 @@ sources_subsumed :: proc(have, want: ^Directive, self: url.Origin) -> bool {
 @(private = "file")
 allows_none :: proc(d: ^Directive) -> bool {
 	for s in collections.to_slice(&d.sources) { if !(s.kind == .Keyword && (s.keyword == .None || s.keyword == .Report_Sample)) { return false } }
+
 	return true
 }
 
@@ -134,7 +156,7 @@ allows_none :: proc(d: ^Directive) -> bool {
 self_within :: proc(w: Source, self: url.Origin) -> bool {
 	if w.kind == .Keyword { return w.keyword == .Self }
 	if self.opaque || (w.kind != .Scheme && w.kind != .Host) { return false }
-	u := url.URL{scheme = self.scheme, host = self.host, port = self.port == url.default_port(self.scheme) ? -1 : self.port}
+	u := url.URL {scheme = self.scheme, host = self.host, port = self.port == url.default_port(self.scheme) ? - 1: self.port}
 	return source_matches_url(w, self, u, false)
 }
 
@@ -145,25 +167,25 @@ source_within :: proc(s, w: Source, self: url.Origin) -> bool {
 	bare :: proc(x: Source) -> bool { return x.kind == .Host && x.host == "*" && x.scheme == "" && x.port == "" && x.path == "" }
 	if bare(s) { return bare(w) }
 	// the scheme `s` stands for: its own, else the protected resource's
-	scheme := s.scheme != "" ? s.scheme : (self.opaque ? "" : self.scheme)
+	scheme  := s.scheme != "" ?s.scheme: (self.opaque ?"": self.scheme)
 	network := scheme == "http" || scheme == "https" || scheme == "ws" || scheme == "wss"
 	switch w.kind {
 	case .Keyword:
 		// 'self': a host source of exactly the protected origin (any of its paths)
 		if w.keyword != .Self || s.kind != .Host || s.host == "*" || strings.has_prefix(s.host, "*.") || s.port == "*" { return false }
-		return matches_self(self, url.URL{scheme = scheme, host = s.host, port = port_number(s.port, scheme)})
+		return matches_self(self, url.URL {scheme = scheme, host = s.host, port = port_number(s.port, scheme)})
 	case .Nonce, .Hash:
 		return false
 	case .Scheme:
 		return scheme != "" && scheme_matches(w.scheme, scheme)
 	case .Host:
 		if bare(w) { return network || (s.kind == .Scheme && scheme == self.scheme) }
-		if s.kind == .Scheme { return false }   // a whole scheme within one host
-		ws := w.scheme != "" ? w.scheme : (self.opaque ? "" : self.scheme)
+		if s.kind == .Scheme { return false } // a whole scheme within one host
+		ws := w.scheme != "" ?w.scheme: (self.opaque ?"": self.scheme)
 		if !scheme_matches(ws, scheme) { return false }
 		if !host_within(s.host, w.host) { return false }
 		if w.port != "*" && (s.port == "*" || port_number(s.port, scheme) != port_number(w.port, ws)) { return false }
-		return w.path == "" || w.path == "/" || (strings.has_suffix(w.path, "/") ? strings.has_prefix(s.path, w.path) : s.path == w.path)
+		return w.path == "" || w.path == "/" || (strings.has_suffix(w.path, "/") ?strings.has_prefix(s.path, w.path): s.path == w.path)
 	}
 	return false
 }
@@ -174,7 +196,7 @@ host_within :: proc(h, w: string) -> bool {
 	if w == "*" { return true }
 	if h == "*" { return false }
 	if strings.has_prefix(w, "*.") {
-		suffix := w[1:]   // ".example.com"
+		suffix := w[1:] // ".example.com"
 		return strings.has_suffix(h, suffix) && len(h) > len(suffix)
 	}
 	return h == w
@@ -185,6 +207,8 @@ host_within :: proc(h, w: string) -> bool {
 port_number :: proc(p, scheme: string) -> int {
 	if p == "" { return url.default_port(scheme) }
 	n := 0
-	for c in transmute([]u8)p { n = n * 10 + int(c - '0') }
+
+	for c in transmute([]u8) p { n = n * 10 + int(c - '0') }
+
 	return n
 }

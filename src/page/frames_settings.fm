@@ -4,23 +4,23 @@ config :: #import "trame:config"
 
 // Nested browsing contexts (preferences `frames.*`, frames.odin).
 Frame_Settings :: struct {
-	enabled:            bool,
-	max_per_page:       int,
-	max_depth:          int,
-	max_total:          int,
-	lazy_margin_px:     f32,
-	x_frame_options:    bool,
-	frame_ancestors:    bool,
-	max_message_bytes:  int,
-	storage_partition:  bool,
-	error_pages:        bool,
-	access_requests:    Storage_Access_Policy,   // storage.access_requests (storage_access.odin)
+	enabled:         bool,
+	max_per_page:    int,
+	max_depth:       int,
+	max_total:       int,
+	lazy_margin_px:  f32,
+	x_frame_options: bool,
+	frame_ancestors: bool,
+	max_message_bytes: int,
+	storage_partition: bool,
+	error_pages:       bool,
+	access_requests:   Storage_Access_Policy, // storage.access_requests (storage_access.odin)
 	access_activation_ms: int,
 }
 
 Storage_Access_Policy :: enum u8 { Ask, Allow, Deny }
 
-FRAME_PREFS := [11]config.Def{
+FRAME_PREFS := [11]config.Def {
 	{name = "frames.enabled", kind = .Bool, default = {b = true},
 		description = "Show the documents of <iframe> and <frame> elements (each one a document of its own, with its own origin, scripts and history). Off: they stay empty boxes."},
 	{name = "frames.max_per_page", kind = .Int, default = {i = 1000}, bounded = true, min = 0, max = 100_000,
@@ -46,18 +46,18 @@ FRAME_PREFS := [11]config.Def{
 }
 
 frame_settings_from_prefs :: proc(p: ^config.Prefs) -> Frame_Settings {
-	return Frame_Settings{
-		enabled = config.bool_of(p, "frames.enabled"),
-		max_per_page = int(config.int_of(p, "frames.max_per_page")),
-		max_depth = int(config.int_of(p, "frames.max_depth")),
-		max_total = int(config.int_of(p, "frames.max_total")),
-		lazy_margin_px = f32(config.float_of(p, "frames.lazy_margin_px")),
+	return Frame_Settings {
+		enabled         = config.bool_of(p, "frames.enabled"),
+		max_per_page    = int(config.int_of(p, "frames.max_per_page")),
+		max_depth       = int(config.int_of(p, "frames.max_depth")),
+		max_total       = int(config.int_of(p, "frames.max_total")),
+		lazy_margin_px  = f32(config.float_of(p, "frames.lazy_margin_px")),
 		x_frame_options = config.bool_of(p, "frames.x_frame_options"),
 		frame_ancestors = config.bool_of(p, "frames.frame_ancestors"),
 		max_message_bytes = int(config.int_of(p, "frames.max_message_bytes")),
-		storage_partition = config.bool_of(p, "storage.partitioned"),   // (declared with the network's: fetch/settings.odin)
-		error_pages = config.bool_of(p, "frames.error_pages"),
-		access_requests = config.string_of(p, "storage.access_requests") == "allow" ? .Allow : config.string_of(p, "storage.access_requests") == "deny" ? .Deny : .Ask,
+		storage_partition = config.bool_of(p, "storage.partitioned"), // (declared with the network's: fetch/settings.odin)
+		error_pages       = config.bool_of(p, "frames.error_pages"),
+		access_requests   = config.string_of(p, "storage.access_requests") == "allow" ? .Allow: config.string_of(p, "storage.access_requests") == "deny" ? .Deny: .Ask,
 		access_activation_ms = int(config.int_of(p, "storage.access_activation_ms")),
 	}
 }

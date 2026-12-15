@@ -31,15 +31,15 @@ registrable_or_host :: proc(host: string) -> string {
 
 Clear_Kind :: enum u8 { Local, Session, Indexed_Db, Cookies, Cache }
 Clear_Kinds :: bit_set[Clear_Kind]
-CLEAR_ALL :: Clear_Kinds{.Local, .Session, .Indexed_Db, .Cookies, .Cache}
+CLEAR_ALL :: Clear_Kinds {.Local, .Session, .Indexed_Db, .Cookies, .Cache}
 
 // Removes what `kinds` names for every storage key, cookie and cache entry of `host` ("*": all of them). Returns a
 // description for the status bar.
 clear_site :: proc(app: ^App, host: string, kinds: Clear_Kinds) -> string {
 	storage_kinds: page.Site_Kinds
-	if .Local in kinds { storage_kinds += {.Local} }
-	if .Session in kinds { storage_kinds += {.Session} }
-	if .Indexed_Db in kinds { storage_kinds += {.Indexed_Db} }
+	if .Local in kinds { storage_kinds += { .Local } }
+	if .Session in kinds { storage_kinds += { .Session } }
+	if .Indexed_Db in kinds { storage_kinds += { .Indexed_Db } }
 	if storage_kinds != {} {
 		for s in page.storage_sites(&app.storage) {
 			// (a site's partitions of other sites' data, stored while it was the top level, go with it)
@@ -54,7 +54,7 @@ clear_site :: proc(app: ^App, host: string, kinds: Clear_Kinds) -> string {
 			cookie_count = cookies.count(&app.profile.jar)
 			cookies.clear_all(&app.profile.jar)
 		} else {
-			cookie_count = cookies.delete_for_host(&app.profile.jar, host)
+			cookie_count  = cookies.delete_for_host(&app.profile.jar, host)
 			cookie_count += cookies.delete_partitions_of(&app.profile.jar, registrable_or_host(host))
 		}
 	}
@@ -66,7 +66,7 @@ clear_site :: proc(app: ^App, host: string, kinds: Clear_Kinds) -> string {
 			entries = httpcache.delete_for_host(app.profile.cache, host)
 		}
 	}
-	if .Cache in kinds && host == "*" { art_clear_cache() }   // newtab_art.odin: the cached paintings are temporary like the HTTP cache
+	if .Cache in kinds && host == "*" { art_clear_cache() } // newtab_art.odin: the cached paintings are temporary like the HTTP cache
 	request_frames(app, 2)
 	names := collections.array_make(string, 0, context.temp_allocator)
 	if .Local in kinds { collections.append(&names, i18n.tr("local storage")) }
@@ -113,11 +113,11 @@ SITES_STYLE :: `
 
 @(private = "file")
 Site_Row :: struct {
-	host:                   string,
-	local, session, idb:    i64,
+	host: string,
+	local, session, idb:      i64,
 	local_keys, session_keys: int,
-	cookies:                int,
-	cache:                  i64,
+	cookies: int,
+	cache:   i64,
 }
 
 @(private = "file")
@@ -148,7 +148,7 @@ sd_cell :: proc(sb: ^strings.Builder, bytes: i64, detail: string, host, type: st
 		strings.builder_write_string(sb, "<td class=\"num\"><span class=\"none\">-</span></td>")
 		return
 	}
-	fmt.write(sb, "<td class=\"num\">{}{}<a class=\"rm\" href=\"{}?clear={}&amp;type={}\" title=\"{}\">&times;</a></td>", bytes > 0 ? sd_size(bytes) : "", detail != "" ? fmt.temp(" <span class=\"none\">{}</span>", escape_html(detail)) : "", SITES_URL, url.percent_encoded(host, SD_KEEP), type, escape_html(i18n.tr("Clear")))
+	fmt.write(sb, "<td class=\"num\">{}{}<a class=\"rm\" href=\"{}?clear={}&amp;type={}\" title=\"{}\">&times;</a></td>", bytes > 0 ?sd_size(bytes): "", detail != "" ?fmt.temp(" <span class=\"none\">{}</span>", escape_html(detail)): "", SITES_URL, url.percent_encoded(host, SD_KEEP), type, escape_html(i18n.tr("Clear")))
 }
 
 // The rows: one per host, from the storage, the cookies and the HTTP cache.
@@ -157,34 +157,41 @@ sites_rows :: proc(app: ^App) -> []Site_Row {
 	rows := collections.map_make(string, ^Site_Row, 0, context.temp_allocator)
 	row :: proc(rows: ^collections.Map(string, ^Site_Row), host: string) -> ^Site_Row {
 		if r, ok := collections.get(rows, host); ok { return r }
-		r := (memory.new(Site_Row, context.temp_allocator) or_else nil)
+		r     := (memory.new(Site_Row, context.temp_allocator) or_else nil)
 		r.host = (strings.clone(host, context.temp_allocator) or_else "")
 		collections.set(rows, r.host, r)
 		return r
 	}
+
 	for s in page.storage_sites(&app.storage) {
-		r := row(&rows, page.storage_key_host(s.key))
+		r       := row(&rows, page.storage_key_host(s.key))
 		r.local += s.local_bytes
-		r.local_keys += max(s.local_keys, 0)
-		r.session += s.session_bytes
+		r.local_keys   += max(s.local_keys, 0)
+		r.session      += s.session_bytes
 		r.session_keys += s.session_keys
 		r.idb += s.idb_bytes
 	}
+
 	for c in cookies.all(&app.profile.jar) {
 		h := strings.trim_prefix(c.domain, ".")
 		if h == "" { continue }
 		_ = row(&rows, h)
 	}
+
 	for _me0 in rows.entries { if _me0.state != .Occupied do continue; r := _me0.value; r.cookies = cookies.count_for_host(&app.profile.jar, r.host) }
+
 	if c := app.profile.cache; c != nil {
 		by_host := httpcache.bytes_by_host(c)
+
 		for _me in by_host.entries { if _me.state != .Occupied do continue; row(&rows, _me.key).cache += _me.value }
 	}
 	list := collections.array_make(Site_Row, rows.count, context.temp_allocator)
+
 	for _me1 in rows.entries { if _me1.state != .Occupied do continue; r := _me1.value;
 		if r.local == 0 && r.session == 0 && r.idb == 0 && r.cookies == 0 && r.cache == 0 && r.session_keys == 0 { continue }
 		collections.append(&list, r^)
 	}
+
 	slice.sort_by(collections.to_slice(&list), proc(a, b: Site_Row) -> bool { return a.host < b.host })
 	return collections.to_slice(&list)
 }
@@ -194,11 +201,13 @@ sites_page_html :: proc(app: ^App, filter, notice: string) -> string {
 	fmt.write(&sb, "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>{}</title>\n<style>", escape_html(i18n.tr("Site data")))
 	strings.builder_write_string(&sb, SITES_STYLE)
 	fmt.write(&sb, "</style>\n</head>\n<body>\n<div class=\"main\">\n<h1>{}</h1>\n", escape_html(i18n.tr("Site data")))
-	fmt.write(&sb, "<p class=\"intro\">{} {}</p>\n", escape_html(i18n.tr("What the browser keeps for each site: local and session storage, IndexedDB, cookies and cached responses. A site is a host, with every port, scheme and partition of it.")), notice != "" ? fmt.temp("<b>{}</b>", escape_html(notice)) : "")
+	fmt.write(&sb, "<p class=\"intro\">{} {}</p>\n", escape_html(i18n.tr("What the browser keeps for each site: local and session storage, IndexedDB, cookies and cached responses. A site is a host, with every port, scheme and partition of it.")), notice != "" ?fmt.temp("<b>{}</b>", escape_html(notice)): "")
 	rows := sites_rows(app)
 	local, session, idb, cache: i64
 	n_cookies := 0
+
 	for r in rows { local += r.local; session += r.session; idb += r.idb; cache += r.cache; n_cookies += r.cookies }
+
 	stat :: proc(sb: ^strings.Builder, value, label: string) {
 		fmt.write(sb, "<div class=\"stat\"><b>{}</b><span>{}</span></div>", escape_html(value), escape_html(label))
 	}
@@ -213,18 +222,20 @@ sites_page_html :: proc(app: ^App, filter, notice: string) -> string {
 	fmt.write(&sb, "<form action=\"{}\" method=\"get\"><input type=\"search\" name=\"q\" value=\"{}\" placeholder=\"{}\"><button type=\"submit\">{}</button><a class=\"clear\" href=\"{}?clear=*&amp;type=all\">{}</a></form>\n", SITES_URL, escape_html(filter), escape_html(i18n.tr("Filter by site")), escape_html(i18n.tr("Filter")), SITES_URL, escape_html(i18n.tr("Clear everything")))
 	fmt.write(&sb, "<table><tr><th>{}</th><th>{}</th><th>{}</th><th>{}</th><th>{}</th><th>{}</th><th></th></tr>\n", escape_html(i18n.tr("Site")), escape_html(i18n.tr("Local storage")), escape_html(i18n.tr("Session storage")), escape_html(i18n.tr("IndexedDB")), escape_html(i18n.tr("Cookies")), escape_html(i18n.tr("HTTP cache")))
 	needle := (strings.to_lower(filter, context.temp_allocator) or_else "")
-	shown := 0
+	shown  := 0
+
 	for r in rows {
 		if needle != "" && !strings.contains(r.host, needle) { continue }
 		shown += 1
 		fmt.write(&sb, "<tr><td class=\"site\">{}</td>", escape_html(r.host))
-		sd_cell(&sb, r.local, r.local_keys > 0 ? fmt.temp("{} keys", r.local_keys) : "", r.host, "local")
-		sd_cell(&sb, r.session, r.session_keys > 0 ? fmt.temp("{} keys", r.session_keys) : "", r.host, "session")
+		sd_cell(&sb, r.local, r.local_keys > 0 ?fmt.temp("{} keys", r.local_keys): "", r.host, "local")
+		sd_cell(&sb, r.session, r.session_keys > 0 ?fmt.temp("{} keys", r.session_keys): "", r.host, "session")
 		sd_cell(&sb, r.idb, "", r.host, "idb")
-		sd_cell(&sb, 0, r.cookies > 0 ? fmt.temp("{}", r.cookies) : "", r.host, "cookies")
+		sd_cell(&sb, 0, r.cookies > 0 ?fmt.temp("{}", r.cookies): "", r.host, "cookies")
 		sd_cell(&sb, r.cache, "", r.host, "cache")
 		fmt.write(&sb, "<td><a class=\"clear\" href=\"{}?clear={}&amp;type=all\">{}</a></td></tr>\n", SITES_URL, url.percent_encoded(r.host, SD_KEEP), escape_html(i18n.tr("Clear all")))
 	}
+
 	strings.builder_write_string(&sb, "</table>\n")
 	if shown == 0 { fmt.write(&sb, "<p class=\"note\">{}</p>\n", escape_html(i18n.tr("No site matches."))) }
 	fmt.write(&sb, "<p class=\"note\">{} <code>indexeddb.*</code>, <code>storage.*</code>, <code>network.cache.*</code>.</p>\n", escape_html(i18n.tr("Limits and durability are preferences in about:config:")))
@@ -258,11 +269,13 @@ show_sites_page :: proc(app: ^App, t: ^Tab, target: string, acts: bool) {
 	nav_show_page(app, t, shown)
 	layout_reset(&t.layout)
 	t.scroll_target = base.NIL_HANDLE
-	t.scroll = 0
+	t.scroll        = 0
+
 	for l in collections.to_slice(&t.console) { memory.free(l, context.allocator) }
+
 	collections.clear(&t.console)
-	page.load_html(t.page, transmute([]byte)sites_page_html(app, filter, notice))
+	page.load_html(t.page, transmute([]byte) sites_page_html(app, filter, notice))
 	memory.free(t.url, context.allocator); t.url = (strings.clone(shown, context.allocator) or_else "")
 	memory.free(t.title, context.allocator); t.title = (strings.clone(i18n.tr("Site data"), context.allocator) or_else "")
-	set_status(t, notice != "" ? notice : SITES_URL)
+	set_status(t, notice != "" ?notice: SITES_URL)
 }

@@ -36,12 +36,12 @@ Scope :: struct {
 }
 
 scope_make_inner :: proc(name: string, parent: ^Scope = nil) -> ^Scope {
-	s, _ := memory.new(Scope, context.allocator)
-	s.id = unique_id()
-	s.name = name
-	s.parent = parent
+	s, _     := memory.new(Scope, context.allocator)
+	s.id      = unique_id()
+	s.name    = name
+	s.parent  = parent
 	s.next_id = 1
-	s.arena = memory.growing_arena_make(os.page_allocator(), 65536)
+	s.arena   = memory.growing_arena_make(os.page_allocator(), 65536)
 	if parent != nil {
 		assert(!parent.closing, "creating a child of a closing scope")
 		collections.append(&parent.children, s)
@@ -56,9 +56,9 @@ scope_allocator_inner :: proc(s: ^Scope) -> Allocator {
 // Registers `fn(data)` to run when the scope closes. Cleanups run in reverse registration order.
 on_close :: proc(s: ^Scope, fn: Cleanup_Proc, data: rawptr) -> Cleanup_Id {
 	assert(!s.closing, "registering a cleanup on a closing scope")
-	id := s.next_id
+	id        := s.next_id
 	s.next_id += 1
-	collections.append(&s.cleanups, Cleanup{id, fn, data})
+	collections.append(&s.cleanups, Cleanup {id, fn, data})
 	return id
 }
 
@@ -70,6 +70,7 @@ forget_cleanup :: proc(s: ^Scope, id: Cleanup_Id) -> bool {
 			return true
 		}
 	}
+
 	return false
 }
 
@@ -83,6 +84,7 @@ rebind_cleanup :: proc(s: ^Scope, id: Cleanup_Id, fn: Cleanup_Proc, data: rawptr
 			return true
 		}
 	}
+
 	return false
 }
 
@@ -96,6 +98,7 @@ run_cleanup :: proc(s: ^Scope, id: Cleanup_Id) -> bool {
 			return true
 		}
 	}
+
 	return false
 }
 
@@ -105,17 +108,20 @@ run_cleanup :: proc(s: ^Scope, id: Cleanup_Id) -> bool {
 scope_close :: proc(s: ^Scope) {
 	if s == nil || s.closing { return }
 	s.closing = true
+
 	for s.children.count > 0 {
 		child, _ := collections.pop(&s.children)
 		assert(!child.closing, "a scope closed from a cleanup of a scope under it")
-		child.parent = nil   // already detached: do not search the parent's list again
+		child.parent = nil // already detached: do not search the parent's list again
 		scope_close(child)
 	}
+
 	// A cleanup may register nothing new (asserted in on_close), but may forget others: re-read the length each turn.
 	for s.cleanups.count > 0 {
 		c, _ := collections.pop(&s.cleanups)
 		c.fn(c.data)
 	}
+
 	if s.parent != nil {
 		for c, i in collections.to_slice(&s.parent.children) {
 			if c == s { collections.unordered_remove(&s.parent.children, i); break }
@@ -138,7 +144,7 @@ scope_close :: proc(s: ^Scope) {
 		on_close(s, scope_arena_close, s)
 		_ctx_0 := context; _ctx_0.allocator = heap_alloc(); context = _ctx_0
 		a, _ := memory.new(Arena, context.allocator)
-		_ = arena_init_growing(a)
+		_     = arena_init_growing(a)
 		sync.mutex_lock(&scope_arenas.lock); defer sync.mutex_unlock(&scope_arenas.lock)
 		collections.set(&scope_arenas.of, s, a)
 		return s

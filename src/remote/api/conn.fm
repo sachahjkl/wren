@@ -17,9 +17,9 @@ time :: #import "std:temporal"
 Error :: enum u8 { None, No_Server, Timeout, Closed, Server, Script, Bad_Answer }
 
 Reply :: struct {
-	result:  string,   // JSON text of the result
-	message: string,   // an error's message
-	data:    string,   // an error's data (JSON text)
+	result:  string, // JSON text of the result
+	message: string, // an error's message
+	data:    string, // an error's data (JSON text)
 	code:    int,
 }
 
@@ -33,6 +33,7 @@ take_line :: proc(pending: ^collections.Array(byte)) -> (string, bool) {
 			return l, true
 		}
 	}
+
 	return "", false
 }
 
@@ -40,29 +41,30 @@ take_line :: proc(pending: ^collections.Array(byte)) -> (string, bool) {
 // wait limits are shorter or equal: its timeout error comes first).
 call :: proc(c: ^Conn, method, params: string, timeout_ms: int) -> (Reply, Error) {
 	c.next_id += 1
-	id := c.next_id
-	req := fmt.temp(`{{"id":{},"method":{},"params":{}}}`, id, base.json_quote(method), params == "" ? "{}" : params)
+	id        := c.next_id
+	req       := fmt.temp(`{{"id":{},"method":{},"params":{}}}`, id, base.json_quote(method), params == "" ?"{}": params)
 	if e := write_line(c, req, timeout_ms); e != .None { return {}, e }
 	deadline := time.monotonic_advance(time.monotonic_now(), time.Duration(timeout_ms) * time.Millisecond)
+
 	for {
 		line, e := read_line(c, deadline)
 		if e != .None { return {}, e }
-		v, perr := json.parse(transmute([]byte)line, {}, context.temp_allocator)
+		v, perr := json.parse(transmute([]byte) line, {}, context.temp_allocator)
 		obj, ok := v.(json.Object)
 		if perr.kind != .None || !ok { continue }
 		if got, has := remote.param_int(obj, "id"); !has || got != id { continue }
 		if errobj, is_err := remote.param_object(obj, "error"); is_err {
-			r := Reply{code = 0}
+			r        := Reply {code = 0}
 			r.code, _ = remote.param_int(errobj, "code")
 			r.message, _ = remote.param_string(errobj, "message")
 			if at := strings.index_string(line, `"data":`); at >= 0 && strings.has_suffix(line, "}}") { r.data = line[at + len(`"data":`):len(line) - 2] }
 			return r, .Server
 		}
 		// the result as the server wrote it (re-writing it would change its numbers): from "result": to the closing brace
-		if at := strings.index_string(line, `"result":`); at >= 0 && strings.has_suffix(line, "}") { return Reply{result = line[at + len(`"result":`):len(line) - 1]}, .None }
-		res, _ := json.object_get(&obj, "result")
+		if at := strings.index_string(line, `"result":`); at >= 0 && strings.has_suffix(line, "}") { return Reply { result = line[at + len(`"result":`):len(line) - 1] }, .None }
+		res, _  := json.object_get(&obj, "result")
 		s, merr := json.marshal(res, {}, context.temp_allocator)
 		if merr != .None { return {}, .Closed }
-		return Reply{result = string(s)}, .None
+		return Reply {result = string(s)}, .None
 	}
 }

@@ -15,7 +15,7 @@ APP_FOLDER :: wren_desktop.VENDOR_KEY + platform.USER_DIR_SEPARATOR + APP_NAME
 // here: the remote channel's name comes from this path. "build/profile" when the system names no configuration folder.
 default_profile_dir :: proc(allocator: Allocator = context.allocator) -> string {
 	dir := platform.user_dir(.Config, APP_FOLDER, allocator)
-	return dir != "" ? dir : (strings.clone("build/profile", allocator) or_else "")
+	return dir != "" ?dir: (strings.clone("build/profile", allocator) or_else "")
 }
 
 // Moves <config>/Wren to <config>/FromentSoftware/Wren once, before anything reads the profile. If the move fails, the

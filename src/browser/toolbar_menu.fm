@@ -29,7 +29,7 @@ toolbar_menu_items :: proc(app: ^App, t: ^Tab) {
 	menu_command(app, t, "view.tabs_in_title_bar")
 	full := app.wchrome.cfg.address_sizing == .Full_Width
 	if ui.menu_item(i18n.tr("Address bar at full width"), checked = full).clicked {
-		set_pref_string(app, "browser.address_bar.sizing_mode", address_bar_sizing_name(full ? .Centered : .Full_Width))
+		set_pref_string(app, "browser.address_bar.sizing_mode", address_bar_sizing_name(full ? .Centered: .Full_Width))
 	}
 	w := active_window(app).win
 	if platform.is_integrated_title(w) && !platform.is_fullscreen(w) && platform.system_menu_available(w) {

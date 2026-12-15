@@ -16,7 +16,7 @@ toolbox :: #import "trame:toolbox"
 	EXE_SUFFIX :: ""
 }
 // What programs that run Wasm are linked with: 64 MiB of thread stack (twice wasm.wasmtime.max_stack_bytes, for a call nested in a call). On Linux, `ulimit -s` of test_all.
-STACK_FLAGS :: []string{"-extra-linker-flags:/STACK:67108864"} #if target.OS == .Windows else []string{}
+STACK_FLAGS :: []string { "-extra-linker-flags:/STACK:67108864" } #if target.OS == .Windows else []string {}
 // The stack of a thread a tool makes to run JavaScript on (what the browser's workers get, workers.thread_stack_bytes): a tool that runs its scripts on such a thread works whatever linked it.
 JS_THREAD_STACK_BYTES :: 64 << 20
 // What makes every Wren a test starts keep its connections on this machine (network.loopback_only).
@@ -47,9 +47,9 @@ odin_program :: proc() -> string {
 	if v, ok := os.lookup_env("WREN_ODIN", context.allocator); ok && v != "" { found = v; return found }
 	text, code := capture({"odin", "root"})
 	if code == 0 {
-		candidate, _ := strings.join([]string{strings.trim_space(text), (strings.concatenate([]string{"odin", EXE_SUFFIX}, context.allocator) or_else "")}, "/", context.allocator)
+		candidate, _ := strings.join([]string {strings.trim_space(text), (strings.concatenate([]string {"odin", EXE_SUFFIX}, context.allocator) or_else "")}, "/", context.allocator)
 		// (it must run: the flake's root on a Windows drive holds a copy with no execute bit)
-		if (proc(_p: string) -> bool { return os.exists(_p) && !os.is_dir(_p) })(candidate) { if _, runs := capture({candidate, "version"}, allocator = context.temp_allocator); runs == 0 { found = candidate } }
+		if (proc(_p: string) -> bool { return os.exists(_p) && !os.is_dir(_p) })(candidate) { if _, runs := capture({ candidate, "version" }, allocator = context.temp_allocator); runs == 0 { found = candidate } }
 	}
 	return found
 }
@@ -63,7 +63,7 @@ modified :: proc(path: string) -> (t: time.Instant, ok: bool) {
 // The size of a file, 0 when there is none.
 file_size :: proc(path: string) -> i64 {
 	fi, err := os.stat(path, context.temp_allocator)
-	return err == .None ? fi.size : 0
+	return err == .None ?fi.size: 0
 }
 
 // The middle value (the higher of the two middle ones for an even count), 0 for none. `xs` is left as it is.
@@ -77,7 +77,9 @@ median :: proc(xs: []f64) -> f64 {
 // The number the digits of `s` make, whatever is around and between them ("1,024 ms" is 1024; none is 0).
 parse_digits :: proc(s: string) -> int {
 	n := 0
+
 	for c in s { if c >= '0' && c <= '9' { n = n * 10 + int(c - '0') } }
+
 	return n
 }
 
@@ -85,6 +87,7 @@ parse_digits :: proc(s: string) -> int {
 any_newer :: proc(dir: string, built: time.Instant, keep: proc(path: string) -> bool) -> bool {
 	entries, err := os.read_directory(dir, context.temp_allocator)
 	if err != .None { return false }
+
 	for e in entries {
 		if e.type == .Directory {
 			if e.name == ".git" { continue }
@@ -93,6 +96,7 @@ any_newer :: proc(dir: string, built: time.Instant, keep: proc(path: string) -> 
 		}
 		if time.instant_difference(built, e.modification_time) > 0 && keep(e.fullpath) { return true }
 	}
+
 	return false
 }
 
@@ -105,7 +109,7 @@ is_source_of_a_program :: proc(path: string) -> bool {
 // Odin compiles a whole program every time (no incremental build): a tool already built is not built again. Builds `output` with `command` unless it is newer than every
 // source of src and ext/trame (tests aside) and the engine's image, and was built with the same `flags` (written beside it, <output>.flags).
 build_if_stale :: proc(output, flags: string, command: []string, log: string = "") -> bool {
-	stamp := (strings.concatenate([]string{output, ".flags"}, context.temp_allocator) or_else "")
+	stamp := (strings.concatenate([]string {output, ".flags"}, context.temp_allocator) or_else "")
 	if built, ok := modified(output); ok {
 		text, err := os.read_entire_file(stamp, context.temp_allocator)
 		if err == .None && string(text) == flags {
@@ -116,7 +120,7 @@ build_if_stale :: proc(output, flags: string, command: []string, log: string = "
 			if fresh { return true }
 		}
 	}
-	if run({command = command, log = log}) != 0 { return false }
+	if run({ command = command, log = log }) != 0 { return false }
 	return os.write_entire_file(stamp, transmute([]u8)(flags)) == .None
 }
 
@@ -145,17 +149,19 @@ TESTSERVER_EXE :: "build/testserver" + EXE_SUFFIX
 // programs (the CI's) restores them older than the sources of a fresh checkout.
 ensure_testserver :: proc(log: string = "") -> bool {
 	stamp := testserver_stamp()
-	stamp_of :: proc(output: string) -> string { return (strings.concatenate([]string{output, ".stamp"}, context.temp_allocator) or_else "") }
+	stamp_of :: proc(output: string) -> string { return (strings.concatenate([]string { output, ".stamp" }, context.temp_allocator) or_else "") }
+
 	fresh :: proc(output, digest: string) -> bool {
 		if !os.exists(output) { return false }
 		known, err := os.read_entire_file(stamp_of(output), context.temp_allocator)
 		return err == .None && string(known) == digest
 	}
+
 	abs_of :: proc(path: string) -> string { full, _ := os.absolute_path(path, context.temp_allocator); return full }
 	good := true
 	if !fresh(TESTSERVER_EXE, stamp) {
 		_ = os.remove(stamp_of(TESTSERVER_EXE))
-		if run({command = {"go", "build", "-o", abs_of(TESTSERVER_EXE), "./cmd/testserver"}, dir = "tools/testserver", log = log}) != 0 {
+		if run({ command = { "go", "build", "-o", abs_of(TESTSERVER_EXE), "./cmd/testserver" }, dir = "tools/testserver", log = log }) != 0 {
 			good = false
 		} else {
 			_ = os.write_entire_file(stamp_of(TESTSERVER_EXE), transmute([]u8)(stamp))
@@ -165,7 +171,7 @@ ensure_testserver :: proc(log: string = "") -> bool {
 		_ = os.remove(stamp_of(TESTSERVER_LIBRARY))
 		// (c-shared calls a C compiler; stripped, or the linker of an old MinGW makes a file Windows will not load)
 		code := run({command = {"go", "build", "-buildmode=c-shared", "-ldflags=-s -w", "-o", abs_of(TESTSERVER_LIBRARY), "./cdll"}, dir = "tools/testserver", env = {"CGO_ENABLED=1"}, log = log})
-		_ = os.remove((strings.concatenate([]string{strings.trim_suffix(TESTSERVER_LIBRARY, filepath.extension(TESTSERVER_LIBRARY)), ".h"}, context.temp_allocator) or_else ""))
+		_     = os.remove((strings.concatenate([]string {strings.trim_suffix(TESTSERVER_LIBRARY, filepath.extension(TESTSERVER_LIBRARY)), ".h"}, context.temp_allocator) or_else ""))
 		if code != 0 { good = false } else { _ = os.write_entire_file(stamp_of(TESTSERVER_LIBRARY), transmute([]u8)(stamp)) }
 	}
 	return good
@@ -180,6 +186,7 @@ testserver_stamp :: proc() -> string {
 	collect_inputs(TESTSERVER_SOURCES, true, {".go", "go.mod", "go.sum"}, &files)
 	slice.sort(collections.to_slice(&files))
 	all := strings.builder_make(0, context.temp_allocator)
+
 	for f in collections.to_slice(&files) {
 		name, _ := strings.replace_all(f, "\\", "/", context.temp_allocator)
 		if at := strings.index_string(name, TESTSERVER_SOURCES); at >= 0 { name = name[at:] }
@@ -187,5 +194,6 @@ testserver_stamp :: proc() -> string {
 		data, _ := os.read_entire_file(f, context.temp_allocator)
 		strings.builder_write_bytes(&all, data)
 	}
-	return toolbox.sha256_hex(transmute([]u8)strings.to_string(&all))
+
+	return toolbox.sha256_hex(transmute([]u8) strings.to_string(&all))
 }

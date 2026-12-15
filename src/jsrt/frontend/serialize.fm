@@ -23,34 +23,35 @@ Writer :: struct {
 }
 
 writer_init :: proc(w: ^Writer, atoms: ^Atom_Table, allocator: Allocator) {
-	w.allocator = allocator
-	w.buf = collections.array_make(u8, 1024, allocator)
-	w.atoms = atoms
+	w.allocator   = allocator
+	w.buf         = collections.array_make(u8, 1024, allocator)
+	w.atoms       = atoms
 	w.atom_to_idx = collections.map_make(Atom, u32, 64, allocator)
 	w.idx_to_atom = collections.array_make(Atom, 0, allocator)
-	w.first_atom = JS_ATOM_END
+	w.first_atom  = JS_ATOM_END
 	w.allow_debug = true
 }
 
 @(private = "file")
-put_u8 :: proc(w: ^Writer, v: u8) {collections.append(&w.buf, v)}
+put_u8 :: proc(w: ^Writer, v: u8) { collections.append(&w.buf, v) }
 
 @(private = "file")
-put_u16w :: proc(w: ^Writer, v: u16) {collections.append_slice(&w.buf, []u8{u8(v), u8(v >> 8)})}
+put_u16w :: proc(w: ^Writer, v: u16) { collections.append_slice(&w.buf, []u8 { u8(v), u8(v >> 8) }) }
 
 @(private = "file")
-put_u32w :: proc(w: ^Writer, v: u32) {collections.append_slice(&w.buf, []u8{u8(v), u8(v >> 8), u8(v >> 16), u8(v >> 24)})}
+put_u32w :: proc(w: ^Writer, v: u32) { collections.append_slice(&w.buf, []u8 { u8(v), u8(v >> 8), u8(v >> 16), u8(v >> 24) }) }
 
 @(private = "file")
 put_u64 :: proc(w: ^Writer, v: u64) {
-	for i in 0 ..< 8 {collections.append(&w.buf, u8(v >> uint(8 * i)))}
+	for i in 0..<8 { collections.append(&w.buf, u8(v >> uint(8 * i))) }
 }
 
 @(private = "file")
 put_leb128 :: proc(w: ^Writer, v0: u32) {
 	v := v0
+
 	for {
-		a := v & 0x7f
+		a  := v & 0x7f
 		v >>= 7
 		if v != 0 {
 			collections.append(&w.buf, u8(a | 0x80))
@@ -94,7 +95,8 @@ put_atom :: proc(w: ^Writer, atom: Atom) {
 write_string :: proc(w: ^Writer, sv: String_Value) {
 	if sv.is_wide {
 		put_leb128(w, (u32(len(sv.units)) << 1) | 1)
-		for u in sv.units {put_u16w(w, u)}
+
+		for u in sv.units { put_u16w(w, u) }
 	} else {
 		put_leb128(w, u32(len(sv.latin1)) << 1)
 		collections.append_slice(&w.buf, sv.latin1)
@@ -125,20 +127,20 @@ JS_ATOM_TYPE_STRING :: 1
 
 @(private = "file")
 set_flag :: #force_inline proc(flags: ^u32, idx: ^uint, val: bool, n: uint) {
-	if val {flags^ |= 1 << idx^}
+	if val { flags^ |= 1 << idx^ }
 	idx^ += n
 }
 
 @(private = "file")
 set_flags :: #force_inline proc(flags: ^u32, idx: ^uint, val: u32, n: uint) {
 	flags^ |= val << idx^
-	idx^ += n
+	idx^   += n
 }
 
 write_function :: proc(w: ^Writer, b: ^Function_Bytecode) {
 	put_u8(w, BC_TAG_FUNCTION_BYTECODE)
 	flags: u32 = 0
-	idx: uint = 0
+	idx: uint  = 0
 	set_flag(&flags, &idx, b.has_prototype, 1)
 	set_flag(&flags, &idx, b.has_simple_parameter_list, 1)
 	set_flag(&flags, &idx, b.is_derived_class_constructor, 1)
@@ -151,7 +153,7 @@ write_function :: proc(w: ^Writer, b: ^Function_Bytecode) {
 	set_flag(&flags, &idx, b.backtrace_barrier, 1)
 	set_flag(&flags, &idx, w.allow_debug, 1)
 	put_u16w(w, u16(flags))
-	put_u8(w, b.is_strict_mode ? 1 : 0)
+	put_u8(w, b.is_strict_mode ?1: 0)
 	put_atom(w, b.func_name)
 
 	put_leb128(w, u32(b.arg_count))
@@ -165,9 +167,10 @@ write_function :: proc(w: ^Writer, b: ^Function_Bytecode) {
 		put_leb128(w, u32(b.line_num))
 		put_leb128(w, u32(b.col_num))
 	}
+
 	for &cv in b.closure_var {
 		put_leb128(w, u32(cv.var_idx))
-		cf: u32 = 0
+		cf: u32  = 0
 		ci: uint = 0
 		set_flags(&cf, &ci, u32(cv.closure_type), 3)
 		set_flag(&cf, &ci, cv.is_const, 1)
@@ -175,20 +178,24 @@ write_function :: proc(w: ^Writer, b: ^Function_Bytecode) {
 		set_flags(&cf, &ci, u32(cv.var_kind), 4)
 		put_leb128(w, cf)
 	}
+
 	// the body: what the reader skips until the function first runs (BC_VERSION's note above)
 	length_at := w.buf.count
 	put_u32w(w, 0)
-	for &cv in b.closure_var {put_atom(w, cv.var_name)}
+
+	for &cv in b.closure_var { put_atom(w, cv.var_name) }
+
 	put_leb128(w, u32(len(b.cpool)))
 	put_leb128(w, u32(len(b.byte_code)))
 	if b.vardefs != nil {
 		put_leb128(w, u32(b.arg_count + b.var_count))
-		for i in 0 ..< b.arg_count + b.var_count {
+
+		for i in 0..<b.arg_count + b.var_count {
 			vd := &b.vardefs[i]
 			put_atom(w, vd.var_name)
 			put_leb128(w, u32(vd.scope_level))
 			put_leb128(w, u32(vd.scope_next + 1))
-			vf: u32 = 0
+			vf: u32  = 0
 			vi: uint = 0
 			set_flags(&vf, &vi, u32(vd.var_kind), 4)
 			set_flag(&vf, &vi, vd.is_const, 1)
@@ -202,9 +209,11 @@ write_function :: proc(w: ^Writer, b: ^Function_Bytecode) {
 	} else {
 		put_leb128(w, 0)
 	}
+
 	for c in b.cpool {
 		write_value(w, c)
 	}
+
 	write_bytecode(w, b.byte_code)
 	if w.allow_debug {
 		put_leb128(w, u32(len(b.pc2line)))
@@ -213,15 +222,17 @@ write_function :: proc(w: ^Writer, b: ^Function_Bytecode) {
 		collections.append_slice(&w.buf, b.source)
 	}
 	n := u32(w.buf.count - length_at - BODY_LENGTH_BYTES)
-	for i in 0 ..< BODY_LENGTH_BYTES {w.buf.data[length_at + i] = u8(n >> uint(8 * i))}
+
+	for i in 0..<BODY_LENGTH_BYTES { w.buf.data[length_at + i] = u8(n >> uint(8 * i)) }
 }
 
 // write_bytecode copies the code, rewriting each atom operand to its serialized index (JS_WriteFunctionBytecode).
 @(private = "file")
 write_bytecode :: proc(w: ^Writer, code: []u8) {
 	pos := 0
+
 	for pos < len(code) {
-		op := Opcode(code[pos])
+		op   := Opcode(code[pos])
 		info := op_info[op]
 		size := int(info.size)
 		#partial switch info.fmt {
@@ -229,7 +240,7 @@ write_bytecode :: proc(w: ^Writer, code: []u8) {
 			a := get_u32(code, pos + 1)
 			v := atom_to_idx(w, Atom(a))
 			collections.append(&w.buf, code[pos])
-			collections.append_slice(&w.buf, []u8{u8(v), u8(v >> 8), u8(v >> 16), u8(v >> 24)})
+			collections.append_slice(&w.buf, []u8 {u8(v), u8(v >> 8), u8(v >> 16), u8(v >> 24)})
 			collections.append_slice(&w.buf, code[pos + 5:pos + size])
 		case:
 			collections.append_slice(&w.buf, code[pos:pos + size])
@@ -250,7 +261,7 @@ write_value :: proc(w: ^Writer, c: JS_Value) {
 		put_sleb128(w, v)
 	case f64:
 		put_u8(w, BC_TAG_FLOAT64)
-		put_u64(w, transmute(u64)v)
+		put_u64(w, transmute(u64) v)
 	case String_Value:
 		put_u8(w, BC_TAG_STRING)
 		write_string(w, v)
@@ -266,6 +277,7 @@ write_value :: proc(w: ^Writer, c: JS_Value) {
 		// is itself sealed, so it is written the same way and its own `raw` is undefined.
 		put_u8(w, BC_TAG_TEMPLATE_OBJECT)
 		put_leb128(w, u32(len(v.cooked)))
+
 		for e in v.cooked {
 			if s, ok := e.?; ok {
 				put_u8(w, BC_TAG_STRING)
@@ -274,12 +286,15 @@ write_value :: proc(w: ^Writer, c: JS_Value) {
 				put_u8(w, BC_TAG_UNDEFINED)
 			}
 		}
+
 		put_u8(w, BC_TAG_TEMPLATE_OBJECT)
 		put_leb128(w, u32(len(v.raw)))
+
 		for s in v.raw {
 			put_u8(w, BC_TAG_STRING)
 			write_string(w, s)
 		}
+
 		put_u8(w, BC_TAG_UNDEFINED)
 	}
 }
@@ -288,26 +303,28 @@ write_value :: proc(w: ^Writer, c: JS_Value) {
 @(private = "file")
 write_bigint :: proc(w: ^Writer, v: Big_Int) {
 	limbs := v.limbs
-	n := len(limbs)
+	n     := len(limbs)
 	l: int
 	if n == 1 && limbs[0] == 0 {
 		l = 0
 	} else {
-		l = n * 4
-		top := limbs[n - 1]
+		l      = n * 4
+		top   := limbs[n - 1]
 		shift := 32 - 8
+
 		for shift > 0 {
 			bb := (top >> uint(shift)) & 0xff
-			if bb != 0x00 && bb != 0xff {break}
-			if (bb & 1) != ((top >> uint(shift - 1)) & 1) {break}
+			if bb != 0x00 && bb != 0xff { break }
+			if (bb & 1) != ((top >> uint(shift - 1)) & 1) { break }
 			shift -= 8
-			l -= 1
+			l     -= 1
 		}
 	}
 	put_leb128(w, u32(l))
 	if l > 0 {
-		for i in 0 ..< l / 4 {put_u32w(w, limbs[i])}
-		for i in 0 ..< l % 4 {
+		for i in 0..<l / 4 { put_u32w(w, limbs[i]) }
+
+		for i in 0..<l % 4 {
 			put_u8(w, u8(limbs[n - 1] >> uint(i * 8)))
 		}
 	}
@@ -317,10 +334,13 @@ write_module :: proc(w: ^Writer, m: ^Module_Def) {
 	put_u8(w, BC_TAG_MODULE)
 	put_atom(w, m.module_name)
 	put_leb128(w, u32(m.req_module_entries.count))
+
 	for rme in collections.to_slice(&m.req_module_entries) {
 		put_atom(w, rme.module_name)
 	}
+
 	put_leb128(w, u32(m.export_entries.count))
+
 	for me in collections.to_slice(&m.export_entries) {
 		put_u8(w, u8(me.export_type))
 		if me.export_type == .local {
@@ -331,17 +351,22 @@ write_module :: proc(w: ^Writer, m: ^Module_Def) {
 		}
 		put_atom(w, me.export_name)
 	}
+
 	put_leb128(w, u32(m.star_export_entries.count))
+
 	for idx in collections.to_slice(&m.star_export_entries) {
 		put_leb128(w, u32(idx))
 	}
+
 	put_leb128(w, u32(m.import_entries.count))
+
 	for mi in collections.to_slice(&m.import_entries) {
 		put_leb128(w, u32(mi.var_idx))
 		put_atom(w, mi.import_name)
 		put_leb128(w, u32(mi.req_module_idx))
 	}
-	put_u8(w, m.has_tla ? 1 : 0)
+
+	put_u8(w, m.has_tla ?1: 0)
 	write_function(w, m.func_obj)
 }
 
@@ -349,23 +374,26 @@ write_module :: proc(w: ^Writer, m: ^Module_Def) {
 @(private = "file")
 finish_object :: proc(w: ^Writer) -> []u8 {
 	table := 64
+
 	for atom in collections.to_slice(&w.idx_to_atom) {
 		if !atom_is_const(atom) {
-			s := w.atoms.runtime.data[int(atom) - int(JS_ATOM_END)]
-			table += 6 + (s.is_wide ? 2 * len(s.units) : len(s.latin1))
+			s     := w.atoms.runtime.data[int(atom) - int(JS_ATOM_END)]
+			table += 6 + (s.is_wide ?2 * len(s.units): len(s.latin1))
 		} else {
 			table += 6
 		}
 	}
+
 	// The prefix (version, checksum, atom table) is built apart, then the object section moves up behind it
 	// inside its own buffer: a second buffer of the size of the whole stream would be paid for by every compile.
 	head := collections.array_make(u8, int(table), w.allocator)
 	defer collections.destroy(&head)
-	collections.append_slice(&head, []u8{BC_VERSION, 0, 0, 0, 0})
+	collections.append_slice(&head, []u8 {BC_VERSION, 0, 0, 0, 0})
 	leb :: proc(b: ^collections.Array(u8), v0: u32) {
 		v := v0
+
 		for {
-			a := v & 0x7f
+			a  := v & 0x7f
 			v >>= 7
 			if v != 0 {
 				collections.append(b, u8(a | 0x80))
@@ -376,6 +404,7 @@ finish_object :: proc(w: ^Writer) -> []u8 {
 		}
 	}
 	leb(&head, u32(w.idx_to_atom.count))
+
 	for atom in collections.to_slice(&w.idx_to_atom) {
 		if atom_is_const(atom) {
 			a := u32(atom)
@@ -390,16 +419,18 @@ finish_object :: proc(w: ^Writer) -> []u8 {
 			s := w.atoms.runtime.data[int(atom) - int(JS_ATOM_END)]
 			if s.is_wide {
 				leb(&head, (u32(len(s.units)) << 1) | 1)
-				for u in s.units {collections.append_slice(&head, []u8{u8(u), u8(u >> 8)})}
+
+				for u in s.units { collections.append_slice(&head, []u8 { u8(u), u8(u >> 8) }) }
 			} else {
 				leb(&head, u32(len(s.latin1)) << 1)
 				collections.append_slice(&head, s.latin1)
 			}
 		}
 	}
+
 	body := w.buf.count
-	hl := head.count
-	_ = collections.resize(&w.buf, body + hl)
+	hl   := head.count
+	_     = collections.resize(&w.buf, body + hl)
 	copy(collections.to_slice(&w.buf)[hl:], collections.to_slice(&w.buf)[:body])
 	copy(collections.to_slice(&w.buf)[:hl], collections.to_slice(&head))
 	h := bc_csum(collections.to_slice(&w.buf)[5:])
@@ -415,13 +446,15 @@ finish_object :: proc(w: ^Writer) -> []u8 {
 @(private = "file")
 estimate_function :: proc(b: ^Function_Bytecode) -> int {
 	n := 64 + len(b.byte_code) + len(b.pc2line) + len(b.source) + 10 * len(b.vardefs) + 6 * len(b.closure_var)
+
 	for c in b.cpool {
 		#partial switch v in c {
-		case String_Value: n += 6 + (v.is_wide ? 2 * len(v.units) : len(v.latin1))
+		case String_Value: n += 6 + (v.is_wide ?2 * len(v.units): len(v.latin1))
 		case ^Function_Bytecode: n += estimate_function(v)
 		case: n += 16
 		}
 	}
+
 	return n
 }
 
@@ -430,7 +463,9 @@ write_object :: proc(w: ^Writer, top: ^Function_Bytecode, module: ^Module_Def) -
 	// for the atom table that goes in front
 	if top != nil {
 		room := 128 + estimate_function(top)
-		for a in collections.to_slice(&w.atoms.runtime) {room += 6 + (a.is_wide ? 2 * len(a.units) : len(a.latin1))}
+
+		for a in collections.to_slice(&w.atoms.runtime) { room += 6 + (a.is_wide ?2 * len(a.units): len(a.latin1)) }
+
 		collections.reserve(&w.buf, room)
 	}
 	if module != nil {
@@ -443,14 +478,16 @@ write_object :: proc(w: ^Writer, top: ^Function_Bytecode, module: ^Module_Def) -
 
 @(private = "file")
 bc_csum :: proc(p: []u8) -> u32 {
-	n := len(p)
+	n     := len(p)
 	h: u32 = 0
-	i := 0
+	i     := 0
+
 	for i + 4 < n {
 		h += u32(p[i]) | u32(p[i + 1]) << 8 | u32(p[i + 2]) << 16 | u32(p[i + 3]) << 24
 		h *= 0x9e370001
 		i += 4
 	}
+
 	a, b, c: u32 = 0, 0, 0
 	switch n - i {
 	case 3:

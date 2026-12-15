@@ -21,8 +21,8 @@ fmt :: #import "std:format"
 
 // The default block of ports: every address goes through testenv.url.
 @(private = "file") A :: "http://127.0.0.1:8765"
-@(private = "file") B :: "http://localhost:8765"        // a different site from A
-@(private = "file") C :: "http://localhost:8767"        // the same site as B, a different origin
+@(private = "file") B :: "http://localhost:8765" // a different site from A
+@(private = "file") C :: "http://localhost:8767" // the same site as B, a different origin
 @(private = "file") SECURE_PAGE :: "https://127.0.0.1:8766/page.html"
 @(private = "file") INSECURE :: "http://insecure.invalid/x"
 @(private = "file") INSECURE_IMAGE :: "http://insecure.invalid/x.png"
@@ -33,26 +33,26 @@ fmt :: #import "std:format"
 @(private = "file") BIG_BODY :: "/big?mb=50"
 @(private = "file") MIN_MODULE_BYTES :: 100
 @(private = "file") HSTS_HEADER :: "max-age=3600"
-@(private = "file") SLOW_BYTES_THAT_TAKE_A_SERVER_TICK :: 2      // /slow sends a byte at each of its ticks
+@(private = "file") SLOW_BYTES_THAT_TAKE_A_SERVER_TICK :: 2 // /slow sends a byte at each of its ticks
 
 @(private = "file")
 Result :: struct {
-	done:      bool,
-	failed:    bool,
-	error:     fetch.Error_Kind,
-	detail:    string,
-	status:    int,
-	type:      fetch.Response_Type,
+	done:         bool,
+	failed:       bool,
+	error:        fetch.Error_Kind,
+	detail:       string,
+	status:       int,
+	type:         fetch.Response_Type,
 	got_response: bool,
-	usable:    bool,
-	redirected: bool,
-	final_url: string,
-	headers:   http.Headers,
-	body:      string,
-	mime:      string,
+	usable:       bool,
+	redirected:   bool,
+	final_url:    string,
+	headers:      http.Headers,
+	body:         string,
+	mime:         string,
 }
 
-@(private = "file") last: Result   // the most recent result, said with a failure
+@(private = "file") last: Result // the most recent result, said with a failure
 
 // A check on what just came back.
 @(private = "file")
@@ -70,16 +70,16 @@ on_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
 		r.got_response = true
 		r.status, r.type, r.usable, r.redirected = ev.response.status, ev.response.type, ev.response.body_usable, ev.response.redirected
 		r.final_url = (strings.clone(ev.response.url, context.allocator) or_else "")
-		r.headers = http.headers_clone(ev.response.headers)
+		r.headers   = http.headers_clone(ev.response.headers)
 		if ev.response.has_mime { r.mime = (strings.clone(http.mime_essence(ev.response.mime), context.allocator) or_else "") }
 	case .Data:
-		r.body = (strings.concatenate([]string{r.body, string(ev.data)}, context.allocator) or_else "")
+		r.body = (strings.concatenate([]string {r.body, string(ev.data)}, context.allocator) or_else "")
 	case .Done:
 		r.done = true
 		if len(ev.data) > 0 { r.body = (strings.clone(string(ev.data), context.allocator) or_else "") }
 	case .Failed:
 		r.done, r.failed = true, true
-		r.error = ev.error
+		r.error  = ev.error
 		r.detail = (strings.clone(ev.detail, context.allocator) or_else "")
 	}
 }
@@ -97,8 +97,8 @@ run_fetch :: proc(t: ^testing.T, d: fetch.Request_Desc) -> Result {
 @(private = "file")
 env :: proc(t: ^testing.T, doc_url: string) -> ^fetch.Environment {
 	u, _ := url.parse_absolute(doc_url, context.temp_allocator)
-	e := (memory.new(fetch.Environment, context.allocator) or_else nil)
-	e^ = fetch.environment_make(u)
+	e    := (memory.new(fetch.Environment, context.allocator) or_else nil)
+	e^    = fetch.environment_make(u)
 	testing.cleanup(t, proc(ptr: rawptr) { _ctx := context; _ctx.allocator = base.process_allocator(); context = _ctx; e := (^fetch.Environment)(ptr); fetch.environment_destroy(e); memory.free(e, context.allocator) }, e)
 	return e
 }
@@ -110,7 +110,7 @@ get :: proc(t: ^testing.T, target: string, from: ^fetch.Environment, mode: fetch
 
 @(private = "file")
 echo :: proc(r: Result) -> collections.Map(string, string) {
-	out := collections.map_make(string, string, 16, context.temp_allocator)
+	out    := collections.map_make(string, string, 16, context.temp_allocator)
 	v, err := json.parse(r.body, allocator = context.temp_allocator)
 	if err.kind != .None { return out }
 	if obj, ok := v.(json.Object); ok {
@@ -153,7 +153,7 @@ policy_same_origin_requests_and_their_headers :: proc(t: ^testing.T) {
 	expect(t, (collections.get(&h, "accept-language") or_else {}) != "" && (collections.get(&h, "accept") or_else {}) == "*/*", "default Accept / Accept-Language")
 	expect(t, r.mime == "application/json", "MIME type is extracted for the browser")
 
-	r = run_fetch(t, {url = testenv.url(A + "/echo-headers"), method = "POST", body = transmute([]byte)string("12345"), mode = .Cors, initiator = doc, guard = .Request})
+	r = run_fetch(t, {url = testenv.url(A + "/echo-headers"), method = "POST", body = transmute([]byte) string("12345"), mode = .Cors, initiator = doc, guard = .Request})
 	expect(t, (collections.get(&echo(r), "origin") or_else {}) == testenv.url(A), "same-origin POST carries Origin")
 	r = run_fetch(t, {url = testenv.url(A + "/echo-headers"), mode = .Cors, initiator = doc, no_referrer = true})
 	expect(t, (collections.get(&echo(r), "referer") or_else {}) == "", "no-referrer request")
@@ -178,7 +178,7 @@ policy_requests_refused_before_the_network :: proc(t: ^testing.T) {
 	expect(t, r.failed && r.error == .Bad_Header, "invalid header name")
 	r = run_fetch(t, {url = testenv.url(A + "/x"), method = "TRACE", mode = .Cors, initiator = doc})
 	expect(t, r.failed && r.error == .Bad_Method, "forbidden method")
-	r = run_fetch(t, {url = testenv.url(A + "/x"), mode = .Cors, initiator = doc, body = transmute([]byte)string("x")})
+	r = run_fetch(t, {url = testenv.url(A + "/x"), mode = .Cors, initiator = doc, body = transmute([]byte) string("x")})
 	expect(t, r.failed && r.error == .Bad_Method, "body on GET")
 	r = run_fetch(t, {url = "http://", mode = .Cors, initiator = doc})
 	expect(t, r.failed && r.error == .Bad_URL, "bad URL")
@@ -203,7 +203,7 @@ policy_cors :: proc(t: ^testing.T) {
 	expect(t, r.failed && r.error == .Blocked_Cors, "cross-origin without CORS headers is blocked")
 	r = get(t, testenv.url(B + "/cors/open"), doc)
 	expect(t, !r.failed && r.type == .Cors && r.body == "open", "Access-Control-Allow-Origin: *")
-	r = get(t, testenv.url(B + "/echo-headers"), doc)
+	r  = get(t, testenv.url(B + "/echo-headers"), doc)
 	h := echo(r)
 	expect(t, (collections.get(&h, "origin") or_else {}) == testenv.url(A) && (collections.get(&h, "sec-fetch-site") or_else {}) == "cross-site", "Origin and cross-site metadata")
 	expect(t, (collections.get(&h, "referer") or_else {}) == testenv.url(A + "/"), "cross-origin referrer is origin only")
@@ -244,13 +244,15 @@ policy_cors_with_credentials :: proc(t: ^testing.T) {
 preflights_seen :: proc(t: ^testing.T) -> int {
 	r := run_fetch(t, {url = testenv.url(A + "/cors/preflights"), mode = .Same_Origin, initiator = env(t, testenv.url(A + "/p"))})
 	n := 0
+
 	for c in r.body { if c >= '0' && c <= '9' { n = n * 10 + int(c - '0') } }
+
 	return n
 }
 
 @(private = "file")
 send :: proc(t: ^testing.T, method: string, target: string, headers: []fetch.Header_Pair) -> Result {
-	return run_fetch(t, {url = target, method = method, body = transmute([]byte)string("abc"), headers = headers, mode = .Cors, initiator = env(t, testenv.url(A + "/p")), guard = .Request})
+	return run_fetch(t, {url = target, method = method, body = transmute([]byte) string("abc"), headers = headers, mode = .Cors, initiator = env(t, testenv.url(A + "/p")), guard = .Request})
 }
 
 @(test)
@@ -261,7 +263,7 @@ policy_preflights :: proc(t: ^testing.T) {
 	serve(t)
 	fresh_profile(t)
 	before := preflights_seen(t)
-	r := send(t, "PUT", testenv.url(B + "/cors/api"), {{"X-Token", "t1"}})
+	r      := send(t, "PUT", testenv.url(B + "/cors/api"), {{"X-Token", "t1"}})
 	expect(t, !r.failed && r.body == `PUT token="t1" body=3`, "PUT with a custom header after a preflight")
 	expect(t, preflights_seen(t) == before + 1, "exactly one preflight was sent")
 	r = send(t, "PUT", testenv.url(B + "/cors/api"), {{"X-Token", "t2"}})
@@ -325,11 +327,11 @@ policy_third_party_cookies_and_same_site :: proc(t: ^testing.T) {
 	defer world.profile.settings.partitioned = true
 	r = get(t, testenv.url(B + "/cookie/show"), doc, .Cors, .Include)
 	expect(t, r.body == "none=1", "with the policy relaxed and no partitioning only SameSite=None cookies travel cross-site")
-	world.profile.settings.partitioned = true
+	world.profile.settings.partitioned         = true
 	world.profile.settings.third_party_cookies = .Block
 	r = run_fetch(t, {url = testenv.url(B + "/cookie/show"), mode = .Navigate, credentials = .Include, initiator = doc, user_activation = true})
 	expect(t, r.body == "lax=1; none=1" || r.body == "none=1; lax=1", "a top-level cross-site GET navigation sends Lax cookies")
-	r = run_fetch(t, {url = testenv.url(B + "/cookie/show"), method = "POST", body = transmute([]byte)string("x"), mode = .Navigate, credentials = .Include, initiator = doc})
+	r = run_fetch(t, {url = testenv.url(B + "/cookie/show"), method = "POST", body = transmute([]byte) string("x"), mode = .Navigate, credentials = .Include, initiator = doc})
 	expect(t, r.body == "none=1", "a cross-site POST navigation does not send Lax cookies")
 	r = run_fetch(t, {url = testenv.url(B + "/cookie/set?raw=x=1%3B%20Path=/"), mode = .Cors, credentials = .Include, initiator = doc})
 	expect(t, r.failed, "(CORS failure) cross-site subresource")
@@ -339,8 +341,8 @@ policy_third_party_cookies_and_same_site :: proc(t: ^testing.T) {
 
 @(private = "file")
 redirect_post :: proc(t: ^testing.T, code: string) -> Result {
-	target := (strings.concatenate([]string{testenv.url(A), "/redirect-to?code=", code, "&to=/echo-method"}, context.temp_allocator) or_else "")
-	return run_fetch(t, {url = target, method = "POST", body = transmute([]byte)string("hello"), mode = .Cors, initiator = env(t, testenv.url(A + "/p")), guard = .Request})
+	target := (strings.concatenate([]string {testenv.url(A), "/redirect-to?code=", code, "&to=/echo-method"}, context.temp_allocator) or_else "")
+	return run_fetch(t, {url = target, method = "POST", body = transmute([]byte) string("hello"), mode = .Cors, initiator = env(t, testenv.url(A + "/p")), guard = .Request})
 }
 
 @(test)
@@ -387,8 +389,8 @@ policy_content_security_policy :: proc(t: ^testing.T) {
 	defer end()
 	serve(t)
 	violations := 0
-	cenv := env(t, testenv.url(A + "/page.html"))
-	cenv.on_violation = proc(user: rawptr, v: csp.Violation) { (^int)(user)^ += 1 }
+	cenv       := env(t, testenv.url(A + "/page.html"))
+	cenv.on_violation   = proc(user: rawptr, v: csp.Violation) { (^int)(user)^ += 1 }
 	cenv.violation_user = &violations
 	csp.parse_header(&cenv.policies, testenv.url("default-src 'self'; connect-src 'self' http://localhost:8765; script-src 'self'"), .Enforce)
 
@@ -411,11 +413,11 @@ policy_content_security_policy :: proc(t: ^testing.T) {
 	expect(t, r.failed && r.error == .Blocked_Csp, "redirect targets are checked too")
 
 	report := env(t, testenv.url(A + "/page.html"))
-	report.on_violation = cenv.on_violation
+	report.on_violation   = cenv.on_violation
 	report.violation_user = &violations
 	csp.parse_header(&report.policies, "connect-src 'none'", .Report_Only)
 	before := violations
-	r = get(t, testenv.url(A + "/echo-headers"), report)
+	r       = get(t, testenv.url(A + "/echo-headers"), report)
 	expect(t, !r.failed && violations == before + 1, "report-only policies report but never block")
 
 	up := env(t, testenv.url(SECURE_PAGE))
@@ -435,7 +437,7 @@ policy_mixed_content :: proc(t: ^testing.T) {
 	defer end()
 	serve(t)
 	secure := env(t, testenv.url(SECURE_PAGE))
-	r := run_fetch(t, {url = INSECURE, mode = .Cors, initiator = secure})
+	r      := run_fetch(t, {url = INSECURE, mode = .Cors, initiator = secure})
 	expect(t, r.failed && r.error == .Blocked_Mixed_Content, "insecure fetch from a secure document is blocked")
 	r = run_fetch(t, {url = INSECURE_IMAGE, mode = .No_Cors, destination = .Image, initiator = secure})
 	expect(t, r.failed && r.error == .Transport, "insecure images are upgraded, not blocked")
@@ -464,7 +466,7 @@ policy_schemes_and_mime_types :: proc(t: ^testing.T) {
 	defer end()
 	serve(t)
 	doc := env(t, testenv.url(A + "/page.html"))
-	r := get(t, "data:text/plain;charset=utf-8,hello%20data", doc)
+	r   := get(t, "data:text/plain;charset=utf-8,hello%20data", doc)
 	expect(t, !r.failed && r.body == "hello data" && r.mime == "text/plain", "data: URLs work")
 	r = run_fetch(t, {url = "data:text/html,x", mode = .Navigate, initiator = doc})
 	expect(t, r.failed && r.error == .Unsupported, "top-level navigation to data: is blocked")
@@ -482,7 +484,7 @@ policy_schemes_and_mime_types :: proc(t: ^testing.T) {
 }
 
 @(private = "file")
-under :: proc(root, rel: string) -> string { return (strings.concatenate([]string{root, rel}, context.temp_allocator) or_else "") }
+under :: proc(root, rel: string) -> string { return (strings.concatenate([]string { root, rel }, context.temp_allocator) or_else "") }
 
 @(test)
 policy_local_files :: proc(t: ^testing.T) {
@@ -490,15 +492,15 @@ policy_local_files :: proc(t: ^testing.T) {
 	begin(t, .Net)
 	defer end()
 	serve(t)
-	doc := env(t, testenv.url(A + "/page.html"))
-	_ = os.make_directory_all(SITE + "/sub")
-	_ = os.write_entire_file(SITE + "/index.html", transmute([]byte)string("<h1>hi</h1>"))
-	_ = os.write_entire_file(SITE + "/sub/data.txt", transmute([]byte)string("deep"))
-	_ = os.write_entire_file(OUTSIDE_FILE, transmute([]byte)string("outside"))
+	doc    := env(t, testenv.url(A + "/page.html"))
+	_       = os.make_directory_all(SITE + "/sub")
+	_       = os.write_entire_file(SITE + "/index.html", transmute([]byte) string("<h1>hi</h1>"))
+	_       = os.write_entire_file(SITE + "/sub/data.txt", transmute([]byte) string("deep"))
+	_       = os.write_entire_file(OUTSIDE_FILE, transmute([]byte) string("outside"))
 	cwd, _ := os.working_directory(context.temp_allocator)
 	slashed, _ := strings.replace_all(cwd, "\\", "/", context.temp_allocator)
-	root := (strings.concatenate([]string{"file:///", slashed, "/", SITE, "/"}, context.temp_allocator) or_else "")
-	fdoc := env(t, under(root, "index.html"))
+	root       := (strings.concatenate([]string {"file:///", slashed, "/", SITE, "/"}, context.temp_allocator) or_else "")
+	fdoc       := env(t, under(root, "index.html"))
 
 	r := run_fetch(t, {url = under(root, "sub/data.txt"), mode = .Cors, initiator = fdoc})
 	expect(t, !r.failed && r.body == "deep" && r.mime == "text/plain", "a file: document reads files in its own tree")
@@ -522,10 +524,10 @@ policy_cancellation :: proc(t: ^testing.T) {
 	begin(t, .Net)
 	defer end()
 	serve(t)
-	doc := env(t, testenv.url(A + "/page.html"))
-	slow := testenv.url(A + "/slow")
+	doc   := env(t, testenv.url(A + "/page.html"))
+	slow  := testenv.url(A + "/slow")
 	scope := base.scope_make("doc")
-	r := (memory.new(Result, context.temp_allocator) or_else nil)
+	r     := (memory.new(Result, context.temp_allocator) or_else nil)
 	fetch.start(&world.loader, {request = {url = slow, mode = .Same_Origin, initiator = doc}, on_event = on_event, user = r, scope = scope})
 	wait_until(t, "the first byte of the slow body", r, proc(r: ^Result) -> bool { return len(r.body) > 0 })
 	expect(t, fetch.in_flight(&world.loader) == 1, "a task is in flight")

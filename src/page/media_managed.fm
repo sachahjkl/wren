@@ -36,8 +36,8 @@ ManagedMediaSource_streaming :: proc(c: ^Call, source: Api_MediaSource) -> bool 
 @(private)
 ms_managed_update :: proc(ms: ^Media_Source_Object, ahead_seconds: f64) {
 	if !ms.managed || ms.state != .Open { return }
-	st := &ms.page.settings.media
-	low := media.time_seconds(st.managed_low)
+	st   := &ms.page.settings.media
+	low  := media.time_seconds(st.managed_low)
 	high := media.time_seconds(st.managed_high)
 	want := ms.streaming
 	switch {
@@ -46,7 +46,7 @@ ms_managed_update :: proc(ms: ^Media_Source_Object, ahead_seconds: f64) {
 	}
 	if want == ms.streaming { return }
 	ms.streaming = want
-	mse_fire(ms.page, ms.self, want ? "startstreaming" : "endstreaming")
+	mse_fire(ms.page, ms.self, want ?"startstreaming": "endstreaming")
 }
 
 // A source closed / detached: streaming stops (so a reattach starts clean).
@@ -67,32 +67,34 @@ ms_managed_closed :: proc(ms: ^Media_Source_Object) {
 sb_fire_buffered_change :: proc(sb: ^Source_Buffer_Object) {
 	p := sb.page
 	if sb.ms == nil { return }
-	now := sb_ranges(sb)   // temp-allocated (start, end) seconds pairs
+	now := sb_ranges(sb) // temp-allocated (start, end) seconds pairs
 	added, removed := ranges_diff(collections.array_to_slice(&sb.last_ranges), now)
 	// remember the new ranges for the next diff
 	collections.array_clear(&sb.last_ranges)
+
 	for r in now { collections.array_append(&sb.last_ranges, r) }
+
 	if len(added) == 0 && len(removed) == 0 { return }
 	if !object_has_listener(p, sb.self, "bufferedchange") { return }
 	// the two range lists ride in the event payload as their little-endian byte blobs (the engine reads them back)
-	ev := Managed_Buffered_Event{
-		handle = sb.self,
-		added  = (strings.clone(string(ranges_bytes(added)), context.allocator) or_else ""),
+	ev := Managed_Buffered_Event {
+		handle  = sb.self,
+		added   = (strings.clone(string(ranges_bytes(added)), context.allocator) or_else ""),
 		removed = (strings.clone(string(ranges_bytes(removed)), context.allocator) or_else ""),
 	}
 	post_page_task(p, proc(pg: ^Page, data: rawptr) {
-		e := (^Managed_Buffered_Event)(data)
-		defer { memory.free_string(e.added, context.allocator); memory.free_string(e.removed, context.allocator); memory.free_ptr(e, context.allocator) }
-		if pg == nil || pg.closed { return }
-		object_dispatch(pg, e.handle, dom.Event{type = "bufferedchange", data = e.added, text = e.removed})
-	}, (proc(_alloc: Allocator, _val: Managed_Buffered_Event) -> ^Managed_Buffered_Event { _p := (memory.new(Managed_Buffered_Event, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, ev))
+			e := (^Managed_Buffered_Event)(data)
+			defer { memory.free_string(e.added, context.allocator); memory.free_string(e.removed, context.allocator); memory.free_ptr(e, context.allocator) }
+			if pg == nil || pg.closed { return }
+			object_dispatch(pg, e.handle, dom.Event {type = "bufferedchange", data = e.added, text = e.removed})
+		}, (proc(_alloc: Allocator, _val: Managed_Buffered_Event) -> ^Managed_Buffered_Event { _p := (memory.new(Managed_Buffered_Event, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, ev))
 }
 
 @(private)
 Managed_Buffered_Event :: struct {
 	handle:  u64,
-	added:   string,   // owned: addedRanges as (start, end) f64 pairs, little endian
-	removed: string,   // owned: removedRanges, same
+	added:   string, // owned: addedRanges as (start, end) f64 pairs, little endian
+	removed: string, // owned: removedRanges, same
 }
 
 // The ranges that are in `now` but not `old` (added) and in `old` but not `now` (removed). A simple exact-pair diff:
@@ -102,8 +104,11 @@ Managed_Buffered_Event :: struct {
 ranges_diff :: proc(old, now: [][2]f64) -> (added, removed: [][2]f64) {
 	a := collections.array_make([2]f64, 0, context.temp_allocator)
 	r := collections.array_make([2]f64, 0, context.temp_allocator)
+
 	for n in now { if !range_in(old, n) { collections.array_append(&a, n) } }
+
 	for o in old { if !range_in(now, o) { collections.array_append(&r, o) } }
+
 	slice.sort_by(collections.array_to_slice(&a), proc(x, y: [2]f64) -> bool { return x[0] < y[0] })
 	slice.sort_by(collections.array_to_slice(&r), proc(x, y: [2]f64) -> bool { return x[0] < y[0] })
 	return collections.array_to_slice(&a), collections.array_to_slice(&r)
@@ -112,6 +117,7 @@ ranges_diff :: proc(old, now: [][2]f64) -> (added, removed: [][2]f64) {
 @(private)
 range_in :: proc(list: [][2]f64, v: [2]f64) -> bool {
 	for x in list { if range_close(x[0], v[0]) && range_close(x[1], v[1]) { return true } }
+
 	return false
 }
 

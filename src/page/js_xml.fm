@@ -14,35 +14,38 @@
 // Without recursion (deep trees); its length is bounded by page.max_fetch_bytes (the memory a page's data may take).
 
 @(private = "file")
-VOID_ELEMENTS :: [18]string{"area", "base", "basefont", "bgsound", "br", "col", "embed", "frame", "hr", "img", "input", "keygen", "link", "meta", "param", "source", "track", "wbr"}
+VOID_ELEMENTS :: [18]string {"area", "base", "basefont", "bgsound", "br", "col", "embed", "frame", "hr", "img", "input", "keygen", "link", "meta", "param", "source", "track", "wbr"}
 
 // The XML serialization of `root` (a node of the page's document or of one of its inert documents).
 xml_serialize :: proc(p: ^Page, root: base.Handle, limit: int) -> (out: string, ok: bool) {
 	d := p.doc
 	b := strings.builder_make(0, context.temp_allocator)
 	Item :: struct {
-		h:      base.Handle,
-		close:  bool,
-		ns:     string,          // the default namespace in scope for the node's children
-		depth:  int,             // index of the prefixes this element declared (popped with it)
+		h:     base.Handle,
+		close: bool,
+		ns:    string, // the default namespace in scope for the node's children
+		depth: int, // index of the prefixes this element declared (popped with it)
 	}
-	prefixes := collections.array_make([2]string, 8, context.temp_allocator)   // prefix, uri in scope
-	marks := collections.array_make(int, 32, context.temp_allocator)
-	stack := collections.array_make(Item, 64, context.temp_allocator)
+	prefixes := collections.array_make([2]string, 8, context.temp_allocator) // prefix, uri in scope
+	marks    := collections.array_make(int, 32, context.temp_allocator)
+	stack    := collections.array_make(Item, 64, context.temp_allocator)
 	declared :: proc(prefixes: [][2]string, prefix: string) -> string {
 		for i := len(prefixes) - 1; i >= 0; i -= 1 { if prefixes[i][0] == prefix { return prefixes[i][1] } }
+
 		return dom.NS_XML if prefix == "xml" else ""
 	}
 	start := root
 	if rn := dom.get(d, root); rn != nil && (rn.kind == .Document || rn.kind == .Fragment) {
-		for c := rn.last_child; c != base.NIL_HANDLE; c = dom.get(d, c).prev { collections.array_append(&stack, Item{h = c}) }
+		for c := rn.last_child; c != base.NIL_HANDLE; c = dom.get(d, c).prev { collections.array_append(&stack, Item { h = c }) }
+
 		start = base.NIL_HANDLE
 	}
-	if start != base.NIL_HANDLE { collections.array_append(&stack, Item{h = start}) }
+	if start != base.NIL_HANDLE { collections.array_append(&stack, Item { h = start }) }
+
 	for stack.count > 0 {
 		if strings.builder_len(&b) > limit { return "", false }
 		it := (collections.array_pop(&stack) or_else {})
-		n := dom.get(d, it.h)
+		n  := dom.get(d, it.h)
 		if n == nil { continue }
 		if it.close {
 			strings.builder_write_string(&b, "</")
@@ -78,10 +81,12 @@ xml_serialize :: proc(p: ^Page, root: base.Handle, limit: int) -> (out: string, 
 			strings.builder_write_string(&b, "<!DOCTYPE ")
 			strings.builder_write_string(&b, n.name)
 			pub, sys := "", ""
+
 			for a in n.attrs {
 				if a.name == "publicId" { pub = a.value }
 				if a.name == "systemId" { sys = a.value }
 			}
+
 			if pub != "" {
 				strings.builder_write_string(&b, " PUBLIC \"")
 				strings.builder_write_string(&b, pub)
@@ -97,19 +102,22 @@ xml_serialize :: proc(p: ^Page, root: base.Handle, limit: int) -> (out: string, 
 			strings.builder_write_byte(&b, '>')
 			continue
 		case .Document, .Fragment:
-			for c := n.last_child; c != base.NIL_HANDLE; c = dom.get(d, c).prev { collections.array_append(&stack, Item{h = c, ns = it.ns}) }
+			for c := n.last_child; c != base.NIL_HANDLE; c = dom.get(d, c).prev { collections.array_append(&stack, Item { h = c, ns = it.ns }) }
+
 			continue
 		case .Element:
 		}
-		uri := dom.ns_uri(d, it.h)
+		uri    := dom.ns_uri(d, it.h)
 		prefix := dom.ns_prefix(d, it.h)
-		qname := jd_qualified_name(d, it.h, false)
+		qname  := jd_qualified_name(d, it.h, false)
 		collections.array_append(&marks, prefixes.count)
 		strings.builder_write_byte(&b, '<')
 		strings.builder_write_string(&b, qname)
 		// the element's own namespace
 		has_xmlns := false
+
 		for a in n.attrs { if a.name == "xmlns" { has_xmlns = true } }
+
 		child_ns := it.ns
 		if prefix != "" {
 			if declared(collections.array_to_slice(&prefixes), prefix) != uri {
@@ -118,7 +126,7 @@ xml_serialize :: proc(p: ^Page, root: base.Handle, limit: int) -> (out: string, 
 				strings.builder_write_string(&b, "=\"")
 				base.write_escaped(&b, uri, {.Quote})
 				strings.builder_write_byte(&b, '"')
-				collections.array_append(&prefixes, [2]string{prefix, uri})
+				collections.array_append(&prefixes, [2]string {prefix, uri})
 			}
 		} else if uri != it.ns {
 			if !has_xmlns {
@@ -128,13 +136,16 @@ xml_serialize :: proc(p: ^Page, root: base.Handle, limit: int) -> (out: string, 
 			}
 			child_ns = uri
 		}
+
 		// attributes: a prefix not in scope is declared first, with its attribute's namespace
 		for a in n.attrs {
 			if ap := dom.attr_prefix(a); ap != "" {
 				if ap != "xmlns" && ap != "xml" && declared(collections.array_to_slice(&prefixes), ap) == "" {
 					if u := dom.attr_ns_uri(d, a.ns); u != "" {
 						already := false
-						for x in n.attrs { if x.name == (strings.concatenate([]string{"xmlns:", ap}, context.temp_allocator) or_else "") { already = true } }
+
+						for x in n.attrs { if x.name == (strings.concatenate([]string { "xmlns:", ap }, context.temp_allocator) or_else "") { already = true } }
+
 						if !already {
 							strings.builder_write_string(&b, " xmlns:")
 							strings.builder_write_string(&b, ap)
@@ -142,26 +153,30 @@ xml_serialize :: proc(p: ^Page, root: base.Handle, limit: int) -> (out: string, 
 							strings.builder_write_string(&b, u)
 							strings.builder_write_byte(&b, '"')
 						}
-						collections.array_append(&prefixes, [2]string{ap, u})
+						collections.array_append(&prefixes, [2]string {ap, u})
 					}
 				}
 			}
 		}
+
 		for a in n.attrs {
-			if strings.has_prefix(a.name, "xmlns:") { collections.array_append(&prefixes, [2]string{a.name[6:], a.value}) }
+			if strings.has_prefix(a.name, "xmlns:") { collections.array_append(&prefixes, [2]string { a.name[6:], a.value }) }
 			strings.builder_write_byte(&b, ' ')
 			strings.builder_write_string(&b, jd_attr_name(n, a.name))
 			strings.builder_write_string(&b, "=\"")
 			base.write_escaped(&b, a.value, {.Quote})
 			strings.builder_write_byte(&b, '"')
 		}
+
 		// children: a template's are its contents
 		first := n.first_child
 		if n.ns == .HTML && n.name == "template" { if c, okc := collections.map_get(&d.templates, it.h); okc { if cn := dom.get(d, c); cn != nil { first = cn.first_child } } }
 		if first == base.NIL_HANDLE {
 			if n.ns == .HTML {
 				void := false
+
 				for v in VOID_ELEMENTS { if v == n.name { void = true; break } }
+
 				if void {
 					strings.builder_write_string(&b, " />")
 					_ = collections.array_resize(&prefixes, (collections.array_pop(&marks) or_else {}))
@@ -177,11 +192,14 @@ xml_serialize :: proc(p: ^Page, root: base.Handle, limit: int) -> (out: string, 
 			continue
 		}
 		strings.builder_write_byte(&b, '>')
-		collections.array_append(&stack, Item{h = it.h, close = true})
+		collections.array_append(&stack, Item {h = it.h, close = true})
 		kids := collections.array_make(base.Handle, 8, context.temp_allocator)
+
 		for c := first; c != base.NIL_HANDLE; c = dom.get(d, c).next { collections.array_append(&kids, c) }
-		for i := kids.count - 1; i >= 0; i -= 1 { collections.array_append(&stack, Item{h = kids.data[i], ns = child_ns}) }
+
+		for i := kids.count - 1; i >= 0; i -= 1 { collections.array_append(&stack, Item { h = kids.data[i], ns = child_ns }) }
 	}
+
 	return strings.to_string(&b), true
 }
 

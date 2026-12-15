@@ -14,18 +14,20 @@ fmt :: #import "std:format"
 // timeout on a semaphore or a futex, and the waits of e2e that let real time pass (busy_wait, wait_at_rest, rest_turns).
 
 TEST_SLEEPS_ALLOWED :: "tools/test_sleeps_allowed.txt"
-TEST_SLEEP_DIRS :: [2]string{"src/tools/e2e", "src/e2e"}   // (and every test and system test module under src)
-TEST_SLEEP_CALLS :: [14]string{
+TEST_SLEEP_DIRS :: [2]string {"src/tools/e2e", "src/e2e"} // (and every test and system test module under src)
+TEST_SLEEP_CALLS :: [14]string {
 	"time.sleep(", "thread.sleep(", "threads.sleep(", "threads.sleep_milliseconds(", "thread.sleep_milliseconds(", "win.Sleep(", "windows.Sleep(",
-	"thread.yield(", "base.await(",                                      // a spin: a whole processor for the wait, which slows every other step
-	"sema_wait_with_timeout(", "futex_wait_with_timeout(",              // a wait that ends on its timeout when nothing signals
-	"busy_wait(", "wait_at_rest(", "rest_turns(",                       // e2e: real time while the page or the loop is left alone
+	"thread.yield(", "base.await(", // a spin: a whole processor for the wait, which slows every other step
+	"sema_wait_with_timeout(", "futex_wait_with_timeout(", // a wait that ends on its timeout when nothing signals
+	"busy_wait(", "wait_at_rest(", "rest_turns(", // e2e: real time while the page or the loop is left alone
 }
 
 @(private = "file")
 is_test_source :: proc(path: string) -> bool {
 	if !strings.has_suffix(path, ".fm") { return false }
+
 	for dir in TEST_SLEEP_DIRS { if strings.has_prefix(path, dir) { return true } }
+
 	name := filepath_name(path)
 	return strings.contains(name, "_test.") || strings.contains(name, "_test_")
 }
@@ -35,14 +37,17 @@ filepath_name :: proc(path: string) -> string { return path[strings.last_index_b
 
 // How many sleeps the source has, comments left out.
 count_test_sleeps :: proc(text: string) -> int {
-	n := 0
-	rest := text
+	n     := 0
+	rest  := text
 	calls := TEST_SLEEP_CALLS
+
 	for line in strings.lines_iterator(&rest) {
 		code := line
 		if at := strings.index_string(code, "//"); at >= 0 { code = code[:at] }
+
 		for call in calls { n += strings.count(code, call) }
 	}
+
 	return n
 }
 
@@ -50,8 +55,9 @@ count_test_sleeps :: proc(text: string) -> int {
 scan_test_sleeps :: proc(dir: string, found: ^collections.Map(string, int)) {
 	entries, err := os.read_directory(dir, context.temp_allocator)
 	if err != .None { return }
+
 	for e in entries {
-		path := (strings.concatenate([]string{dir, "/", e.name}, context.allocator) or_else "")
+		path := (strings.concatenate([]string {dir, "/", e.name}, context.allocator) or_else "")
 		if e.type == .Directory {
 			if !strings.has_prefix(e.name, ".") { scan_test_sleeps(path, found) }
 			continue
@@ -66,40 +72,49 @@ scan_test_sleeps :: proc(dir: string, found: ^collections.Map(string, int)) {
 // "<path> <count>  # why", as the file has them: lines that say nothing are left out.
 parse_test_sleeps_allowed :: proc(text: string) -> (allowed: collections.Map(string, int), bad: []string) {
 	errors := collections.array_make(string, 0, context.allocator)
-	rest := text
+	rest   := text
+
 	for line in strings.lines_iterator(&rest) {
 		l := strings.trim_space(line)
 		if l == "" || strings.has_prefix(l, "#") { continue }
-		hash := strings.index_string(l, "#")
-		fields := (strings.fields(hash >= 0 ? l[:hash] : l, context.temp_allocator) or_else nil)
-		n, ok := 0, false
+		hash   := strings.index_string(l, "#")
+		fields := (strings.fields(hash >= 0 ?l[:hash]: l, context.temp_allocator) or_else nil)
+		n, ok  := 0, false
 		if len(fields) == 2 { n, ok = strconv.parse_int(fields[1]) }
 		if !ok || hash < 0 || strings.trim_space(l[hash + 1:]) == "" { collections.append(&errors, (strings.clone(l, context.allocator) or_else "")); continue }
 		collections.set(&allowed, normalize_source_ext(fields[0], context.allocator), n)
 	}
+
 	return allowed, collections.to_slice(&errors)
 }
 
 lint_test_sleeps :: proc(log: string = "") -> bool {
-	out := strings.builder_make(0, context.allocator)
-	errors := 0
+	out       := strings.builder_make(0, context.allocator)
+	errors    := 0
 	data, err := read_file_bytes(context.allocator, TEST_SLEEPS_ALLOWED)
 	if err != .None { tooling.say(log, fmt.temp("error: {} cannot be read\n", TEST_SLEEPS_ALLOWED)); return false }
 	allowed, bad := parse_test_sleeps_allowed(string(data))
+
 	for l in bad { fmt.write(&out, "error: {}: not `<path> <count>  # why`: {}\n", TEST_SLEEPS_ALLOWED, l); errors += 1 }
+
 	found: collections.Map(string, int)
 	scan_test_sleeps("src", &found)
 	names := collections.array_make(string, 0, context.allocator)
+
 	for _me0 in found.entries { if _me0.state != .Occupied do continue; path := _me0.key; collections.append(&names, path) }
+
 	for _me1 in allowed.entries { if _me1.state != .Occupied do continue; path := _me1.key; if !collections.has(&found, path) { collections.append(&names, path) } }
+
 	slice.sort(collections.to_slice(&names))
 	total := 0
+
 	for path in collections.to_slice(&names) {
 		n, listed := collections.get(&found, path) or_else 0, collections.get(&allowed, path) or_else 0
-		total += n
+		total     += n
 		if n > listed { fmt.write(&out, "error: {}: {} sleep(s), {} allowed: a test simulates what it waits for (docs/testing.md), or says in {} why not\n", path, n, listed, TEST_SLEEPS_ALLOWED); errors += 1 }
 		if n < listed { fmt.write(&out, "error: {}: {} sleep(s), {} says {}: lower it\n", path, n, TEST_SLEEPS_ALLOWED, listed); errors += 1 }
 	}
+
 	fmt.write(&out, "sleeps in test sources: {} in {} files, {} error(s)\n", total, found.count, errors)
 	tooling.say(log, strings.to_string(&out))
 	return errors == 0

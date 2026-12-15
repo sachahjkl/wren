@@ -30,12 +30,13 @@ Load :: struct { stop: Atomic(bool), threads: collections.Array(^thread.Thread) 
 // Every processor busy until load_stop.
 @(private = "file")
 load_start :: proc(load: ^Load) {
-	for _ in 0 ..< os.processor_count() {
+	for _ in 0..<os.processor_count() {
 		th := thread.create(proc(th: ^thread.Thread) {
-			l := (^Load)(th.data)
-			n := 0
-			for !l.stop.load(.Acquire) { n += 1 }
-		})
+				l := (^Load)(th.data)
+				n := 0
+
+				for !l.stop.load(.Acquire) { n += 1 }
+			})
 		th.data = load
 		thread.start(th)
 		collections.append(&load.threads, th)
@@ -45,7 +46,9 @@ load_start :: proc(load: ^Load) {
 @(private = "file")
 load_stop :: proc(load: ^Load) {
 	load.stop.store(true, .Release)
+
 	for th in collections.to_slice(&load.threads) { thread.destroy(th) }
+
 	collections.destroy(&load.threads)
 }
 
@@ -63,11 +66,11 @@ playing :: proc(t: ^testing.T, url, profile: string) -> ^e2e.Wren_Process {
 @(private = "file")
 close_all_windows :: proc(pid: int) {
 	win.EnumWindows(proc "system" (h: win.HWND, l: win.LPARAM) -> win.BOOL {
-		owner: win.DWORD
-		win.GetWindowThreadProcessId(h, &owner)
-		if owner == win.DWORD(l) { win.PostMessageW(h, win.WM_CLOSE, 0, 0) }
-		return true
-	}, win.LPARAM(pid))
+			owner: win.DWORD
+			win.GetWindowThreadProcessId(h, &owner)
+			if owner == win.DWORD(l) { win.PostMessageW(h, win.WM_CLOSE, 0, 0) }
+			return true
+		}, win.LPARAM(pid))
 }
 
 @(test)
@@ -77,10 +80,11 @@ closing_with_every_processor_busy :: proc(t: ^testing.T) {
 	load: Load
 	load_start(&load)
 	defer load_stop(&load)
-	for round in 1 ..= ROUNDS {
+
+	for round in 1..=ROUNDS {
 		// `quit`, a client connected
 		profile := e2e.temp_profile(t)
-		p := playing(t, url, profile)
+		p       := playing(t, url, profile)
 		listener: api.Conn
 		testing.expect(t, api.connect(&listener, p.wren.name, e2e.PROCESS_WAIT_MS))
 		began := time.monotonic_now()
@@ -93,9 +97,9 @@ closing_with_every_processor_busy :: proc(t: ^testing.T) {
 
 		// the window's button: WM_CLOSE
 		profile = e2e.temp_profile(t)
-		p = playing(t, url, profile)
-		pid := p.wren.pid
-		began = time.monotonic_now()
+		p       = playing(t, url, profile)
+		pid    := p.wren.pid
+		began   = time.monotonic_now()
 		close_all_windows(pid)
 		testing.expect(t, api.process_wait(&p.wren.process, int(e2e.PROCESS_WAIT_MS)), "it ends")
 		took = time.monotonic_since(began)

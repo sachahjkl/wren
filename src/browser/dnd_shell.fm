@@ -32,7 +32,7 @@ lay :: #import "wb:layout"
 #import "std:memory"
 #import "std:os"
 
-DND_PREFS := [2]config.Def{
+DND_PREFS := [2]config.Def {
 	{name = "browser.dnd.src_page_events", kind = .Bool, default = {b = true},
 		description = "Pages get HTML drag and drop: dragstart from draggable elements, links, images and the selection, and dragenter / dragover / drop for what is dragged over them (files from other applications included)."},
 	{name = "browser.drop.open_links", kind = .Bool, default = {b = true},
@@ -41,8 +41,8 @@ DND_PREFS := [2]config.Def{
 
 register_dnd_prefs :: proc(p: ^config.Prefs) {
 	config.register(p, DND_PREFS[:])
-	config.register(p, DND_IMAGE_PREFS[:])   // dnd_image.odin
-	register_touch_prefs(p)                  // touch_shell.odin
+	config.register(p, DND_IMAGE_PREFS[:]) // dnd_image.odin
+	register_touch_prefs(p) // touch_shell.odin
 }
 
 Dnd_Settings :: struct {
@@ -56,10 +56,10 @@ Dnd_Settings :: struct {
 dnd_settings_from_prefs :: proc(p: ^config.Prefs) -> Dnd_Settings {
 	return {
 		src_page_events = config.bool_of(p, "browser.dnd.src_page_events"),
-		open_files = config.bool_of(p, "browser.drop.open_files"),
-		open_links = config.bool_of(p, "browser.drop.open_links"),
-		image_max_px = int(config.int_of(p, "browser.dnd.image_max_px")),
-		image_opacity = f32(config.float_of(p, "browser.dnd.image_opacity")),
+		open_files      = config.bool_of(p, "browser.drop.open_files"),
+		open_links      = config.bool_of(p, "browser.drop.open_links"),
+		image_max_px    = int(config.int_of(p, "browser.dnd.image_max_px")),
+		image_opacity   = f32(config.float_of(p, "browser.dnd.image_opacity")),
 	}
 }
 
@@ -69,21 +69,21 @@ Drag_Candidate :: struct {
 	kind:   page.Drag_Source_Kind,
 	pos:    [2]f32,
 	local:  [2]f32,
-	text:   string,          // owned: the selection's text
-	field:  base.Handle,     // the selection is a text field's (bytes a..b)
+	text:   string, // owned: the selection's text
+	field:  base.Handle, // the selection is a text field's (bytes a..b)
 	a, b:   int,
-	host:   base.Handle,     // the selection is inside this editing host (range `range`)
+	host:   base.Handle, // the selection is inside this editing host (range `range`)
 	range:  [2]lay.Text_Pos,
 }
 
 // A drag from the page (Pointer_Gesture.drag; its document is the gesture's).
 Page_Drag :: struct {
-	op:          page.Drag_Op,
+	op: page.Drag_Op,
 	over_chrome: bool,
-	sync_over:   bool,            // the system's drag (hand_off) is back over the page
+	sync_over:   bool, // the system's drag (hand_off) is back over the page
 	// the pointer left the window while the picture is still being read back
 	handoff_pending: bool,
-	handoff_since:   i64,         // when it began to wait (the loop's clock)
+	handoff_since:   i64, // when it began to wait (the loop's clock)
 }
 
 // Drags of the system over a window.
@@ -92,7 +92,7 @@ Dnd_Shell :: struct {
 	external:    bool,
 	ext_page:    ^page.Page,
 	over_chrome: bool,
-	ole:         bool,            // the window is an OLE drop target
+	ole:         bool, // the window is an OLE drop target
 }
 
 // How long the system's drag waits for the picture (loop ms). A bound in frames meant nothing: a test makes them as fast
@@ -114,7 +114,6 @@ dnd_handoff_pending :: proc(app: ^App) -> bool {
 	return g.owner == .Page_Drag && g.drag.handoff_pending
 }
 
-
 dnd_page_events :: proc(app: ^App) -> bool { return app.dnd.cfg.src_page_events }
 
 // Start-up (local_paths.odin's drop_files_init): the window becomes a drop target, unless elevated.
@@ -125,6 +124,7 @@ dnd_init :: proc(app: ^App) {
 
 // Another window of the browser (windows.odin) is a drop target too, as the first one is.
 dnd_window_attach :: proc(w: ^platform.Window) { if the_app.dnd.ole { platform.drop_target_enable(w, true) } }
+
 dnd_window_detach :: proc(w: ^platform.Window) { if the_app.dnd.ole { platform.drop_target_enable(w, false) } }
 
 dnd_destroy :: proc(app: ^App) {
@@ -157,17 +157,17 @@ effect_of :: proc(op: page.Drag_Op) -> Maybe(platform.Drop_Effect) {
 
 @(private = "file")
 ops_of :: proc(e: platform.Drop_Effects) -> (out: page.Drag_Ops) {
-	if .Copy in e { out += {.Copy} }
-	if .Move in e { out += {.Move} }
-	if .Link in e { out += {.Link} }
+	if .Copy in e { out += { .Copy } }
+	if .Move in e { out += { .Move } }
+	if .Link in e { out += { .Link } }
 	return
 }
 
 @(private = "file")
 effects_of :: proc(o: page.Drag_Ops) -> (out: platform.Drop_Effects) {
-	if .Copy in o { out += {.Copy} }
-	if .Move in o { out += {.Move} }
-	if .Link in o { out += {.Link} }
+	if .Copy in o { out += { .Copy } }
+	if .Move in o { out += { .Move } }
+	if .Link in o { out += { .Link } }
 	return
 }
 
@@ -176,8 +176,10 @@ effects_of :: proc(o: page.Drag_Ops) -> (out: platform.Drop_Effects) {
 payload_of :: proc(d: ^platform.Drag_Data) -> page.Drag_Payload {
 	if d == nil { return {} }
 	custom := (memory.make_slice(page.Drag_Payload_Entry, d.custom.count, context.temp_allocator) or_else nil)
-	for e, i in collections.to_slice(&d.custom) { custom[i] = {e.mime, e.data} }
-	return page.Drag_Payload{files = collections.to_slice(&d.files), text = d.text, html = d.html, url = d.url, custom = custom}
+
+	for e, i in collections.to_slice(&d.custom) { custom[i] = { e.mime, e.data } }
+
+	return page.Drag_Payload {files = collections.to_slice(&d.files), text = d.text, html = d.html, url = d.url, custom = custom}
 }
 
 // The address a drop carries for the browser's own default: the first file (as a file: URL), else the link.
@@ -210,7 +212,7 @@ chrome_open :: proc(app: ^App, address: string, pos: [2]f32) {
 
 @(private = "file")
 page_point :: proc(app: ^App, t: ^Tab, pos: [2]f32) -> (hit: base.Handle, cx, cy: f64) {
-	wnd := active_window(app)
+	wnd   := active_window(app)
 	scale := max(page_scale(app), 0.01)
 	if t.layout.valid { hit = tab_hit_test(t, pos - wnd.page_rect.min, draw.rect_size(wnd.page_rect), t.scroll).node }
 	if hit == base.NIL_HANDLE && t.page != nil { hit = t.page.body }
@@ -234,13 +236,13 @@ dnd_press :: proc(app: ^App, t: ^Tab, ev: platform.Event, pressed: base.Handle) 
 	if !dnd_page_events(app) { return false }
 	g := gesture_of(app)
 	source, kind := page.drag_source_for(p, pressed)
-	text := ""
+	text         := ""
 	c: Drag_Candidate
 	// selected text of a field (the press kept the selection: forms_shell.odin)
 	if kind == .None {
 		if field, a, b, ftext, ok := forms_take_selection_press(app, p); ok && field == pressed {
 			kind, text, source = .Selection, ftext, field
-			c.field, c.a, c.b = field, a, b
+			c.field, c.a, c.b  = field, a, b
 		}
 	}
 	// (the second or third click of a series selects more: it does not take the selection away)
@@ -249,7 +251,7 @@ dnd_press :: proc(app: ^App, t: ^Tab, ev: platform.Event, pressed: base.Handle) 
 			a, b, _ := page.selection_range(p)
 			if lay.pos_compare(p.doc, a, tp) <= 0 && lay.pos_compare(p.doc, tp, b) < 0 {
 				kind, text = .Selection, page.selection_text(p)
-				source = pressed != base.NIL_HANDLE ? pressed : p.body
+				source     = pressed != base.NIL_HANDLE ?pressed: p.body
 				// inside an editing host: a move takes the text out of it
 				if host := page.editing_host_of(p, a.node); host != base.NIL_HANDLE && host == page.editing_host_of(p, b.node) {
 					c.host, c.range = host, {a, b}
@@ -259,7 +261,7 @@ dnd_press :: proc(app: ^App, t: ^Tab, ev: platform.Event, pressed: base.Handle) 
 	}
 	if kind == .None { return false }
 	c.source, c.kind = source, kind
-	c.pos, c.local = ev.pos, ev.pos - active_window(app).page_rect.min + doc_scroll_vec(t)
+	c.pos, c.local   = ev.pos, ev.pos - active_window(app).page_rect.min + doc_scroll_vec(t)
 	c.text = (strings.clone(text, context.allocator) or_else "")
 	g.owner, g.candidate = .Drag_Candidate, c
 	return true
@@ -304,22 +306,26 @@ dnd_drag_cancelled :: proc(app: ^App, p: ^page.Page) {
 @(private = "file")
 hand_off :: proc(app: ^App, t: ^Tab) {
 	wnd := active_window(app)
-	g := gesture_of(app)
-	p := g.doc
+	g   := gesture_of(app)
+	p   := g.doc
 	page.drag_leave_page(p)
 	set_caret(app, p, nil)
 	dnd_image_target(nil)
 	pl, allowed := page.drag_session_payload(p)
 	data: platform.Drag_Data
 	defer { collections.destroy(&data.files); collections.destroy(&data.custom) }
+
 	for f in pl.files { collections.append(&data.files, f) }
+
 	data.text, data.html, data.url = pl.text, pl.html, pl.url
 	if data.url != "" && data.text == "" { data.text = data.url }
-	for e in pl.custom { collections.append(&data.custom, platform.Drag_Entry{e.mime, e.data}) }
+
+	for e in pl.custom { collections.append(&data.custom, platform.Drag_Entry { e.mime, e.data }) }
+
 	if platform.drag_data_empty(data) || allowed == {} { end_page_drag(app, t, .None); return }
 	// the remote control's drag goes on through the window's own drop target; a window nobody sees (driven by it)
 	// never runs the system's drag, which would follow the real mouse of the person at the computer
-	steps, scripted := remote_drag_steps(app)   // remote_methods.odin
+	steps, scripted := remote_drag_steps(app) // remote_methods.odin
 	if scripted {
 		platform.drag_script(wnd.win, steps)
 	} else if !platform.is_window_visible(wnd.win) {
@@ -340,9 +346,9 @@ hand_off :: proc(app: ^App, t: ^Tab) {
 @(private = "file")
 dnd_sync :: proc(user: rawptr, w: ^platform.Window, ev: platform.Event) -> Maybe(platform.Drop_Effect) {
 	app := (^App)(user)
-	g := gesture_of(app)
+	g   := gesture_of(app)
 	if g.owner != .Page_Drag || g.tab.page != g.doc || page.drag_session(g.doc) == nil { return nil }
-	t, p := g.tab, g.doc
+	t, p      := g.tab, g.doc
 	over_page := draw.rect_contains(active_window(app).page_rect, ev.pos)
 	#partial switch ev.kind {
 	case .Drop_Enter, .Drop_Over:
@@ -350,10 +356,10 @@ dnd_sync :: proc(user: rawptr, w: ^platform.Window, ev: platform.Event) -> Maybe
 			if g.drag.sync_over { page.drag_leave_page(p); set_caret(app, p, nil) }
 			g.drag.sync_over = false
 			pl, _ := page.drag_session_payload(p)
-			return pl.url != "" ? platform.drop_effect_for(ev.drop_allowed, ev.mods, .Link) : nil
+			return pl.url != "" ?platform.drop_effect_for(ev.drop_allowed, ev.mods, .Link): nil
 		}
 		g.drag.sync_over = true
-		hit, cx, cy := page_point(app, t, ev.pos)
+		hit, cx, cy     := page_point(app, t, ev.pos)
 		op, ok := page.drag_update(p, hit, cx, cy, dom_mods(ev.mods))
 		if !ok { return nil }
 		follow_caret(app, t, p, ev.pos)
@@ -369,7 +375,7 @@ dnd_sync :: proc(user: rawptr, w: ^platform.Window, ev: platform.Event) -> Maybe
 			return nil
 		}
 		hit, cx, cy := page_point(app, t, ev.pos)
-		res := page.drag_drop(p, hit, cx, cy, dom_mods(ev.mods))
+		res         := page.drag_drop(p, hit, cx, cy, dom_mods(ev.mods))
 		return effect_of(res.op)
 	}
 	return nil
@@ -388,13 +394,13 @@ follow_caret :: proc(app: ^App, t: ^Tab, p: ^page.Page, pos: [2]f32) {
 	case .Text_Field:
 		if p.formctl == nil { set_caret(app, p, nil); return }
 		if at, ok := forms_field_offset_at(app, page.page_forms(p), el, pos); ok {
-			set_caret(app, p, page.Drop_Caret{node = el, field = true, offset = at})
+			set_caret(app, p, page.Drop_Caret {node = el, field = true, offset = at})
 		} else {
 			set_caret(app, p, nil)
 		}
 	case .Editable:
 		if tp, ok := position_of(app, t, pos); ok && page.editing_host_of(p, tp.node) == el {
-			set_caret(app, p, page.Drop_Caret{node = el, pos = tp})
+			set_caret(app, p, page.Drop_Caret {node = el, pos = tp})
 		} else {
 			set_caret(app, p, nil)
 		}
@@ -423,10 +429,12 @@ set_caret :: proc(app: ^App, p: ^page.Page, c: Maybe(page.Drop_Caret)) {
 // The drop caret in text field `node` (forms_shell.odin paints it), when text is dragged over it.
 dnd_field_caret :: proc(node: base.Handle) -> (int, bool) {
 	g := gesture_of(the_app)
-	for p in ([]^page.Page{g.owner == .Page_Drag ? g.doc : nil, the_app.dnd.ext_page}) {
+
+	for p in ([]^page.Page { g.owner == .Page_Drag ?g.doc: nil, the_app.dnd.ext_page }) {
 		if p == nil { continue }
 		if c, ok := page.drag_caret(p); ok && c.field && c.node == node { return c.offset, true }
 	}
+
 	return 0, false
 }
 
@@ -437,25 +445,25 @@ dnd_candidate_event :: proc(app: ^App, t: ^Tab, ev: platform.Event) -> bool {
 	c := &g.candidate
 	#partial switch ev.kind {
 	case .Mouse_Move:
-		d := ev.pos - c.pos
+		d  := ev.pos - c.pos
 		th := platform.drag_threshold(active_window(app).win)
 		if abs(d.x) < th.x && abs(d.y) < th.y { return true }
-		p := t.page
+		p      := t.page
 		cx, cy := page_client_xy(t, c.local, page_scale(app))
 		source, kind, text := c.source, c.kind, (strings.clone(c.text, context.temp_allocator) or_else "")
-		field, fa, fb := c.field, c.a, c.b
-		host, hrange := c.host, c.range
+		field, fa, fb      := c.field, c.a, c.b
+		host, hrange       := c.host, c.range
 		press := c.pos
-		g.owner, g.field = .Page_Press, {}   // (a dragstart cancelled: the press goes on as the page's)
+		g.owner, g.field = .Page_Press, {} // (a dragstart cancelled: the press goes on as the page's)
 		if !page.drag_start(p, source, kind, cx, cy, dom_mods(ev.mods), text) || t.page != p { return true }
 		if field != base.NIL_HANDLE { page.drag_set_source_field(p, field, fa, fb) }
 		if host != base.NIL_HANDLE { page.drag_set_source_range(p, host, hrange[0], hrange[1]) }
 		g.owner, g.drag = .Page_Drag, {}
 		page_set_active(p, base.NIL_HANDLE)
-		dnd_image_begin(app, t, p, press)   // dnd_image.odin: grabbed where the press was
+		dnd_image_begin(app, t, p, press) // dnd_image.odin: grabbed where the press was
 		return dnd_drag_event(app, t, ev)
 	case .Mouse_Release:
-		if ev.button == .Left && c.kind == .Selection { page.selection_clear(t.page) }   // a click in the selection
+		if ev.button == .Left && c.kind == .Selection { page.selection_clear(t.page) } // a click in the selection
 	}
 	return false
 }
@@ -463,11 +471,11 @@ dnd_candidate_event :: proc(app: ^App, t: ^Tab, ev: platform.Event) -> bool {
 // The owner Page_Drag's events (route_page_input). True when the event was the drag's.
 dnd_drag_event :: proc(app: ^App, t: ^Tab, ev: platform.Event) -> bool {
 	wnd := active_window(app)
-	g := gesture_of(app)
-	p := g.doc
+	g   := gesture_of(app)
+	p   := g.doc
 	#partial switch ev.kind {
 	case .Mouse_Move:
-		size := [2]f32{f32(wnd.win.size.x), f32(wnd.win.size.y)}
+		size := [2]f32 {f32(wnd.win.size.x), f32(wnd.win.size.y)}
 		if ev.pos.x < 0 || ev.pos.y < 0 || ev.pos.x >= size.x || ev.pos.y >= size.y {
 			// the picture is read back from a frame or two after the drag started: the system's drag waits for it
 			// (HANDOFF_WAIT_MS at most: dnd_events). Nothing asks for frames meanwhile: the read-back's timer asks for
@@ -484,7 +492,7 @@ dnd_drag_event :: proc(app: ^App, t: ^Tab, ev: platform.Event) -> bool {
 		dnd_image_move(ev.pos)
 		if draw.rect_contains(wnd.page_rect, ev.pos) {
 			g.drag.over_chrome = false
-			hit, cx, cy := page_point(app, t, ev.pos)
+			hit, cx, cy       := page_point(app, t, ev.pos)
 			op, ok := page.drag_update(p, hit, cx, cy, dom_mods(ev.mods))
 			if !ok { end_page_drag(app, t, .None); return true }
 			g.drag.op = op
@@ -492,8 +500,8 @@ dnd_drag_event :: proc(app: ^App, t: ^Tab, ev: platform.Event) -> bool {
 		} else {
 			if !g.drag.over_chrome { page.drag_leave_page(p); set_caret(app, p, nil); dnd_image_target(nil) }
 			g.drag.over_chrome = true
-			pl, _ := page.drag_session_payload(p)
-			g.drag.op = pl.url != "" ? .Link : .None
+			pl, _    := page.drag_session_payload(p)
+			g.drag.op = pl.url != "" ? .Link: .None
 		}
 		request_frames(app, 2)
 		return true
@@ -529,15 +537,16 @@ dnd_drag_event :: proc(app: ^App, t: ^Tab, ev: platform.Event) -> bool {
 
 // Every event of the frame (main.odin, before the page's routing): the Drop_* events of the toolkit.
 dnd_events :: proc(app: ^App, events: []platform.Event) {
-	touch_frame(app)   // touch_shell.odin: a finger held still (the long press), every frame while one is down
+	touch_frame(app) // touch_shell.odin: a finger held still (the long press), every frame while one is down
 	gesture_follow(app)
 	if g := gesture_of(app); g.owner == .Page_Drag && g.drag.handoff_pending {
 		if !dnd_image_waiting() || handoff_late(app, g) { g.drag.handoff_pending = false; hand_off(app, g.tab) }
 	}
+
 	for ev in events {
 		#partial switch ev.kind {
 		case .Drop_Enter, .Drop_Over, .Drop_Leave, .Drop:
-			if tab_drop_queued(app, ev) { continue }   // tab_drag.odin: a tab's drag of the system (Wayland)
+			if tab_drop_queued(app, ev) { continue } // tab_drag.odin: a tab's drag of the system (Wayland)
 			dnd_external(app, ev)
 		}
 	}
@@ -552,9 +561,9 @@ end_external :: proc() {
 
 @(private = "file")
 dnd_external :: proc(app: ^App, ev: platform.Event) {
-	wnd := active_window(app)
-	data := platform.drop_data(wnd.win)
-	t := web_tab(app)
+	wnd       := active_window(app)
+	data      := platform.drop_data(wnd.win)
+	t         := web_tab(app)
 	over_page := t != nil && draw.rect_contains(wnd.page_rect, ev.pos) && dnd_page_events(app)
 	if t != nil && app.dnd.ext_page != nil && t.page != app.dnd.ext_page { end_external() }
 	#partial switch ev.kind {
@@ -566,21 +575,21 @@ dnd_external :: proc(app: ^App, ev: platform.Event) {
 				app.dnd.ext_page = t.page
 			}
 			app.dnd.over_chrome = false
-			hit, cx, cy := page_point(app, t, ev.pos)
+			hit, cx, cy        := page_point(app, t, ev.pos)
 			op, ok := page.drag_update(t.page, hit, cx, cy, dom_mods(ev.mods))
-			s := page.drag_session(t.page)
+			s      := page.drag_session(t.page)
 			if !ok { end_external(); platform.drop_set_effect(wnd.win, nil); return }
 			follow_caret(app, t, t.page, ev.pos)
 			// a page that does not take the drop: the browser's default (open the file / follow the link) shows as a link
 			if op == .None && (s == nil || !s.zone) {
-				if _, has := dropped_address(data); has && default_drop_allowed(app, data) { op = .Link in ops_of(ev.drop_allowed) ? .Link : .Copy }
+				if _, has := dropped_address(data); has && default_drop_allowed(app, data) { op = .Link in ops_of(ev.drop_allowed) ? .Link: .Copy }
 			}
 			platform.drop_set_effect(wnd.win, effect_of(op))
 		} else {
 			if app.dnd.ext_page != nil && !app.dnd.over_chrome { page.drag_leave_page(app.dnd.ext_page); set_caret(app, app.dnd.ext_page, nil); dnd_image_target(nil) }
 			app.dnd.over_chrome = true
 			_, has := dropped_address(data)
-			platform.drop_set_effect(wnd.win, has ? platform.drop_effect_for(ev.drop_allowed, ev.mods, .Link) : nil)
+			platform.drop_set_effect(wnd.win, has ?platform.drop_effect_for(ev.drop_allowed, ev.mods, .Link): nil)
 		}
 	case .Drop_Leave:
 		if app.dnd.ext_page != nil { page.drag_leave_page(app.dnd.ext_page) }
@@ -594,7 +603,7 @@ dnd_external :: proc(app: ^App, ev: platform.Event) {
 				app.dnd.ext_page = t.page
 			}
 			hit, cx, cy := page_point(app, t, ev.pos)
-			handled = page.drag_drop(t.page, hit, cx, cy, dom_mods(ev.mods)).handled
+			handled      = page.drag_drop(t.page, hit, cx, cy, dom_mods(ev.mods)).handled
 		}
 		end_external()
 		if !handled { default_drop(app, data, ev.pos, over_page) }
@@ -616,7 +625,9 @@ default_drop :: proc(app: ^App, d: ^platform.Drag_Data, pos: [2]f32, over_page: 
 	if d == nil || !default_drop_allowed(app, d) { return }
 	if !over_page {
 		if a, ok := dropped_address(d); ok { chrome_open(app, a, pos) }
+
 		for f in collections.to_slice(&d.files)[min(1, d.files.count):] { tab_open(app, fetch.file_url_from_path(f, false, context.temp_allocator), origin = .User) }
+
 		return
 	}
 	if d.files.count > 0 {

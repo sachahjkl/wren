@@ -33,7 +33,7 @@ i18n :: #import "trame:i18n"
 #import "std:collections"
 #import "std:os"
 
-VAULT_FILL_DEFAULT :: ui.Chord{key = .L, mods = {.Ctrl, .Shift}}
+VAULT_FILL_DEFAULT :: ui.Chord {key = .L, mods = {.Ctrl, .Shift}}
 VAULT_DROPDOWN_W_EM :: f32(20)
 VAULT_DROPDOWN_ROWS :: 6
 
@@ -53,27 +53,27 @@ Vault_Target :: struct {
 	page:  ^page.Page,
 	f:     ^forms.Forms,
 	nav:   rawptr,
-	url:   string,           // the document's address (the frame's own for a frame)
-	slot:  vault.Row_Slot,   // its rows: Page or Frame
+	url:   string, // the document's address (the frame's own for a frame)
+	slot:  vault.Row_Slot, // its rows: Page or Frame
 	rule:  Frame_Fill,
 	frame: bool,
-	field: base.Handle,      // its focused element
+	field: base.Handle, // its focused element
 }
 
 // The document that holds the keyboard in the active tab. `top_only`: the tab's own document (the panel, the chip).
 vault_target :: proc(app: ^App, top_only: bool = false) -> (x: Vault_Target, ok: bool) {
 	t := current_tab(app)
 	if t == nil || t.kind != .Web || t.page == nil || t.page.formctl == nil { return {}, false }
-	x = {tab = t, page = t.page, nav = t.nav, url = t.url, slot = .Page}
+	x      = {tab = t, page = t.page, nav = t.nav, url = t.url, slot = .Page}
 	x.rule = frame_fill_rule(t.page.env.origin, t.page.env.origin, false)
 	if !top_only {
 		if fv := frames_focused(app); fv != nil && fv.tab.page != nil && fv.tab.page.formctl != nil {
 			x.page, x.nav, x.frame, x.slot = fv.tab.page, fv.tab.nav, true, .Frame
-			x.url = fv.tab.page.env.location.href
+			x.url  = fv.tab.page.env.location.href
 			x.rule = frame_fill_rule(t.page.env.origin, fv.tab.page.env.origin, true)
 		}
 	}
-	x.f = page.page_forms(x.page)
+	x.f     = page.page_forms(x.page)
 	x.field = x.f.focus
 	return x, true
 }
@@ -87,7 +87,8 @@ vault_fill_frame :: proc(app: ^App) {
 	s := &app.vault
 	v := &s.v
 	if !vault_usable(app) || v.state == .Disabled {
-		for slot in vault.Row_Slot { release_if_kept(v, slot) }   // (remote control came: nothing stays)
+		for slot in vault.Row_Slot { release_if_kept(v, slot) } // (remote control came: nothing stays)
+
 		vault_dropdown_update(app, nil)
 		return
 	}
@@ -111,14 +112,14 @@ vault_fill_frame :: proc(app: ^App) {
 		}
 	}
 	// (locked too: the dropdown's one row and the chip offer the unlock on a login field)
-	vault_dropdown_update(app, ok ? &x : nil)
+	vault_dropdown_update(app, ok ? & x: nil)
 }
 
 // The kind of item a card or address field's dropdown lists.
 @(private = "file")
 dropdown_kinds :: proc(k: forms.Autofill_Kind) -> vault.Item_Kinds {
 	switch k {
-	case .Card:     return {.Card}
+	case .Card: return {.Card}
 	case .Identity: return {.Identity}
 	case .None:
 	}
@@ -149,15 +150,15 @@ vault_fill_item :: proc(app: ^App, x: Vault_Target, item: string, fields: vault.
 	}
 	if site.insecure || x.rule == .Confirm {
 		mem.free(s.ask_item, context.allocator)
-		s.ask_item = (strings.clone(item, context.allocator) or_else "")
-		s.ask_tab = x.tab.id
-		s.ask_fields = fields
-		s.ask_frame = x.frame
-		s.ask_forms = x.f.id
+		s.ask_item     = (strings.clone(item, context.allocator) or_else "")
+		s.ask_tab      = x.tab.id
+		s.ask_fields   = fields
+		s.ask_frame    = x.frame
+		s.ask_forms    = x.f.id
 		s.ask_insecure = site.insecure
 		mem.free(s.ask_origin, context.allocator)
-		s.ask_origin = (strings.clone(url_host(x.url), context.allocator) or_else "")
-		s.ask_open = true
+		s.ask_origin  = (strings.clone(url_host(x.url), context.allocator) or_else "")
+		s.ask_open    = true
 		s.ask_serial += 1
 		request_frames(app, 2)
 		return
@@ -166,8 +167,8 @@ vault_fill_item :: proc(app: ^App, x: Vault_Target, item: string, fields: vault.
 }
 
 vault_fill_send :: proc(app: ^App, x: Vault_Target, item: string, fields: vault.Fill_Fields) {
-	s := &app.vault
-	ticket := vault.Fill_Ticket{tab = x.tab.id, page = x.page, nav = x.nav, url = x.url, forms_id = x.f.id, field = x.field}
+	s      := &app.vault
+	ticket := vault.Fill_Ticket {tab = x.tab.id, page = x.page, nav = x.nav, url = x.url, forms_id = x.f.id, field = x.field}
 	if !vault.vault_fill(&s.v, item, ticket, fields) { announce(app, .Warn, i18n.tr("The Vault cannot fill now.")); return }
 	// (what the code's fill after this one needs: vault_save.odin, vault_fill_applied)
 	r := vault.vault_row_find(&s.v, item, x.slot)
@@ -191,16 +192,16 @@ vault_row_favicon :: proc(app: ^App, r: vault.Row) -> (tex: render.Texture, ok: 
 vault_site_key :: proc(address: string) -> string {
 	site, ok := vault.site_of(address)
 	if !ok { return "" }
-	return site.domain != "" ? site.domain : site.host
+	return site.domain != "" ?site.domain: site.host
 }
 
 // What a row fills into the target's group: on a one-time-code field, the code only; else the user name and the
 // password, and the code too when the item has one and the group has its field.
 vault_fields_for :: proc(app: ^App, x: Vault_Target, row: ^vault.Row) -> vault.Fill_Fields {
 	lf := forms.login_fields(x.f, x.field, vault_field_shown, x.page)
-	if x.field != base.NIL_HANDLE && x.field == lf.one_time_code { return {.Totp} }
-	out := vault.Fill_Fields{.Username, .Password}
-	if row.has_totp && lf.one_time_code != base.NIL_HANDLE { out += {.Totp} }
+	if x.field != base.NIL_HANDLE && x.field == lf.one_time_code { return { .Totp } }
+	out := vault.Fill_Fields {.Username, .Password}
+	if row.has_totp && lf.one_time_code != base.NIL_HANDLE { out += { .Totp } }
 	return out
 }
 
@@ -227,27 +228,27 @@ vault_ticket_document :: proc(app: ^App, tk: vault.Fill_Ticket) -> ^page.Page {
 // The `fill` hook of the Vault: the values, valid for this call only. False: dropped (the page changed, no field).
 vault_apply :: proc(user: rawptr, values: ^vault.Fill_Values) -> bool {
 	app := (^App)(user)
-	p := vault_ticket_document(app, values.ticket)
-	if p == nil { return false }   // (another document now: rule 9)
-	f := page.page_forms(p)
+	p   := vault_ticket_document(app, values.ticket)
+	if p == nil { return false } // (another document now: rule 9)
+	f      := page.page_forms(p)
 	anchor := values.ticket.field
 	if n := dom.get(p.doc, anchor); anchor == base.NIL_HANDLE || n == nil || n.kind != .Element { anchor = f.focus }
 	request_frames(app, 2)
 	if values.has & (vault.CARD_FIELDS | vault.IDENTITY_FIELDS) != {} { return vault_apply_item(f, p, anchor, values) }
-	lf := forms.login_fields(f, anchor, vault_field_shown, p)
+	lf     := forms.login_fields(f, anchor, vault_field_shown, p)
 	filled := false
 	if .Username in values.has && lf.username != base.NIL_HANDLE { filled = forms.fill_field(f, lf.username, values.values[.Username]) || filled }
 	if .Password in values.has && lf.password != base.NIL_HANDLE && forms.input_type(f, lf.password) == .Password {
 		filled = forms.fill_field(f, lf.password, values.values[.Password]) || filled
 	}
 	if .Totp in values.has && lf.one_time_code != base.NIL_HANDLE { filled = forms.fill_field(f, lf.one_time_code, values.values[.Totp]) || filled }
-	if filled && .Password in values.has { vault_fill_applied(app) }   // vault_save.odin: the code's turn may come
+	if filled && .Password in values.has { vault_fill_applied(app) } // vault_save.odin: the code's turn may come
 	return filled
 }
 
 // The fields a card or an identity fills: what the dropdown asks of the helper (never its identity numbers).
-VAULT_CARD_ASK :: vault.Fill_Fields{.Cardholder, .Number, .Exp_Month, .Exp_Year, .Code, .Brand}
-VAULT_IDENTITY_ASK :: vault.Fill_Fields{.Title, .First_Name, .Middle_Name, .Last_Name, .Full_Name, .Address1, .Address2, .Address3,
+VAULT_CARD_ASK :: vault.Fill_Fields {.Cardholder, .Number, .Exp_Month, .Exp_Year, .Code, .Brand}
+VAULT_IDENTITY_ASK :: vault.Fill_Fields {.Title, .First_Name, .Middle_Name, .Last_Name, .Full_Name, .Address1, .Address2, .Address3,
 	.City, .State, .Postal_Code, .Country, .Company, .Email, .Phone}
 
 // A card's or an identity's values into the card or address fields of the anchor's group: each field gets the value of
@@ -255,41 +256,45 @@ VAULT_IDENTITY_ASK :: vault.Fill_Fields{.Title, .First_Name, .Middle_Name, .Last
 @(private = "file")
 vault_apply_item :: proc(f: ^forms.Forms, p: ^page.Page, anchor: base.Handle, values: ^vault.Fill_Values) -> bool {
 	filled := false
+
 	for g in forms.autofill_fields(f, anchor, vault_field_shown, p) {
 		v := values.values
 		text: string
 		switch g.role {
 		case .None:
-		case .Cardholder:     text = v[.Cardholder]
-		case .Card_Number:    text = v[.Number]
+		case .Cardholder: text = v[.Cardholder]
+		case .Card_Number: text = v[.Number]
 		case .Card_Exp:
 			if v[.Exp_Month] != "" && v[.Exp_Year] != "" { text = forms.expiry_text(f, g.field, v[.Exp_Month], v[.Exp_Year]) }
 		case .Card_Exp_Month: if v[.Exp_Month] != "" { text = forms.expiry_month_text(f, g.field, v[.Exp_Month]) }
-		case .Card_Exp_Year:  if v[.Exp_Year] != "" { text = forms.expiry_year_text(f, g.field, v[.Exp_Year]) }
-		case .Card_Code:      text = v[.Code]
-		case .Card_Type:      text = v[.Brand]
-		case .Full_Name:      text = v[.Full_Name]
-		case .Given_Name:     text = v[.First_Name]
+		case .Card_Exp_Year: if v[.Exp_Year] != "" { text = forms.expiry_year_text(f, g.field, v[.Exp_Year]) }
+		case .Card_Code: text = v[.Code]
+		case .Card_Type: text = v[.Brand]
+		case .Full_Name: text = v[.Full_Name]
+		case .Given_Name: text = v[.First_Name]
 		case .Additional_Name: text = v[.Middle_Name]
-		case .Family_Name:    text = v[.Last_Name]
-		case .Honorific:      text = v[.Title]
-		case .Email:          text = v[.Email]
-		case .Phone:          text = v[.Phone]
-		case .Organization:   text = v[.Company]
+		case .Family_Name: text = v[.Last_Name]
+		case .Honorific: text = v[.Title]
+		case .Email: text = v[.Email]
+		case .Phone: text = v[.Phone]
+		case .Organization: text = v[.Company]
 		case .Street:
 			parts := collections.array_make(string, 3, context.temp_allocator)
-			for a in ([]string{v[.Address1], v[.Address2], v[.Address3]}) { if a != "" { collections.append(&parts, a) } }
+
+			for a in ([]string { v[.Address1], v[.Address2], v[.Address3] }) { if a != "" { collections.append(&parts, a) } }
+
 			text = (strings.join(collections.to_slice(&parts), ", ", context.temp_allocator) or_else "")
-		case .Address1:       text = v[.Address1]
-		case .Address2:       text = v[.Address2]
-		case .Address3:       text = v[.Address3]
-		case .City:           text = v[.City]
-		case .State:          text = v[.State]
-		case .Postal_Code:    text = v[.Postal_Code]
-		case .Country:        text = v[.Country]
+		case .Address1: text = v[.Address1]
+		case .Address2: text = v[.Address2]
+		case .Address3: text = v[.Address3]
+		case .City: text = v[.City]
+		case .State: text = v[.State]
+		case .Postal_Code: text = v[.Postal_Code]
+		case .Country: text = v[.Country]
 		}
 		if text != "" && forms.autofill_write(f, g.field, text) { filled = true }
 	}
+
 	return filled
 }
 
@@ -301,7 +306,9 @@ vault_clip_still_ours :: proc(held: string, hash: u64, n: int) -> bool { return 
 
 vault_hash :: proc(s: string) -> u64 {
 	h: u64 = 0xcbf29ce484222325
-	for c in transmute([]u8)s { h = (h ~ u64(c)) * 0x100000001b3 }
+
+	for c in transmute([]u8) s { h = (h ~ u64(c)) * 0x100000001b3 }
+
 	return h
 }
 
@@ -309,7 +316,7 @@ vault_hash :: proc(s: string) -> u64 {
 // it is still there then (docs/bitwarden.md 3.6).
 vault_copied :: proc(user: rawptr, what: vault.Copy_What, value: string, seconds_left: int) {
 	app := (^App)(user)
-	s := &app.vault
+	s   := &app.vault
 	if !vault_usable(app) { return }
 	clip_set(value)
 	s.clip_hash, s.clip_len = vault_hash(value), len(value)
@@ -320,10 +327,10 @@ vault_copied :: proc(user: rawptr, what: vault.Copy_What, value: string, seconds
 	switch what {
 	case .Username: words = i18n.tr("User name copied.")
 	case .Password: words = i18n.tr("Password copied.")
-	case .Totp:     words = fmt.temp(i18n.tr("Code copied (valid {} s more)."), seconds_left)
-	case .Number:   words = i18n.tr("Card number copied.")
-	case .Code:     words = i18n.tr("Security code copied.")
-	case .Email:    words = i18n.tr("Email copied.")
+	case .Totp: words = fmt.temp(i18n.tr("Code copied (valid {} s more)."), seconds_left)
+	case .Number: words = i18n.tr("Card number copied.")
+	case .Code: words = i18n.tr("Security code copied.")
+	case .Email: words = i18n.tr("Email copied.")
 	}
 	if secs > 0 && what != .Username && what != .Email {
 		announce(app, .Info, words, fmt.temp(i18n.tr("The clipboard is cleared in {} s."), secs))
@@ -335,11 +342,11 @@ vault_copied :: proc(user: rawptr, what: vault.Copy_What, value: string, seconds
 @(private = "file")
 vault_clip_due :: proc(data: rawptr) {
 	app := (^App)(data)
-	s := &app.vault
+	s   := &app.vault
 	s.clip_timer = base.NIL_HANDLE
-	held := clip_get()
+	held        := clip_get()
 	if vault_clip_still_ours(held, s.clip_hash, s.clip_len) { clip_set("") }
-	if len(held) > 0 { mem.zero_explicit(raw_data(held), len(held)) }   // (a temporary copy of what may be a password)
+	if len(held) > 0 { mem.zero_explicit(raw_data(held), len(held)) } // (a temporary copy of what may be a password)
 	s.clip_hash, s.clip_len = 0, 0
 }
 
@@ -398,7 +405,7 @@ vault_shortcut_apply :: proc(app: ^App) {
 	if c == nil { return }
 	sc, ok := vault_shortcut_parse(app.vault.v.settings.shortcut)
 	app.cmds.vault_fill_key[0] = sc
-	c.keys = ok ? app.cmds.vault_fill_key[:] : nil   // (the registry's memory: it outlives this call)
+	c.keys = ok ?app.cmds.vault_fill_key[:]: nil // (the registry's memory: it outlives this call)
 	app.cmds.version += 1
 }
 
@@ -409,29 +416,29 @@ vault_enabled_cmd :: proc(app: ^App, t: ^Tab, c: ^Command) -> bool { return app.
 vault_commands_add :: proc(r: ^Command_Registry) {
 	add :: command_add_def
 	add(r, {id = "vault.fill", label = "Fill the login from the Vault", group = "Vault", tags = command_words(r, "password autofill bitwarden login"),
-		keys = command_keys(r, VAULT_FILL_DEFAULT), guarded = true,
-		enabled = proc(app: ^App, t: ^Tab, c: ^Command) -> bool { return app.vault.v.state != .Disabled && t != nil && t.kind == .Web },
-		run = proc(app: ^App, t: ^Tab, c: ^Command) { vault_fill_shortcut(app) }})
+			keys = command_keys(r, VAULT_FILL_DEFAULT), guarded = true,
+			enabled = proc(app: ^App, t: ^Tab, c: ^Command) -> bool { return app.vault.v.state != .Disabled && t != nil && t.kind == .Web },
+			run = proc(app: ^App, t: ^Tab, c: ^Command) { vault_fill_shortcut(app) } })
 	add(r, {id = "vault.search", label = "Search the Vault", group = "Vault", tags = command_words(r, "password bitwarden login copy"),
-		enabled = proc(app: ^App, t: ^Tab, c: ^Command) -> bool { return app.vault.v.state == .Unlocked },
-		run = proc(app: ^App, t: ^Tab, c: ^Command) { palette_show(app, "$ ") }})
+			enabled = proc(app: ^App, t: ^Tab, c: ^Command) -> bool { return app.vault.v.state == .Unlocked },
+			run = proc(app: ^App, t: ^Tab, c: ^Command) { palette_show(app, "$ ") } })
 	add(r, {id = "vault.unlock", label = "Unlock the Vault", group = "Vault", tags = command_words(r, "log in password bitwarden"),
-		enabled = proc(app: ^App, t: ^Tab, c: ^Command) -> bool {
-			#partial switch app.vault.v.state {
-			case .Logged_Out, .Locked, .Failed, .Need_Two_Factor, .Need_Device_Code: return true
-			}
-			return false
-		},
-		run = proc(app: ^App, t: ^Tab, c: ^Command) { vault_dialog_open(app) }})
+			enabled = proc(app: ^App, t: ^Tab, c: ^Command) -> bool {
+				#partial switch app.vault.v.state {
+				case .Logged_Out, .Locked, .Failed, .Need_Two_Factor, .Need_Device_Code: return true
+				}
+				return false
+			},
+			run = proc(app: ^App, t: ^Tab, c: ^Command) { vault_dialog_open(app) } })
 	add(r, {id = "vault.lock", label = "Lock the Vault", group = "Vault", tags = command_words(r, "bitwarden"),
-		enabled = proc(app: ^App, t: ^Tab, c: ^Command) -> bool { return app.vault.v.state == .Unlocked },
-		run = proc(app: ^App, t: ^Tab, c: ^Command) { vault.vault_lock(&app.vault.v) }})
+			enabled = proc(app: ^App, t: ^Tab, c: ^Command) -> bool { return app.vault.v.state == .Unlocked },
+			run = proc(app: ^App, t: ^Tab, c: ^Command) { vault.vault_lock(&app.vault.v) } })
 	add(r, {id = "vault.sync", label = "Sync the Vault", group = "Vault", tags = command_words(r, "bitwarden refresh"),
-		enabled = proc(app: ^App, t: ^Tab, c: ^Command) -> bool { return app.vault.v.state == .Unlocked && !app.vault.v.syncing },
-		run = proc(app: ^App, t: ^Tab, c: ^Command) { vault.vault_sync(&app.vault.v) }})
+			enabled = proc(app: ^App, t: ^Tab, c: ^Command) -> bool { return app.vault.v.state == .Unlocked && !app.vault.v.syncing },
+			run = proc(app: ^App, t: ^Tab, c: ^Command) { vault.vault_sync(&app.vault.v) } })
 	add(r, {id = "vault.panel", label = "Open the Vault panel", group = "Vault", tags = command_words(r, "bitwarden logins site"),
-		enabled = vault_enabled_cmd,
-		run = proc(app: ^App, t: ^Tab, c: ^Command) { app.vault.open_panel = true }})
+			enabled = vault_enabled_cmd,
+			run = proc(app: ^App, t: ^Tab, c: ^Command) { app.vault.open_panel = true } })
 }
 
 ////////////////////////////////
@@ -454,7 +461,7 @@ vault_dropdown_update :: proc(app: ^App, x: ^Vault_Target) {
 		// (the focus left the field: back on it, its list shows again)
 		s.dd_dismissed_forms, s.dd_dismissed_field, s.dd_dismissed_had_text = 0, base.NIL_HANDLE, false
 		s.role, s.role_forms, s.role_field = .None, 0, base.NIL_HANDLE
-		s.fill_kind, s.fill_signup = .None, false
+		s.fill_kind, s.fill_signup         = .None, false
 		s.dd_shown = false
 		return
 	}
@@ -462,7 +469,7 @@ vault_dropdown_update :: proc(app: ^App, x: ^Vault_Target) {
 	// empty again: it was filled then cleared, the person wants a login there again)
 	if s.dd_dismissed_field != base.NIL_HANDLE {
 		empty := forms.edit_text(x.f, x.field) == ""
-		if !empty { s.dd_dismissed_had_text = true }   // (filled: emptied after this, the field asks again; empty before the fill came, not yet)
+		if !empty { s.dd_dismissed_had_text = true } // (filled: emptied after this, the field asks again; empty before the fill came, not yet)
 		if s.dd_dismissed_forms != x.f.id || s.dd_dismissed_field != x.field || (empty && s.dd_dismissed_had_text) {
 			s.dd_dismissed_forms, s.dd_dismissed_field, s.dd_dismissed_had_text = 0, base.NIL_HANDLE, false
 		}
@@ -473,7 +480,7 @@ vault_dropdown_update :: proc(app: ^App, x: ^Vault_Target) {
 		s.role_forms, s.role_field, s.role_version = x.f.id, x.field, version
 		s.role = forms.login_role(x.f, x.field, vault_field_shown, x.page)
 		// (a field of no login: a card's or an address's, whose items the dropdown lists)
-		s.fill_kind = s.role == .None ? forms.autofill_kind(forms.autofill_role(x.f, x.field)) : .None
+		s.fill_kind   = s.role == .None ?forms.autofill_kind(forms.autofill_role(x.f, x.field)): .None
 		s.fill_signup = s.role == .Password && forms.is_new_password(x.f, x.field)
 	}
 }
@@ -506,7 +513,9 @@ dropdown_rows :: proc(app: ^App, x: Vault_Target) -> (rows: []vault.Row, locked,
 	generate = s.role == .Password && (s.fill_signup || len(all) == 0)
 	if s.role != .One_Time_Code { return all, false, generate, len(all) > 0 || generate }
 	kept := collections.array_make(vault.Row, len(all), context.temp_allocator)
+
 	for r in all { if r.has_totp { collections.append(&kept, r) } }
+
 	return collections.to_slice(&kept), false, false, kept.count > 0
 }
 
@@ -522,7 +531,7 @@ dropdown_listed :: proc(app: ^App, rows: []vault.Row) -> int {
 @(private = "file")
 dropdown_count :: proc(app: ^App, rows: []vault.Row, locked, generate: bool) -> int {
 	if locked { return 1 }
-	return dropdown_listed(app, rows) + (generate ? 1 : 0)
+	return dropdown_listed(app, rows) + (generate ?1: 0)
 }
 
 // The keys of a shown dropdown, before the page's keydown (forms_shell.odin route_key): Down and Up move (Up past the
@@ -548,16 +557,16 @@ vault_dropdown_key :: proc(app: ^App, f: ^forms.Forms, ev: platform.Event) -> bo
 	n := dropdown_count(app, rows, locked, generate)
 	#partial switch ev.key {
 	case .Down:
-		s.dd_sel = min(s.dd_sel + 1, n - 1)
+		s.dd_sel    = min(s.dd_sel + 1, n - 1)
 		s.dd_reveal = true
 	case .Up:
-		s.dd_sel = max(s.dd_sel - 1, -1)
+		s.dd_sel    = max(s.dd_sel - 1, -1)
 		s.dd_reveal = true
 	case .Escape:
 		s.dd_dismissed_forms, s.dd_dismissed_field, s.dd_dismissed_had_text = f.id, f.focus, false
 		s.dd_sel = -1
 	case .Return:
-		if s.dd_sel < 0 || s.dd_sel >= n { return false }   // (no row chosen: Enter is the page's)
+		if s.dd_sel < 0 || s.dd_sel >= n { return false } // (no row chosen: Enter is the page's)
 		dropdown_choose(app, x, rows, locked, generate, s.dd_sel)
 	case:
 		return false
@@ -568,18 +577,18 @@ vault_dropdown_key :: proc(app: ^App, f: ^forms.Forms, ev: platform.Event) -> bo
 
 @(private = "file")
 dropdown_choose :: proc(app: ^App, x: Vault_Target, rows: []vault.Row, locked, generate: bool, i: int) {
-	s := &app.vault
+	s       := &app.vault
 	s.dd_sel = -1
-	s.dd_dismissed_forms, s.dd_dismissed_field, s.dd_dismissed_had_text = x.f.id, x.field, false   // (filled: the list leaves the field)
+	s.dd_dismissed_forms, s.dd_dismissed_field, s.dd_dismissed_had_text = x.f.id, x.field, false // (filled: the list leaves the field)
 	if locked { vault_dialog_open(app); return }
 	shown := dropdown_listed(app, rows)
-	if generate && i == shown { vault_generate_for_field(app, x); return }   // vault_save.odin
+	if generate && i == shown { vault_generate_for_field(app, x); return } // vault_save.odin
 	if i < 0 || i >= shown { return }
 	r := rows[i]
 	switch r.kind {
-	case .Card:     vault_fill_item(app, x, r.id, VAULT_CARD_ASK)
+	case .Card: vault_fill_item(app, x, r.id, VAULT_CARD_ASK)
 	case .Identity: vault_fill_item(app, x, r.id, VAULT_IDENTITY_ASK)
-	case .Login:    vault_fill_item(app, x, r.id, vault_fields_for(app, x, &r))
+	case .Login: vault_fill_item(app, x, r.id, vault_fields_for(app, x, &r))
 	}
 }
 
@@ -593,34 +602,34 @@ vault_dropdown_captures :: proc(app: ^App, pos: draw.Vec2) -> bool {
 // bounds (a transformed or scrolled field: where it shows now). Its rows are clickable, never focusable: the keyboard
 // stays in the field.
 vault_dropdown_build :: proc(app: ^App) {
-	s := &app.vault
+	s         := &app.vault
 	s.dd_shown = false
-	x, ok := vault_target(app)
+	x, ok     := vault_target(app)
 	if !ok { return }
 	rows, locked, generate, shown := dropdown_rows(app, x)
 	if !shown { return }
 	field, painted := forms_control_screen_rect(app, x.f, x.field)
 	if !painted { return }
 	area := active_window(app).page_rect
-	if !draw.rect_contains(area, {field.min.x, field.max.y}) && !draw.rect_contains(area, field.min) { return }   // (scrolled out)
-	em := ui.font_size()
-	rh := ui.dense(em * 3.3)   // (two lines: the name and the user name)
-	n := dropdown_count(app, rows, locked, generate)
-	listed := locked ? 0 : dropdown_listed(app, rows)
+	if !draw.rect_contains(area, { field.min.x, field.max.y }) && !draw.rect_contains(area, field.min) { return } // (scrolled out)
+	em     := ui.font_size()
+	rh     := ui.dense(em * 3.3) // (two lines: the name and the user name)
+	n      := dropdown_count(app, rows, locked, generate)
+	listed := locked ?0: dropdown_listed(app, rows)
 	// (a card or address field's items scroll past VAULT_DROPDOWN_ROWS: a lazy column, paged)
 	scrolled := !locked && s.fill_kind != .None && n > VAULT_DROPDOWN_ROWS
-	visible := scrolled ? VAULT_DROPDOWN_ROWS : n
-	note := ""
+	visible  := scrolled ?VAULT_DROPDOWN_ROWS: n
+	note     := ""
 	switch {
 	case x.rule == .Confirm: note = fmt.temp(i18n.tr("In a frame of {}: each fill asks first."), url_host(x.url))
 	case strings.has_prefix(x.url, "http:"): note = i18n.tr("This page is not secure.")
 	}
-	h := f32(visible) * rh + em * 0.6 + (note != "" ? ui.dense(em * 1.6) : 0)
+	h := f32(visible) * rh + em * 0.6 + (note != "" ?ui.dense(em * 1.6): 0)
 	w := max(VAULT_DROPDOWN_W_EM * em, field.max.x - field.min.x)
 	r := vault_dropdown_place(field, area, w, h)
 	s.dd_shown, s.dd_rect = true, r
 	s.dd_sel = clamp(s.dd_sel, -1, n - 1)
-	chosen := -1
+	chosen  := -1
 	entry :: proc(app: ^App, rows: []vault.Row, locked: bool, listed, i: int) -> (title, detail: string) {
 		switch {
 		case locked:
@@ -628,14 +637,15 @@ vault_dropdown_build :: proc(app: ^App) {
 		case i >= listed:
 			return i18n.tr("Generate a password"), i18n.tr("fill a new strong password")
 		}
-		title = rows[i].name != "" ? rows[i].name : rows[i].uri
-		detail = app.vault.role == .One_Time_Code ? i18n.tr("Fill the code") : rows[i].username
+		title  = rows[i].name != "" ?rows[i].name: rows[i].uri
+		detail = app.vault.role == .One_Time_Code ?i18n.tr("Fill the code"): rows[i].username
 		return
 	}
+
 	// a login's site icon (its globe until it comes), a card's or an identity's kind
 	icon_of :: proc(app: ^App, rows: []vault.Row, locked: bool, listed, i: int) -> (glyph: string, tex: render.Texture) {
 		switch {
-		case locked:      return lucide.LOCK, 0
+		case locked: return lucide.LOCK, 0
 		case i >= listed: return lucide.DICES, 0
 		}
 		tex, _ = vault_row_favicon(app, rows[i])
@@ -643,10 +653,10 @@ vault_dropdown_build :: proc(app: ^App) {
 	}
 	if ui.tags("floating") {
 		ui.next({fixed_x = r.min.x, fixed_y = r.min.y, width = ui.px(w), height = ui.children_sum(), axis = .Y, radius = em * 0.4})
-		panel := ui.build_box({.Clickable, .Draw_Background, .Draw_Border, .Draw_Shadow, .Clip}, "###vault_dropdown")
+		panel       := ui.build_box({.Clickable, .Draw_Background, .Draw_Border, .Draw_Shadow, .Clip}, "###vault_dropdown")
 		panel.cursor = .Arrow
 		_ = ui.signal(panel)
-		ui.a11y_set(panel, {role = .List, name = s.fill_kind == .None ? i18n.tr("Vault logins") : i18n.tr("Vault items")})
+		ui.a11y_set(panel, {role = .List, name = s.fill_kind == .None ?i18n.tr("Vault logins"): i18n.tr("Vault items")})
 		if ui.parent(panel) {
 			ui.spacer(ui.px(em * 0.3))
 			if note != "" {
@@ -655,7 +665,7 @@ vault_dropdown_build :: proc(app: ^App) {
 					ui.spacer(ui.px(em * 0.7))
 					if ui.tags("weak") {
 						ui.next({width = ui.fill(), height = ui.pct(1)})
-						ui.label((strings.concatenate([]string{note, "###vdd_note_text"}, ui.frame_allocator()) or_else ""))
+						ui.label((strings.concatenate([]string {note, "###vdd_note_text"}, ui.frame_allocator()) or_else ""))
 					}
 				}
 			}
@@ -665,17 +675,18 @@ vault_dropdown_build :: proc(app: ^App) {
 				if ui.scroll_y("###vdd_scroll") {
 					// (the keys moved the selection: the view goes to it; every row is rh high, from the top)
 					if s.dd_reveal && s.dd_sel >= 0 {
-						sb := ui.parent_box()   // (the scroll box: scroll_y made it the parent)
+						sb := ui.parent_box() // (the scroll box: scroll_y made it the parent)
 						if ui.Box_Flag.View_Scroll_Y in sb.flags { _ = ui.view_reveal(sb, f32(s.dd_sel) * rh, f32(s.dd_sel + 1) * rh) }
 					}
 					ui.next({width = ui.px(w), height = ui.children_sum()})
 					if ui.column(.Start, {}, "###vdd_lazy") {
 						lz := ui.lazy_begin()
-						for i in 0 ..< n {
+
+						for i in 0..<n {
 							if ui.lazy_item(lz, fmt.to_string("###vdd_it_{}", i, allocator = ui.frame_allocator())) {
-								last_built = i
+								last_built     = i
 								title, detail := entry(app, rows, locked, listed, i)
-								glyph, tex := icon_of(app, rows, locked, listed, i)
+								glyph, tex    := icon_of(app, rows, locked, listed, i)
 								if dropdown_row(app, i, title, detail, glyph, tex, i == s.dd_sel, w, rh) { chosen = i }
 							}
 						}
@@ -684,9 +695,9 @@ vault_dropdown_build :: proc(app: ^App) {
 				// (near the last row the Vault holds: its next page)
 				if last_built >= 0 && last_built + vault.SEARCH_PAGE / 2 >= len(rows) { vault.vault_search_more(&s.v, .Items) }
 			} else {
-				for i in 0 ..< n {
+				for i in 0..<n {
 					title, detail := entry(app, rows, locked, listed, i)
-					glyph, tex := icon_of(app, rows, locked, listed, i)
+					glyph, tex    := icon_of(app, rows, locked, listed, i)
 					if dropdown_row(app, i, title, detail, glyph, tex, i == s.dd_sel, w, rh) { chosen = i }
 				}
 			}
@@ -701,7 +712,7 @@ vault_dropdown_build :: proc(app: ^App) {
 dropdown_row :: proc(app: ^App, i: int, title, detail, glyph: string, tex: render.Texture, selected: bool, w, rh: f32) -> bool {
 	em := ui.font_size()
 	ui.next({width = ui.px(w), height = ui.px(rh), axis = .X, cross = .Center})
-	outer := ui.build_box({}, fmt.temp("###vdd_row_{}", i))
+	outer   := ui.build_box({}, fmt.temp("###vdd_row_{}", i))
 	clicked := false
 	if ui.parent(outer) {
 		ui.spacer(ui.px(em * 0.3))
@@ -709,8 +720,8 @@ dropdown_row :: proc(app: ^App, i: int, title, detail, glyph: string, tex: rende
 		if selected { ui.push_tags("selected") }
 		ui.next({width = ui.fill(), height = ui.pct(1), radius = em * CHROME_BUTTON_RADIUS, axis = .X, cross = .Center})
 		// (.Chosen: the theme's ink for a selected row reaches its words, on a selection that may be dark)
-		item_flags := ui.Box_Flags{.Clickable, .Draw_Background, .Draw_Hot_Effects}
-		if selected { item_flags += {.Chosen} }
+		item_flags := ui.Box_Flags {.Clickable, .Draw_Background, .Draw_Hot_Effects}
+		if selected { item_flags += { .Chosen } }
 		item := ui.build_box(item_flags, fmt.temp("###vdd_item_{}", i))
 		if selected { ui.pop_tags() }
 		sig := ui.signal(item)
@@ -757,8 +768,9 @@ vault_palette_lines :: proc(app: ^App, job: ^Palette_Job, rows: []vault.Row) {
 	add :: proc(job: ^Palette_Job, title, name, detail, act, id, icon: string) {
 		palette_line_add(job, {id = fmt.temp("{}:{}", act, id), title = fmt.temp(title, name), detail = detail, icon = icon})
 	}
+
 	for r in rows {
-		name := r.name != "" ? r.name : r.uri
+		name := r.name != "" ?r.name: r.uri
 		switch r.kind {
 		case .Card:
 			add(job, i18n.tr("Copy the card number: {}"), name, r.username, "number", r.id, lucide.CREDIT_CARD)
@@ -800,7 +812,7 @@ vault_palette_activate :: proc(app: ^App, key: string, new_tab: bool) {
 	case "fill":
 		x, has := vault_target(app)
 		// (checked again now: the focused document may have changed since the palette listed the act)
-		r := has ? vault.vault_row_find(v, item, x.slot) : nil
+		r := has ?vault.vault_row_find(v, item, x.slot): nil
 		if r == nil { announce(app, .Warn, i18n.tr("This login is not one of this page's: it is not filled.")); return }
 		vault_fill_item(app, x, item, vault_fields_for(app, x, r))
 	case "user": vault.vault_copy(v, item, .Username)
@@ -815,7 +827,7 @@ vault_palette_activate :: proc(app: ^App, key: string, new_tab: bool) {
 		site, web := vault.site_of(r.uri)
 		if !web { return }
 		address := (strings.clone(site.url, context.temp_allocator) or_else "")
-		t := current_tab(app)
+		t       := current_tab(app)
 		if new_tab || t == nil { open_in_new_tab(app, address, origin = .User) } else { navigate(app, t, address, origin = .User) }
 	}
 }

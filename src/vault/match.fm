@@ -11,9 +11,9 @@
 
 // The document a fill is for.
 Site :: struct {
-	url, host, domain, scheme: string,   // domain: the registrable domain ("" for an IP address, localhost, a public suffix)
+	url, host, domain, scheme: string, // domain: the registrable domain ("" for an IP address, localhost, a public suffix)
 	port:     int,
-	insecure: bool,   // plain http to another machine: each fill asks first (vault.fill.insecure)
+	insecure: bool, // plain http to another machine: each fill asks first (vault.fill.insecure)
 }
 
 // The site of an address. ok = false for what is never filled: not http(s), no host.
@@ -35,10 +35,10 @@ site_of :: proc(address: string, allocator: Allocator = context.temp_allocator) 
 row_matches :: proc(site: Site, saved: string, kind: Match_Kind, equivalent: []string = nil) -> bool {
 	t := strings.trim_space(saved)
 	if t == "" { return false }
-	if !strings.contains(t, "://") { t = (strings.concatenate([]string{"https://", t}, context.temp_allocator) or_else "") }
+	if !strings.contains(t, "://") { t = (strings.concatenate([]string { "https://", t }, context.temp_allocator) or_else "") }
 	u, ok := url.parse_absolute(t, context.temp_allocator)
 	if !ok || (u.scheme != "https" && u.scheme != "http") || u.host == "" { return false }
-	if u.scheme == "https" && site.scheme == "http" { return false }   // an item saved for https never goes to http
+	if u.scheme == "https" && site.scheme == "http" { return false } // an item saved for https never goes to http
 	same_host := u.host == site.host && url.effective_port(u) == site.port
 	switch kind {
 	case .Domain:
@@ -51,8 +51,10 @@ row_matches :: proc(site: Site, saved: string, kind: Match_Kind, equivalent: []s
 	case .Equivalent:
 		if site.domain == "" || url.is_ip_host(u) { return false }
 		d, has := url.registrable_domain(u.host)
-		if !has || d == site.domain { return false }   // (the site's own domain is a .Domain row)
+		if !has || d == site.domain { return false } // (the site's own domain is a .Domain row)
+
 		for e in equivalent { if base.ascii_lower(strings.trim_space(e), context.temp_allocator) == d { return true } }
+
 		return false
 	case .Starts_With:
 		// (the helper compares the URL standard's serializations too: one string on both sides)

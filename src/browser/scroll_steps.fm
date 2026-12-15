@@ -7,6 +7,6 @@
 #import "trame:platform"
 
 system_wheel_scroll :: proc() -> (lines, chars: u32) {
-	notch :: proc(n: f32) -> u32 { return n <= 0 ? max(u32) : u32(n) }   // (0: a page at a time)
+	notch :: proc(n: f32) -> u32 { return n <= 0 ?max(u32): u32(n) } // (0: a page at a time)
 	return notch(platform.wheel_lines()), notch(platform.wheel_lines(across = true))
 }

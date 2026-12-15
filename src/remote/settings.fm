@@ -7,21 +7,21 @@ config :: #import "trame:config"
 // was not asked (no pipe, no thread, no timer).
 
 Settings :: struct {
-	enabled:       bool,
-	name:          string,   // "": derived from the profile folder
-	max_message:   int,
-	max_clients:   int,
-	indicator:     bool,
-	timeout_ms:    int,
-	settle_frames: int,
-	poll_ms:       int,
-	idle_ms:       int,
-	quiet_ms:      int,
-	quiet_cpu_ms:  int,
+	enabled:     bool,
+	name:        string, // "": derived from the profile folder
+	max_message: int,
+	max_clients: int,
+	indicator:   bool,
+	timeout_ms:  int,
+	settle_frames:   int,
+	poll_ms:         int,
+	idle_ms:         int,
+	quiet_ms:        int,
+	quiet_cpu_ms:    int,
 	max_checkpoints: int,
 }
 
-PREFS := [15]config.Def{
+PREFS := [15]config.Def {
 	{name = "browser.remote.enabled", kind = .Bool, default = {b = false}, restart = true,
 		description = "Listen on a named pipe for commands from `wren ctl` (navigate, evaluate script, capture the window, send input, read the console and network logs). Only the current Windows user can connect. `--remote` or `--remote=<name>` on the command line, or WREN_REMOTE=<name> in the environment, turn it on for one run. The pipe is \\\\.\\pipe\\wren-remote-<name>; <profile>\\remote.json says which."},
 	{name = "browser.remote.name", kind = .String, default = {s = ""}, restart = true,
@@ -60,18 +60,18 @@ PREFS := [15]config.Def{
 register_prefs :: proc(p: ^config.Prefs) { config.register(p, PREFS[:]) }
 
 settings_from_prefs :: proc(p: ^config.Prefs) -> Settings {
-	return Settings{
-		enabled = config.bool_of(p, "browser.remote.enabled"),
-		name = config.string_of(p, "browser.remote.name"),   // (the registry's: valid while it lives)
+	return Settings {
+		enabled     = config.bool_of(p, "browser.remote.enabled"),
+		name        = config.string_of(p, "browser.remote.name"), // (the registry's: valid while it lives)
 		max_message = int(config.int_of(p, "browser.remote.max_message_bytes")),
 		max_clients = int(config.int_of(p, "browser.remote.max_clients")),
-		indicator = config.bool_of(p, "browser.remote.indicator"),
-		timeout_ms = int(config.int_of(p, "browser.remote.timeout_ms")),
-		settle_frames = int(config.int_of(p, "browser.remote.settle_frames")),
-		poll_ms = int(config.int_of(p, "browser.remote.poll_ms")),
-		idle_ms = int(config.int_of(p, "browser.remote.idle_ms")),
-		quiet_ms = int(config.int_of(p, "browser.remote.quiet_ms")),
-		quiet_cpu_ms = int(config.int_of(p, "browser.remote.quiet_cpu_ms")),
+		indicator   = config.bool_of(p, "browser.remote.indicator"),
+		timeout_ms  = int(config.int_of(p, "browser.remote.timeout_ms")),
+		settle_frames   = int(config.int_of(p, "browser.remote.settle_frames")),
+		poll_ms         = int(config.int_of(p, "browser.remote.poll_ms")),
+		idle_ms         = int(config.int_of(p, "browser.remote.idle_ms")),
+		quiet_ms        = int(config.int_of(p, "browser.remote.quiet_ms")),
+		quiet_cpu_ms    = int(config.int_of(p, "browser.remote.quiet_cpu_ms")),
 		max_checkpoints = int(config.int_of(p, "browser.remote.max_checkpoints")),
 	}
 }

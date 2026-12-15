@@ -15,18 +15,18 @@ priority_of :: proc(s: string) -> host.Thread_Priority {
 
 // Limits of dedicated workers (preferences `workers.*`).
 Worker_Settings :: struct {
-	enabled:            bool,
-	max_per_page:       int,
-	max_total:          int,
+	enabled:      bool,
+	max_per_page: int,
+	max_total:    int,
 	thread_stack_bytes: int,
-	priority:           host.Thread_Priority,
-	wasm:               wasm.Options,   // value stack, memory and instruction budget of a worker's module
-	max_message_bytes:  int,
-	max_pending_bytes:  int,
-	max_depth:          int,
+	priority: host.Thread_Priority,
+	wasm:     wasm.Options, // value stack, memory and instruction budget of a worker's module
+	max_message_bytes: int,
+	max_pending_bytes: int,
+	max_depth:         int,
 }
 
-WORKER_PREFS := [11]config.Def{
+WORKER_PREFS := [11]config.Def {
 	{name = "workers.enabled", kind = .Bool, default = {b = true},
 		description = "Let pages start dedicated workers (Worker): Wasm modules or JavaScript that run on threads of their own and talk to the page with messages. JavaScript workers also need javascript.workers.enabled."},
 	{name = "workers.max_per_page", kind = .Int, default = {i = 32}, bounded = true, min = 0, max = 4096,
@@ -52,19 +52,19 @@ WORKER_PREFS := [11]config.Def{
 }
 
 worker_settings_from_prefs :: proc(p: ^config.Prefs) -> Worker_Settings {
-	opt := wasm.options_from_prefs(p)   // tables, memories...: the page's; the worker's own limits below
-	opt.max_pages = u32(config.int_of(p, "workers.max_memory_pages"))
-	opt.budget = i32(min(config.int_of(p, "workers.instruction_budget"), i64(max(i32))))
+	opt := wasm.options_from_prefs(p) // tables, memories...: the page's; the worker's own limits below
+	opt.max_pages   = u32(config.int_of(p, "workers.max_memory_pages"))
+	opt.budget      = i32(min(config.int_of(p, "workers.instruction_budget"), i64(max(i32))))
 	opt.max_call_ms = config.int_of(p, "workers.max_call_ms")
-	return Worker_Settings{
-		enabled = config.bool_of(p, "workers.enabled"),
+	return Worker_Settings {
+		enabled      = config.bool_of(p, "workers.enabled"),
 		max_per_page = int(config.int_of(p, "workers.max_per_page")),
-		max_total = int(config.int_of(p, "workers.max_total")),
+		max_total    = int(config.int_of(p, "workers.max_total")),
 		thread_stack_bytes = int(config.int_of(p, "workers.thread_stack_bytes")),
 		priority = priority_of(config.string_of(p, "workers.thread_priority")),
-		wasm = opt,
+		wasm     = opt,
 		max_message_bytes = int(config.int_of(p, "workers.max_message_bytes")),
 		max_pending_bytes = int(config.int_of(p, "workers.max_pending_bytes")),
-		max_depth = int(config.int_of(p, "workers.max_depth")),
+		max_depth         = int(config.int_of(p, "workers.max_depth")),
 	}
 }

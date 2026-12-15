@@ -15,7 +15,9 @@ Record :: struct { value: ^int }
 
 recurse :: proc(n: int) -> int {
 	buf: [256]u8
-	for i in 0 ..< len(buf) { buf[i] = u8(n + i) }
+
+	for i in 0..<len(buf) { buf[i] = u8(n + i) }
+
 	return recurse(n + 1) + int(buf[n % 256])
 }
 
@@ -29,8 +31,8 @@ index_out_of_range :: #force_no_inline proc(s: []int, i: int) -> int {
 die :: proc(mode: string) {
 	switch mode {
 	case "bounds":
-		s := []int{1, 2, 3}
-		_ = index_out_of_range(s, len(os.args) + 5)
+		s := []int {1, 2, 3}
+		_  = index_out_of_range(s, len(os.args) + 5)
 	case "access":
 		// (volatile: a plain store through nil is undefined behaviour, which an optimized build may drop)
 		intrinsics.volatile_store((^int)(nil), 1)
@@ -42,19 +44,19 @@ die :: proc(mode: string) {
 		// a thread as the browser starts them (host.thread_start): the room it gives each thread for the report of an
 		// overflow (a stack guarantee on Windows, an alternate signal stack on Linux) is what this mode tests
 		host.thread_join(host.thread_start(proc(_: rawptr) { _ = recurse(0) }, nil, name = "crashmodes-overflow"))
-	// (a build with -define:WREN_POISON_MEMORY=true: test_all's crashmodes_poison)
+		// (a build with -define:WREN_POISON_MEMORY=true: test_all's crashmodes_poison)
 	case "freed_read":
 		// a record holding a pointer, freed: what a stale ^Computed of a paint reads
-		kept := (memory.new(Record, context.allocator) or_else nil)
+		kept      := (memory.new(Record, context.allocator) or_else nil)
 		kept.value = (memory.new(int, context.allocator) or_else nil)
-		value := kept.value
+		value     := kept.value
 		memory.free(kept, context.allocator)
 		memory.free(value, context.allocator)
 		_ = intrinsics.volatile_load(kept.value)
 	case "arena_read":
 		// the same in an arena emptied by a new pass
 		arena: base.Arena
-		_ = base.arena_init_growing(&arena)
+		_     = base.arena_init_growing(&arena)
 		kept := (memory.new(Record, base.arena_allocator(&arena)) or_else nil)
 		kept.value = (memory.new(int, base.arena_allocator(&arena)) or_else nil)
 		base.arena_free_all(&arena)
@@ -74,7 +76,7 @@ die :: proc(mode: string) {
 		intrinsics.volatile_store(p, 1)
 		base.mem_report("crashmodes")
 	case:
-		die_system(mode)   // heap, failfast, clean, exit: the system's ways (die_<os>.odin)
+		die_system(mode) // heap, failfast, clean, exit: the system's ways (die_<os>.odin)
 	}
 }
 

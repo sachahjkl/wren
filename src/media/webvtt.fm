@@ -24,55 +24,58 @@ Vtt_Position_Align :: enum u8 { Auto, Line_Left, Center, Line_Right }
 // One inline run of a cue payload, already flattened: the text with the formatting active over it. The renderer walks
 // these in order; a line break is a run whose `newline` is set.
 Vtt_Run :: struct {
-	text:    string,       // owned (heap)
-	bold:    bool,
-	italic:  bool,
+	text:      string, // owned (heap)
+	bold:      bool,
+	italic:    bool,
 	underline: bool,
-	classes: []string,     // owned: the classes of the <c> / <v> spans over this run
-	voice:   string,       // owned: the speaker of the enclosing <v Name> ("" none)
-	lang:    string,       // owned: the enclosing <lang> ("" none)
-	ruby:    bool,         // inside a <ruby>
-	rt:      bool,         // inside an <rt> (the annotation)
-	newline: bool,         // this run is a forced line break (the text is empty)
+	classes:   []string, // owned: the classes of the <c> / <v> spans over this run
+	voice:     string, // owned: the speaker of the enclosing <v Name> ("" none)
+	lang:      string, // owned: the enclosing <lang> ("" none)
+	ruby:      bool, // inside a <ruby>
+	rt:        bool, // inside an <rt> (the annotation)
+	newline:   bool, // this run is a forced line break (the text is empty)
 }
 
 Vtt_Cue :: struct {
-	id:       string,      // owned ("" when the cue had no identifier)
+	id:         string, // owned ("" when the cue had no identifier)
 	start, end: Time,
 	// settings
-	vertical: u8,          // 0 horizontal, 'r' growing right ("rl"), 'l' growing left ("lr")
-	snap_to_lines: bool,   // line is a line number (true) or a percentage (false)
-	line:     f64,         // the line setting value; NaN = auto
+	vertical:      u8, // 0 horizontal, 'r' growing right ("rl"), 'l' growing left ("lr")
+	snap_to_lines: bool, // line is a line number (true) or a percentage (false)
+	line:       f64, // the line setting value; NaN = auto
 	line_align: Vtt_Line_Align,
-	position: f64,         // percentage; NaN = auto
+	position:   f64, // percentage; NaN = auto
 	position_align: Vtt_Position_Align,
-	size:     f64,         // percentage of the video
-	align:    Vtt_Align,
-	region:   string,      // owned: the id of the region this cue is shown in ("" none)
+	size:   f64, // percentage of the video
+	align:  Vtt_Align,
+	region: string, // owned: the id of the region this cue is shown in ("" none)
 	// payload
-	raw:      string,      // owned: the cue text as written (with the markup), for cue.text
-	runs:     []Vtt_Run,   // owned: the flattened payload for rendering
+	raw:  string, // owned: the cue text as written (with the markup), for cue.text
+	runs: []Vtt_Run, // owned: the flattened payload for rendering
 }
 
 Vtt_Region :: struct {
-	id:       string,      // owned
-	width:    f64,         // percentage
-	lines:    int,
-	region_anchor: [2]f64, // x, y percentages
+	id:    string, // owned
+	width: f64, // percentage
+	lines: int,
+	region_anchor:   [2]f64, // x, y percentages
 	viewport_anchor: [2]f64,
-	scroll:   bool,        // "up" scrolling
+	scroll: bool, // "up" scrolling
 }
 
 Vtt_File :: struct {
-	cues:     collections.Array(Vtt_Cue),
-	regions:  collections.Array(Vtt_Region),
-	ok:       bool,        // the signature was a WebVTT one
+	cues:    collections.Array(Vtt_Cue),
+	regions: collections.Array(Vtt_Region),
+	ok:      bool, // the signature was a WebVTT one
 }
 
 vtt_destroy :: proc(f: ^Vtt_File) {
 	for &c in collections.to_slice(&f.cues) { vtt_cue_destroy(&c) }
+
 	collections.destroy(&f.cues)
+
 	for &r in collections.to_slice(&f.regions) { memory.free(r.id, base.process_allocator()) }
+
 	collections.destroy(&f.regions)
 	f^ = {}
 }
@@ -82,7 +85,9 @@ vtt_cue_destroy :: proc(c: ^Vtt_Cue) {
 	memory.free(c.id, al)
 	memory.free(c.region, al)
 	memory.free(c.raw, al)
+
 	for &r in c.runs { vtt_run_destroy(&r) }
+
 	memory.free(c.runs, al)
 	c^ = {}
 }
@@ -91,7 +96,9 @@ vtt_cue_destroy :: proc(c: ^Vtt_Cue) {
 vtt_run_destroy :: proc(r: ^Vtt_Run) {
 	al := base.process_allocator()
 	memory.free(r.text, al)
+
 	for s in r.classes { memory.free(s, al) }
+
 	memory.free(r.classes, al)
 	memory.free(r.voice, al)
 	memory.free(r.lang, al)
@@ -99,32 +106,37 @@ vtt_run_destroy :: proc(r: ^Vtt_Run) {
 
 // Parses a whole WebVTT file. The returned Vtt_File owns its strings (process allocator) and must be vtt_destroy'd.
 vtt_parse :: proc(input: string) -> Vtt_File {
-	f := Vtt_File{cues = collections.array_make(Vtt_Cue, 0, context.allocator), regions = collections.array_make(Vtt_Region, 0, context.allocator)}
+	f := Vtt_File {cues = collections.array_make(Vtt_Cue, 0, context.allocator), regions = collections.array_make(Vtt_Region, 0, context.allocator)}
 	// a byte-order mark is skipped; CRLF and CR are read as LF
 	src := input
 	if strings.has_prefix(src, "\ufeff") { src = src[3:] }
 	text, _ := strings.replace_all(src, "\r\n", "\n", context.temp_allocator)
-	text, _ = strings.replace_all(text, "\r", "\n", context.temp_allocator)
-	lines := (strings.split(text, "\n", context.temp_allocator) or_else nil)
+	text, _  = strings.replace_all(text, "\r", "\n", context.temp_allocator)
+	lines   := (strings.split(text, "\n", context.temp_allocator) or_else nil)
 	if len(lines) == 0 { return f }
 	// the signature: "WEBVTT", optionally followed by a space/tab and anything
 	sig := lines[0]
 	if !(sig == "WEBVTT" || strings.has_prefix(sig, "WEBVTT\t") || strings.has_prefix(sig, "WEBVTT ")) {
-		return f   // not a WebVTT file: ok stays false
+		return f // not a WebVTT file: ok stays false
 	}
 	f.ok = true
-	i := 1
+	i   := 1
+
 	// the region / style / rest of the header: blocks separated by blank lines, until the first cue
 	for i < len(lines) {
 		// skip blank lines between blocks
 		for i < len(lines) && strings.trim_space(lines[i]) == "" { i += 1 }
+
 		if i >= len(lines) { break }
 		// gather the block (up to the next blank line)
 		start := i
+
 		for i < len(lines) && strings.trim_space(lines[i]) != "" { i += 1 }
+
 		block := lines[start:i]
 		vtt_block(&f, block)
 	}
+
 	return f
 }
 
@@ -134,25 +146,25 @@ vtt_block :: proc(f: ^Vtt_File, block: []string) {
 	first := block[0]
 	switch {
 	case first == "NOTE" || strings.has_prefix(first, "NOTE ") || strings.has_prefix(first, "NOTE\t"):
-		return   // a comment block
+		return // a comment block
 	case first == "STYLE":
-		return   // ::cue style rules are kept by the page layer, not needed for the cue model
+		return // ::cue style rules are kept by the page layer, not needed for the cue model
 	case first == "REGION":
 		vtt_region(f, block[1:])
 		return
 	}
 	// a cue block: an optional identifier line, then the timing line, then the payload
 	idx := 0
-	id := ""
+	id  := ""
 	if !strings.contains(first, "-->") {
-		id = first
+		id  = first
 		idx = 1
 	}
 	if idx >= len(block) { return }
 	timing := block[idx]
 	start, end, settings, tok := vtt_timing(timing)
 	if !tok { return }
-	cue := Vtt_Cue{
+	cue := Vtt_Cue {
 		start = start, end = end,
 		snap_to_lines = true,
 		line = f64_nan(), position = f64_nan(), size = 100, align = .Center,
@@ -163,7 +175,7 @@ vtt_block :: proc(f: ^Vtt_File, block: []string) {
 	vtt_cue_settings(&cue, settings)
 	// the payload: the lines after the timing, joined with newlines
 	payload := (strings.join(block[idx + 1:], "\n", context.temp_allocator) or_else "")
-	cue.raw = (strings.clone(payload, al) or_else "")
+	cue.raw  = (strings.clone(payload, al) or_else "")
 	cue.runs = vtt_payload(payload)
 	collections.append(&f.cues, cue)
 }
@@ -173,12 +185,12 @@ vtt_block :: proc(f: ^Vtt_File, block: []string) {
 vtt_timing :: proc(line: string) -> (start, end: Time, settings: string, ok: bool) {
 	arrow := strings.index_string(line, "-->")
 	if arrow < 0 { return }
-	left := strings.trim_space(line[:arrow])
-	right := strings.trim_space(line[arrow + 3:])
+	left   := strings.trim_space(line[:arrow])
+	right  := strings.trim_space(line[arrow + 3:])
 	s, sok := vtt_time(left)
 	if !sok { return }
 	// the end time is the first whitespace-separated token of the right side; the rest is settings
-	sp := strings.index_any(right, " \t")
+	sp      := strings.index_any(right, " \t")
 	end_str := right
 	if sp >= 0 { end_str = right[:sp]; settings = strings.trim_space(right[sp:]) }
 	e, eok := vtt_time(end_str)
@@ -191,20 +203,20 @@ vtt_timing :: proc(line: string) -> (start, end: Time, settings: string, ok: boo
 vtt_time :: proc(s: string) -> (Time, bool) {
 	parts := (strings.split(s, ":", context.temp_allocator) or_else nil)
 	if len(parts) < 2 || len(parts) > 3 { return 0, false }
-	hh, mm := 0, 0
+	hh, mm   := 0, 0
 	sec_frac := ""
 	if len(parts) == 3 {
 		h, hok := strconv.parse_int(parts[0])
 		if !hok { return 0, false }
-		hh = h
+		hh         = h
 		mm_v, mok := strconv.parse_int(parts[1])
 		if !mok { return 0, false }
-		mm = mm_v
+		mm       = mm_v
 		sec_frac = parts[2]
 	} else {
 		mm_v, mok := strconv.parse_int(parts[0])
 		if !mok { return 0, false }
-		mm = mm_v
+		mm       = mm_v
 		sec_frac = parts[1]
 	}
 	dot := strings.index_string(sec_frac, ".")
@@ -224,6 +236,7 @@ vtt_time :: proc(s: string) -> (Time, bool) {
 vtt_cue_settings :: proc(cue: ^Vtt_Cue, settings: string) {
 	if settings == "" { return }
 	al := base.process_allocator()
+
 	for tok in (strings.fields(settings, context.temp_allocator) or_else nil) {
 		colon := strings.index_string(tok, ":")
 		if colon < 0 { continue }
@@ -275,22 +288,23 @@ vtt_cue_settings :: proc(cue: ^Vtt_Cue, settings: string) {
 			case "right": cue.align = .Right
 			}
 		case "region":
-			memory.free(cue.region, al); cue.region = (strings.clone(val, al) or_else "")   // (a second region: the last one counts)
+			memory.free(cue.region, al); cue.region = (strings.clone(val, al) or_else "") // (a second region: the last one counts)
 		}
 	}
 }
 
 @(private = "file")
 vtt_region :: proc(f: ^Vtt_File, lines: []string) {
-	al := base.process_allocator()
-	r := Vtt_Region{width = 100, lines = 3, region_anchor = {0, 100}, viewport_anchor = {0, 100}}
+	al       := base.process_allocator()
+	r        := Vtt_Region {width = 100, lines = 3, region_anchor = {0, 100}, viewport_anchor = {0, 100}}
 	settings := (strings.join(lines, " ", context.temp_allocator) or_else "")
+
 	for tok in (strings.fields(settings, context.temp_allocator) or_else nil) {
 		colon := strings.index_string(tok, ":")
 		if colon < 0 { continue }
 		key, val := tok[:colon], tok[colon + 1:]
 		switch key {
-		case "id": memory.free(r.id, al); r.id = (strings.clone(val, al) or_else "")   // (a second id: the last one counts)
+		case "id": memory.free(r.id, al); r.id = (strings.clone(val, al) or_else "") // (a second id: the last one counts)
 		case "width": if strings.has_suffix(val, "%") { if n, ok := strconv.parse_f64(val[:len(val) - 1]); ok { r.width = n } }
 		case "lines": if n, ok := strconv.parse_int(val); ok { r.lines = n }
 		case "regionanchor": r.region_anchor = vtt_percent_pair(val)
@@ -298,6 +312,7 @@ vtt_region :: proc(f: ^Vtt_File, lines: []string) {
 		case "scroll": r.scroll = val == "up"
 		}
 	}
+
 	collections.append(&f.regions, r)
 }
 
@@ -328,41 +343,44 @@ Vtt_Fmt :: struct {
 // a line feed in the source becomes a newline run. Entities (&amp; &lt; &gt; &nbsp; &lrm; &rlm;) are decoded.
 @(private = "file")
 vtt_payload :: proc(payload: string) -> []Vtt_Run {
-	al := base.process_allocator()
-	runs := collections.array_make(Vtt_Run, 0, al)
-	fmt_state := Vtt_Fmt{}
-	stack := collections.array_make(string, 0, context.temp_allocator)   // the open tag names, for matching end tags
-	cur := strings.builder_make(0, context.temp_allocator)
+	al        := base.process_allocator()
+	runs      := collections.array_make(Vtt_Run, 0, al)
+	fmt_state := Vtt_Fmt {}
+	stack     := collections.array_make(string, 0, context.temp_allocator) // the open tag names, for matching end tags
+	cur       := strings.builder_make(0, context.temp_allocator)
 
 	flush := proc(runs: ^collections.Array(Vtt_Run), cur: ^strings.Builder, st: ^Vtt_Fmt) {
 		if strings.builder_len(cur) == 0 { return }
-		al := base.process_allocator()
+		al      := base.process_allocator()
 		classes := (memory.make_slice(string, st.classes.count, al) or_else nil)
+
 		for c, i in collections.to_slice(&st.classes) { classes[i] = (strings.clone(c, al) or_else "") }
-		collections.append(runs, Vtt_Run{
-			text = (strings.clone(strings.to_string(cur), al) or_else ""),
-			bold = st.bold, italic = st.italic, underline = st.underline,
-			ruby = st.ruby, rt = st.rt,
-			classes = classes,
-			voice = (strings.clone(st.voice, al) or_else ""),
-			lang = (strings.clone(st.lang, al) or_else ""),
-		})
+
+		collections.append(runs, Vtt_Run {
+				text = (strings.clone(strings.to_string(cur), al) or_else ""),
+				bold = st.bold, italic = st.italic, underline = st.underline,
+				ruby = st.ruby, rt = st.rt,
+				classes = classes,
+				voice   = (strings.clone(st.voice, al) or_else ""),
+				lang    = (strings.clone(st.lang, al) or_else ""),
+			})
 		strings.clear(cur)
 	}
 
 	i := 0
 	n := len(payload)
+
 	for i < n {
 		c := payload[i]
 		switch c {
 		case '\n':
 			flush(&runs, &cur, &fmt_state)
-			collections.append(&runs, Vtt_Run{newline = true})
+			collections.append(&runs, Vtt_Run {newline = true})
 			i += 1
 		case '&':
 			semi := strings.index_string(payload[i:], ";")
 			if semi > 0 && semi <= 10 {
-				ent := payload[i + 1:i + semi]
+				ent  := payload[i + 1:i + semi]
 				repl := vtt_entity(ent)
 				if repl != "" { strings.builder_write_string(&cur, repl); i += semi + 1; continue }
 			}
@@ -372,7 +390,7 @@ vtt_payload :: proc(payload: string) -> []Vtt_Run {
 			end := strings.index_string(payload[i:], ">")
 			if end < 0 { strings.builder_write_byte(&cur, c); i += 1; continue }
 			tag := payload[i + 1:i + end]
-			i += end + 1
+			i   += end + 1
 			flush(&runs, &cur, &fmt_state)
 			vtt_tag(tag, &fmt_state, &stack)
 		case:
@@ -380,10 +398,13 @@ vtt_payload :: proc(payload: string) -> []Vtt_Run {
 			i += 1
 		}
 	}
+
 	flush(&runs, &cur, &fmt_state)
+
 	// nothing of `fmt_state` is kept past here: the runs hold their own copies. What a tag never closed left open (a <c>,
 	// a <v>, a <lang>) goes too (found by the fuzzer)
 	for s in collections.to_slice(&fmt_state.classes) { memory.free(s, base.process_allocator()) }
+
 	collections.destroy(&fmt_state.classes)
 	memory.free(fmt_state.voice, base.process_allocator())
 	memory.free(fmt_state.lang, base.process_allocator())
@@ -408,7 +429,7 @@ vtt_tag :: proc(tag: string, st: ^Vtt_Fmt, stack: ^collections.Array(string)) {
 		case "v": memory.free(st.voice, base.process_allocator()); st.voice = ""
 		case "lang": memory.free(st.lang, base.process_allocator()); st.lang = ""
 		}
-		if stack.count > 0 { (collections.pop(stack) or_else {}) }   // stack is already a pointer parameter
+		if stack.count > 0 { (collections.pop(stack) or_else {}) } // stack is already a pointer parameter
 		return
 	}
 	// the tag name is up to the first '.' (class list) or whitespace (annotation such as the <v Name>)
@@ -425,7 +446,7 @@ vtt_tag :: proc(tag: string, st: ^Vtt_Fmt, stack: ^collections.Array(string)) {
 	case "ruby": st.ruby = true
 	case "rt": st.rt = true
 	case "c":
-		cls := classes
+		cls   := classes
 		cls, _ = strings.replace_all(cls, ".", " ", context.temp_allocator)
 		collections.append(&st.classes, (strings.clone(strings.trim_space(cls), al) or_else ""))
 	case "v":
@@ -452,17 +473,17 @@ vtt_entity :: proc(name: string) -> string {
 @(private = "file")
 f64_nan :: proc() -> f64 {
 	bits := u64(0x7FF8000000000000)
-	return transmute(f64)bits
+	return transmute(f64) bits
 }
 
 // A cue built around a text payload with the default settings (new VTTCue / cue.text = ...). Owns its strings.
 vtt_cue_from_text :: proc(text: string) -> Vtt_Cue {
 	al := base.process_allocator()
-	return Vtt_Cue{
+	return Vtt_Cue {
 		snap_to_lines = true,
 		line = f64_nan(), position = f64_nan(), size = 100, align = .Center,
 		line_align = .Start, position_align = .Auto,
-		raw = (strings.clone(text, al) or_else ""),
+		raw  = (strings.clone(text, al) or_else ""),
 		runs = vtt_payload(text),
 	}
 }

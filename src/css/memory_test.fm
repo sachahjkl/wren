@@ -13,24 +13,28 @@ fmt :: #import "std:format"
 @(test)
 parsed_sheet_memory :: proc(t: ^testing.T) {
 	b := strings.builder_make(0, context.temp_allocator)
-	for i in 0 ..< 3000 {
+
+	for i in 0..<3000 {
 		fmt.write(&b, ".c{} .item-{} > a:hover, .theme-dark .c{}[data-x=\"{}\"] {{ color: var(--fg-{}, #12{:04x}); margin: 0 {}px 4px; transition: opacity .2s ease-in-out, transform .3s cubic-bezier(.2,.8,.2,1); }}\n", i, i, i, i, i % 50, i, i % 9)
 		if i % 20 == 0 {
 			fmt.write(&b, "@media (min-width: {}px) and (max-width: 1200px) {{ .m{} {{ display: grid; grid-template-columns: repeat(auto-fill, minmax({}px, 1fr)); }} .n{}::before {{ content: \"\\2192\"; }} }}\n", 600 + i, i, 100 + i % 50, i)
 		}
 	}
+
 	src := strings.to_string(&b)
-	s := parse_stylesheet(src, Parse_Options{max_nesting_depth = 512, max_rules = 100_000, max_errors_kept = 100})
+	s   := parse_stylesheet(src, Parse_Options {max_nesting_depth = 512, max_rules = 100_000, max_errors_kept = 100})
 	defer { stylesheet_destroy(s); memory.free(s, context.allocator) }
 	testing.expect(t, len(s.rules) == 3000 + 150, fmt.temp("rules: {}", len(s.rules)))
-	used := base.arena_committed(&s.arena)
+	used  := base.arena_committed(&s.arena)
 	ratio := f64(used) / f64(len(src))
 	testing.expectf(t, ratio < 50, "a parsed sheet keeps {:.1f} bytes per byte of CSS ({} KiB for {} KiB)", ratio, used / 1024, len(src) / 1024)
 	// what it keeps is still all there: the last rule of a @media block, a declaration's value
 	m := s.rules[len(s.rules) - 1]
 	testing.expect(t, m.kind == .Media || m.kind == .Style)
 	last_media: ^Rule
+
 	for r in s.rules { if r.kind == .Media { last_media = r } }
+
 	testing.expect(t, last_media != nil && len(last_media.rules) == 2 && len(last_media.rules[1].declarations) == 1)
 	if last_media != nil && len(last_media.rules) == 2 {
 		testing.expect_value(t, serialize_values(last_media.rules[1].declarations[0].value, context.temp_allocator), `"→"`)

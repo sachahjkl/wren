@@ -51,7 +51,7 @@ stop_leaves_alone_a_pid_that_is_another_programs_now :: proc(t: ^testing.T) {
 	v := victim(t)
 	write_session(name, v.pid, fmt.temp(`"created":{},"image":{:q},`, u64(SOME_OTHER_TIME), e2e.wren_exe()))
 	began := time.monotonic_now()
-	r := stop_leaves_alone(t, name, v)
+	r     := stop_leaves_alone(t, name, v)
 	testing.expectf(t, time.duration_milliseconds(time.monotonic_since(began)) < api.CLOSE_WAIT_MS, "... at once: it was not waited for")
 	testing.expectf(t, r.code == 0 && strings.contains(r.err, "left alone"), "... exit 0 and a word on stderr: {}, {:q}", r.code, r.err)
 
@@ -68,10 +68,10 @@ stop_leaves_alone_a_pid_that_is_another_programs_now :: proc(t: ^testing.T) {
 @(test)
 stop_ends_the_wren_it_started_and_its_throwaway_profile :: proc(t: ^testing.T) {
 	started := e2e.run(t, {e2e.wren_exe(), "ctl", "start", "--headless", "--pref", "blocker.update.enabled=false"})
-	name := strings.trim_space(started.out)
+	name    := strings.trim_space(started.out)
 	testing.expectf(t, started.code == 0 && name != "", "start gives a name: {}, {:q}, {:q}", started.code, started.out, started.err)
 	profile := fmt.temp(`{}\profile-{}`, api.state_dir(), name)
-	s := api.Session{name = name, connect_wait_ms = e2e.PROCESS_WAIT_MS}
+	s       := api.Session {name = name, connect_wait_ms = e2e.PROCESS_WAIT_MS}
 	ping, e := api.ping(&s)
 	testing.expect_value(t, e, api.Error.None)
 	api.close_session(&s)
@@ -79,7 +79,7 @@ stop_ends_the_wren_it_started_and_its_throwaway_profile :: proc(t: ^testing.T) {
 	testing.expect(t, opened)
 	defer api.process_release(&process)
 	who, _ := api.identity_of(&process)
-	text := e2e.read_text(session_file(name))
+	text   := e2e.read_text(session_file(name))
 	testing.expectf(t, who.created != 0 && strings.contains(text, fmt.temp(`"created":{}`, who.created)), "start writes who the process is: {}", text)
 	stopped := e2e.run(t, {e2e.wren_exe(), "ctl", "stop", name})
 	testing.expectf(t, stopped.code == 0, "stop: {}, {}", stopped.code, stopped.err)

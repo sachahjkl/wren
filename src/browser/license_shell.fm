@@ -21,7 +21,7 @@ config :: #import "trame:config"
 
 SUPPORT_URL :: "https://sachahjkl.github.io/wren/pricing/"
 
-LICENSE_PREFS := [3]config.Def{
+LICENSE_PREFS := [3]config.Def {
 	{name = "browser.license.path", kind = .String, default = {s = ""}, restart = true,
 		description = "Where the license key is kept, a file. Empty: license.wrenlicense in the profile folder (or in memory only when browser.profile.persist is off)."},
 	{name = "browser.license.public_key", kind = .String, default = {s = ""}, restart = true,
@@ -33,15 +33,15 @@ LICENSE_PREFS := [3]config.Def{
 register_license_prefs :: proc(p: ^config.Prefs) { config.register(p, LICENSE_PREFS[:]) }
 
 License_Settings :: struct {
-	path:        string,   // owned
-	public_key:  string,   // owned
-	support_url: string,   // owned
+	path:        string, // owned
+	public_key:  string, // owned
+	support_url: string, // owned
 }
 
 license_settings_from_prefs :: proc(p: ^config.Prefs) -> License_Settings {
 	return {
-		path = (strings.clone(strings.trim_space(config.string_of(p, "browser.license.path")), context.allocator) or_else ""),
-		public_key = (strings.clone(strings.trim_space(config.string_of(p, "browser.license.public_key")), context.allocator) or_else ""),
+		path        = (strings.clone(strings.trim_space(config.string_of(p, "browser.license.path")), context.allocator) or_else ""),
+		public_key  = (strings.clone(strings.trim_space(config.string_of(p, "browser.license.public_key")), context.allocator) or_else ""),
 		support_url = (strings.clone(strings.trim_space(config.string_of(p, "browser.license.support_url")), context.allocator) or_else ""),
 	}
 }
@@ -67,37 +67,37 @@ SETTINGS_LICENCE_URL :: SETTINGS_URL + "#" + prefs_page.LICENCE_PAGE
 license_support_url :: proc(app: ^App) -> string {
 	u := app.license_cfg.support_url
 	// only a web page: the link is the one of the page's author, but a pref must not turn it into script or a file
-	return strings.has_prefix(u, "https://") || strings.has_prefix(u, "http://") ? u : SUPPORT_URL
+	return strings.has_prefix(u, "https://") || strings.has_prefix(u, "http://") ?u: SUPPORT_URL
 }
 
 // The file the key is kept in; "" when it is kept in memory only.
 license_path :: proc(app: ^App) -> string {
 	if app.license_cfg.path != "" { return app.license_cfg.path }
 	if !app.cfg.persist_profile || app.profile_dir == "" { return "" }
-	return (strings.concatenate([]string{app.profile_dir, "/license", license.WREN.file_extension}, context.temp_allocator) or_else "")
+	return (strings.concatenate([]string {app.profile_dir, "/license", license.WREN.file_extension}, context.temp_allocator) or_else "")
 }
 
 // The store and its first read, once the first window's toolkit state exists (app_ui_init): the page's tasks answer in
 // that State, whichever window shows the settings.
 licence_start :: proc(app: ^App) {
-	w := active_window(app)
+	w    := active_window(app)
 	path := license_path(app)
 	prefs_page.licence_init(&app.licence, w.ui, {
-		store = {
-			product = license.WREN,
-			path = path, memory = path == "",
-			public_key = app.license_cfg.public_key,
-			accept_dev = ACCEPT_DEV_LICENSE_KEY,
-			seed = EMBEDDED_LICENSE,
-		},
-		name = APP_NAME,
-		// (the page keeps the address and never copies it, and the preference's string goes when it changes: a copy of the
-		// start's, freed by licence_stop)
-		pricing_url = (strings.clone(license_support_url(app), base.process_allocator()) or_else ""),
-		owner = w.win,
-		logo = APP_LOGO_PNG,
-		vendor = "Froment Software",
-	})
+			store = {
+				product = license.WREN,
+				path = path, memory = path == "",
+				public_key = app.license_cfg.public_key,
+				accept_dev = ACCEPT_DEV_LICENSE_KEY,
+				seed       = EMBEDDED_LICENSE,
+			},
+			name = APP_NAME,
+			// (the page keeps the address and never copies it, and the preference's string goes when it changes: a copy of the
+			// start's, freed by licence_stop)
+			pricing_url = (strings.clone(license_support_url(app), base.process_allocator()) or_else ""),
+			owner       = w.win,
+			logo        = APP_LOGO_PNG,
+			vendor      = "Froment Software",
+		})
 }
 
 // Once the windows' toolkit states are closed (app_free): nothing when licence_start did not run (a test's App without
@@ -114,10 +114,10 @@ licence_stop :: proc(app: ^App) {
 licence_retarget :: proc(app: ^App, closing, heir: ^Browser_Window) {
 	if closing == nil { return }
 	if app.licence.state != nil && app.licence.state == closing.ui {
-		app.licence.state = heir != nil ? heir.ui : nil
+		app.licence.state = heir != nil ?heir.ui: nil
 	}
 	if app.licence.options.owner != nil && app.licence.options.owner == closing.win {
-		app.licence.options.owner = heir != nil ? heir.win : nil
+		app.licence.options.owner = heir != nil ?heir.win: nil
 	}
 }
 
@@ -126,12 +126,14 @@ licence_retarget :: proc(app: ^App, closing, heir: ^Browser_Window) {
 licence_frame :: proc(app: ^App) {
 	l := &app.licence
 	if l.read == app.licence_seen.read && l.busy == app.licence_seen.busy { return }
-	answered := (app.licence_seen.busy && !l.busy) || (!app.licence_seen.read && l.read)
+	answered        := (app.licence_seen.busy && !l.busy) || (!app.licence_seen.read && l.read)
 	app.licence_seen = {read = l.read, busy = l.busy}
 	if !answered { return }
+
 	for t in tabs_all(app) {
 		if t.url == WREN_URL { show_wren_page(app, t, WREN_URL) }
 	}
+
 	request_frames(app, 3)
 }
 
@@ -146,8 +148,8 @@ Licence_Seen :: struct {
 
 is_license_file_address :: proc(a: string) -> bool {
 	if !strings.has_prefix(a, "file:") { return false }
-	end := strings.index_any(a, "?#")
-	path := end >= 0 ? a[:end] : a
+	end  := strings.index_any(a, "?#")
+	path := end >= 0 ?a[:end]: a
 	return base.ascii_has_suffix_fold(path, license.WREN.file_extension)
 }
 

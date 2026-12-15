@@ -29,7 +29,7 @@ ext_idle_seconds :: proc() -> f64 {
 
 @(private = "file")
 ext_idle_interval_of :: proc(e: ^extensions.Extension) -> int {
-	return e.idle_interval > 0 ? max(e.idle_interval, extensions.IDLE_MIN_INTERVAL) : extensions.IDLE_DEFAULT_INTERVAL
+	return e.idle_interval > 0 ?max(e.idle_interval, extensions.IDLE_MIN_INTERVAL): extensions.IDLE_DEFAULT_INTERVAL
 }
 
 ext_idle_query_state :: proc(x: ^Ext_Call, a: Ext_Idle_Query_State_Args) {
@@ -48,31 +48,34 @@ ext_idle_set_detection_interval :: proc(x: ^Ext_Call, a: Ext_Idle_Set_Detection_
 @(private = "file")
 ext_idle_listened :: proc(ext: string) -> bool {
 	for _me0 in ext_router().contexts.entries { if _me0.state != .Occupied do continue; c := _me0.value; if c.ext == ext && (collections.map_get(&c.listening, EXT_IDLE_EVENT) or_else {}) { return true } }
+
 	return false
 }
 
 // Sends the state changes due now, then sets the timer for the next one (none when nobody listens).
 ext_idle_schedule :: proc() {
-	r := ext_router()
+	r    := ext_router()
 	loop := ext_loop()
 	if loop == nil { return }
 	if r.idle_timer != base.NIL_HANDLE { host.clear_timer(loop, r.idle_timer); r.idle_timer = base.NIL_HANDLE }
-	secs := ext_idle_seconds()
+	secs    := ext_idle_seconds()
 	soonest := math.F64_MAX
+
 	for e in collections.array_to_slice(&ext_registry().list) {
 		if !e.enabled || e.image == nil || !e.image.ok || !ext_idle_listened(e.id) { continue }
 		interval := ext_idle_interval_of(e)
-		st := extensions.idle_state_of(secs, interval, false)
+		st       := extensions.idle_state_of(secs, interval, false)
 		if st != e.idle_state {
 			e.idle_state = st
 			ext_emit(e.id, EXT_IDLE_EVENT, fmt.temp("[{}]", extensions.json_quote(extensions.IDLE_STATE_NAMES[st])))
 		}
-		wait := st == .Active ? (f64(interval) - secs) * 1000 : EXT_IDLE_POLL_MS
+		wait   := st == .Active ? (f64(interval) - secs) * 1000: EXT_IDLE_POLL_MS
 		soonest = min(soonest, max(wait, EXT_IDLE_POLL_MS))
 	}
+
 	if soonest == math.F64_MAX { return }
 	r.idle_timer = host.set_timer(loop, soonest, 0, proc(_: rawptr) {
-		ext_router().idle_timer = base.NIL_HANDLE
-		ext_idle_schedule()
-	}, nil)
+			ext_router().idle_timer = base.NIL_HANDLE
+			ext_idle_schedule()
+		}, nil)
 }

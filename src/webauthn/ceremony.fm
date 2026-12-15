@@ -7,7 +7,7 @@
 @(private)
 effective_attachment :: proc(s: ^Settings, requested: Attachment) -> (Attachment, bool) {
 	platform := s.allow_platform
-	roaming := s.allow_security_keys || s.allow_hybrid
+	roaming  := s.allow_security_keys || s.allow_hybrid
 	switch requested {
 	case .Platform: return .Platform, platform
 	case .Cross_Platform: return .Cross_Platform, roaming
@@ -26,7 +26,7 @@ prepare_create :: proc(c: ^Ceremony, options_json: string, caller: Caller, s: ^S
 	a := ceremony_allocator(c)
 	if len(options_json) > s.max_options_bytes { return fail(.Not_Supported, "NotSupportedError: the options are larger than security.webauthn.max_options_bytes") }
 	if st := parse_creation_options(options_json, &c.creation, a, s.max_list_entries); st.error != .None { return st }
-	o := &c.creation
+	o         := &c.creation
 	rp_id, st := resolve_rp_id(caller, o.rp_id, o.has_rp_id, a)
 	if st.error != .None { return st }
 	if o.ext.has_appid_exclude {
@@ -41,7 +41,7 @@ prepare_create :: proc(c: ^Ceremony, options_json: string, caller: Caller, s: ^S
 		if !enterprise { conveyance = .None }
 	}
 	if s.attestation == .None { conveyance, enterprise = .None, false }
-	c.make = Make_Request{
+	c.make = Make_Request {
 		options = o, rp_id = rp_id, client_data_json = client_data_json(.Create, o.challenge, caller, a),
 		timeout_ms = effective_timeout(s, o.timeout_ms, o.has_timeout, o.user_verification),
 		window = window, attachment = attachment, conveyance = conveyance, enterprise = enterprise, cancel = &c.cancel,
@@ -55,7 +55,7 @@ prepare_get :: proc(c: ^Ceremony, options_json: string, caller: Caller, s: ^Sett
 	a := ceremony_allocator(c)
 	if len(options_json) > s.max_options_bytes { return fail(.Not_Supported, "NotSupportedError: the options are larger than security.webauthn.max_options_bytes") }
 	if st := parse_request_options(options_json, &c.request, a, s.max_list_entries); st.error != .None { return st }
-	o := &c.request
+	o         := &c.request
 	rp_id, st := resolve_rp_id(caller, o.rp_id, o.has_rp_id, a)
 	if st.error != .None { return st }
 	appid: string
@@ -66,7 +66,7 @@ prepare_get :: proc(c: ^Ceremony, options_json: string, caller: Caller, s: ^Sett
 	}
 	attachment, ok := effective_attachment(s, .Any)
 	if !ok { return fail(.Not_Allowed, "NotAllowedError: every kind of authenticator is turned off (security.webauthn.*)") }
-	c.get = Get_Request{
+	c.get = Get_Request {
 		options = o, rp_id = rp_id, client_data_json = client_data_json(.Get, o.challenge, caller, a),
 		timeout_ms = effective_timeout(s, o.timeout_ms, o.has_timeout, o.user_verification),
 		window = window, attachment = attachment, cancel = &c.cancel, appid = appid, has_appid = o.ext.has_appid,
@@ -82,7 +82,7 @@ run :: proc(c: ^Ceremony, pl: ^Platform) {
 	if pl == nil { c.status = fail(.Not_Allowed, "NotAllowedError: " + NO_PLATFORM_REASON); return }
 	if pl.prepare_cancel != nil { pl.prepare_cancel(pl, &c.cancel) }
 	if cut, reason := cancelled(&c.cancel); cut {
-		c.status = reason == .Abort ? fail(.Abort, "AbortError: the operation was aborted") : fail(.Not_Allowed, "NotAllowedError: the operation either timed out or was not allowed")
+		c.status = reason == .Abort ?fail(.Abort, "AbortError: the operation was aborted"): fail(.Not_Allowed, "NotAllowedError: the operation either timed out or was not allowed")
 		return
 	}
 	switch c.kind {
@@ -108,7 +108,7 @@ transport_allowed :: proc(c: ^Ceremony) -> bool {
 	hybrid, keys, platform := c.make.allow_hybrid, c.make.allow_security_keys, c.make.allow_platform
 	if c.kind == .Get { hybrid, keys, platform = c.get.allow_hybrid, c.get.allow_security_keys, c.get.allow_platform }
 	if .Hybrid in t && !hybrid { return false }
-	if t & {.USB, .NFC, .BLE, .Smart_Card} != {} && !keys { return false }
+	if t & { .USB, .NFC, .BLE, .Smart_Card } != {} && !keys { return false }
 	if .Internal in t && !platform { return false }
 	return true
 }

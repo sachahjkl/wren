@@ -16,21 +16,21 @@ fmt :: #import "std:format"
 #import "std:collections"
 #import "std:os"
 
-@(private = "file") SIZE :: [2]int{800, 600}
-@(private = "file") FRAME_RATE_LOW :: 30   // (the lowest rate rendering.frame_rate offers)
-@(private = "file") SHORTER :: [2]int{800, 590}          // what lets the script go
-@(private = "file") HOLD_LIMIT_MS :: "45000"             // (a net for a test that died, under wait_js's deadline: e2e.DEFAULT_DEADLINE)
+@(private = "file") SIZE :: [2]int {800, 600}
+@(private = "file") FRAME_RATE_LOW :: 30 // (the lowest rate rendering.frame_rate offers)
+@(private = "file") SHORTER :: [2]int {800, 590} // what lets the script go
+@(private = "file") HOLD_LIMIT_MS :: "45000" // (a net for a test that died, under wait_js's deadline: e2e.DEFAULT_DEADLINE)
 // The script: `turn` starts it (a task of the loop; requestAnimationFrame: in a frame of the page's own window), `mutates`: the first thing it does is change the document, and from
 // then on only the pixels kept are there to show.
 @(private = "file") HOLD :: "window.hold = (turn = f => setTimeout(f, 0), mutates = false) => { window.released = false; turn(() => { if (mutates) document.documentElement.dataset.held = 1; const h = innerHeight, begun = performance.now(); while (innerHeight == h && performance.now() - begun < " + HOLD_LIMIT_MS + ") {} window.released = innerHeight != h; }); return 1; }; 1"
 @(private = "file") HOLD_MUTATES :: "hold(undefined, true)"
 @(private = "file") HOLD_IN_ITS_FRAME :: "hold(requestAnimationFrame, true)"
 @(private = "file") LOG :: "window.log = []; for (const k of ['mousedown', 'mouseup', 'click', 'keydown', 'contextmenu']) addEventListener(k, e => log.push(k)); 1"
-@(private = "file") AT :: e2e.Point{100, 100}            // on the box of the pages below
-@(private = "file") OUTSIDE :: e2e.Point{700, 500}       // off it
-@(private = "file") RED :: e2e.Color{255, 0, 0, 255}
-@(private = "file") GREEN :: e2e.Color{0, 160, 0, 255}
-@(private = "file") WHITE :: e2e.Color{255, 255, 255, 255}
+@(private = "file") AT :: e2e.Point {100, 100} // on the box of the pages below
+@(private = "file") OUTSIDE :: e2e.Point {700, 500} // off it
+@(private = "file") RED :: e2e.Color {255, 0, 0, 255}
+@(private = "file") GREEN :: e2e.Color {0, 160, 0, 255}
+@(private = "file") WHITE :: e2e.Color {255, 255, 255, 255}
 @(private = "file") BOX :: `<!doctype html><style>html{background:#fff} body{margin:0} #b{position:absolute;left:0;top:0;width:300px;height:300px;background:rgb(0,0,255)} #b:hover{background:rgb(255,0,0)}</style><div id=b>text</div>`
 @(private = "file") GREEN_PAGE :: `<!doctype html><style>html{background:#fff} body{margin:0} #b{position:absolute;left:0;top:0;width:300px;height:300px;background:rgb(0,160,0)}</style><div id=b>text</div>`
 // Two screens of white, then the green: seen at all only when scrolled.
@@ -40,13 +40,13 @@ fmt :: #import "std:format"
 // A box whose first screen is white, the rest green.
 @(private = "file") SCROLLER_PAGE :: `<!doctype html><style>html{background:#fff} body{margin:0} #s{width:300px;height:300px;overflow:auto} #top{height:400px} #low{height:3000px;background:rgb(0,160,0)}</style><div id=s><div id=top></div><div id=low></div></div>`
 @(private = "file") BOX_NOTCHES :: 10
-@(private = "file") SCROLL_FRAMES :: 40                  // what a wheel's smooth scroll takes, at most
+@(private = "file") SCROLL_FRAMES :: 40 // what a wheel's smooth scroll takes, at most
 @(private = "file") IDLE_FRAMES :: 8
-@(private = "file") AUTOSCROLL_TAP_MS :: "scrolling.autoscroll.tap=2000"       // (the longest a tap may be: a tap latches, whatever the test's pace)
+@(private = "file") AUTOSCROLL_TAP_MS :: "scrolling.autoscroll.tap=2000" // (the longest a tap may be: a tap latches, whatever the test's pace)
 @(private = "file") AUTOSCROLL_TAP_SLOP :: "scrolling.autoscroll.tap_slop=50"
-@(private = "file") FAR_BELOW :: e2e.Point{100, 550}     // from AT: a session on scrolls fast
-@(private = "file") AUTOSCROLL_HELD_MS :: 100            // how long a session scrolls under a script
-@(private = "file") MARKER_REACH :: 12                   // around the anchor: the marker is drawn there
+@(private = "file") FAR_BELOW :: e2e.Point {100, 550} // from AT: a session on scrolls fast
+@(private = "file") AUTOSCROLL_HELD_MS :: 100 // how long a session scrolls under a script
+@(private = "file") MARKER_REACH :: 12 // around the anchor: the marker is drawn there
 @(private = "file") AUTOSCROLL_WATCHED_FRAMES :: 10
 
 @(private = "file")
@@ -74,7 +74,8 @@ log_of :: proc(s: ^e2e.Session, loc := #caller_location) -> string { return e2e.
 
 @(private = "file")
 tab_middle :: proc(s: ^e2e.Session, id: int) -> e2e.Point {
-	for x in e2e.targets(s).tabs { if x.id == id { return {x.rect.x + x.rect.w / 2, x.rect.y + x.rect.h / 2} } }
+	for x in e2e.targets(s).tabs { if x.id == id { return { x.rect.x + x.rect.w / 2, x.rect.y + x.rect.h / 2 } } }
+
 	return {}
 }
 
@@ -82,7 +83,7 @@ tab_middle :: proc(s: ^e2e.Session, id: int) -> e2e.Point {
 @(private = "file")
 page_pixel :: proc(s: ^e2e.Session, img: e2e.Image, at: e2e.Point) -> e2e.Color {
 	context = s.ctx
-	r := s.app.active.page_rect
+	r      := s.app.active.page_rect
 	return e2e.pixel(img, int(r.min.x) + int(at.x), int(r.min.y) + int(at.y))
 }
 
@@ -91,8 +92,8 @@ page_pixel :: proc(s: ^e2e.Session, img: e2e.Image, at: e2e.Point) -> e2e.Color 
 second_window :: proc(s: ^e2e.Session, html: string) -> (first, second: int) {
 	first = e2e.windows(s)[0].id
 	e2e.run_command(s, "window.new")
-	wins := e2e.windows(s)
-	second = wins[0].id != first ? wins[0].id : wins[1].id
+	wins  := e2e.windows(s)
+	second = wins[0].id != first ?wins[0].id: wins[1].id
 	e2e.in_window(s, second)
 	e2e.navigate(s, "about:blank")
 	write_page(s, html)
@@ -105,7 +106,7 @@ input_held_for_a_tab_stays_off_the_next_one :: proc(t: ^testing.T) {
 	s := e2e.start(t, {size = SIZE, dpi = e2e.DPI_ONE, url = "about:blank", software = true})
 	write_page(s, BOX)
 	e2e.eval(s, LOG)
-	here := e2e.targets(s).tabs[0].id
+	here  := e2e.targets(s).tabs[0].id
 	other := e2e.new_tab(s, "about:blank")
 	e2e.activate_tab(s, other)
 	s.tab = other
@@ -158,7 +159,7 @@ the_picture_kept_has_the_hover :: proc(t: ^testing.T) {
 	e2e.hover(s, AT)
 	e2e.wait_frames(s)
 	shots := while_held(s, {e2e.busy_capture()})
-	p := page_pixel(s, shots[0], AT)
+	p     := page_pixel(s, shots[0], AT)
 	testing.expectf(t, near(p, RED), "the box as the hover left it: ({},{},{},{})", p[0], p[1], p[2], p[3])
 }
 
@@ -171,7 +172,7 @@ the_picture_kept_has_a_box_scrolled :: proc(t: ^testing.T) {
 	e2e.wait_frames(s, SCROLL_FRAMES)
 	testing.expect(t, e2e.eval_f64(s, "document.getElementById('s').scrollTop") > 0, "the box scrolled")
 	shots := while_held(s, {e2e.busy_capture()})
-	p := page_pixel(s, shots[0], AT)
+	p     := page_pixel(s, shots[0], AT)
 	testing.expectf(t, near(p, GREEN), "the box where the wheel left it: ({},{},{},{})", p[0], p[1], p[2], p[3])
 }
 
@@ -184,7 +185,7 @@ the_picture_kept_follows_the_document :: proc(t: ^testing.T) {
 	e2e.wait_frames(s, SCROLL_FRAMES)
 	testing.expect(t, e2e.eval_f64(s, "scrollY") > TALL_TOP, "the document scrolled")
 	shots := while_held(s, {e2e.busy_capture()})
-	p := page_pixel(s, shots[0], AT)
+	p     := page_pixel(s, shots[0], AT)
 	testing.expectf(t, near(p, GREEN), "the page where the wheel left it: ({},{},{},{})", p[0], p[1], p[2], p[3])
 }
 
@@ -206,7 +207,7 @@ frames_that_change_nothing_copy_nothing :: proc(t: ^testing.T) {
 a_tab_shown_after_a_trim_takes_its_picture_again :: proc(t: ^testing.T) {
 	s := e2e.start(t, {size = SIZE, dpi = e2e.DPI_ONE, url = "about:blank", software = true})
 	write_page(s, GREEN_PAGE)
-	here := e2e.targets(s).tabs[0].id
+	here  := e2e.targets(s).tabs[0].id
 	other := e2e.new_tab(s, "about:blank")
 	e2e.activate_tab(s, other)
 	s.tab = other
@@ -224,7 +225,7 @@ a_tab_shown_after_a_trim_takes_its_picture_again :: proc(t: ^testing.T) {
 	e2e.activate_tab(s, here)
 	e2e.wait_frames(s)
 	shots := while_held(s, {e2e.busy_capture()})
-	p := page_pixel(s, shots[0], AT)
+	p     := page_pixel(s, shots[0], AT)
 	testing.expectf(t, near(p, GREEN), "the tab's page: ({},{},{},{})", p[0], p[1], p[2], p[3])
 }
 
@@ -238,10 +239,11 @@ a_trim_keeps_what_every_window_shows :: proc(t: ^testing.T) {
 		context = s.ctx
 		browser.memory_trim(s.app)
 	}
-	for w in ([2]int{first, second}) {
+
+	for w in ([2]int { first, second }) {
 		e2e.in_window(s, w)
 		shots := while_held(s, {e2e.busy_capture()}, HOLD_IN_ITS_FRAME)
-		p := page_pixel(s, shots[0], AT)
+		p     := page_pixel(s, shots[0], AT)
 		testing.expectf(t, near(p, GREEN), "the page of window {}: ({},{},{},{})", w, p[0], p[1], p[2], p[3])
 	}
 }
@@ -254,7 +256,7 @@ system_event :: proc(s: ^e2e.Session, ev: platform.Event) {
 }
 
 @(private = "file")
-point :: proc(at: e2e.Point) -> [2]f32 { return {f32(at.x), f32(at.y)} }
+point :: proc(at: e2e.Point) -> [2]f32 { return { f32(at.x), f32(at.y) } }
 
 // A press whose release the system made: no mouseup, no click, no menu.
 @(test)
@@ -332,11 +334,13 @@ autoscroll_goes_on_under_a_script :: proc(t: ^testing.T) {
 	e2e.wait_frames(s)
 	testing.expectf(t, e2e.eval_f64(s, "scrollY") > 0, "the page moved under the script: {}", e2e.eval(s, "scrollY"))
 	marked := false
-	for dy in -MARKER_REACH ..= MARKER_REACH {
-		for dx in -MARKER_REACH ..= MARKER_REACH {
-			if !near(page_pixel(s, shots[0], {AT[0] + f64(dx), AT[1] + f64(dy)}), WHITE) { marked = true }
+
+	for dy in -MARKER_REACH..=MARKER_REACH {
+		for dx in -MARKER_REACH..=MARKER_REACH {
+			if !near(page_pixel(s, shots[0], { AT[0] + f64(dx), AT[1] + f64(dy) }), WHITE) { marked = true }
 		}
 	}
+
 	testing.expect(t, marked, "the marker is drawn in a chrome frame")
 	stopped := e2e.eval_f64(s, "scrollY")
 	e2e.hover(s, FAR_BELOW)
@@ -355,11 +359,14 @@ the_frame_rate_is_a_choice :: proc(t: ^testing.T) {
 	e2e.run_command(s, "view.frame_rate.60")
 	testing.expect_value(t, e2e.pref_get(s, "rendering.frame_rate"), "60")
 	e2e.wait_frames(s)
+
 	for w in collections.to_slice(&s.app.windows) { testing.expect_value(t, w.pacer.hz, min(auto_hz, 60)) }
 
 	e2e.run_command(s, "view.frame_rate.uncapped")
 	e2e.wait_frames(s)
+
 	for w in collections.to_slice(&s.app.windows) { testing.expect(t, w.pacer.cadence.uncapped, "every window") }
+
 	d := platform.frame_decision(&browser.active_window(s.app).pacer.cadence, {now_ns = 1, presented = true})
 	testing.expect(t, d.wait_ns == 0 && !d.wait_swap_chain && d.present_at_once, "no slot, no wait for the screen")
 	times := e2e.eval(s, `new Promise(done => { const seen = []; const next = at => { seen.push(at); seen.length < 5 ? requestAnimationFrame(next) : done(String(seen.every((x, i) => !i || x >= seen[i - 1]))) }; requestAnimationFrame(next) })`, await = true)
@@ -367,6 +374,7 @@ the_frame_rate_is_a_choice :: proc(t: ^testing.T) {
 
 	e2e.run_command(s, "view.frame_rate.screen")
 	e2e.wait_frames(s)
+
 	for w in collections.to_slice(&s.app.windows) {
 		testing.expect(t, !w.pacer.cadence.uncapped, "and back")
 		testing.expect_value(t, w.pacer.hz, auto_hz)

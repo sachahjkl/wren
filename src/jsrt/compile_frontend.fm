@@ -23,19 +23,19 @@ frontend_compile :: proc(ctx: ^_Pkg_Context, req: ^Compile_Request) -> Value {
 	compile_alloc_init(&counter, &arena, rt.allocator)
 	defer compile_alloc_release(&counter)
 	defer {
-		rt.compile_count += 1
-		rt.compile_peak_bytes = max(rt.compile_peak_bytes, counter.peak)
+		rt.compile_count      += 1
+		rt.compile_peak_bytes  = max(rt.compile_peak_bytes, counter.peak)
 		rt.compile_peak_blocks = max(rt.compile_peak_blocks, arena_blocks(&arena))
 	}
 	a := compile_alloc(&counter)
 
 	opts := fe.Compile_Options {
-		filename           = req.filename,
-		strict             = req.strict,
-		encode_import_type = true,
+		filename = req.filename,
+		strict   = req.strict,
+		encode_import_type  = true,
 		only_type_attribute = rt.config.only_type_attribute,
-		stack_budget       = rt.config.compile_stack_budget,
-		keep_source        = !rt.config.strip_source && !req.strip_source,
+		stack_budget        = rt.config.compile_stack_budget,
+		keep_source         = !rt.config.strip_source && !req.strip_source,
 	}
 	kind: fe.Program_Kind
 	switch req.kind {
@@ -44,14 +44,15 @@ frontend_compile :: proc(ctx: ^_Pkg_Context, req: ^Compile_Request) -> Value {
 	case .eval_indirect: kind = .indirect_eval
 	case .eval_direct:
 		kind = .direct_eval
-		if req.parent == nil {kind = .indirect_eval}
+		if req.parent == nil { kind = .indirect_eval }
 	}
 	parent: fe.Eval_Parent
 	if kind == .direct_eval {
-		b := req.parent
-		n := int(b.arg_count) + int(b.var_count)
+		b   := req.parent
+		n   := int(b.arg_count) + int(b.var_count)
 		vds := (mem.make_slice(fe.Eval_Parent_Var, int(n), a) or_else nil)
-		for i in 0 ..< min(n, len(b.vardefs)) {
+
+		for i in 0..<min(n, len(b.vardefs)) {
 			vd := b.vardefs[i]
 			vds[i] = {
 				name        = atom_utf8_alloc(rt, vd.name, a),
@@ -62,8 +63,10 @@ frontend_compile :: proc(ctx: ^_Pkg_Context, req: ^Compile_Request) -> Value {
 				is_lexical  = vd.is_lexical,
 			}
 		}
+
 		cvs := (mem.make_slice(fe.Eval_Parent_Closure, int(b.closure_var_count), a) or_else nil)
-		for i in 0 ..< min(len(cvs), len(b.closure_vars)) {
+
+		for i in 0..<min(len(cvs), len(b.closure_vars)) {
 			cv := b.closure_vars[i]
 			cvs[i] = {
 				name         = atom_utf8_alloc(rt, cv.name, a),
@@ -74,12 +77,13 @@ frontend_compile :: proc(ctx: ^_Pkg_Context, req: ^Compile_Request) -> Value {
 				is_lexical   = cv.is_lexical,
 			}
 		}
+
 		parent = {
-			arg_count          = int(b.arg_count),
-			vardefs            = vds,
-			closure_vars       = cvs,
-			scope_idx          = req.scope_idx,
-			is_strict          = b.is_strict_mode,
+			arg_count    = int(b.arg_count),
+			vardefs      = vds,
+			closure_vars = cvs,
+			scope_idx    = req.scope_idx,
+			is_strict    = b.is_strict_mode,
 			new_target_allowed = b.new_target_allowed,
 			super_call_allowed = b.super_call_allowed,
 			super_allowed      = b.super_allowed,

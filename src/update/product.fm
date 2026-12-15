@@ -6,7 +6,7 @@
 
 update :: #import "trame:update"
 
-PRODUCT :: update.Product{
+PRODUCT :: update.Product {
 	name         = "wren",
 	sign_context = "wren-update-v1\n",
 	public_key   = "FFmnzv9bVZfK9x7LFk-R2M2m5SDs7YozvY46N17Hsws",

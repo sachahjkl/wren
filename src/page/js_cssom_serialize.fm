@@ -31,7 +31,7 @@ write_rule :: proc(p: ^Page, sb: ^strings.Builder, r: ^css.Rule) {
 	switch r.kind {
 	case .Style:
 		decls := rule_declarations_text(p, r.declarations)
-		if css.is_nested_declarations(r) { strings.builder_write_string(sb, decls); return }   // (CSSNestedDeclarations)
+		if css.is_nested_declarations(r) { strings.builder_write_string(sb, decls); return } // (CSSNestedDeclarations)
 		strings.builder_write_string(sb, r.selector_text)
 		if len(r.nested) == 0 {
 			write_declarations_block(sb, decls)
@@ -64,25 +64,29 @@ write_rule :: proc(p: ^Page, sb: ^strings.Builder, r: ^css.Rule) {
 	case .Import:
 		strings.builder_write_string(sb, "@import ")
 		css.write_css_url(sb, r.url)
-		media := collections.array_make(css.Value, 0, context.temp_allocator)   // the prelude past layer() and supports(): the media queries
+		media := collections.array_make(css.Value, 0, context.temp_allocator) // the prelude past layer() and supports(): the media queries
+
 		for v in css.trim_values(r.prelude) {
 			switch {
 			case v.kind == .Function && (base.ascii_equal_fold(v.tok.text, "layer") || base.ascii_equal_fold(v.tok.text, "supports")):
 				strings.builder_write_byte(sb, ' ')
-				css.write_compact(sb, []css.Value{v})
+				css.write_compact(sb, []css.Value {v})
 			case v.kind == .Token && v.tok.kind == .Ident && base.ascii_equal_fold(v.tok.text, "layer") && media.count == 0: strings.builder_write_string(sb, " layer")
 			case: collections.array_append(&media, v)
 			}
 		}
+
 		if m := css.serialize_media_list(collections.array_to_slice(&media), context.temp_allocator); m != "" { strings.builder_write_byte(sb, ' '); strings.builder_write_string(sb, m) }
 		strings.builder_write_byte(sb, ';')
 	case .Namespace:
 		strings.builder_write_string(sb, "@namespace ")
+
 		for v in css.trim_values(r.prelude) {
 			if v.kind == .Token && v.tok.kind == .Ident { css.write_ident(sb, v.tok.text); strings.builder_write_byte(sb, ' ') }
 			if v.kind == .Token && (v.tok.kind == .String || v.tok.kind == .Url) { css.write_css_url(sb, v.tok.text) }
 			if v.kind == .Function && len(css.trim_values(v.children)) == 1 { css.write_css_url(sb, css.trim_values(v.children)[0].tok.text) }
 		}
+
 		strings.builder_write_byte(sb, ';')
 	case .Font_Face, .Property, .Page, .Margin:
 		#partial switch r.kind {
@@ -92,16 +96,19 @@ write_rule :: proc(p: ^Page, sb: ^strings.Builder, r: ^css.Rule) {
 		case: strings.builder_write_string(sb, "@page"); if len(css.trim_values(r.prelude)) > 0 { strings.builder_write_byte(sb, ' '); css.write_compact(sb, r.prelude) }
 		}
 		inner := strings.builder_make(0, context.temp_allocator)
-		strings.builder_write_string(&inner, r.kind == .Font_Face || r.kind == .Property ? descriptors_text(r.declarations) : rule_declarations_text(p, r.declarations))
-		for n in r.nested {   // a page's margin rules
+		strings.builder_write_string(&inner, r.kind == .Font_Face || r.kind == .Property ?descriptors_text(r.declarations): rule_declarations_text(p, r.declarations))
+
+		for n in r.nested { // a page's margin rules
 			if strings.builder_len(&inner) > 0 { strings.builder_write_byte(&inner, ' ') }
 			strings.builder_write_string(&inner, rule_css_text(p, n))
 		}
+
 		write_declarations_block(sb, strings.to_string(&inner))
 	case .Keyframes:
 		strings.builder_write_string(sb, "@keyframes ")
 		css.write_ident(sb, r.name)
 		strings.builder_write_string(sb, " {")
+
 		for k in r.keyframes {
 			line := strings.builder_make(0, context.temp_allocator)
 			write_key_text(&line, k.offsets)
@@ -109,6 +116,7 @@ write_rule :: proc(p: ^Page, sb: ^strings.Builder, r: ^css.Rule) {
 			write_declarations_block(&line, decls)
 			write_inner_line(sb, strings.to_string(&line))
 		}
+
 		strings.builder_write_string(sb, "\n}")
 	case .Position_Try: strings.builder_write_string(sb, style.try_rule_text(p.engine, r))
 	case .Unknown:
@@ -153,7 +161,9 @@ write_inner_line :: proc(sb: ^strings.Builder, text: string) {
 @(private = "file")
 rule_declarations_text :: proc(p: ^Page, decls: []css.Declaration) -> string {
 	block := collections.array_make(Style_Decl, len(decls), context.temp_allocator)
+
 	for d in decls { add_declaration(p, &block, d) }
+
 	return block_text(collections.array_to_slice(&block))
 }
 
@@ -161,13 +171,15 @@ rule_declarations_text :: proc(p: ^Page, decls: []css.Declaration) -> string {
 @(private = "file")
 descriptors_text :: proc(decls: []css.Declaration) -> string {
 	sb := strings.builder_make(0, context.temp_allocator)
+
 	for d, i in decls {
 		if i > 0 { strings.builder_write_byte(&sb, ' ') }
 		strings.builder_write_string(&sb, d.name)
 		strings.builder_write_string(&sb, ": ")
-		strings.builder_write_string(&sb, d.raw != "" ? d.raw : css_text_of(d.value))
+		strings.builder_write_string(&sb, d.raw != "" ?d.raw: css_text_of(d.value))
 		strings.builder_write_byte(&sb, ';')
 	}
+
 	return strings.to_string(&sb)
 }
 
@@ -177,6 +189,7 @@ descriptors_text :: proc(decls: []css.Declaration) -> string {
 write_key_text :: proc(sb: ^strings.Builder, offsets: []f32) {
 	PERCENT :: 100
 	KEY_TEXT_SCALE :: 1e4
+
 	for o, i in offsets {
 		if i > 0 { strings.builder_write_string(sb, ", ") }
 		strings.builder_write_string(sb, css_num(f32(math.round(f64(o) * PERCENT * KEY_TEXT_SCALE) / KEY_TEXT_SCALE)))

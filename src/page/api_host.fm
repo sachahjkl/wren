@@ -13,23 +13,23 @@
 #import "wb:wasm"
 
 Call :: struct {
-	page:    ^Page,    // the document the call acts on: the caller's, or one it reaches (frames_access.odin)
-	caller:  ^Page,    // the document whose realm is calling
-	tag:     u32,      // of `page`: what a handle of `page` carries (base.pool_insert_tagged)
-	own:     bool,     // a handle argument named `page` already: another document's handle does not move the call
-	routed:  bool,     // page != caller
-	hold_reactions: bool,   // nothing runs when it ends: the realm moves its wrappers first (Frame_adoptNode), or is collecting (Node_unpin)
-	caller_ce_mark: int,    // ce_mark of the caller's own queue, once routed
+	page:   ^Page, // the document the call acts on: the caller's, or one it reaches (frames_access.odin)
+	caller: ^Page, // the document whose realm is calling
+	tag:    u32, // of `page`: what a handle of `page` carries (base.pool_insert_tagged)
+	own:    bool, // a handle argument named `page` already: another document's handle does not move the call
+	routed: bool, // page != caller
+	hold_reactions: bool, // nothing runs when it ends: the realm moves its wrappers first (Frame_adoptNode), or is collecting (Node_unpin)
+	caller_ce_mark: int, // ce_mark of the caller's own queue, once routed
 	inst:    ^wasm.Instance,
-	owner:   u32,      // the instance's index in the page: owner of what the call creates, target of its callbacks
-	message: string,   // detail of the error an implementation returns (optional; must outlive the return)
-	ce_mark: int,      // custom element reactions queued before the call (api_end runs only those it queued)
+	owner:   u32, // the instance's index in the page: owner of what the call creates, target of its callbacks
+	message: string, // detail of the error an implementation returns (optional; must outlive the return)
+	ce_mark: int, // custom element reactions queued before the call (api_end runs only those it queued)
 }
 
 api_begin :: #force_inline proc "contextless" (inst: ^wasm.Instance) -> Call {
-	p := (^Page)(inst.user)
-	mark := p != nil && p.jsdom != nil ? p.jsdom.ce.queue.count : 0
-	c := Call{page = p, caller = p, inst = inst, owner = inst.index, ce_mark = mark}
+	p    := (^Page)(inst.user)
+	mark := p != nil && p.jsdom != nil ?p.jsdom.ce.queue.count: 0
+	c    := Call {page = p, caller = p, inst = inst, owner = inst.index, ce_mark = mark}
 	if p != nil {
 		c.tag = p.tag
 		if p.route_next != 0 { api_take_target(&c) }
@@ -63,7 +63,7 @@ dom_error :: #force_inline proc "contextless" (e: dom.Error) -> Api_Error { retu
 // The document the calling module may touch; nil in a worker, which has none.
 @(private)
 call_doc :: #force_inline proc "contextless" (c: ^Call) -> ^dom.Document {
-	return c.page.worker == nil ? c.page.doc : nil
+	return c.page.worker == nil ?c.page.doc: nil
 }
 
 @(private)
@@ -85,19 +85,33 @@ lookup_Element :: proc(c: ^Call, h: u64) -> ^dom.Node {
 }
 
 lookup_Event :: proc(c: ^Call, h: u64) -> ^dom.Event { return base.pool_get(&c.page.dp.events, H(h)) }
+
 lookup_Timer :: proc(c: ^Call, h: u64) -> ^Timer { return base.pool_get(&c.page.timers, H(h)) }
+
 lookup_Fetch :: proc(c: ^Call, h: u64) -> ^Fetch { return base.pool_get(&c.page.fetches, H(h)) }
+
 lookup_Object :: proc(c: ^Call, h: u64) -> ^Object { return object_get(c.page, h) }
+
 lookup_Promise :: proc(c: ^Call, h: u64) -> ^Promise { return promise_get(c.page, h) }
+
 lookup_Buffer :: proc(c: ^Call, h: u64) -> ^Buffer { return buffer_get(c.page, h) }
+
 lookup_ReadableStream :: proc(c: ^Call, h: u64) -> ^Body_Stream { return stream_get(c.page, h) }
+
 lookup_AbortController :: proc(c: ^Call, h: u64) -> ^Abort_Controller { return (^Abort_Controller)(object_data(c.page, h, &abort_controller_vt)) }
+
 lookup_AbortSignal :: proc(c: ^Call, h: u64) -> ^Abort_Signal { return signal_get(c.page, h) }
+
 lookup_TextDecoder :: proc(c: ^Call, h: u64) -> ^Text_Decoder { return decoder_get(c.page, h) }
+
 lookup_URL :: proc(c: ^Call, h: u64) -> ^Url_Object { return url_obj(c.page, h) }
+
 lookup_URLSearchParams :: proc(c: ^Call, h: u64) -> ^Params_Object { return params_obj(c.page, h) }
+
 lookup_EventSource :: proc(c: ^Call, h: u64) -> ^Event_Source { return eventsource_get(c.page, h) }
+
 lookup_WebSocket :: proc(c: ^Call, h: u64) -> ^Web_Socket { return websocket_get(c.page, h) }
+
 lookup_FormData :: proc(c: ^Call, h: u64) -> ^Form_Data { return formdata_get(c.page, h) }
 
 lookup_HTMLImageElement :: proc(c: ^Call, h: u64) -> ^Img_Element {
@@ -109,13 +123,16 @@ lookup_HTMLImageElement :: proc(c: ^Call, h: u64) -> ^Img_Element {
 // Module "web"
 
 Exception_code :: proc(c: ^Call) -> Api_Error { return Api_Error(c.inst.exception_code) }
+
 Exception_message :: proc(c: ^Call) -> string { return c.inst.exception_message }
 
 ////////////////////////////////
 // Module "console"
 
 console_log :: proc(c: ^Call, message: string) { log(c.page, .Log, message) }
+
 console_warn :: proc(c: ^Call, message: string) { log(c.page, .Warn, message) }
+
 console_error :: proc(c: ^Call, message: string) { log(c.page, .Error, message) }
 
 ////////////////////////////////
@@ -127,7 +144,7 @@ register_imports :: proc() -> bool {
 	wasm.wasi_output = proc(inst: ^wasm.Instance, fd: i32, text: []u8) {
 		p := (^Page)(inst.user)
 		if p == nil || p.closed { return }
-		log(p, fd == 2 ? .Warn : .Log, string(text))
+		log(p, fd == 2 ? .Warn: .Log, string(text))
 	}
 	if !wasm.register_wasi() { return false }
 	return api_register()

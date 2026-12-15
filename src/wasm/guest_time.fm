@@ -12,8 +12,8 @@ Guest_Clock :: struct {
 	on:    bool,
 	depth: int,
 	start: time.Monotonic_Instant,
-	ns:    i64,     // total since the clock was turned on
-	calls: i64,     // outermost calls since then
+	ns:    i64, // total since the clock was turned on
+	calls: i64, // outermost calls since then
 }
 
 @(private, thread_local)
@@ -56,10 +56,10 @@ guest_clock_enter :: #force_inline proc() {
 @(private)
 guest_clock_leave :: #force_inline proc() {
 	c := &guest_clock
-	if c.depth == 0 { return }   // turned on during the call
+	if c.depth == 0 { return } // turned on during the call
 	c.depth -= 1
 	if c.depth == 0 {
-		c.ns += i64(time.monotonic_since(c.start))
+		c.ns    += i64(time.monotonic_since(c.start))
 		c.calls += 1
 	}
 }

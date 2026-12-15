@@ -13,7 +13,7 @@ toolbox :: #import "trame:toolbox"
 
 task_lint_flake_toolkit :: proc(t: ^Task_Run) -> bool {
 	lock, err := os.read_entire_file("flake.lock", context.temp_allocator)
-	if err != .None { return true }   // (no flake: nothing to agree with)
+	if err != .None { return true } // (no flake: nothing to agree with)
 	pin, pinned := toolbox.flake_pin(string(lock), toolbox.FLAKE_TOOLKIT_INPUT)
 	if !pinned { return true }
 	head, _ := toolbox.checkout_head("ext/trame")

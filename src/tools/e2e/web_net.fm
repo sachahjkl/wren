@@ -22,7 +22,7 @@ fmt :: #import "std:format"
 @(private = "file") HTTP :: 0
 @(private = "file") HTTPS_SELF_SIGNED :: 1
 @(private = "file") HTTPS_H2_H3 :: 5
-@(private = "file") HTTPS_TLS13_NO_QUIC :: 6     // announces HTTP/3 on a UDP port where nothing answers
+@(private = "file") HTTPS_TLS13_NO_QUIC :: 6 // announces HTTP/3 on a UDP port where nothing answers
 @(private = "file") HTTPS_EXPIRED :: 7
 @(private = "file") HTTPS_OTHER_NAME :: 8
 @(private = "file") PROXY :: 9
@@ -48,35 +48,35 @@ fmt :: #import "std:format"
 @(private = "file") CAPPED_MB :: 4
 @(private = "file") OVER_H3_MB :: 4
 @(private = "file") BODY_CAP :: 1 << 20
-@(private = "file") BYTES_BEFORE_THE_CUT :: 1000                  // /cut
-@(private = "file") SLOW_BYTES_THAT_TAKE_A_SERVER_TICK :: 2       // /slow sends a byte at each of its ticks
+@(private = "file") BYTES_BEFORE_THE_CUT :: 1000 // /cut
+@(private = "file") SLOW_BYTES_THAT_TAKE_A_SERVER_TICK :: 2 // /slow sends a byte at each of its ticks
 @(private = "file") SHORT_TIMEOUT_MS :: 500
 // WinHTTP looks at its receive timeouts on a timer of its own, every 4 s or so (measured: a time-out of half a second fires
 // between 1.2 and 4 s after the request, whatever the machine's load): a server that waits three seconds often answered
 // before that. So the server waits far longer than that timer's period.
 @(private = "file") RECEIVE_TIMEOUT_SERVER_WAIT_MS :: 25_000
-@(private = "file") H3_RACE_MS :: 10_000                          // generous: a slow runner still gets its QUIC connection
+@(private = "file") H3_RACE_MS :: 10_000 // generous: a slow runner still gets its QUIC connection
 @(private = "file") H3_RACE_LOST_MS :: 250
 // A burst at one host, each answer held this long by the server: more requests than connections, fewer than streams.
 @(private = "file") BURST_REQUESTS :: 20
 @(private = "file") BURST_SERVER_MS :: 400
 @(private = "file") REQUESTS_WITH_QUIC_BLOCKED :: 3
-@(private = "file") WS_LIMITS := net.Ws_Limits{max_total = 16, max_connecting_per_host = 6, handshake_timeout_ms = 30_000, close_timeout_ms = 10_000,
+@(private = "file") WS_LIMITS := net.Ws_Limits {max_total = 16, max_connecting_per_host = 6, handshake_timeout_ms = 30_000, close_timeout_ms = 10_000,
 	max_message = 1 << 20, receive_chunk = 64 << 10, high_water = 4 << 20, low_water = 1 << 20, send_fragment = 256 << 10}
 
 @(private = "file")
 Result :: struct {
-	done, failed:  bool,
-	status:        int,
-	error, flags:  u32,
-	protocol:      u8,
-	headers:       string,
-	remote:        string,
-	body:          collections.Array(byte),
+	done, failed: bool,
+	status:       int,
+	error, flags: u32,
+	protocol:     u8,
+	headers:      string,
+	remote:       string,
+	body:         collections.Array(byte),
 	chunks, biggest: int,
-	timing:        net.Timing,
+	timing: net.Timing,
 	events_after_cancel: int,
-	cancelled:     bool,
+	cancelled: bool,
 }
 
 // With testing.cleanup: what the test got from its requests goes at its end.
@@ -95,13 +95,13 @@ on_event :: proc(user: rawptr, req: base.Handle, ev: ^net.Event) {
 	case .Headers:
 		r.status, r.protocol, r.timing = ev.status, ev.protocol, ev.timing
 		r.headers = (strings.clone(ev.headers, context.allocator) or_else "")
-		r.remote = (strings.clone(string(ev.remote[:ev.remote_len]), context.allocator) or_else "")
+		r.remote  = (strings.clone(string(ev.remote[:ev.remote_len]), context.allocator) or_else "")
 	case .Data:
 		collections.append_slice(&r.body, ev.data)
 		r.chunks += 1
 		r.biggest = max(r.biggest, len(ev.data))
 	case .Done:
-		r.done = true
+		r.done        = true
 		r.timing.done = ev.timing.done
 	case .Failed:
 		r.done, r.failed, r.error, r.flags = true, true, ev.error, ev.secure_flags
@@ -119,7 +119,7 @@ result_make :: proc(t: ^testing.T) -> ^Result {
 @(private = "file")
 get :: proc(t: ^testing.T, c: ^net.Client, u: string, method: string = "", headers: string = "", body: string = "", max_body: int = 0) -> ^Result {
 	r := result_make(t)
-	h := net.fetch(c, {url = u, method = method, headers = headers, body = transmute([]byte)body, on_event = on_event, user = r, max_body = max_body})
+	h := net.fetch(c, {url = u, method = method, headers = headers, body = transmute([]byte) body, on_event = on_event, user = r, max_body = max_body})
 	if !wait_until(t, u, r, proc(r: ^Result) -> bool { return r.done }) {
 		net.cancel(c, h)
 		r.failed, r.error = true, ERROR_OF_A_FAILING_WAIT
@@ -135,6 +135,7 @@ header_of :: proc(block, name: string) -> string {
 	for line in (strings.split_lines(block, context.temp_allocator) or_else nil) {
 		if i := strings.index_byte(line, ':'); i > 0 && strings.equal_fold(strings.trim_space(line[:i]), name) { return strings.trim_space(line[i + 1:]) }
 	}
+
 	return ""
 }
 
@@ -142,7 +143,7 @@ header_of :: proc(block, name: string) -> string {
 origin :: proc(scheme: string, offset: int) -> string { return fmt.temp("{}://127.0.0.1:{}", scheme, testenv.port(offset)) }
 
 @(private = "file")
-at :: proc(scheme: string, offset: int, path: string) -> string { return (strings.concatenate([]string{origin(scheme, offset), path}, context.temp_allocator) or_else "") }
+at :: proc(scheme: string, offset: int, path: string) -> string { return (strings.concatenate([]string { origin(scheme, offset), path }, context.temp_allocator) or_else "") }
 
 @(private = "file")
 text_of :: proc(r: ^Result) -> string { return string(collections.to_slice(&r.body)) }
@@ -215,14 +216,14 @@ net_cancelling_a_slow_body :: proc(t: ^testing.T) {
 	defer end()
 	serve(t)
 	slow := at("http", HTTP, "/slow")
-	r := result_make(t)
-	h := net.fetch(&world.client, {url = slow, on_event = on_event, user = r})
+	r    := result_make(t)
+	h    := net.fetch(&world.client, {url = slow, on_event = on_event, user = r})
 	wait_until(t, "the first byte", r, has_first_byte)
 	testing.expect(t, has_first_byte(r) && net.cancel(&world.client, h), "a slow body cancelled after its first byte")
 	r.cancelled = true
 	// another slow body gets a byte of a later tick of the server: the cancelled one would have had its own by then
 	other := result_make(t)
-	oh := net.fetch(&world.client, {url = slow, on_event = on_event, user = other})
+	oh    := net.fetch(&world.client, {url = slow, on_event = on_event, user = other})
 	wait_until(t, "a later tick of the server", other, proc(r: ^Result) -> bool { return r.body.count >= SLOW_BYTES_THAT_TAKE_A_SERVER_TICK })
 	net.cancel(&world.client, oh)
 	testing.expectf(t, r.events_after_cancel == 0 && net.in_flight(&world.client) == 0, "no event after the cancel ({}), nothing in flight", r.events_after_cancel)
@@ -235,7 +236,7 @@ net_closing_a_scope_cancels_its_requests :: proc(t: ^testing.T) {
 	defer end()
 	serve(t)
 	scope := base.scope_make("nettest")
-	r := result_make(t)
+	r     := result_make(t)
 	net.fetch(&world.client, {url = at("http", HTTP, "/slow"), on_event = on_event, user = r, scope = scope})
 	base.scope_close(scope)
 	testing.expect(t, net.in_flight(&world.client) == 0, "closing the scope cancels the request")
@@ -271,7 +272,7 @@ net_an_answer_slower_than_the_receive_timeout :: proc(t: ^testing.T) {
 	defer end()
 	serve(t)
 	impatient: net.Client
-	c := (^net.Client)(rawptr(&impatient))   // (the loop's until destroyed)
+	c := (^net.Client)(rawptr(&impatient)) // (the loop's until destroyed)
 	s := net.settings_default()
 	defer net.settings_destroy(&s)
 	s.timeout_receive_ms, s.timeout_send_ms = SHORT_TIMEOUT_MS, SHORT_TIMEOUT_MS
@@ -305,7 +306,7 @@ trusting_client :: proc(c: ^net.Client, http3: bool = false, h3_race_ms: int = 0
 	defer net.settings_destroy(&s)
 	memory.free(s.extra_ca_file, context.allocator)
 	s.extra_ca_file = (strings.clone(CA_FILE, context.allocator) or_else "")
-	s.backend = .Rust
+	s.backend       = .Rust
 	if http3 { s.http3, s.h3_race_ms = true, h3_race_ms }
 	return net.client_init(c, &world.loop, s)
 }
@@ -344,7 +345,7 @@ net_early_hints_come_before_the_response :: proc(t: ^testing.T) {
 	defer net.client_destroy(&tls)
 	r := get(t, &tls, at("https", HTTPS_H2_H3, "/early-hints"))
 	testing.expectf(t, r.status == 200 && r.protocol == HTTP_2 && text_of(r) == "after the hints", "over HTTP/2 ({}, protocol {}, {:q})", r.status, r.protocol, text_of(r))
-	_ = get(t, &tls, at("https", HTTPS_H2_H3, fmt.temp("/big?mb={}", OVER_H3_MB)))
+	_   = get(t, &tls, at("https", HTTPS_H2_H3, fmt.temp("/big?mb={}", OVER_H3_MB)))
 	r3 := get(t, &tls, at("https", HTTPS_H2_H3, "/early-hints"))
 	testing.expectf(t, r3.status == 200 && r3.protocol == HTTP_3 && text_of(r3) == "after the hints", "over HTTP/3 ({}, protocol {}, {:q})", r3.status, r3.protocol, text_of(r3))
 }
@@ -354,14 +355,18 @@ net_early_hints_come_before_the_response :: proc(t: ^testing.T) {
 burst_started :: proc(t: ^testing.T, c: ^net.Client, origin_url: string) -> (started: [BURST_REQUESTS]f32) {
 	rs: [BURST_REQUESTS]Result
 	defer for &r in rs { result_destroy(&r) }
+
 	for &r, i in rs {
 		net.fetch(c, {url = fmt.temp("{}/jsload/gen?ms={}&code={}", origin_url, BURST_SERVER_MS, i), on_event = on_event, user = &r})
 	}
+
 	for &r in rs { wait_until(t, origin_url, &r, proc(r: ^Result) -> bool { return r.done }) }
+
 	for &r, i in rs {
 		testing.expectf(t, !r.failed && r.status == 200, "request {} of the burst ({})", i, r.error)
 		started[i] = r.timing.started
 	}
+
 	return
 }
 
@@ -380,12 +385,15 @@ net_a_burst_goes_out_at_once_on_a_host_that_multiplexes :: proc(t: ^testing.T) {
 	testing.expect_value(t, first.protocol, u8(HTTP_2))
 	// Bind fixed-size array results before iterating: Formula re-evaluates a call in `for ... in call()` on every step.
 	h2 := burst_started(t, &tls, origin("https", HTTPS_H2_H3))
+
 	for ms, i in h2 { testing.expectf(t, ms < BURST_SERVER_MS / 2, "HTTP/2: request {} left the queue after {:.0f} ms", i, ms) }
+
 	// HTTP/1.1: a connection each, a server's answer before the seventh goes
 	slots := int(net.settings_default(context.temp_allocator).max_per_host)
-	warm := get(t, &tls, at("http", HTTP, "/"))
+	warm  := get(t, &tls, at("http", HTTP, "/"))
 	testing.expect_value(t, warm.protocol, u8(HTTP_1))
 	h1 := burst_started(t, &tls, origin("http", HTTP))
+
 	for ms, i in h1 { testing.expectf(t, (ms >= BURST_SERVER_MS / 2) == (i >= slots), "HTTP/1.1: request {} left the queue after {:.0f} ms", i, ms) }
 }
 
@@ -419,7 +427,8 @@ net_quic_blocked_falls_back_to_tcp :: proc(t: ^testing.T) {
 	dead: net.Client
 	testing.expect(t, trusting_client(&dead, http3 = true, h3_race_ms = H3_RACE_LOST_MS), "a client that trusts the test authority")
 	defer net.client_destroy(&dead)
-	for i in 0 ..< REQUESTS_WITH_QUIC_BLOCKED {
+
+	for i in 0..<REQUESTS_WITH_QUIC_BLOCKED {
 		r := get(t, &dead, at("https", HTTPS_TLS13_NO_QUIC, "/"))
 		testing.expectf(t, !r.failed && r.status == 200 && r.protocol == HTTP_2, "QUIC blocked, request {} over TCP (protocol {})", i + 1, r.protocol)
 	}
@@ -430,26 +439,26 @@ Ws_Run :: struct { c: ^net.Client, log: strings.Builder, done: bool }
 
 @(private = "file")
 websocket_echo :: proc(t: ^testing.T, c: ^net.Client, u, what: string, loc := #caller_location) {
-	run := (memory.new(Ws_Run, context.temp_allocator) or_else nil)
-	run.c = c
+	run        := (memory.new(Ws_Run, context.temp_allocator) or_else nil)
+	run.c       = c
 	(&run.log)^ = strings.builder_make(0, context.temp_allocator)
-	sock := net.websocket_open(c, {url = u, limits = WS_LIMITS, user = run, on_event = proc(user: rawptr, sock: base.Handle, ev: ^net.Ws_Event) {
-		r := (^Ws_Run)(user)
-		#partial switch ev.kind {
-		case .Handshake:
-			fmt.write(&r.log, "{};", ev.status)
-			if ev.status == 101 && net.websocket_accept(r.c, sock) { net.websocket_send(r.c, sock, transmute([]u8)string("hello"), false) }
-		case .Message:
-			fmt.write(&r.log, "msg:{};", string(ev.data))
-			net.websocket_close(r.c, sock, 1000, "done")
-		case .Closed:
-			fmt.write(&r.log, "closed:{}:{}", ev.code, ev.clean ? "clean" : "unclean")
-			r.done = true
-		case .Failed:
-			fmt.write(&r.log, "failed:{}", ev.error)
-			r.done = true
-		}
-	}})
+	sock := net.websocket_open(c, { url = u, limits = WS_LIMITS, user = run, on_event = proc(user: rawptr, sock: base.Handle, ev: ^net.Ws_Event) {
+				r := (^Ws_Run)(user)
+				#partial switch ev.kind {
+				case .Handshake:
+					fmt.write(&r.log, "{};", ev.status)
+					if ev.status == 101 && net.websocket_accept(r.c, sock) { net.websocket_send(r.c, sock, transmute([]u8) string("hello"), false) }
+				case .Message:
+					fmt.write(&r.log, "msg:{};", string(ev.data))
+					net.websocket_close(r.c, sock, 1000, "done")
+				case .Closed:
+					fmt.write(&r.log, "closed:{}:{}", ev.code, ev.clean ?"clean": "unclean")
+					r.done = true
+				case .Failed:
+					fmt.write(&r.log, "failed:{}", ev.error)
+					r.done = true
+				}
+			}})
 	if !wait_until(t, u, run, proc(r: ^Ws_Run) -> bool { return r.done }, loc = loc) { net.websocket_abort(c, sock) }
 	got := strings.to_string(&run.log)
 	testing.expectf(t, got == "101;msg:hello;closed:1000:clean", "{}: upgrade, echo, clean close ({:q})", what, got, loc = loc)

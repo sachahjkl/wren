@@ -57,13 +57,13 @@ timer_nesting_clamp :: proc(t: ^testing.T) {
 	defer settings_destroy(&st)
 	s := st.web
 	testing.expect_value(t, timer_effective_delay(0, 0, s), 0)
-	testing.expect_value(t, timer_effective_delay(0, 5, s), 0)    // up to the threshold: as asked
-	testing.expect_value(t, timer_effective_delay(0, 6, s), 4)    // deeper: at least 4 ms
+	testing.expect_value(t, timer_effective_delay(0, 5, s), 0) // up to the threshold: as asked
+	testing.expect_value(t, timer_effective_delay(0, 6, s), 4) // deeper: at least 4 ms
 	testing.expect_value(t, timer_effective_delay(2, 6, s), 4)
 	testing.expect_value(t, timer_effective_delay(10, 6, s), 10)
 	testing.expect_value(t, timer_effective_delay(-5, 0, s), 0)
 	nan := f64(0)
-	nan = nan / nan
+	nan  = nan / nan
 	testing.expect_value(t, timer_effective_delay(nan, 0, s), 0)
 	testing.expect_value(t, background_wait_ms(1500, 1000), 500)
 	testing.expect_value(t, background_wait_ms(2000, 1000), 0)
@@ -75,39 +75,41 @@ decode_all :: proc(label: string, chunks: [][]byte, fatal: bool = false, ignore_
 	if !ok { return "<unknown label>", false }
 	defer decoder_free(d)
 	b := strings.builder_make(0, context.temp_allocator)
+
 	for c, i in chunks {
 		text, dok := decoder_decode(d, c, i + 1 < len(chunks), context.temp_allocator)
 		if !dok { return "<fatal>", false }
 		strings.builder_write_string(&b, text)
 	}
+
 	return strings.to_string(&b), true
 }
 
 @(test)
 streaming_decoder :: proc(t: ^testing.T) {
 	test_pages(t)
-	euro := []byte{0xE2, 0x82, 0xAC}   // U+20AC
+	euro := []byte {0xE2, 0x82, 0xAC} // U+20AC
 	s, _ := decode_all("utf-8", {euro[:1], euro[1:2], euro[2:]})
 	testing.expect_value(t, s, "€")
 	s, _ = decode_all("UTF8", {{'a', 0xE2, 0x82}, {0xAC, 'b'}})
 	testing.expect_value(t, s, "a€b")
-	s, _ = decode_all("utf-8", {{'a', 0xE2, 0x82}})                 // flushed while incomplete: one U+FFFD
+	s, _ = decode_all("utf-8", {{'a', 0xE2, 0x82}}) // flushed while incomplete: one U+FFFD
 	testing.expect_value(t, s, "a\uFFFD")
 	_, ok := decode_all("utf-8", {{'a', 0xE2, 0x82}}, fatal = true)
 	testing.expect(t, !ok, "fatal mode rejects a truncated sequence")
 	_, ok = decode_all("utf-8", {{0xFF}}, fatal = true)
 	testing.expect(t, !ok, "fatal mode rejects an invalid byte")
-	s, _ = decode_all("latin1", {{0x80, 'x', 0xE9}})                 // windows-1252
+	s, _ = decode_all("latin1", {{0x80, 'x', 0xE9}}) // windows-1252
 	testing.expect_value(t, s, "€xé")
-	s, _ = decode_all("utf-8", {{0xEF, 0xBB}, {0xBF, 'h', 'i'}})       // a BOM split across chunks is still dropped
+	s, _ = decode_all("utf-8", {{0xEF, 0xBB}, {0xBF, 'h', 'i'}}) // a BOM split across chunks is still dropped
 	testing.expect_value(t, s, "hi")
 	s, _ = decode_all("utf-8", {{0xEF, 0xBB, 0xBF, 'h'}}, ignore_bom = true)
 	testing.expect_value(t, s, "\uFEFFh")
-	s, _ = decode_all("utf-16le", {{'A', 0, 0x3D}, {0xD8, 0x00, 0xDE}})   // U+1F600 as a surrogate pair cut in three
+	s, _ = decode_all("utf-16le", {{'A', 0, 0x3D}, {0xD8, 0x00, 0xDE}}) // U+1F600 as a surrogate pair cut in three
 	testing.expect_value(t, s, "A😀")
 	s, _ = decode_all("shift_jis", {{0x82}, {0xA0}})
 	testing.expect_value(t, s, "あ")
-	s, _ = decode_all("shift_jis", {{'a', 0xE1}, {0x51}, {0xFC}})   // a lead of 0xE0..0xFC across chunks; one pending at the end
+	s, _ = decode_all("shift_jis", {{'a', 0xE1}, {0x51}, {0xFC}}) // a lead of 0xE0..0xFC across chunks; one pending at the end
 	testing.expect_value(t, s, "a甓\uFFFD")
 	_, ok = decode_all("shift_jis", {{0xE1, 0x20}}, fatal = true)
 	testing.expect(t, !ok, "fatal mode rejects a lead without its trail")
@@ -129,7 +131,7 @@ session_history_model :: proc(t: ^testing.T) {
 	sh: Session_History
 	defer session_destroy(&sh)
 	session_push(&sh, "https://a/1", 1)
-	session_push(&sh, "https://a/1", 1)   // same URL: no new entry
+	session_push(&sh, "https://a/1", 1) // same URL: no new entry
 	session_push(&sh, "https://a/2", 1, "s", true, dedupe = false)
 	session_push(&sh, "https://a/3", 1)
 	testing.expect_value(t, session_length(&sh), 3)
@@ -137,12 +139,14 @@ session_history_model :: proc(t: ^testing.T) {
 	testing.expect(t, ok && e.url == "https://a/2" && e.has_state && e.state == "s")
 	_, ok = session_go(&sh, -5)
 	testing.expect(t, !ok && sh.index == 1)
-	session_push(&sh, "https://a/x", 2)   // the forward entry becomes another branch: the web no longer sees it
+	session_push(&sh, "https://a/x", 2) // the forward entry becomes another branch: the web no longer sees it
 	testing.expect_value(t, session_length(&sh), 3)
 	testing.expect_value(t, session_current(&sh).url, "https://a/x")
 	session_replace(&sh, "https://a/y", "st", true)
 	testing.expect(t, session_current(&sh).url == "https://a/y" && session_current(&sh).state == "st")
-	for i in 0 ..< 10 { session_push(&sh, (strings.concatenate([]string{"https://b/", string([]u8{u8('0' + i)})}, context.temp_allocator) or_else ""), 3, max_entries = 4) }
+
+	for i in 0..<10 { session_push(&sh, (strings.concatenate([]string { "https://b/", string([]u8 { u8('0' + i) }) }, context.temp_allocator) or_else ""), 3, max_entries = 4) }
+
 	testing.expect_value(t, session_length(&sh), 4)
 	testing.expect_value(t, sh.index, 3)
 }
@@ -182,7 +186,9 @@ fixture_init :: proc(f: ^Fixture) {
 @(private = "file")
 fixture_destroy :: proc(f: ^Fixture) {
 	base.scope_close(f.process)
-	for _ in 0 ..< 3 { host.run_ready(&f.loop) }
+
+	for _ in 0..<3 { host.run_ready(&f.loop) }
+
 	settings_destroy(&f.settings)
 	host.loop_destroy(&f.loop)
 }
@@ -193,7 +199,7 @@ storage_quota_order_events_persistence :: proc(t: ^testing.T) {
 	f: Fixture
 	fixture_init(&f)
 	defer fixture_destroy(&f)
-	dir := (strings.concatenate([]string{"build/test_storage_profile_", base.unique_name(context.temp_allocator)}, context.temp_allocator) or_else "")   // (its run under AddressSanitizer may be going on beside it)
+	dir := (strings.concatenate([]string {"build/test_storage_profile_", base.unique_name(context.temp_allocator)}, context.temp_allocator) or_else "") // (its run under AddressSanitizer may be going on beside it)
 	testenv.remove_tree(dir)
 	defer testenv.remove_tree(dir)
 
@@ -212,7 +218,7 @@ storage_quota_order_events_persistence :: proc(t: ^testing.T) {
 	testing.expect_value(t, storage_set_item(o, .Local, "k", "v"), WEB_ERR_SECURITY)
 	testing.expect_value(t, storage_set_item(a, .Local, "k1", "one"), 0)
 	testing.expect_value(t, storage_set_item(a, .Local, "k2", "two"), 0)
-	testing.expect_value(t, storage_set_item(a, .Local, "k1", "uno"), 0)   // replacing keeps the position
+	testing.expect_value(t, storage_set_item(a, .Local, "k1", "uno"), 0) // replacing keeps the position
 	k, found, _ := storage_key(b, .Local, 0)
 	testing.expect(t, found && k == "k1", "key(0) is the first key set, seen from another page of the origin")
 	v, vf, _ := storage_get_item(b, .Local, "k1")
@@ -221,7 +227,7 @@ storage_quota_order_events_persistence :: proc(t: ^testing.T) {
 	testing.expect(t, !found, "another origin sees nothing")
 
 	// quota: 100 code units of keys + values; "€" and "😀" count 1 and 2
-	big := (strings.repeat("x", 88, context.temp_allocator) or_else "")   // 10 used + 3 + 88 > 100
+	big := (strings.repeat("x", 88, context.temp_allocator) or_else "") // 10 used + 3 + 88 > 100
 	testing.expect_value(t, storage_set_item(a, .Local, "big", big), WEB_ERR_QUOTA)
 	_, found, _ = storage_get_item(a, .Local, "big")
 	testing.expect(t, !found, "a refused write changes nothing")
@@ -236,19 +242,20 @@ storage_quota_order_events_persistence :: proc(t: ^testing.T) {
 	before := the_pages.storage_events_delivered
 	// (the events arrive as tasks of the pages: a test running beside this one can hold them up for a moment)
 	pump_until :: proc(f: ^$F, before, want: u64) {
-		for _ in 0 ..< 2000 {
-			host.loop_wait(&f.loop, 1)   // (a task posted to the loop ends the wait)
+		for _ in 0..<2000 {
+			host.loop_wait(&f.loop, 1) // (a task posted to the loop ends the wait)
 			if the_pages.storage_events_delivered - before >= want { break }
 		}
-		for _ in 0 ..< 3 { host.run_ready(&f.loop) }
+
+		for _ in 0..<3 { host.run_ready(&f.loop) }
 	}
 	pump_until(&f, before, 4)
-	testing.expect_value(t, the_pages.storage_events_delivered - before, 4)   // 4 local changes seen by b, none by c or a
+	testing.expect_value(t, the_pages.storage_events_delivered - before, 4) // 4 local changes seen by b, none by c or a
 
 	testing.expect_value(t, storage_remove_item(a, .Local, "k2"), 0)
 	testing.expect_value(t, storage_remove_item(a, .Local, "nope"), 0)
 	pump_until(&f, before, 5)
-	testing.expect_value(t, the_pages.storage_events_delivered - before, 5)   // removing a missing key fires nothing
+	testing.expect_value(t, the_pages.storage_events_delivered - before, 5) // removing a missing key fires nothing
 
 	// persistence: a new manager on the same directory ("restart") sees localStorage, not sessionStorage
 	page_close(a); page_close(b); page_close(c); page_close(o)
@@ -276,15 +283,15 @@ message_transfer :: proc(t: ^testing.T) {
 	f: Fixture
 	fixture_init(&f)
 	defer fixture_destroy(&f)
-	src := page_create(&f.loop, nil, &f.settings, f.process, "https://a.example/")
-	dst := page_create(&f.loop, nil, &f.settings, f.process, "https://b.example/")
-	b1 := buffer_create(src, transmute([]byte)string("hello"), 0)
-	b2 := buffer_create(src, transmute([]byte)string("!!"), 0)
+	src    := page_create(&f.loop, nil, &f.settings, f.process, "https://a.example/")
+	dst    := page_create(&f.loop, nil, &f.settings, f.process, "https://b.example/")
+	b1     := buffer_create(src, transmute([]byte) string("hello"), 0)
+	b2     := buffer_create(src, transmute([]byte) string("!!"), 0)
 	_, err := message_capture(src, "x", {b1, b1})
 	testing.expect_value(t, err, dom.Error.Invalid_Argument)
 	m, err2 := message_capture(src, "text", {b1, b2})
 	testing.expect_value(t, err2, dom.Error.None)
-	testing.expect_value(t, len(buffer_bytes(src, b1)), 0)   // detached
+	testing.expect_value(t, len(buffer_bytes(src, b1)), 0) // detached
 	testing.expect_value(t, src.held, 0)
 	msg, ok := message_deliver(dst, &m, 0, context.temp_allocator)
 	testing.expect(t, ok && msg.text == "text" && len(msg.buffers) == 2)

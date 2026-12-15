@@ -23,7 +23,9 @@ module web {
 @(private = "file")
 load_text :: proc(texts: ..string) -> ^Api {
 	files := collections.array_make(File_Source, 0, context.temp_allocator)
-	for t, i in texts { collections.append(&files, File_Source{name = i == 0 ? "a.widl" : "b.widl", text = t}) }
+
+	for t, i in texts { collections.append(&files, File_Source { name = i == 0 ?"a.widl": "b.widl", text = t }) }
+
 	return load(collections.to_slice(&files))
 }
 
@@ -32,10 +34,14 @@ expect_error :: proc(t: ^testing.T, want: string, texts: ..string, loc := #calle
 	api := load_text(..texts)
 	defer destroy(api)
 	found := false
+
 	for d in collections.to_slice(&api.diags) { if strings.contains(d.msg, want) { found = true } }
+
 	if !found {
 		got := strings.builder_make(0, context.temp_allocator)
+
 		for d in collections.to_slice(&api.diags) { strings.builder_write_string(&got, d.msg); strings.builder_write_string(&got, "; ") }
+
 		testing.expectf(t, false, "expected an error containing {:q}, got: {}", want, strings.to_string(&got), loc = loc)
 	}
 }
@@ -71,7 +77,7 @@ module things {
 	make_fn := api.functions.data[0]
 	testing.expect(t, make_fn.exposed == {.Window}, "a module is exposed to Window by default")
 	testing.expect(t, make_fn.abi.status && make_fn.abi.ret_ptr, "raises a scalar: status + return pointer")
-	testing.expect_value(t, make_fn.abi.params.count, 7)   // name (2), data (2), kind, opts, return pointer
+	testing.expect_value(t, make_fn.abi.params.count, 7) // name (2), data (2), kind, opts, return pointer
 	name_fn := api.functions.data[1]
 	testing.expect(t, name_fn.abi.out_string && !name_fn.abi.status && name_fn.abi.results.data[0] == .P, "a string result: buffer + length")
 	pair_fn := api.functions.data[2]
@@ -79,7 +85,7 @@ module things {
 	poke := api.functions.data[3]
 	testing.expect(t, len(poke.imports) == 2 && poke.imports[0] == "One_poke" && poke.host_name == "things_poke" && poke.effects, "[On] and [Effects]")
 	count := api.functions.data[5]
-	testing.expect_value(t, count.abi.params.count, 3)   // a struct by value: one value per field
+	testing.expect_value(t, count.abi.params.count, 3) // a struct by value: one value per field
 	size, align := struct_layout((collections.get(&api.types, "Pair") or_else {}), nil)
 	testing.expect(t, size == 12 && align == 4, "C layout of a struct")
 	testing.expect(t, handle_checker((collections.get(&api.types, "Thing") or_else {})) == (collections.get(&api.types, "Thing") or_else {}), "a handle with a lookup checks itself")
@@ -114,8 +120,8 @@ refuses_bad_descriptions :: proc(t: ^testing.T) {
 @(test)
 generation_is_deterministic :: proc(t: ^testing.T) {
 	text := `module m { enum E : i32 { A, B } handle H : Object = H_Data via lookup_H; string f(H h, E e, optional string s) raises; void g(bytes b); }`
-	cfg := Host_Config{package_name = "p", wasm_import = "wb:wasm", call_type = "Call", begin = "b", raise = "r", scrub = "s", invoke = "i", call_export = "x", invoke_ctx = "rawptr", collection = "wb:"}
-	a := load_text(BASE, text)
+	cfg  := Host_Config {package_name = "p", wasm_import = "wb:wasm", call_type = "Call", begin = "b", raise = "r", scrub = "s", invoke = "i", call_export = "x", invoke_ctx = "rawptr", collection = "wb:"}
+	a    := load_text(BASE, text)
 	defer destroy(a)
 	b := load_text(BASE, text)
 	defer destroy(b)
@@ -126,9 +132,13 @@ generation_is_deterministic :: proc(t: ^testing.T) {
 	defer memory.destroy(&out)
 	_ctx_0 := context; _ctx_0.allocator = memory.allocator(&out); context = _ctx_0
 	testing.expect(t, emit_host(a, cfg) == emit_host(b, cfg), "host output is stable")
-	for m, i in collections.to_slice(&a.modules) { testing.expect(t, emit_guest_module(a, {package_name = "web"}, m) == emit_guest_module(b, {package_name = "web"}, b.modules.data[i]), "guest output is stable") }
+
+	for m, i in collections.to_slice(&a.modules) { testing.expect(t, emit_guest_module(a, { package_name = "web" }, m) == emit_guest_module(b, { package_name = "web" }, b.modules.data[i]), "guest output is stable") }
+
 	da, db := emit_docs(a, cfg, {}), emit_docs(b, cfg, {})
+
 	for f, i in da { testing.expect(t, f.text == db[i].text, "docs are stable") }
+
 	ca, cb := emit_conformance(a, "g", "h"), emit_conformance(b, "g", "h")
 	testing.expect(t, ca.guest == cb.guest && ca.table == cb.table, "conformance tests are stable")
 	host := emit_host(a, cfg)
@@ -151,7 +161,8 @@ guest_packages_qualify_and_import :: proc(t: ^testing.T) {
 	out := memory.growing_arena_make(os.heap_allocator())
 	defer memory.destroy(&out)
 	_ctx_0 := context; _ctx_0.allocator = memory.allocator(&out); context = _ctx_0
-	cfg := Guest_Config{collection = "wren", packages = {{name = "core", modules = {"web"}}}}
+	cfg := Guest_Config {collection = "wren", packages = {{name = "core", modules = {"web"}}}}
+
 	for m in collections.to_slice(&api.modules) {
 		if m.name != "thing" { continue }
 		text := emit_guest_module(api, cfg, m)
@@ -162,6 +173,7 @@ guest_packages_qualify_and_import :: proc(t: ^testing.T) {
 		testing.expect(t, strings.contains(text, "\ncount :: proc \"contextless\" () -> i32"), "a prefix repeating the package's name goes")
 		testing.expect(t, strings.contains(text, "Gadget_name :: proc \"contextless\" (g: Gadget, buf: []u8) -> (string, core.Error)"), "one interface among several keeps its prefix")
 	}
+
 	testing.expect(t, guest_name("fetch", "Fetch_promise") == "promise", "the package's own interface")
 	testing.expect(t, guest_name("url", "URL_parse") == "parse", "compared without case")
 	testing.expect(t, guest_name("dom", "Node_appendChild") == "Node_appendChild", "another interface's prefix stays")

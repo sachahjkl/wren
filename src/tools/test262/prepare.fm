@@ -38,5 +38,5 @@ copy_file :: proc(from, to: string) -> bool {
 
 abs_of :: proc(path: string) -> string {
 	root := tooling.repo_root(context.temp_allocator)
-	return (strings.concatenate([]string{root, "/", path}, context.allocator) or_else "")
+	return (strings.concatenate([]string {root, "/", path}, context.allocator) or_else "")
 }

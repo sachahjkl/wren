@@ -10,20 +10,22 @@ fmt :: #import "std:format"
 
 @(private = "file") LINK_HREF :: "https://example.org/a/long/path"
 @(private = "file") LINK_PAGE :: `<!doctype html><style>body{margin:0} a{display:block;width:200px;height:40px} #low{position:absolute;left:0;bottom:0;width:100%;height:60px}</style><a id=up href="` + LINK_HREF + `">up</a><a id=low href="` + LINK_HREF + `">low</a>`
-@(private = "file") ON_LINK :: e2e.Point{50, 20}
-@(private = "file") OFF_LINKS :: e2e.Point{400, 200}
-@(private = "file") PAGE_WHITE :: e2e.Color{255, 255, 255, 255}
+@(private = "file") ON_LINK :: e2e.Point {50, 20}
+@(private = "file") OFF_LINKS :: e2e.Point {400, 200}
+@(private = "file") PAGE_WHITE :: e2e.Color {255, 255, 255, 255}
 
 // The box of the bubble this frame: the box whose text is the link's address, built by the last build.
 @(private = "file")
 bubble :: proc(s: ^e2e.Session) -> (r: draw.Rect, ok: bool) {
 	context = s.ctx
-	w := s.app.active
+	w      := s.app.active
+
 	for _me in w.ui.boxes.entries {
 		if _me.state != .Occupied { continue }
 		b := _me.value
 		if b.last_build + 1 >= w.ui.build_index && b.text == LINK_HREF { return b.rect, true }
 	}
+
 	return
 }
 
@@ -42,8 +44,8 @@ where_a_link_goes_is_shown_over_the_page :: proc(t: ^testing.T) {
 	area := s.app.active.page_rect
 	testing.expectf(t, ok && r.min.x == area.min.x && r.max.y == area.max.y, "at the page's bottom left corner: [{},{},{},{}] in [{},{},{},{}]", r.min.x, r.min.y, r.max.x, r.max.y, area.min.x, area.min.y, area.max.x, area.max.y)
 	// drawn: its own background beside the text, and in the corner it sits in, no page showing through (that corner is square)
-	img := e2e.capture(s)
-	mid := int((r.min.y + r.max.y) * 0.5)
+	img  := e2e.capture(s)
+	mid  := int((r.min.y + r.max.y) * 0.5)
 	p_bg := e2e.pixel(img, int(r.min.x) + 2, mid)
 	testing.expectf(t, p_bg != PAGE_WHITE, "its background: ({},{},{},{})", p_bg[0], p_bg[1], p_bg[2], p_bg[3])
 	p_sq := e2e.pixel(img, int(r.min.x), int(r.max.y) - 1)

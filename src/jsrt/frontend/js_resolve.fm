@@ -7,74 +7,82 @@
 // drives these over the phase-1 stream.
 
 add_closure_var :: proc(s: ^Func_Def, closure_type: Closure_Type, var_idx: int, var_name: Atom, is_const, is_lexical: bool, var_kind: Var_Kind) -> int {
-	if s.closure_var.count >= JS_MAX_LOCAL_VARS {return -1}
-	collections.append(&s.closure_var, Closure_Var{
-		closure_type = closure_type,
-		is_const = is_const,
-		is_lexical = is_lexical,
-		var_kind = var_kind,
-		var_idx = var_idx,
-		var_name = var_name,
-	})
+	if s.closure_var.count >= JS_MAX_LOCAL_VARS { return -1 }
+	collections.append(&s.closure_var, Closure_Var {
+			closure_type = closure_type,
+			is_const     = is_const,
+			is_lexical   = is_lexical,
+			var_kind     = var_kind,
+			var_idx      = var_idx,
+			var_name     = var_name,
+		})
 	return s.closure_var.count - 1
 }
 
 find_closure_var :: proc(s: ^Func_Def, var_name: Atom) -> int {
 	from, to := closure_search_range(s, var_name)
-	for i in from ..< to {
-		if s.closure_var.data[i].var_name == var_name {return i}
+
+	for i in from..<to {
+		if s.closure_var.data[i].var_name == var_name { return i }
 	}
+
 	return -1
 }
 
 // The part of fd.closure_var a search for `name` has to go through, in order. All of it when the list is short, or holds a
 // variable object or a with (a search reports those it passes: resolve_scope_var); else the name's first entry, or nothing.
 closure_search_range :: proc(fd: ^Func_Def, name: Atom) -> (from, to: int) {
-	if fd.closure_var.count < NAME_INDEX_MIN_ENTRIES {return 0, fd.closure_var.count}
+	if fd.closure_var.count < NAME_INDEX_MIN_ENTRIES { return 0, fd.closure_var.count }
 	ix := &fd.closure_index
-	if (ix.names.entries == nil) {ix.names = collections.map_make(Atom, i32, fd.closure_var.count * 2, context.allocator)}
-	for ; ix.upto < fd.closure_var.count; ix.upto += 1 {
+	if (ix.names.entries == nil) { ix.names = collections.map_make(Atom, i32, fd.closure_var.count * 2, context.allocator) }
+
+	for; ix.upto < fd.closure_var.count; ix.upto += 1 {
 		n := fd.closure_var.data[ix.upto].var_name
-		if n == A__var_ || n == A__arg_var_ || n == A__with_ {ix.mixed = true}
-		if !collections.has(&ix.names, n) {collections.set(&ix.names, n, i32(ix.upto))}
+		if n == A__var_ || n == A__arg_var_ || n == A__with_ { ix.mixed = true }
+		if !collections.has(&ix.names, n) { collections.set(&ix.names, n, i32(ix.upto)) }
 	}
-	if ix.mixed {return 0, fd.closure_var.count}
-	if i, ok := collections.get(&ix.names, name); ok {return int(i), int(i) + 1}
+
+	if ix.mixed { return 0, fd.closure_var.count }
+	if i, ok := collections.get(&ix.names, name); ok { return int(i), int(i) + 1 }
 	return 0, 0
 }
 
 // get_closure_var: 'fd' must be a parent of 's'; create in 's' a closure referencing one in 'fd'.
 get_closure_var :: proc(s: ^Func_Def, fd: ^Func_Def, closure_type0: Closure_Type, var_idx0: int, var_name: Atom, is_const, is_lexical: bool, var_kind: Var_Kind) -> int {
 	closure_type := closure_type0
-	var_idx := var_idx0
+	var_idx      := var_idx0
 	if fd != s.parent {
 		var_idx = get_closure_var(s.parent, fd, closure_type, var_idx, var_name, is_const, is_lexical, var_kind)
-		if var_idx < 0 {return -1}
-		if closure_type != .global_ref {closure_type = .ref}
+		if var_idx < 0 { return -1 }
+		if closure_type != .global_ref { closure_type = .ref }
 	}
+
 	for cv, i in collections.to_slice(&s.closure_var) {
-		if cv.var_idx == var_idx && cv.closure_type == closure_type {return i}
+		if cv.var_idx == var_idx && cv.closure_type == closure_type { return i }
 	}
+
 	return add_closure_var(s, closure_type, var_idx, var_name, is_const, is_lexical, var_kind)
 }
 
 get_with_scope_opcode :: proc(op: int) -> int {
-	if op == OP_scope_get_var_undef {return O(.with_get_var)}
+	if op == OP_scope_get_var_undef { return O(.with_get_var) }
 	return O(.with_get_var) + (op - OP_scope_get_var)
 }
 
 can_opt_put_ref_value :: proc(bc_buf: []u8, pos: int) -> bool {
 	opcode := int(bc_buf[pos])
 	return int(bc_buf[pos + 1]) == O(.put_ref_value) &&
-		(opcode == O(.insert3) || opcode == O(.perm4) || opcode == O(.nop) || opcode == O(.rot3l))
+	(opcode == O(.insert3) || opcode == O(.perm4) || opcode == O(.nop) || opcode == O(.rot3l))
 }
 
 // Bc_Out is the DynBuf the passes write into.
 Bc_Out :: collections.Array(u8)
 
-out_u8 :: #force_inline proc(bc: ^Bc_Out, v: int) {collections.append(bc, u8(v))}
-out_u16 :: #force_inline proc(bc: ^Bc_Out, v: int) {collections.append_slice(bc, []u8{u8(v), u8(v >> 8)})}
-out_u32 :: #force_inline proc(bc: ^Bc_Out, v: u32) {collections.append_slice(bc, []u8{u8(v), u8(v >> 8), u8(v >> 16), u8(v >> 24)})}
+out_u8 :: #force_inline proc(bc: ^Bc_Out, v: int) { collections.append(bc, u8(v)) }
+
+out_u16 :: #force_inline proc(bc: ^Bc_Out, v: int) { collections.append_slice(bc, []u8 { u8(v), u8(v >> 8) }) }
+
+out_u32 :: #force_inline proc(bc: ^Bc_Out, v: u32) { collections.append_slice(bc, []u8 { u8(v), u8(v >> 8), u8(v >> 16), u8(v >> 24) }) }
 
 optimize_scope_make_ref :: proc(s: ^Func_Def, bc: ^Bc_Out, bc_buf: []u8, ls: ^Label_Slot, pos_next0: int, get_op: int, var_idx: int) -> int {
 	pos_next := pos_next0
@@ -84,19 +92,21 @@ optimize_scope_make_ref :: proc(s: ^Func_Def, bc: ^Bc_Out, bc_buf: []u8, ls: ^La
 		pos_next += 1
 	}
 	label_pos := ls.pos
-	pos := label_pos - 5
-	end_pos := label_pos + 2
+	pos       := label_pos - 5
+	end_pos   := label_pos + 2
 	if int(bc_buf[label_pos]) == O(.insert3) {
 		bc_buf[pos] = u8(O(.dup))
-		pos += 1
+		pos        += 1
 	}
 	bc_buf[pos] = u8(get_op + 1)
 	put_u16(bc_buf, pos + 1, u16(var_idx))
 	pos += 3
+
 	for pos < end_pos {
 		bc_buf[pos] = u8(O(.nop))
-		pos += 1
+		pos        += 1
 	}
+
 	return pos_next
 }
 
@@ -108,19 +118,21 @@ optimize_scope_make_global_ref :: proc(s: ^Func_Def, bc: ^Bc_Out, bc_buf: []u8, 
 		pos_next += 1
 	}
 	label_pos := ls.pos
-	pos := label_pos - 5
-	end_pos := label_pos + 2
+	pos       := label_pos - 5
+	end_pos   := label_pos + 2
 	if int(bc_buf[label_pos]) == O(.insert3) {
 		bc_buf[pos] = u8(O(.dup))
-		pos += 1
+		pos        += 1
 	}
 	bc_buf[pos] = u8(O(.put_var))
 	put_u32(bc_buf, pos + 1, u32(var_name))
 	pos += 5
+
 	for pos < end_pos {
 		bc_buf[pos] = u8(O(.nop))
-		pos += 1
+		pos        += 1
 	}
+
 	return pos_next
 }
 
@@ -128,7 +140,7 @@ optimize_scope_make_global_ref :: proc(s: ^Func_Def, bc: ^Bc_Out, bc_buf: []u8, 
 // the 65535-variable cap, which the parser already enforces; they use a parse state only for that error.
 @(private = "file")
 rs_add_var :: proc(fd: ^Func_Def, name: Atom) -> int {
-	append_small(&fd.vars, Var_Def{var_name = name, func_pool_idx = -1})
+	append_small(&fd.vars, Var_Def {var_name = name, func_pool_idx = -1})
 	return fd.vars.count - 1
 }
 
@@ -155,7 +167,7 @@ rs_add_func_var :: proc(fd: ^Func_Def, name: Atom) -> int {
 		idx = rs_add_var(fd, name)
 		fd.func_var_idx = idx
 		fd.vars.data[idx].var_kind = .function_name
-		if fd.is_strict_mode {fd.vars.data[idx].is_const = true}
+		if fd.is_strict_mode { fd.vars.data[idx].is_const = true }
 	}
 	return idx
 }
@@ -167,27 +179,27 @@ rs_add_arguments_arg :: proc(fd: ^Func_Def) {
 			idx = rs_add_var(fd, A_arguments)
 			fd.vars.data[idx].scope_next = fd.scopes.data[ARG_SCOPE_INDEX].first
 			fd.scopes.data[ARG_SCOPE_INDEX].first = idx
-			fd.vars.data[idx].scope_level = ARG_SCOPE_INDEX
+			fd.vars.data[idx].scope_level         = ARG_SCOPE_INDEX
 			fd.vars.data[idx].is_lexical = true
-			fd.arguments_arg_idx = idx
+			fd.arguments_arg_idx         = idx
 		}
 	}
 }
 
 resolve_pseudo_var :: proc(s: ^Func_Def, var_name: Atom) -> int {
-	if !s.has_this_binding {return -1}
+	if !s.has_this_binding { return -1 }
 	switch var_name {
 	case A_home_object:
-		if s.home_object_var_idx < 0 {s.home_object_var_idx = rs_add_var(s, var_name)}
+		if s.home_object_var_idx < 0 { s.home_object_var_idx = rs_add_var(s, var_name) }
 		return s.home_object_var_idx
 	case A_this_active_func:
-		if s.this_active_func_var_idx < 0 {s.this_active_func_var_idx = rs_add_var(s, var_name)}
+		if s.this_active_func_var_idx < 0 { s.this_active_func_var_idx = rs_add_var(s, var_name) }
 		return s.this_active_func_var_idx
 	case A_new_target:
-		if s.new_target_var_idx < 0 {s.new_target_var_idx = rs_add_var(s, var_name)}
+		if s.new_target_var_idx < 0 { s.new_target_var_idx = rs_add_var(s, var_name) }
 		return s.new_target_var_idx
 	case A_this:
-		if s.this_var_idx < 0 {s.this_var_idx = add_var_this(s)}
+		if s.this_var_idx < 0 { s.this_var_idx = add_var_this(s) }
 		return s.this_var_idx
 	}
 	return -1
@@ -200,14 +212,14 @@ var_object_test :: proc(s: ^Func_Def, var_name: Atom, op: int, bc: ^Bc_Out, plab
 		plabel_done^ = new_label_fd(s)
 	}
 	out_u32(bc, u32(plabel_done^))
-	out_u8(bc, is_with ? 1 : 0)
+	out_u8(bc, is_with ?1: 0)
 	update_label(s, plabel_done^, 1)
 }
 
 capture_var :: #force_inline proc(s: ^Func_Def, vd: ^Var_Def) {
 	if !vd.is_captured {
-		vd.is_captured = true
-		vd.var_ref_idx = s.var_ref_count
+		vd.is_captured   = true
+		vd.var_ref_idx   = s.var_ref_count
 		s.var_ref_count += 1
 	}
 }
@@ -221,11 +233,11 @@ emit_throw_ro :: proc(bc: ^Bc_Out, var_name: Atom) {
 
 // resolve_scope_var lowers one scope_* opcode; returns the position of the next opcode.
 resolve_scope_var :: proc(s: ^Func_Def, var_name: Atom, scope_level0: int, op: int, bc: ^Bc_Out, bc_buf: []u8, ls: ^Label_Slot, pos_next0: int) -> int {
-	pos_next := pos_next0
-	scope_level := scope_level0
-	label_done := -1
+	pos_next      := pos_next0
+	scope_level   := scope_level0
+	label_done    := -1
 	is_pseudo_var := var_name == A_home_object || var_name == A_this_active_func || var_name == A_new_target || var_name == A_this
-	var_idx := -1
+	var_idx       := -1
 	idx: int
 	fd: ^Func_Def
 
@@ -236,6 +248,7 @@ resolve_scope_var :: proc(s: ^Func_Def, var_name: Atom, scope_level0: int, op: i
 	}
 
 	idx = s.scopes.data[scope_level].first
+
 	for idx >= 0 {
 		vd := &s.vars.data[idx]
 		if vd.var_name == var_name {
@@ -254,6 +267,7 @@ resolve_scope_var :: proc(s: ^Func_Def, var_name: Atom, scope_level0: int, op: i
 		}
 		idx = vd.scope_next
 	}
+
 	is_arg_scope := idx == ARG_SCOPE_END
 	if var_idx < 0 {
 		if !is_arg_scope {
@@ -290,9 +304,9 @@ resolve_scope_var :: proc(s: ^Func_Def, var_name: Atom, scope_level0: int, op: i
 				vi := var_idx
 				if (vi & ARGUMENT_VAR_OFFSET) != 0 {
 					get_op = O(.get_arg)
-					vi -= ARGUMENT_VAR_OFFSET
+					vi    -= ARGUMENT_VAR_OFFSET
 				} else {
-					get_op = s.vars.data[vi].is_lexical ? O(.get_loc_check) : O(.get_loc)
+					get_op = s.vars.data[vi].is_lexical ?O(.get_loc_check): O(.get_loc)
 				}
 				pos_next = optimize_scope_make_ref(s, bc, bc_buf, ls, pos_next, get_op, vi)
 			} else {
@@ -325,13 +339,13 @@ resolve_scope_var :: proc(s: ^Func_Def, var_name: Atom, scope_level0: int, op: i
 		if local_scope_var {
 			is_put := op == OP_scope_put_var || op == OP_scope_put_var_init
 			if (var_idx & ARGUMENT_VAR_OFFSET) != 0 {
-				out_u8(bc, O(.get_arg) + (is_put ? 1 : 0))
+				out_u8(bc, O(.get_arg) + (is_put ?1: 0))
 				out_u16(bc, var_idx - ARGUMENT_VAR_OFFSET)
 			} else {
 				if is_put {
 					if s.vars.data[var_idx].is_lexical {
 						if op == OP_scope_put_var_init {
-							out_u8(bc, var_name == A_this ? O(.put_loc_check_init) : O(.put_loc))
+							out_u8(bc, var_name == A_this ?O(.put_loc_check_init): O(.put_loc))
 						} else {
 							out_u8(bc, O(.put_loc_check))
 						}
@@ -339,7 +353,7 @@ resolve_scope_var :: proc(s: ^Func_Def, var_name: Atom, scope_level0: int, op: i
 						out_u8(bc, O(.put_loc))
 					}
 				} else {
-					out_u8(bc, s.vars.data[var_idx].is_lexical ? O(.get_loc_check) : O(.get_loc))
+					out_u8(bc, s.vars.data[var_idx].is_lexical ?O(.get_loc_check): O(.get_loc))
 				}
 				out_u16(bc, var_idx)
 			}
@@ -358,10 +372,12 @@ resolve_scope_var :: proc(s: ^Func_Def, var_name: Atom, scope_level0: int, op: i
 	}
 
 	fd = s
+
 	for fd.parent != nil {
 		scope_level = fd.parent_scope_level
-		fd = fd.parent
+		fd  = fd.parent
 		idx = fd.scopes.data[scope_level].first
+
 		for idx >= 0 {
 			vd := &fd.vars.data[idx]
 			if vd.var_name == var_name {
@@ -384,15 +400,16 @@ resolve_scope_var :: proc(s: ^Func_Def, var_name: Atom, scope_level0: int, op: i
 			}
 			idx = vd.scope_next
 		}
+
 		is_arg_scope = idx == ARG_SCOPE_END
-		if var_idx >= 0 {break}
+		if var_idx >= 0 { break }
 		if !is_arg_scope {
 			var_idx = find_var(fd, var_name)
-			if var_idx >= 0 {break}
+			if var_idx >= 0 { break }
 		}
 		if is_pseudo_var {
 			var_idx = resolve_pseudo_var(fd, var_name)
-			if var_idx >= 0 {break}
+			if var_idx >= 0 { break }
 		}
 		if var_name == A_arguments && fd.has_arguments_binding {
 			var_idx = rs_add_arguments_var(fd)
@@ -418,13 +435,14 @@ resolve_scope_var :: proc(s: ^Func_Def, var_name: Atom, scope_level0: int, op: i
 			out_u16(bc, idx2)
 			var_object_test(s, var_name, op, bc, &label_done, false)
 		}
-		if fd.is_eval {break}
+		if fd.is_eval { break }
 	}
 
 	cidx := -1
 	if var_idx < 0 && fd.is_eval {
 		from, to := closure_search_range(fd, var_name)
-		for idx1 in from ..< to {
+
+		for idx1 in from..<to {
 			cv := fd.closure_var.data[idx1]
 			if var_name == cv.var_name {
 				if fd != s {
@@ -454,7 +472,7 @@ resolve_scope_var :: proc(s: ^Func_Def, var_name: Atom, scope_level0: int, op: i
 			cidx = get_closure_var(s, fd, .arg, var_idx - ARGUMENT_VAR_OFFSET, var_name, false, false, .normal)
 		} else {
 			capture_var(fd, &fd.vars.data[var_idx])
-			v := fd.vars.data[var_idx]
+			v   := fd.vars.data[var_idx]
 			cidx = get_closure_var(s, fd, .local, var_idx, var_name, v.is_const, v.is_lexical, v.var_kind)
 		}
 	}
@@ -476,7 +494,7 @@ resolve_scope_var :: proc(s: ^Func_Def, var_name: Atom, scope_level0: int, op: i
 				out_u8(bc, O(.push_atom_value))
 				out_u32(bc, u32(var_name))
 			} else if label_done == -1 && can_opt_put_ref_value(bc_buf, ls.pos) {
-				get_op := s.closure_var.data[idx].is_lexical ? O(.get_var_ref_check) : O(.get_var_ref)
+				get_op  := s.closure_var.data[idx].is_lexical ?O(.get_var_ref_check): O(.get_var_ref)
 				pos_next = optimize_scope_make_ref(s, bc, bc_buf, ls, pos_next, get_op, idx)
 			} else {
 				out_u8(bc, O(.make_var_ref_ref))
@@ -502,7 +520,7 @@ resolve_scope_var :: proc(s: ^Func_Def, var_name: Atom, scope_level0: int, op: i
 			if is_put {
 				if s.closure_var.data[idx].is_lexical {
 					if op == OP_scope_put_var_init {
-						out_u8(bc, var_name == A_this ? O(.put_var_ref_check_init) : O(.put_var_ref))
+						out_u8(bc, var_name == A_this ?O(.put_var_ref_check_init): O(.put_var_ref))
 					} else {
 						out_u8(bc, O(.put_var_ref_check))
 					}
@@ -510,7 +528,7 @@ resolve_scope_var :: proc(s: ^Func_Def, var_name: Atom, scope_level0: int, op: i
 					out_u8(bc, O(.put_var_ref))
 				}
 			} else {
-				out_u8(bc, s.closure_var.data[idx].is_lexical ? O(.get_var_ref_check) : O(.get_var_ref))
+				out_u8(bc, s.closure_var.data[idx].is_lexical ?O(.get_var_ref_check): O(.get_var_ref))
 			}
 			out_u16(bc, idx)
 		}
@@ -547,24 +565,27 @@ resolve_scope_var :: proc(s: ^Func_Def, var_name: Atom, scope_level0: int, op: i
 
 find_private_class_field_all :: proc(fd: ^Func_Def, name: Atom, scope_level: int) -> int {
 	idx := fd.scopes.data[scope_level].first
+
 	for idx >= 0 {
-		if fd.vars.data[idx].var_name == name {return idx}
+		if fd.vars.data[idx].var_name == name { return idx }
 		idx = fd.vars.data[idx].scope_next
 	}
+
 	return -1
 }
 
 get_loc_or_ref :: proc(bc: ^Bc_Out, is_ref: bool, idx: int) {
-	out_u8(bc, is_ref ? O(.get_var_ref) : O(.get_loc))
+	out_u8(bc, is_ref ?O(.get_var_ref): O(.get_loc))
 	out_u16(bc, idx)
 }
 
 resolve_scope_private_field1 :: proc(pis_ref: ^bool, pvar_kind: ^Var_Kind, s: ^Func_Def, var_name: Atom, scope_level0: int) -> int {
 	scope_level := scope_level0
-	fd := s
+	fd     := s
 	is_ref := false
 	var_kind: Var_Kind
 	idx: int
+
 	for {
 		idx = find_private_class_field_all(fd, var_name, scope_level)
 		if idx >= 0 {
@@ -572,7 +593,7 @@ resolve_scope_private_field1 :: proc(pis_ref: ^bool, pvar_kind: ^Var_Kind, s: ^F
 			if is_ref {
 				capture_var(fd, &fd.vars.data[idx])
 				idx = get_closure_var(s, fd, .local, idx, var_name, true, true, .normal)
-				if idx < 0 {return -1}
+				if idx < 0 { return -1 }
 			}
 			break
 		}
@@ -582,13 +603,13 @@ resolve_scope_private_field1 :: proc(pis_ref: ^bool, pvar_kind: ^Var_Kind, s: ^F
 				for cv, ci in collections.to_slice(&fd.closure_var) {
 					if cv.var_name == var_name {
 						var_kind = cv.var_kind
-						is_ref = true
-						idx = ci
+						is_ref   = true
+						idx      = ci
 						if fd != s {
 							idx = get_closure_var(s, fd, .ref, ci, cv.var_name, cv.is_const, cv.is_lexical, cv.var_kind)
-							if idx < 0 {return -1}
+							if idx < 0 { return -1 }
 						}
-						pis_ref^ = is_ref
+						pis_ref^   = is_ref
 						pvar_kind^ = var_kind
 						return idx
 					}
@@ -596,10 +617,11 @@ resolve_scope_private_field1 :: proc(pis_ref: ^bool, pvar_kind: ^Var_Kind, s: ^F
 			}
 			return -1
 		}
-		fd = fd.parent
+		fd     = fd.parent
 		is_ref = true
 	}
-	pis_ref^ = is_ref
+
+	pis_ref^   = is_ref
 	pvar_kind^ = var_kind
 	return idx
 }
@@ -609,20 +631,20 @@ resolve_scope_private_field :: proc(s: ^Func_Def, atoms: ^Atom_Table, var_name: 
 	is_ref: bool
 	var_kind: Var_Kind
 	idx := resolve_scope_private_field1(&is_ref, &var_kind, s, var_name, scope_level)
-	if idx < 0 {return false}
+	if idx < 0 { return false }
 	switch op {
 	case OP_scope_get_private_field, OP_scope_get_private_field2:
 		#partial switch var_kind {
 		case .private_field:
-			if op == OP_scope_get_private_field2 {out_u8(bc, O(.dup))}
+			if op == OP_scope_get_private_field2 { out_u8(bc, O(.dup)) }
 			get_loc_or_ref(bc, is_ref, idx)
 			out_u8(bc, O(.get_private_field))
 		case .private_method:
 			get_loc_or_ref(bc, is_ref, idx)
 			out_u8(bc, O(.check_brand))
-			if op != OP_scope_get_private_field2 {out_u8(bc, O(.nip))}
+			if op != OP_scope_get_private_field2 { out_u8(bc, O(.nip)) }
 		case .private_getter, .private_getter_setter:
-			if op == OP_scope_get_private_field2 {out_u8(bc, O(.dup))}
+			if op == OP_scope_get_private_field2 { out_u8(bc, O(.dup)) }
 			get_loc_or_ref(bc, is_ref, idx)
 			out_u8(bc, O(.check_brand))
 			out_u8(bc, O(.call_method))
@@ -640,7 +662,7 @@ resolve_scope_private_field :: proc(s: ^Func_Def, atoms: ^Atom_Table, var_name: 
 		case .private_setter, .private_getter_setter:
 			setter_name := atom_concat(atoms, var_name, "<set>")
 			idx = resolve_scope_private_field1(&is_ref, &var_kind, s, setter_name, scope_level)
-			if idx < 0 {return false}
+			if idx < 0 { return false }
 			get_loc_or_ref(bc, is_ref, idx)
 			out_u8(bc, O(.swap))
 			out_u8(bc, O(.rot3r))
@@ -659,6 +681,7 @@ resolve_scope_private_field :: proc(s: ^Func_Def, atoms: ^Atom_Table, var_name: 
 
 mark_eval_captured_variables :: proc(s: ^Func_Def, scope_level: int) {
 	idx := s.scopes.data[scope_level].first
+
 	for idx >= 0 {
 		vd := &s.vars.data[idx]
 		capture_var(s, vd)
@@ -668,7 +691,7 @@ mark_eval_captured_variables :: proc(s: ^Func_Def, scope_level: int) {
 
 is_var_in_arg_scope :: proc(vd: ^Var_Def) -> bool {
 	return vd.var_name == A_home_object || vd.var_name == A_this_active_func || vd.var_name == A_new_target ||
-		vd.var_name == A_this || vd.var_name == A__arg_var_ || vd.var_kind == .function_name
+	vd.var_name == A_this || vd.var_name == A__arg_var_ || vd.var_kind == .function_name
 }
 
 add_eval_variables :: proc(s: ^Func_Def) {
@@ -680,10 +703,10 @@ add_eval_variables :: proc(s: ^Func_Def) {
 	}
 	has_this_binding := s.has_this_binding
 	if has_this_binding {
-		if s.this_var_idx < 0 {s.this_var_idx = add_var_this(s)}
-		if s.new_target_var_idx < 0 {s.new_target_var_idx = rs_add_var(s, A_new_target)}
-		if s.is_derived_class_constructor && s.this_active_func_var_idx < 0 {s.this_active_func_var_idx = rs_add_var(s, A_this_active_func)}
-		if s.has_home_object && s.home_object_var_idx < 0 {s.home_object_var_idx = rs_add_var(s, A_home_object)}
+		if s.this_var_idx < 0 { s.this_var_idx = add_var_this(s) }
+		if s.new_target_var_idx < 0 { s.new_target_var_idx = rs_add_var(s, A_new_target) }
+		if s.is_derived_class_constructor && s.this_active_func_var_idx < 0 { s.this_active_func_var_idx = rs_add_var(s, A_this_active_func) }
+		if s.has_home_object && s.home_object_var_idx < 0 { s.home_object_var_idx = rs_add_var(s, A_home_object) }
 	}
 	has_arguments_binding := s.has_arguments_binding
 	if has_arguments_binding {
@@ -696,19 +719,21 @@ add_eval_variables :: proc(s: ^Func_Def) {
 		rs_add_func_var(s, s.func_name)
 	}
 	if !s.is_eval {
-		for i in 0 ..< s.args.count {capture_var(s, &s.args.data[i])}
-		for i in 0 ..< s.vars.count {capture_var(s, &s.vars.data[i])}
+		for i in 0..<s.args.count { capture_var(s, &s.args.data[i]) }
+
+		for i in 0..<s.vars.count { capture_var(s, &s.vars.data[i]) }
 	}
 	fd := s
+
 	for {
 		scope_level := fd.parent_scope_level
 		fd = fd.parent
-		if fd == nil {break}
+		if fd == nil { break }
 		if !has_this_binding && fd.has_this_binding {
-			if fd.this_var_idx < 0 {fd.this_var_idx = add_var_this(fd)}
-			if fd.new_target_var_idx < 0 {fd.new_target_var_idx = rs_add_var(fd, A_new_target)}
-			if fd.is_derived_class_constructor && fd.this_active_func_var_idx < 0 {fd.this_active_func_var_idx = rs_add_var(fd, A_this_active_func)}
-			if fd.has_home_object && fd.home_object_var_idx < 0 {fd.home_object_var_idx = rs_add_var(fd, A_home_object)}
+			if fd.this_var_idx < 0 { fd.this_var_idx = add_var_this(fd) }
+			if fd.new_target_var_idx < 0 { fd.new_target_var_idx = rs_add_var(fd, A_new_target) }
+			if fd.is_derived_class_constructor && fd.this_active_func_var_idx < 0 { fd.this_active_func_var_idx = rs_add_var(fd, A_this_active_func) }
+			if fd.has_home_object && fd.home_object_var_idx < 0 { fd.home_object_var_idx = rs_add_var(fd, A_home_object) }
 			has_this_binding = true
 		}
 		if !has_arguments_binding && fd.has_arguments_binding {
@@ -719,22 +744,25 @@ add_eval_variables :: proc(s: ^Func_Def) {
 			rs_add_func_var(fd, fd.func_name)
 		}
 		scope_idx := fd.scopes.data[scope_level].first
+
 		for scope_idx >= 0 {
 			vd := &fd.vars.data[scope_idx]
 			capture_var(fd, vd)
 			get_closure_var(s, fd, .local, scope_idx, vd.var_name, vd.is_const, vd.is_lexical, vd.var_kind)
 			scope_idx = vd.scope_next
 		}
+
 		is_arg_scope := scope_idx == ARG_SCOPE_END
 		if !is_arg_scope {
-			for i in 0 ..< fd.args.count {
+			for i in 0..<fd.args.count {
 				vd := &fd.args.data[i]
 				if vd.var_name != JS_ATOM_NULL {
 					capture_var(fd, vd)
 					get_closure_var(s, fd, .arg, i, vd.var_name, false, vd.is_lexical, .normal)
 				}
 			}
-			for i in 0 ..< fd.vars.count {
+
+			for i in 0..<fd.vars.count {
 				vd := &fd.vars.data[i]
 				if vd.scope_level == 0 && vd.var_name != A__ret_ && vd.var_name != JS_ATOM_NULL {
 					capture_var(fd, vd)
@@ -742,7 +770,7 @@ add_eval_variables :: proc(s: ^Func_Def) {
 				}
 			}
 		} else {
-			for i in 0 ..< fd.vars.count {
+			for i in 0..<fd.vars.count {
 				vd := &fd.vars.data[i]
 				if vd.scope_level == 0 && is_var_in_arg_scope(vd) {
 					capture_var(fd, vd)
@@ -751,7 +779,7 @@ add_eval_variables :: proc(s: ^Func_Def) {
 			}
 		}
 		if fd.is_eval {
-			for ci in 0 ..< fd.closure_var.count {
+			for ci in 0..<fd.closure_var.count {
 				cv := fd.closure_var.data[ci]
 				get_closure_var(s, fd, .ref, ci, cv.var_name, cv.is_const, cv.is_lexical, cv.var_kind)
 			}

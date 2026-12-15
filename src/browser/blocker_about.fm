@@ -27,7 +27,7 @@ tab_about :: proc(app: ^App, t: ^Tab) {
 	ui.next({width = ui.fill(), height = ui.fill()})
 	if ui.scroll_y("###ab_scroll") {
 		section(i18n.tr("How it works"), "how")
-		how := []string{
+		how := []string {
 			i18n.tr("Every request of a page is judged before it leaves the machine, in a few microseconds."),
 			i18n.tr("The URL is cut into tokens, each filter is filed under its rarest token, and only the few filters that share a token with the URL are tried."),
 			i18n.tr("The lists are compiled once, on a background thread, into a compact index kept in the profile: start-up loads it in a few milliseconds."),
@@ -35,10 +35,11 @@ tab_about :: proc(app: ^App, t: ^Tab) {
 			i18n.tr("Element hiding is in force at the first paint (no flash of ads); scriptlets run before the page's own scripts."),
 			i18n.tr("Nothing is ever sent anywhere."),
 		}
+
 		for l, i in how { sentence(l, "ab1_", i) }
 
 		section(i18n.tr("Filter syntax understood"), "syntax")
-		rows := []Syntax_Row{
+		rows := []Syntax_Row {
 			{"||example.com^  |http://  *  ^  /regex/", i18n.tr("network filters: anchors, wildcards, separators, regular expressions")},
 			{"$third-party  $script,image,stylesheet,xmlhttprequest,subdocument,media,font,websocket,ping,other,document,popup", i18n.tr("options: party and request types")},
 			{"$domain=a.com|~b.com  $to=  $denyallow=  $method=  $important  $match-case  $badfilter  $all", i18n.tr("options: domains, method, priority")},
@@ -51,6 +52,7 @@ tab_about :: proc(app: ^App, t: ^Tab) {
 			{"!#if  !#else  !#endif  !#include", i18n.tr("conditional blocks and includes of the lists")},
 			{"0.0.0.0 host", i18n.tr("hosts files")},
 		}
+
 		for r, i in rows {
 			ui.next({width = ui.fill(), height = ui.px(ui.dense(em * 1.35))})
 			if ui.row(.Center) {
@@ -67,12 +69,13 @@ tab_about :: proc(app: ^App, t: ^Tab) {
 		}
 
 		section(i18n.tr("Panel and shortcuts"), "keys")
-		keys := []string{
+		keys := []string {
 			i18n.tr("The shield at the end of the address bar opens the panel: power button for the site, switches, matrix, element picker, log."),
 			i18n.tr("Matrix: a click on a cell blocks, allows, then resets that host and kind for this site; Shift+click does the same for every site."),
 			i18n.tr("The context menu of a page has Block element… and Block this resource."),
 			i18n.tr("Ctrl+Shift+K starts the element picker; the command palette lists every Blocker command."),
 		}
+
 		for l, i in keys { sentence(l, "ab3_", i) }
 	}
 }

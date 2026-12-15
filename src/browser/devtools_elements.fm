@@ -43,30 +43,30 @@ EL_INLINE_TEXT_MAX :: 90
 EL_SEARCH_COUNT_W :: 76
 // The highlight of a box over the page (elements_overlay): each area is a ring around the next, one layer per pixel, light
 // enough that the page shows through, in Chromium's hues.
-EL_HL_CONTENT :: draw.Color{0.30, 0.55, 0.95, 0.22}
-EL_HL_PADDING :: draw.Color{0.45, 0.72, 0.32, 0.20}
-EL_HL_BORDER :: draw.Color{0.98, 0.80, 0.30, 0.24}
-EL_HL_MARGIN :: draw.Color{0.97, 0.62, 0.30, 0.18}
-EL_HL_TRANSFORMED :: draw.Color{0.25, 0.55, 0.95, 0.20}
+EL_HL_CONTENT :: draw.Color {0.30, 0.55, 0.95, 0.22}
+EL_HL_PADDING :: draw.Color {0.45, 0.72, 0.32, 0.20}
+EL_HL_BORDER :: draw.Color {0.98, 0.80, 0.30, 0.24}
+EL_HL_MARGIN :: draw.Color {0.97, 0.62, 0.30, 0.18}
+EL_HL_TRANSFORMED :: draw.Color {0.25, 0.55, 0.95, 0.20}
 // The panels of the Elements panel's dock: the tree and the views of the chosen node.
 Dev_Side :: enum u32 { Tree, Styles, Computed, Layout, Listeners, Accessibility }
-DEV_SIDE_NAMES := [Dev_Side]string{.Tree = "tree", .Styles = "styles", .Computed = "computed", .Layout = "layout", .Listeners = "listeners", .Accessibility = "accessibility"}
-DEV_SIDE_TITLES := [Dev_Side]string{.Tree = "DOM tree", .Styles = "Styles", .Computed = "Computed", .Layout = "Layout", .Listeners = "Event Listeners", .Accessibility = "Accessibility"}
+DEV_SIDE_NAMES  := [Dev_Side]string {.Tree = "tree", .Styles = "styles", .Computed = "computed", .Layout = "layout", .Listeners = "listeners", .Accessibility = "accessibility"}
+DEV_SIDE_TITLES := [Dev_Side]string {.Tree = "DOM tree", .Styles = "Styles", .Computed = "Computed", .Layout = "Layout", .Listeners = "Event Listeners", .Accessibility = "Accessibility"}
 DEV_ELEMENTS_LAYOUT_PREF :: "browser.devtools.elements.layout"
 // The tree, and at its right the views in one stack, Styles shown: the panel as it came.
 DEV_ELEMENTS_LAYOUT_DEFAULT :: "dock1 x0.550([*tree] [*styles,computed,layout,listeners,accessibility])"
 
 El_Kind :: enum u8 { Open, Close, Inline, Text, Comment, Doctype }
 
-El_Span :: struct { name_a, name_b, val_a, val_b: int }   // an attribute in a row's label (value spans are of the text inside the quotes)
+El_Span :: struct { name_a, name_b, val_a, val_b: int } // an attribute in a row's label (value spans are of the text inside the quotes)
 
 El_Row :: struct {
-	h:          base.Handle,
-	depth:      int,
-	kind:       El_Kind,
-	label:      string,      // owned: the markup shown
-	tail:       string,      // owned: a folded element's "…</div>"
-	attrs:      collections.Array(El_Span),
+	h:     base.Handle,
+	depth: int,
+	kind:  El_Kind,
+	label: string, // owned: the markup shown
+	tail:  string, // owned: a folded element's "…</div>"
+	attrs: collections.Array(El_Span),
 	expandable: bool,
 	expanded:   bool,
 	children:   int,
@@ -79,45 +79,45 @@ Dev_Elements :: struct {
 	ids:       collections.Array(u64),
 	rows:      collections.Array(El_Row),
 	expanded:  collections.Map(base.Handle, bool),
-	page:      rawptr,         // the page the rows, the expansion and the selection are of
-	mutations: u64,            // the document's, when the rows were made
-	version:   u64,            // bumped by an expansion; rows_version: the one the rows were made for
+	page:      rawptr, // the page the rows, the expansion and the selection are of
+	mutations: u64, // the document's, when the rows were made
+	version:   u64, // bumped by an expansion; rows_version: the one the rows were made for
 	rows_version: u64,
-	selected:  base.Handle,
-	hover:     base.Handle,    // the row under the pointer this frame (the page shows its box)
-	picked:    base.Handle,    // while picking: the element under the pointer in the page
-	reveal:    bool,           // scroll the selected row into view at the next list
+	selected:     base.Handle,
+	hover:        base.Handle, // the row under the pointer this frame (the page shows its box)
+	picked:       base.Handle, // while picking: the element under the pointer in the page
+	reveal:       bool, // scroll the selected row into view at the next list
 	// the editing of a row
-	edit:      El_Edit_Kind,
-	edit_h:    base.Handle,
-	edit_attr: string,         // owned: the attribute being edited
-	field:     ui.Line_Edit,
-	area:      ui.Text_Edit,   // the markup of "edit as HTML"
+	edit:       El_Edit_Kind,
+	edit_h:     base.Handle,
+	edit_attr:  string, // owned: the attribute being edited
+	field:      ui.Line_Edit,
+	area:       ui.Text_Edit, // the markup of "edit as HTML"
 	focus_edit: bool,
-	edit_age:  int,
+	edit_age:   int,
 	// search (Ctrl+F): what the text, a selector and an XPath find, in document order; found_at the current one
 	search:    Dt_Filter,
 	search_on: bool,
 	found:     collections.Array(base.Handle),
 	found_at:  int,
-	found_key: u64,            // the query the matches are of
-	found_mut: u64,            // ... and the document's mutations
-	find_step: int,            // F3 / Shift+F3 (devtools_take_keys): the next or previous match at the next build
+	found_key: u64, // the query the matches are of
+	found_mut: u64, // ... and the document's mutations
+	find_step: int, // F3 / Shift+F3 (devtools_take_keys): the next or previous match at the next build
 	// drag and drop of rows
-	drag_h:    base.Handle,
-	drop_row:  int,
-	drop_pos:  int,            // 0 before, 1 inside, 2 after
+	drag_h:   base.Handle,
+	drop_row: int,
+	drop_pos: int, // 0 before, 1 inside, 2 after
 	// the ancestors of the selected node
-	crumbs:    collections.Array(El_Crumb),
+	crumbs: collections.Array(El_Crumb),
 	// the views of the chosen node, and where they are with the tree
 	side:      Dev_Styles,
-	layout:    ui.Dock,       // browser.devtools.elements.layout
+	layout:    ui.Dock, // browser.devtools.elements.layout
 	menu_row:  int,
 	menu_span: El_Span,
 	menu_has_span: bool,
 }
 
-El_Crumb :: struct { h: base.Handle, label: string }   // owned
+El_Crumb :: struct { h: base.Handle, label: string } // owned
 
 elements_destroy :: proc() {
 	e := &dev().els
@@ -130,7 +130,9 @@ elements_destroy :: proc() {
 	ui.text_edit_destroy(&e.area)
 	dt_filter_destroy(&e.search)
 	collections.destroy(&e.found)
+
 	for c in collections.to_slice(&e.crumbs) { memory.free(c.label, context.allocator) }
+
 	collections.destroy(&e.crumbs)
 	styles_destroy(&e.side)
 	dt_list_destroy(&e.list)
@@ -141,6 +143,7 @@ elements_destroy :: proc() {
 @(private = "file")
 rows_free :: proc(e: ^Dev_Elements) {
 	for &r in collections.to_slice(&e.rows) { memory.free(r.label, context.allocator); memory.free(r.tail, context.allocator); collections.destroy(&r.attrs) }
+
 	collections.clear(&e.rows)
 	collections.clear(&e.ids)
 }
@@ -159,10 +162,11 @@ elements_reset :: proc(e: ^Dev_Elements, p: rawptr) {
 
 elements_reset_layout :: proc(app: ^App) { dev_set_pref(app, DEV_ELEMENTS_LAYOUT_PREF, DEV_ELEMENTS_LAYOUT_DEFAULT) }
 
-side_name :: proc(user: rawptr, id: u32) -> string { return id < u32(len(Dev_Side)) ? DEV_SIDE_NAMES[Dev_Side(id)] : "" }
+side_name :: proc(user: rawptr, id: u32) -> string { return id < u32(len(Dev_Side)) ?DEV_SIDE_NAMES[Dev_Side(id)]: "" }
 
 side_of :: proc(user: rawptr, name: string) -> (u32, bool) {
 	for n, x in DEV_SIDE_NAMES { if n == name { return u32(x), true } }
+
 	return 0, false
 }
 
@@ -173,7 +177,9 @@ elements_layout_load :: proc(e: ^Dev_Elements, cfg: ^Devtools_Settings, p: ^conf
 	if e.layout.nodes.count > 0 && ui.dock_format(&e.layout, side_name, nil) == text { return }
 	migrated := first && cfg.elements_layout_default && elements_layout_migrate(e, p)
 	if !migrated && !ui.dock_parse(&e.layout, text, side_of, nil) { ui.dock_parse(&e.layout, DEV_ELEMENTS_LAYOUT_DEFAULT, side_of, nil) }
+
 	for x in Dev_Side { ui.dock_add(&e.layout, u32(x), ui.dock_with(&e.layout, u32(Dev_Side.Styles))) }
+
 	if migrated { _ = config.set_from_string(p, DEV_ELEMENTS_LAYOUT_PREF, ui.dock_format(&e.layout, side_name, nil), .User) }
 }
 
@@ -181,10 +187,10 @@ elements_layout_load :: proc(e: ^Dev_Elements, cfg: ^Devtools_Settings, p: ^conf
 @(private = "file")
 elements_layout_migrate :: proc(e: ^Dev_Elements, p: ^config.Prefs) -> bool {
 	pane_text, had := config.user_text(p, "browser.devtools.elements.sidebar")
-	tab, had_tab := config.user_text(p, "browser.devtools.elements.side_tab")
+	tab, had_tab   := config.user_text(p, "browser.devtools.elements.side_tab")
 	if !had && !had_tab { return false }
 	pane, _ := ui.pane_parse(pane_text)
-	ui.dock_parse(&e.layout, pane.place == .Below ? (strings.concatenate([]string{"dock1 y", DEV_ELEMENTS_LAYOUT_DEFAULT[len("dock1 x"):]}, context.temp_allocator) or_else "") : DEV_ELEMENTS_LAYOUT_DEFAULT, side_of, nil)
+	ui.dock_parse(&e.layout, pane.place == .Below ? (strings.concatenate([]string {"dock1 y", DEV_ELEMENTS_LAYOUT_DEFAULT[len("dock1 x"):]}, context.temp_allocator) or_else ""): DEV_ELEMENTS_LAYOUT_DEFAULT, side_of, nil)
 	if id, known := side_of(nil, strings.trim_space(tab)); had_tab && known { ui.dock_activate(&e.layout, id) }
 	if pane.collapsed { ui.dock_set_split(&e.layout, e.layout.main, e.layout.nodes.data[e.layout.main].ratio, true) }
 	return true
@@ -193,11 +199,12 @@ elements_layout_migrate :: proc(e: ^Dev_Elements, p: ^config.Prefs) -> bool {
 ////////////////////////////////
 // The rows
 
-VOID_ELEMENTS := [14]string{"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"}
+VOID_ELEMENTS := [14]string {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"}
 
 @(private = "file")
 is_void :: proc(name: string) -> bool {
 	for v in VOID_ELEMENTS { if v == name { return true } }
+
 	return false
 }
 
@@ -206,9 +213,10 @@ is_void :: proc(name: string) -> bool {
 open_tag :: proc(n: ^dom.Node, spans: ^collections.Array(El_Span)) -> string {
 	b := strings.builder_make(0, context.temp_allocator)
 	fmt.write(&b, "<{}", n.name)
+
 	for a in n.attrs {
 		strings.builder_write_byte(&b, ' ')
-		sp := El_Span{name_a = strings.builder_len(&b)}
+		sp := El_Span {name_a = strings.builder_len(&b)}
 		strings.builder_write_string(&b, a.name)
 		sp.name_b = strings.builder_len(&b)
 		if a.value != "" {
@@ -222,6 +230,7 @@ open_tag :: proc(n: ^dom.Node, spans: ^collections.Array(El_Span)) -> string {
 		}
 		if spans != nil { collections.append(spans, sp) }
 	}
+
 	strings.builder_write_byte(&b, '>')
 	return strings.to_string(&b)
 }
@@ -244,6 +253,7 @@ shown_children :: proc(d: ^dom.Document, n: ^dom.Node) -> (count: int, only: bas
 		if shown(cn) { count += 1; if count == 1 { only = c } }
 		c = cn.next
 	}
+
 	return
 }
 
@@ -261,7 +271,7 @@ inline_text :: proc(d: ^dom.Document, n: ^dom.Node) -> (string, bool) {
 @(private = "file")
 add_row :: proc(e: ^Dev_Elements, r: El_Row) {
 	collections.append(&e.rows, r)
-	collections.append(&e.ids, u64(r.h) * 4 + u64(r.kind == .Close ? 1 : 0))
+	collections.append(&e.ids, u64(r.h) * 4 + u64(r.kind == .Close ?1: 0))
 }
 
 @(private = "file")
@@ -275,26 +285,27 @@ flatten :: proc(e: ^Dev_Elements, d: ^dom.Document, h: base.Handle, depth: int) 
 			flatten(e, d, c, depth)
 			c = cn.next
 		}
+
 		return
 	}
 	if !shown(n) { return }
 	switch n.kind {
 	case .Text:
-		add_row(e, El_Row{h = h, depth = depth, kind = .Text, label = (strings.clone(dev_line(strings.trim_space(n.text), 400), context.allocator) or_else "")})
+		add_row(e, El_Row {h = h, depth = depth, kind = .Text, label = (strings.clone(dev_line(strings.trim_space(n.text), 400), context.allocator) or_else "")})
 		return
 	case .Comment:
-		add_row(e, El_Row{h = h, depth = depth, kind = .Comment, label = (strings.clone(dev_line((strings.concatenate([]string{"<!-- ", strings.trim_space(n.text), " -->"}, context.temp_allocator) or_else ""), 400), context.allocator) or_else "")})
+		add_row(e, El_Row {h = h, depth = depth, kind = .Comment, label = (strings.clone(dev_line((strings.concatenate([]string {"<!-- ", strings.trim_space(n.text), " -->"}, context.temp_allocator) or_else ""), 400), context.allocator) or_else "")})
 		return
 	case .Doctype:
-		add_row(e, El_Row{h = h, depth = depth, kind = .Doctype, label = (strings.clone((strings.concatenate([]string{"<!doctype ", n.name, ">"}, context.temp_allocator) or_else ""), context.allocator) or_else "")})
+		add_row(e, El_Row {h = h, depth = depth, kind = .Doctype, label = (strings.clone((strings.concatenate([]string {"<!doctype ", n.name, ">"}, context.temp_allocator) or_else ""), context.allocator) or_else "")})
 		return
 	case .Document, .Fragment, .Element:
 	}
 	if n.kind != .Element { return }
-	spans := collections.array_make(El_Span, 0, context.temp_allocator)
-	tag := open_tag(n, &spans)
+	spans    := collections.array_make(El_Span, 0, context.temp_allocator)
+	tag      := open_tag(n, &spans)
 	count, _ := shown_children(d, n)
-	row := El_Row{h = h, depth = depth, children = count}
+	row      := El_Row {h = h, depth = depth, children = count}
 	if is_void(n.name) {
 		row.kind, row.label = .Open, (strings.clone(dev_line(tag, 600), context.allocator) or_else "")
 		row.attrs = clone_spans(collections.to_slice(&spans))
@@ -303,13 +314,13 @@ flatten :: proc(e: ^Dev_Elements, d: ^dom.Document, h: base.Handle, depth: int) 
 	}
 	close_tag := fmt.temp("</{}>", n.name)
 	if count == 0 {
-		row.kind, row.label = .Inline, (strings.clone(dev_line((strings.concatenate([]string{tag, close_tag}, context.temp_allocator) or_else ""), 600), context.allocator) or_else "")
+		row.kind, row.label = .Inline, (strings.clone(dev_line((strings.concatenate([]string {tag, close_tag}, context.temp_allocator) or_else ""), 600), context.allocator) or_else "")
 		row.attrs = clone_spans(collections.to_slice(&spans))
 		add_row(e, row)
 		return
 	}
 	if text, inline := inline_text(d, n); inline {
-		row.kind, row.label = .Inline, (strings.clone(dev_line((strings.concatenate([]string{tag, text, close_tag}, context.temp_allocator) or_else ""), 700), context.allocator) or_else "")
+		row.kind, row.label = .Inline, (strings.clone(dev_line((strings.concatenate([]string {tag, text, close_tag}, context.temp_allocator) or_else ""), 700), context.allocator) or_else "")
 		row.attrs = clone_spans(collections.to_slice(&spans))
 		add_row(e, row)
 		return
@@ -317,7 +328,7 @@ flatten :: proc(e: ^Dev_Elements, d: ^dom.Document, h: base.Handle, depth: int) 
 	open := (collections.get(&e.expanded, h) or_else {})
 	row.kind, row.label, row.expandable, row.expanded = .Open, (strings.clone(dev_line(tag, 600), context.allocator) or_else ""), true, open
 	row.attrs = clone_spans(collections.to_slice(&spans))
-	if !open { row.tail = (strings.clone((strings.concatenate([]string{"\u2026", close_tag}, context.temp_allocator) or_else ""), context.allocator) or_else "") }
+	if !open { row.tail = (strings.clone((strings.concatenate([]string { "\u2026", close_tag }, context.temp_allocator) or_else ""), context.allocator) or_else "") }
 	add_row(e, row)
 	if open && depth < 200 {
 		for c := n.first_child; c != base.NIL_HANDLE; {
@@ -326,7 +337,8 @@ flatten :: proc(e: ^Dev_Elements, d: ^dom.Document, h: base.Handle, depth: int) 
 			flatten(e, d, c, depth + 1)
 			c = cn.next
 		}
-		add_row(e, El_Row{h = h, depth = depth, kind = .Close, label = (strings.clone(close_tag, context.allocator) or_else "")})
+
+		add_row(e, El_Row {h = h, depth = depth, kind = .Close, label = (strings.clone(close_tag, context.allocator) or_else "")})
 	}
 }
 
@@ -346,11 +358,13 @@ elements_refresh :: proc(t: ^Tab, e: ^Dev_Elements) {
 		elements_reset(e, rawptr(p))
 		// first look: the document element, the head and the body are open
 		d := p.doc
+
 		for c := dom.get(d, d.root).first_child; c != base.NIL_HANDLE; {
 			cn := dom.get(d, c)
 			if cn == nil { break }
 			if cn.kind == .Element && cn.name == "html" {
 				collections.set(&e.expanded, c, true)
+
 				for g := cn.first_child; g != base.NIL_HANDLE; {
 					gn := dom.get(d, g)
 					if gn == nil { break }
@@ -378,18 +392,21 @@ elements_select :: proc(t: ^Tab, target: base.Handle) {
 	if n == nil { return }
 	if n.kind != .Element && n.kind != .Text && n.kind != .Comment { h = n.parent }
 	e.selected, e.reveal = h, true
+
 	for cur := dom.get(p.doc, h).parent; cur != base.NIL_HANDLE; {
 		cn := dom.get(p.doc, cur)
 		if cn == nil { break }
 		collections.set(&e.expanded, cur, true)
 		cur = cn.parent
 	}
+
 	e.version += 1
 }
 
 @(private = "file")
 row_index :: proc(e: ^Dev_Elements, h: base.Handle) -> int {
 	for r, i in collections.to_slice(&e.rows) { if r.h == h && r.kind != .Close { return i } }
+
 	return -1
 }
 
@@ -406,12 +423,14 @@ toggle_all :: proc(e: ^Dev_Elements, d: ^dom.Document, h: base.Handle, open: boo
 	if n == nil || budget^ <= 0 { return }
 	budget^ -= 1
 	if n.kind == .Element { collections.set(&e.expanded, h, open) }
+
 	for c := n.first_child; c != base.NIL_HANDLE; {
 		cn := dom.get(d, c)
 		if cn == nil { break }
 		toggle_all(e, d, c, open, budget)
 		c = cn.next
 	}
+
 	e.version += 1
 }
 
@@ -420,18 +439,18 @@ toggle_all :: proc(e: ^Dev_Elements, d: ^dom.Document, h: base.Handle, open: boo
 
 @(private = "file")
 El_Draw :: struct {
-	row:      ^El_Row,
-	label:    string,
-	tail:     string,
-	runs:     []Dt_Run,
+	row:   ^El_Row,
+	label: string,
+	tail:  string,
+	runs:  []Dt_Run,
 	selected, hot, focused, found, drop_inside: bool,
-	drop_line: int,             // -1 none, 0 line above, 1 line below
-	kind:     El_Kind,
-	depth:    int,
-	chevron:  int,
-	text_col: draw.Color,
-	hidden:   bool,
-	guides:   []bool,
+	drop_line: int, // -1 none, 0 line above, 1 line below
+	kind:      El_Kind,
+	depth:     int,
+	chevron:   int,
+	text_col:  draw.Color,
+	hidden:    bool,
+	guides:    []bool,
 }
 
 @(private = "file")
@@ -442,20 +461,22 @@ el_paint :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 	d := (^El_Draw)(user)
 	r := b.rect
 	dt_row_back(dc, r, false, d.selected, d.hot, d.focused)
-	if d.found && !d.selected { draw.rect(dc, r, with_alpha(draw.Color{0.95, 0.75, 0.2, 1}, 0.14)) }
-	cy := (r.min.y + r.max.y) * 0.5
+	if d.found && !d.selected { draw.rect(dc, r, with_alpha(draw.Color { 0.95, 0.75, 0.2, 1 }, 0.14)) }
+	cy  := (r.min.y + r.max.y) * 0.5
 	ind := dt_px(EL_INDENT)
-	x0 := r.min.x + dt_px(6)
+	x0  := r.min.x + dt_px(6)
+
 	// the guides of the levels above
-	for i in 0 ..< d.depth {
+	for i in 0..<d.depth {
 		gx := math.round(x0 + f32(i) * ind + ind * 0.5 + dt_px(3))
-		draw.rect(dc, {{gx, r.min.y}, {gx + the_app.dtm.line, r.max.y}}, with_alpha(the_app.dtc.border, d.selected ? 0.9 : 0.45))
+		draw.rect(dc, {{gx, r.min.y}, {gx + the_app.dtm.line, r.max.y}}, with_alpha(the_app.dtc.border, d.selected ?0.9: 0.45))
 	}
+
 	x := x0 + f32(d.depth) * ind
 	if d.chevron >= 0 {
-		dt_icon(dc, d.chevron == 1 ? .Caret_Down : .Caret_Right, {math.round(x + dt_px(4)), cy}, the_app.dtm.icon * 0.78, the_app.dtc.weak, the_app.dtm.sc)
+		dt_icon(dc, d.chevron == 1 ? .Caret_Down: .Caret_Right, {math.round(x + dt_px(4)), cy}, the_app.dtm.icon * 0.78, the_app.dtc.weak, the_app.dtm.sc)
 	}
-	x += dt_px(13)
+	x     += dt_px(13)
 	right := r.max.x - dt_px(6)
 	switch d.kind {
 	case .Open, .Inline, .Close:
@@ -473,8 +494,8 @@ el_paint :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 	}
 	// drag and drop
 	if d.drop_inside { draw.rect(dc, r, with_alpha(the_app.dtc.accent, 0.22)); draw.rect(dc, r, with_alpha(the_app.dtc.accent, 0.8), 0, the_app.dtm.line) }
-	if d.drop_line == 0 { draw.rect(dc, {{r.min.x, r.min.y}, {r.max.x, r.min.y + the_app.dtm.line * 2}}, the_app.dtc.accent) }
-	if d.drop_line == 1 { draw.rect(dc, {{r.min.x, r.max.y - the_app.dtm.line * 2}, {r.max.x, r.max.y}}, the_app.dtc.accent) }
+	if d.drop_line == 0 { draw.rect(dc, { { r.min.x, r.min.y }, { r.max.x, r.min.y + the_app.dtm.line * 2 } }, the_app.dtc.accent) }
+	if d.drop_line == 1 { draw.rect(dc, { { r.min.x, r.max.y - the_app.dtm.line * 2 }, { r.max.x, r.max.y } }, the_app.dtc.accent) }
 }
 
 ////////////////////////////////
@@ -494,20 +515,22 @@ elements_panel :: proc(app: ^App, t: ^Tab) {
 	// the tree and the views in the panel's own dock, in the Elements panel's room
 	room := dev().room
 	ui.dock_begin(&e.layout, "###dt_el_dock", {
-		title = proc(user: rawptr, id: u32) -> string { return DEV_SIDE_TITLES[Dev_Side(id)] },
-		closable = proc(user: rawptr, id: u32) -> bool { return false },
-		on_save = proc(user: rawptr, dk: ^ui.Dock) { set_pref_string((^App)(user), DEV_ELEMENTS_LAYOUT_PREF, ui.dock_format(dk, side_name, nil)) },
-		user = app, size = room, tab_height = app.dtm.bar - dt_px(2), handle = dt_px(5),
-	})
+			title    = proc(user: rawptr, id: u32) -> string { return DEV_SIDE_TITLES[Dev_Side(id)] },
+			closable = proc(user: rawptr, id: u32) -> bool { return false },
+			on_save  = proc(user: rawptr, dk: ^ui.Dock) { set_pref_string((^App)(user), DEV_ELEMENTS_LAYOUT_PREF, ui.dock_format(dk, side_name, nil)) },
+			user = app, size = room, tab_height = app.dtm.bar - dt_px(2), handle = dt_px(5),
+		})
+
 	for s in Dev_Side {
 		if ui.dock_panel(&e.layout, u32(s)) {
 			dev().room = ui.dock_panel_size(&e.layout, u32(s))
 			ui.next({width = ui.fill(), height = ui.fill()})
-			if ui.column(.Start, {.Clip}, "###dt_el_view") {
+			if ui.column(.Start, { .Clip }, "###dt_el_view") {
 				if s == .Tree { tree_view(app, t, e) } else { styles_view_of(app, t, e, s) }
 			}
 		}
 	}
+
 	dev().room = room
 	if ui.dock_end(&e.layout).changed { app_invalidate(app, .Chrome) }
 }
@@ -526,14 +549,14 @@ tree_view :: proc(app: ^App, t: ^Tab, e: ^Dev_Elements) {
 		}
 		ui.next({width = ui.fill(), height = ui.pct(1)})
 		ui.custom("###dt_el_info", proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
-			s := (^string)(user)^
-			dt_text_r(dc, the_app.dtm.ui_font, the_app.dtm.fs * 0.92, b.rect.max.x - dt_px(8), (b.rect.min.y + b.rect.max.y) * 0.5, the_app.dtc.weak, s)
-		}, (memory.new_clone(dt_frame_str(fmt.temp("{} rows", e.rows.count)), ui.frame_allocator()) or_else nil))
+				s := (^string)(user)^
+				dt_text_r(dc, the_app.dtm.ui_font, the_app.dtm.fs * 0.92, b.rect.max.x - dt_px(8), (b.rect.min.y + b.rect.max.y) * 0.5, the_app.dtc.weak, s)
+			}, (memory.new_clone(dt_frame_str(fmt.temp("{} rows", e.rows.count)), ui.frame_allocator()) or_else nil))
 	}
-	if dev().find_asked && dev().find == .Elements { e.search_on = true }   // (Ctrl+F: the bar's field takes the keyboard)
+	if dev().find_asked && dev().find == .Elements { e.search_on = true } // (Ctrl+F: the bar's field takes the keyboard)
 	if e.search_on { search_bar(app, t, e) }
 
-	n := e.rows.count
+	n   := e.rows.count
 	idx := row_index(e, e.selected)
 	if e.reveal && idx >= 0 { e.list.reveal, e.list.sel = idx, idx; e.reveal = false }
 	menu_key := "###dt_el_menu"
@@ -542,8 +565,8 @@ tree_view :: proc(app: ^App, t: ^Tab, e: ^Dev_Elements) {
 		editing_html := e.edit == .Html
 		if n == 0 {
 			dt_empty("###dt_el_empty", .Tab_Elements, "The document is empty", "Nothing to show yet.")
-		} else if rows, ok := dt_list("###dt_el_list", &e.list, n, app.dtm.row, nil, ui.fill(), editing_html ? ui.px(app.dtm.row * 6) : ui.fill()); ok {
-			for k in rows.first ..< rows.last {
+		} else if rows, ok := dt_list("###dt_el_list", &e.list, n, app.dtm.row, nil, ui.fill(), editing_html ?ui.px(app.dtm.row * 6): ui.fill()); ok {
+			for k in rows.first..<rows.last {
 				r := &e.rows.data[k]
 				if e.edit != .None && e.edit != .Html && e.edit_h == r.h && r.kind != .Close {
 					edit_row(app, t, e, r, k)
@@ -551,15 +574,15 @@ tree_view :: proc(app: ^App, t: ^Tab, e: ^Dev_Elements) {
 				}
 				d := ui.frame_new(El_Draw)
 				d.row, d.kind, d.depth = r, r.kind, r.depth
-				d.label = dt_frame_str(r.label)
-				d.tail = r.tail
-				d.chevron = r.expandable ? (r.expanded ? 1 : 0) : -1
+				d.label   = dt_frame_str(r.label)
+				d.tail    = r.tail
+				d.chevron = r.expandable ? (r.expanded ?1: 0): -1
 				#partial switch r.kind {
 				case .Open, .Inline, .Close: d.runs = syn_runs(d.label, .HTML)
 				}
-				d.text_col = app.dtc.text
-				d.selected = e.selected == r.h && r.kind != .Close
-				d.focused = e.list.focused
+				d.text_col  = app.dtc.text
+				d.selected  = e.selected == r.h && r.kind != .Close
+				d.focused   = e.list.focused
 				d.drop_line = -1
 				if e.drag_h != base.NIL_HANDLE && e.drop_row == k {
 					switch e.drop_pos {
@@ -568,10 +591,12 @@ tree_view :: proc(app: ^App, t: ^Tab, e: ^Dev_Elements) {
 					case 1: d.drop_inside = true
 					}
 				}
+
 				for f in collections.to_slice(&e.found) { if f == r.h && r.kind != .Close { d.found = true; break } }
+
 				ui.next({width = ui.fill(), height = ui.px(app.dtm.row), cursor = .Arrow})
-				rb := ui.build_box({.Clickable}, fmt.temp("###elr{}_{}", u64(r.h), int(r.kind) == int(El_Kind.Close) ? 1 : 0))
-				sig := ui.signal(rb)
+				rb   := ui.build_box({.Clickable}, fmt.temp("###elr{}_{}", u64(r.h), int(r.kind) == int(El_Kind.Close) ?1: 0))
+				sig  := ui.signal(rb)
 				d.hot = sig.hovering
 				rb.custom, rb.custom_user = el_paint, d
 				if sig.hovering && r.kind != .Close { e.hover = r.h }
@@ -596,9 +621,9 @@ row_input :: proc(app: ^App, t: ^Tab, e: ^Dev_Elements, r: ^El_Row, k: int, sig:
 	}
 	if sig.double_clicked && r.kind != .Close { begin_edit_at(app, t, e, r, sig.mouse.x, k) }
 	if sig.right_clicked {
-		e.selected = r.h
-		e.list.sel = k
-		e.menu_row = k
+		e.selected      = r.h
+		e.list.sel      = k
+		e.menu_row      = k
 		e.menu_has_span = false
 		if sp, ok := attr_at(r, sig.mouse.x - dt_px(6) - f32(r.depth) * dt_px(EL_INDENT) - dt_px(13)); ok { e.menu_span, e.menu_has_span = sp, true }
 		ui.menu_open(menu_key, ui.mouse_pos())
@@ -606,14 +631,14 @@ row_input :: proc(app: ^App, t: ^Tab, e: ^Dev_Elements, r: ^El_Row, k: int, sig:
 	// dragging a node to another place
 	if sig.dragging && r.kind != .Close && r.kind != .Doctype && (math.absolute(sig.drag_delta.y) > dt_px(5)) {
 		e.drag_h = r.h
-		lb := ui.box_from_key(e.list.key)
+		lb      := ui.box_from_key(e.list.key)
 		if lb != nil {
-			mp := ui.mouse_pos()
-			idx := int((mp.y - lb.rect.min.y + lb.view_off.y) / app.dtm.row)
-			idx = clamp(idx, 0, e.rows.count - 1)
+			mp        := ui.mouse_pos()
+			idx       := int((mp.y - lb.rect.min.y + lb.view_off.y) / app.dtm.row)
+			idx        = clamp(idx, 0, e.rows.count - 1)
 			e.drop_row = idx
-			rel := (mp.y - lb.rect.min.y + lb.view_off.y) - f32(idx) * app.dtm.row
-			e.drop_pos = rel < app.dtm.row * 0.28 ? 0 : (rel > app.dtm.row * 0.72 ? 2 : 1)
+			rel       := (mp.y - lb.rect.min.y + lb.view_off.y) - f32(idx) * app.dtm.row
+			e.drop_pos = rel < app.dtm.row * 0.28 ?0: (rel > app.dtm.row * 0.72 ?2: 1)
 			if e.rows.data[idx].kind == .Close { e.drop_pos = 0 }
 			app_invalidate(app, .Chrome)
 		}
@@ -625,24 +650,26 @@ row_input :: proc(app: ^App, t: ^Tab, e: ^Dev_Elements, r: ^El_Row, k: int, sig:
 
 @(private = "file")
 finish_drag :: proc(app: ^App, t: ^Tab, e: ^Dev_Elements) {
-	h := e.drag_h
+	h       := e.drag_h
 	e.drag_h = base.NIL_HANDLE
 	if t.page == nil || e.drop_row < 0 || e.drop_row >= e.rows.count { return }
 	target := e.rows.data[e.drop_row]
 	if target.h == h { return }
 	parent, before := base.NIL_HANDLE, base.NIL_HANDLE
-	d := t.page.doc
+	d  := t.page.doc
 	tn := dom.get(d, target.h)
 	if tn == nil { return }
 	switch {
-	case target.kind == .Close: parent = target.h   // before the closing tag: the last child
+	case target.kind == .Close: parent = target.h // before the closing tag: the last child
 	case e.drop_pos == 1 && tn.kind == .Element: parent = target.h; before = base.NIL_HANDLE
 	case e.drop_pos == 2: parent, before = tn.parent, tn.next
 	case: parent, before = tn.parent, target.h
 	}
 	if parent == base.NIL_HANDLE { return }
+
 	// not into itself
 	for cur := parent; cur != base.NIL_HANDLE; { if cur == h { return }; cn := dom.get(d, cur); if cn == nil { break }; cur = cn.parent }
+
 	if why := page.dev_move_node(t.page, h, parent, before); why != "" { announce(app, .Warn, fmt.temp("Elements: {}", why)) } else { collections.set(&e.expanded, parent, true); e.version += 1; e.selected = h; app_invalidate(app, .Page) }
 }
 
@@ -650,12 +677,14 @@ finish_drag :: proc(app: ^App, t: ^Tab, e: ^Dev_Elements) {
 @(private = "file")
 attr_at :: proc(r: ^El_Row, x: f32) -> (El_Span, bool) {
 	if r.kind != .Open && r.kind != .Inline { return {}, false }
+
 	for sp in collections.to_slice(&r.attrs) {
-		a := dt_w(the_app.dtm.mono, the_app.dtm.mono_fs, r.label[:sp.name_a])
-		end := sp.val_b >= 0 ? sp.val_b + 1 : sp.name_b
-		b := dt_w(the_app.dtm.mono, the_app.dtm.mono_fs, r.label[:min(end, len(r.label))])
+		a   := dt_w(the_app.dtm.mono, the_app.dtm.mono_fs, r.label[:sp.name_a])
+		end := sp.val_b >= 0 ?sp.val_b + 1: sp.name_b
+		b   := dt_w(the_app.dtm.mono, the_app.dtm.mono_fs, r.label[:min(end, len(r.label))])
 		if x >= a && x <= b { return sp, true }
 	}
+
 	return {}, false
 }
 
@@ -675,11 +704,11 @@ begin_edit_at :: proc(app: ^App, t: ^Tab, e: ^Dev_Elements, r: ^El_Row, mouse_x:
 	case .Open, .Inline:
 		if sp, ok := attr_at(r, x); ok {
 			memory.free(e.edit_attr, context.allocator)
-			name := r.label[sp.name_a:sp.name_b]
+			name       := r.label[sp.name_a:sp.name_b]
 			e.edit_attr = (strings.clone(name, context.allocator) or_else "")
 			// a click on the name edits the name, on the value (or the rest) edits the value
-			on_name := x < dt_w(app.dtm.mono, app.dtm.mono_fs, r.label[:sp.name_b])
-			e.edit, e.edit_h = on_name || sp.val_a < 0 ? .Attr_Name : .Attr_Value, r.h
+			on_name         := x < dt_w(app.dtm.mono, app.dtm.mono_fs, r.label[:sp.name_b])
+			e.edit, e.edit_h = on_name || sp.val_a < 0 ? .Attr_Name: .Attr_Value, r.h
 			if e.edit == .Attr_Name { ui.line_edit_set(&e.field, name) } else { ui.line_edit_set(&e.field, r.label[sp.val_a:sp.val_b]) }
 		} else {
 			begin_html_edit(app, t, e, r.h)
@@ -714,7 +743,7 @@ edit_row :: proc(app: ^App, t: ^Tab, e: ^Dev_Elements, r: ^El_Row, k: int) {
 	if ui.row(.Center, {}, fmt.temp("###ele{}", u64(r.h))) {
 		ui.spacer(ui.px(dt_px(6) + f32(r.depth) * dt_px(EL_INDENT) + dt_px(13)))
 		ui.next({width = ui.fill(), height = ui.pct(1), radius = app.dtm.radius, font = app.dtm.mono, font_size = app.dtm.mono_fs, text_pad = dt_px(4)})
-		res := ui.line_edit("###dt_el_field", &e.field, {placeholder = e.edit == .Attr_New ? "name=\"value\"" : ""})
+		res := ui.line_edit("###dt_el_field", &e.field, {placeholder = e.edit == .Attr_New ?"name=\"value\"": ""})
 		if e.focus_edit { if res.box != nil { ui.set_focus(res.box.key) }; e.focus_edit = false }
 		if res.committed { commit_edit(app, t, e) }
 		if res.cancelled { e.edit = .None }
@@ -739,7 +768,7 @@ commit_edit :: proc(app: ^App, t: ^Tab, e: ^Dev_Elements) {
 	case .Attr_New:
 		s := strings.trim_space(text)
 		if s == "" { return }
-		eq := strings.index_byte(s, '=')
+		eq        := strings.index_byte(s, '=')
 		name, val := s, ""
 		if eq >= 0 { name, val = strings.trim_space(s[:eq]), strings.trim(strings.trim_space(s[eq + 1:]), "\"'") }
 		if name != "" { page.dev_set_attribute(t.page, e.edit_h, name, val) }
@@ -757,8 +786,8 @@ html_editor :: proc(app: ^App, t: ^Tab, e: ^Dev_Elements) {
 			dt_gap(6)
 			ui.next({width = ui.fill(), height = ui.pct(1)})
 			ui.custom("###dt_el_hlab", proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
-				dt_text(dc, the_app.dtm.ui_font, the_app.dtm.fs, b.rect.min.x, (b.rect.min.y + b.rect.max.y) * 0.5, the_app.dtc.weak, "Edit as HTML  (Ctrl+Enter applies, Esc cancels)")
-			}, nil)
+					dt_text(dc, the_app.dtm.ui_font, the_app.dtm.fs, b.rect.min.x, (b.rect.min.y + b.rect.max.y) * 0.5, the_app.dtc.weak, "Edit as HTML  (Ctrl+Enter applies, Esc cancels)")
+				}, nil)
 			if dt_btn("###dt_el_happly", .Check, "Apply", tooltip = "Replace the element with this markup", shortcut = "Ctrl+Enter", accent = true).clicked { apply_html(app, t, e) }
 			if dt_btn("###dt_el_hcancel", .Close, tooltip = "Cancel", shortcut = "Esc").clicked { e.edit = .None }
 			dt_gap(3)
@@ -766,7 +795,7 @@ html_editor :: proc(app: ^App, t: ^Tab, e: ^Dev_Elements) {
 		ui.next({width = ui.fill(), height = ui.fill(), radius = 0, font = app.dtm.mono, font_size = app.dtm.mono_fs})
 		res := ui.text_edit("###dt_el_harea", &e.area)
 		if e.focus_edit && res.box != nil { ui.set_focus(res.box.key); e.focus_edit = false }
-		if res.focused && ui.key_press(.Return, {.Ctrl}) { apply_html(app, t, e) }
+		if res.focused && ui.key_press(.Return, { .Ctrl }) { apply_html(app, t, e) }
 		if res.focused && ui.key_press(.Escape) { e.edit = .None }
 	}
 }
@@ -775,7 +804,7 @@ html_editor :: proc(app: ^App, t: ^Tab, e: ^Dev_Elements) {
 apply_html :: proc(app: ^App, t: ^Tab, e: ^Dev_Elements) {
 	if t.page == nil { e.edit = .None; return }
 	if why := page.dev_set_outer_html(t.page, e.edit_h, ui.text_edit_string(&e.area)); why != "" { announce(app, .Warn, fmt.temp("Elements: {}", why)); return }
-	e.edit = .None
+	e.edit     = .None
 	e.version += 1
 	app_invalidate(app, .Page)
 }
@@ -788,7 +817,7 @@ tree_keys :: proc(app: ^App, t: ^Tab, e: ^Dev_Elements, n: int) {
 	if !e.list.focused || n == 0 || e.edit != .None { return }
 	old := e.list.sel
 	if dt_list_keys(&e.list, n, max(int(e.list.view / app.dtm.row) - 1, 1)) {
-		for i := e.list.sel; i >= 0 && i < n; i += e.list.sel >= old ? 1 : -1 {
+		for i := e.list.sel; i >= 0 && i < n; i += e.list.sel >= old ?1: -1 {
 			if e.rows.data[i].kind != .Close { e.selected = e.rows.data[i].h; e.list.sel = i; break }
 			if i == 0 || i == n - 1 { break }
 		}
@@ -806,9 +835,9 @@ tree_keys :: proc(app: ^App, t: ^Tab, e: ^Dev_Elements, n: int) {
 	if ui.key_press(.Return) { toggle_or_edit(app, t, e, r) }
 	if ui.key_press(.F2) { begin_html_edit(app, t, e, r.h) }
 	if ui.key_press(.Delete) || ui.key_press(.Backspace) { delete_node(app, t, e, r.h) }
-	if ui.key_press(.C, {.Ctrl}) && t.page != nil { clip_set(page.dev_outer_html(t.page, r.h)) }
+	if ui.key_press(.C, { .Ctrl }) && t.page != nil { clip_set(page.dev_outer_html(t.page, r.h)) }
 	if ui.key_press(.H) && t.page != nil { toggle_hidden(app, t, e, r.h) }
-	if ui.key_press(.D, {.Ctrl}) { duplicate_node(app, t, e, r.h) }
+	if ui.key_press(.D, { .Ctrl }) { duplicate_node(app, t, e, r.h) }
 }
 
 @(private = "file")
@@ -834,12 +863,14 @@ duplicate_node :: proc(app: ^App, t: ^Tab, e: ^Dev_Elements, h: base.Handle) {
 toggle_hidden :: proc(app: ^App, t: ^Tab, e: ^Dev_Elements, h: base.Handle) {
 	if t.page == nil { return }
 	decls := page.dev_inline_decls(t.page, h)
-	b := strings.builder_make(0, context.temp_allocator)
-	had := false
+	b     := strings.builder_make(0, context.temp_allocator)
+	had   := false
+
 	for d in decls {
 		if d.name == "visibility" && d.value == "hidden" { had = true; continue }
-		fmt.write(&b, "{}: {}{}; ", d.name, d.value, d.important ? " !important" : "")
+		fmt.write(&b, "{}: {}{}; ", d.name, d.value, d.important ?" !important": "")
 	}
+
 	if !had { strings.builder_write_string(&b, "visibility: hidden !important; ") }
 	page.dev_set_style_attribute(t.page, h, strings.trim_space(strings.to_string(&b)))
 	e.version += 1
@@ -857,17 +888,17 @@ elements_menu :: proc(app: ^App, t: ^Tab, e: ^Dev_Elements, key: string) {
 @(private = "file")
 elements_menu_items :: proc(app: ^App, t: ^Tab, e: ^Dev_Elements) {
 	if e.menu_row < 0 || e.menu_row >= e.rows.count || t.page == nil { ui.menu_close(); return }
-	r := e.rows.data[e.menu_row]
-	h := r.h
+	r     := e.rows.data[e.menu_row]
+	h     := r.h
 	is_el := r.kind == .Open || r.kind == .Inline
 	if ui.menu_item("Add attribute###dt_em_add", "", disabled = !is_el, icon = lucide.PLUS).clicked { begin_add_attr(e, h) }
-	if ui.menu_item(e.menu_has_span ? "Edit attribute###dt_em_attr" : "Edit text###dt_em_text", "", disabled = !(is_el || r.kind == .Text || r.kind == .Comment), icon = lucide.PENCIL).clicked {
+	if ui.menu_item(e.menu_has_span ?"Edit attribute###dt_em_attr": "Edit text###dt_em_text", "", disabled = !(is_el || r.kind == .Text || r.kind == .Comment), icon = lucide.PENCIL).clicked {
 		if e.menu_has_span {
 			sp := e.menu_span
 			memory.free(e.edit_attr, context.allocator)
-			e.edit_attr = (strings.clone(r.label[sp.name_a:sp.name_b], context.allocator) or_else "")
-			e.edit, e.edit_h = sp.val_a >= 0 ? .Attr_Value : .Attr_Name, h
-			ui.line_edit_set(&e.field, sp.val_a >= 0 ? r.label[sp.val_a:sp.val_b] : e.edit_attr)
+			e.edit_attr      = (strings.clone(r.label[sp.name_a:sp.name_b], context.allocator) or_else "")
+			e.edit, e.edit_h = sp.val_a >= 0 ? .Attr_Value: .Attr_Name, h
+			ui.line_edit_set(&e.field, sp.val_a >= 0 ?r.label[sp.val_a:sp.val_b]: e.edit_attr)
 			e.focus_edit = true
 		} else if r.kind == .Text || r.kind == .Comment { begin_edit_at(app, t, e, &r, 0, 0) }
 	}
@@ -925,7 +956,7 @@ elements_menu_items :: proc(app: ^App, t: ^Tab, e: ^Dev_Elements) {
 		t.conlog.evaluating = false
 	}
 	if sp := e.menu_span; e.menu_has_span && sp.val_a >= 0 {
-		val := r.label[sp.val_a:sp.val_b]
+		val  := r.label[sp.val_a:sp.val_b]
 		name := r.label[sp.name_a:sp.name_b]
 		if name == "href" || name == "src" || name == "srcset" || name == "action" {
 			ui.menu_separator()
@@ -947,9 +978,10 @@ scroll_into_view :: proc(app: ^App, t: ^Tab, h: base.Handle) {
 
 // A CSS selector that finds `h` among its siblings and above: #id when there is one, else tag.class:nth-of-type chains.
 css_selector_of :: proc(p: ^page.Page, h: base.Handle) -> string {
-	d := p.doc
+	d     := p.doc
 	parts := collections.array_make(string, 0, context.temp_allocator)
-	cur := h
+	cur   := h
+
 	for cur != base.NIL_HANDLE {
 		n := dom.get(d, cur)
 		if n == nil || n.kind != .Element { break }
@@ -963,32 +995,38 @@ css_selector_of :: proc(p: ^page.Page, h: base.Handle) -> string {
 		}
 		// the position among siblings of the same tag
 		if n.parent != base.NIL_HANDLE {
-			pn := dom.get(d, n.parent)
+			pn        := dom.get(d, n.parent)
 			same, idx := 0, 0
+
 			for s := pn.first_child; s != base.NIL_HANDLE; {
 				sn := dom.get(d, s)
 				if sn == nil { break }
 				if sn.kind == .Element && sn.name == n.name { same += 1; if s == cur { idx = same } }
 				s = sn.next
 			}
+
 			if same > 1 { part = fmt.temp("{}:nth-of-type({})", part, idx) }
 		}
 		collections.append(&parts, part)
 		cur = n.parent
 		if pn := dom.get(d, cur); pn != nil && pn.kind != .Element { break }
 	}
+
 	b := strings.builder_make(0, context.temp_allocator)
+
 	for i := parts.count - 1; i >= 0; i -= 1 {
 		strings.builder_write_string(&b, parts.data[i])
 		if i > 0 { strings.builder_write_string(&b, " > ") }
 	}
+
 	return strings.to_string(&b)
 }
 
 xpath_of :: proc(p: ^page.Page, h: base.Handle, full: bool) -> string {
-	d := p.doc
+	d     := p.doc
 	parts := collections.array_make(string, 0, context.temp_allocator)
-	cur := h
+	cur   := h
+
 	for cur != base.NIL_HANDLE {
 		n := dom.get(d, cur)
 		if n == nil || n.kind != .Element { break }
@@ -997,13 +1035,16 @@ xpath_of :: proc(p: ^page.Page, h: base.Handle, full: bool) -> string {
 				collections.append(&parts, fmt.temp("*[@id=\"{}\"]", id))
 				b := strings.builder_make(0, context.temp_allocator)
 				strings.builder_write_string(&b, "//")
+
 				for i := parts.count - 1; i >= 0; i -= 1 { strings.builder_write_string(&b, parts.data[i]); if i > 0 { strings.builder_write_byte(&b, '/') } }
+
 				return strings.to_string(&b)
 			}
 		}
 		idx, same := 0, 0
 		if n.parent != base.NIL_HANDLE {
 			pn := dom.get(d, n.parent)
+
 			for s := pn.first_child; s != base.NIL_HANDLE; {
 				sn := dom.get(d, s)
 				if sn == nil { break }
@@ -1011,12 +1052,15 @@ xpath_of :: proc(p: ^page.Page, h: base.Handle, full: bool) -> string {
 				s = sn.next
 			}
 		}
-		collections.append(&parts, same > 1 || full ? fmt.temp("{}[{}]", n.name, max(idx, 1)) : n.name)
+		collections.append(&parts, same > 1 || full ?fmt.temp("{}[{}]", n.name, max(idx, 1)): n.name)
 		cur = n.parent
 	}
+
 	b := strings.builder_make(0, context.temp_allocator)
 	strings.builder_write_byte(&b, '/')
+
 	for i := parts.count - 1; i >= 0; i -= 1 { strings.builder_write_byte(&b, '/'); strings.builder_write_string(&b, parts.data[i]) }
+
 	return strings.to_string(&b)
 }
 
@@ -1035,16 +1079,16 @@ search_bar :: proc(app: ^App, t: ^Tab, e: ^Dev_Elements) {
 			run_search(t, e, ser != e.found_key)
 			e.found_key = ser
 		}
-		if res.focused && ui.key_press(.Return, {.Shift}) { step_search(app, t, e, -1) } else if res.committed { step_search(app, t, e, 1) }
+		if res.focused && ui.key_press(.Return, { .Shift }) { step_search(app, t, e, -1) } else if res.committed { step_search(app, t, e, 1) }
 		if e.find_step != 0 { step_search(app, t, e, e.find_step); e.find_step = 0 }
 		if res.cancelled { close_search(e) }
 		count := e.found.count
-		label := count == 0 ? (dt_filter_active(&e.search) ? "No matches" : "") : fmt.temp("{} of {}", e.found_at + 1, count)
+		label := count == 0 ? (dt_filter_active(&e.search) ?"No matches": ""): fmt.temp("{} of {}", e.found_at + 1, count)
 		ui.next({width = ui.px(dt_px(EL_SEARCH_COUNT_W)), height = ui.pct(1)})
 		cb := ui.custom("###dt_el_scount", proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
-			s := (^string)(user)^
-			dt_text_r(dc, the_app.dtm.ui_font, the_app.dtm.fs * 0.92, b.rect.max.x - dt_px(4), (b.rect.min.y + b.rect.max.y) * 0.5, the_app.dtc.weak, s)
-		}, (memory.new_clone(dt_frame_str(label), ui.frame_allocator()) or_else nil))
+				s := (^string)(user)^
+				dt_text_r(dc, the_app.dtm.ui_font, the_app.dtm.fs * 0.92, b.rect.max.x - dt_px(4), (b.rect.min.y + b.rect.max.y) * 0.5, the_app.dtc.weak, s)
+			}, (memory.new_clone(dt_frame_str(label), ui.frame_allocator()) or_else nil))
 		ui.a11y_set(cb, {role = .Status, name = dt_frame_str(label)})
 		if dt_btn("###dt_el_sprev", .Chevron_Up, tooltip = "Previous match", shortcut = "Shift+Enter", enabled = count > 0).clicked { step_search(app, t, e, -1) }
 		if dt_btn("###dt_el_snext", .Chevron_Down, tooltip = "Next match", shortcut = "Enter", enabled = count > 0).clicked { step_search(app, t, e, 1) }
@@ -1064,28 +1108,30 @@ close_search :: proc(e: ^Dev_Elements) {
 // chosen; else (the document changed) the current match stays current where it still is one.
 @(private = "file")
 run_search :: proc(t: ^Tab, e: ^Dev_Elements, jump: bool) {
-	was := e.found_at < e.found.count ? e.found.data[e.found_at] : base.NIL_HANDLE
+	was := e.found_at < e.found.count ?e.found.data[e.found_at]: base.NIL_HANDLE
 	collections.clear(&e.found)
 	e.found_at = 0
-	q := dt_filter_text(&e.search)
+	q         := dt_filter_text(&e.search)
 	if q == "" || t.page == nil { return }
 	d := t.page.doc
 	e.found_mut = d.mutations
-	picked := collections.map_make(base.Handle, bool, 64, context.temp_allocator)
+	picked     := collections.map_make(base.Handle, bool, 64, context.temp_allocator)
 	if sel, ok := page.select_all(t.page, q); ok { for h in sel { collections.set(&picked, h, true) } }
 	if items, ok := dom.xpath_select(d, base.NIL_HANDLE, q); ok { for it in items { collections.set(&picked, it.node, true) } }
 	stack := collections.array_make(base.Handle, 0, context.temp_allocator)
 	collections.append(&stack, d.root)
 	budget := DEV_ELEMENTS_SEARCH_VISITS
+
 	for stack.count > 0 && budget > 0 && e.found.count < DEV_ELEMENTS_SEARCH_MATCHES {
-		h := (collections.pop(&stack) or_else {})
+		h      := (collections.pop(&stack) or_else {})
 		budget -= 1
-		n := dom.get(d, h)
+		n      := dom.get(d, h)
 		if n == nil { continue }
 		hit := (collections.get(&picked, h) or_else {})
 		switch n.kind {
 		case .Element:
 			if base.ascii_contains_fold(n.name, q) { hit = true }
+
 			for a in n.attrs { if base.ascii_contains_fold(a.name, q) || base.ascii_contains_fold(a.value, q) { hit = true; break } }
 		case .Text, .Comment:
 			hit = hit || base.ascii_contains_fold(n.text, q)
@@ -1099,12 +1145,16 @@ run_search :: proc(t: ^Tab, e: ^Dev_Elements, jump: bool) {
 		if hit && (e.found.count == 0 || e.found.data[e.found.count - 1] != row) { collections.append(&e.found, row) }
 		// children pushed in reverse so that the matches come in document order
 		last := base.NIL_HANDLE
+
 		for c := n.first_child; c != base.NIL_HANDLE; { last = c; cn := dom.get(d, c); if cn == nil { break }; c = cn.next }
+
 		for c := last; c != base.NIL_HANDLE; { collections.append(&stack, c); cn := dom.get(d, c); if cn == nil { break }; c = cn.prev }
 	}
+
 	if e.found.count == 0 { return }
 	if !jump {
 		for h, i in collections.to_slice(&e.found) { if h == was { e.found_at = i; return } }
+
 		return
 	}
 	elements_select(t, e.found.data[0])
@@ -1129,35 +1179,38 @@ breadcrumb :: proc(app: ^App, t: ^Tab, e: ^Dev_Elements) {
 	bar := ui.build_box({.Draw_Background, .Draw_Side_Top, .Clip}, "###dt_el_crumbs")
 	ui.push_parent(bar)
 	defer ui.pop_parent()
-	avail := (bar.size.x > 0 ? bar.size.x : f32(600)) - dt_px(16)
+	avail := (bar.size.x > 0 ?bar.size.x: f32(600)) - dt_px(16)
 	// from the selected node outward while it fits
 	total: f32
 	first := e.crumbs.count
+
 	for i := e.crumbs.count - 1; i >= 0; i -= 1 {
 		w := dt_w(app.dtm.mono, app.dtm.mono_fs * 0.95, e.crumbs.data[i].label) + dt_px(16)
 		if total + w > avail && i < e.crumbs.count - 1 { break }
 		total += w
-		first = i
+		first  = i
 	}
+
 	if first > 0 {
 		ui.next({width = ui.px(dt_px(18)), height = ui.pct(1)})
 		ui.custom("###dt_cr_more", proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) { dt_text(dc, the_app.dtm.ui_font, the_app.dtm.fs, b.rect.min.x + dt_px(6), (b.rect.min.y + b.rect.max.y) * 0.5, the_app.dtc.weak, "\u2026") }, nil)
 	}
-	for i in first ..< e.crumbs.count {
+
+	for i in first..<e.crumbs.count {
 		c := e.crumbs.data[i]
 		w := dt_w(app.dtm.mono, app.dtm.mono_fs * 0.95, c.label) + dt_px(16)
 		ui.next({width = ui.px(math.round(w)), height = ui.pct(1), cursor = .Arrow})
-		cb := ui.build_box({.Clickable}, fmt.temp("###dt_cr{}", i))
+		cb  := ui.build_box({.Clickable}, fmt.temp("###dt_cr{}", i))
 		sig := ui.signal(cb)
-		cd := ui.frame_new(Crumb_Draw)
+		cd  := ui.frame_new(Crumb_Draw)
 		cd.label, cd.current, cd.hot, cd.first = dt_frame_str(c.label), c.h == e.selected, sig.hovering, i == first
 		cb.custom, cb.custom_user = proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
-			d := (^Crumb_Draw)(user)
-			r := b.rect
+			d  := (^Crumb_Draw)(user)
+			r  := b.rect
 			cy := (r.min.y + r.max.y) * 0.5
-			if d.current { draw.rect(dc, {{r.min.x + dt_px(2), r.min.y + dt_px(3)}, {r.max.x - dt_px(2), r.max.y - dt_px(3)}}, the_app.dtc.accent_bg, the_app.dtm.radius) } else if d.hot { draw.rect(dc, {{r.min.x + dt_px(2), r.min.y + dt_px(3)}, {r.max.x - dt_px(2), r.max.y - dt_px(3)}}, the_app.dtc.hover, the_app.dtm.radius) }
-			dt_text(dc, the_app.dtm.mono, the_app.dtm.mono_fs * 0.95, r.min.x + dt_px(8), cy, d.current ? the_app.dtc.text : the_app.dtc.weak, d.label)
-			if !d.first { dt_icon(dc, .Chevron_Right, {r.min.x, cy}, the_app.dtm.icon * 0.6, the_app.dtc.faint, the_app.dtm.sc) }
+			if d.current { draw.rect(dc, { { r.min.x + dt_px(2), r.min.y + dt_px(3) }, { r.max.x - dt_px(2), r.max.y - dt_px(3) } }, the_app.dtc.accent_bg, the_app.dtm.radius) } else if d.hot { draw.rect(dc, { { r.min.x + dt_px(2), r.min.y + dt_px(3) }, { r.max.x - dt_px(2), r.max.y - dt_px(3) } }, the_app.dtc.hover, the_app.dtm.radius) }
+			dt_text(dc, the_app.dtm.mono, the_app.dtm.mono_fs * 0.95, r.min.x + dt_px(8), cy, d.current ?the_app.dtc.text: the_app.dtc.weak, d.label)
+			if !d.first { dt_icon(dc, .Chevron_Right, { r.min.x, cy }, the_app.dtm.icon * 0.6, the_app.dtc.faint, the_app.dtm.sc) }
 		}, cd
 		if sig.hovering { e.hover = c.h }
 		if sig.clicked { elements_select(t, c.h) }
@@ -1168,14 +1221,17 @@ breadcrumb :: proc(app: ^App, t: ^Tab, e: ^Dev_Elements) {
 @(private = "file")
 crumbs_make :: proc(p: ^page.Page, e: ^Dev_Elements) {
 	for c in collections.to_slice(&e.crumbs) { memory.free(c.label, context.allocator) }
+
 	collections.clear(&e.crumbs)
 	chain := collections.array_make(base.Handle, 0, context.temp_allocator)
+
 	for cur := e.selected; cur != base.NIL_HANDLE; {
 		n := dom.get(p.doc, cur)
 		if n == nil || n.kind == .Document { break }
 		collections.append(&chain, cur)
 		cur = n.parent
 	}
+
 	for i := chain.count - 1; i >= 0; i -= 1 {
 		n := dom.get(p.doc, chain.data[i])
 		label: string
@@ -1185,11 +1241,12 @@ crumbs_make :: proc(p: ^page.Page, e: ^Dev_Elements) {
 			if id, ok := dom.get_attribute(p.doc, chain.data[i], "id"); ok && id != "" { fmt.write(&b, "#{}", dev_line(id, 24)) }
 			if cls, ok := dom.get_attribute(p.doc, chain.data[i], "class"); ok {
 				k := 0
+
 				for c in (strings.fields(cls, context.temp_allocator) or_else nil) { if k >= 2 { strings.builder_write_string(&b, "\u2026"); break }; fmt.write(&b, ".{}", dev_line(c, 20)); k += 1 }
 			}
 			label = strings.to_string(&b)
-		} else { label = n.kind == .Text ? "#text" : "#comment" }
-		collections.append(&e.crumbs, El_Crumb{h = chain.data[i], label = (strings.clone(label, context.allocator) or_else "")})
+		} else { label = n.kind == .Text ?"#text": "#comment" }
+		collections.append(&e.crumbs, El_Crumb {h = chain.data[i], label = (strings.clone(label, context.allocator) or_else "")})
 	}
 }
 
@@ -1199,7 +1256,7 @@ crumbs_make :: proc(p: ^page.Page, e: ^Dev_Elements) {
 // While picking (Ctrl+Shift+C): the element under the pointer in the page is shown, a click selects it.
 @(private = "file")
 elements_picker :: proc(app: ^App, t: ^Tab, e: ^Dev_Elements) {
-	wnd := active_window(app)
+	wnd     := active_window(app)
 	e.picked = base.NIL_HANDLE
 	if !dev().picking { return }
 	mp := ui.mouse_pos()
@@ -1233,58 +1290,59 @@ elements_overlay :: proc(app: ^App, t: ^Tab, dc: ^draw.Context, area: draw.Rect,
 	if p == nil || p.closed || !t.layout.valid { return }
 	n := dom.get(p.doc, h)
 	if n == nil { return }
-	if n.kind == .Text { h = n.parent } else if n.kind != .Element { return }   // a comment, the doctype: nothing on the page
+	if n.kind == .Text { h = n.parent } else if n.kind != .Element { return } // a comment, the doctype: nothing on the page
 	r, ok := tab_box_of(t, h, draw.rect_size(area), t.scroll)
 	if !ok || !r.visible { return }
-	shift := area.min - doc_scroll_vec(t)   // (box_of: document coordinates, position: fixed boxes included)
-	at :: proc(q: lay.Rect, s: draw.Vec2) -> draw.Rect { return {q.min + s, q.max + s} }
+	shift := area.min - doc_scroll_vec(t) // (box_of: document coordinates, position: fixed boxes included)
+	at :: proc(q: lay.Rect, s: draw.Vec2) -> draw.Rect { return { q.min + s, q.max + s } }
 	draw.push_clip(dc, area)
 	defer draw.pop_clip(dc)
 	if r.transformed {
 		draw.rect(dc, at(r.bounds, shift), EL_HL_TRANSFORMED)
 	} else {
 		// the margin box, from the computed margins
-		m := [4]f32{px_of(p, h, "margin-top"), px_of(p, h, "margin-right"), px_of(p, h, "margin-bottom"), px_of(p, h, "margin-left")}
-		sc := t.zoom > 0 ? t.zoom : 1
+		m  := [4]f32 {px_of(p, h, "margin-top"), px_of(p, h, "margin-right"), px_of(p, h, "margin-bottom"), px_of(p, h, "margin-left")}
+		sc := t.zoom > 0 ?t.zoom: 1
 		bx := r.border
-		mb := lay.Rect{{bx.min.x - m[3] * sc, bx.min.y - m[0] * sc}, {bx.max.x + m[1] * sc, bx.max.y + m[2] * sc}}
+		mb := lay.Rect {{bx.min.x - m[3] * sc, bx.min.y - m[0] * sc}, {bx.max.x + m[1] * sc, bx.max.y + m[2] * sc}}
 		ring(dc, at(mb, shift), at(r.border, shift), EL_HL_MARGIN)
 		ring(dc, at(r.border, shift), at(r.padding, shift), EL_HL_BORDER)
 		ring(dc, at(r.padding, shift), at(r.content, shift), EL_HL_PADDING)
 		draw.rect(dc, at(r.content, shift), EL_HL_CONTENT)
 	}
 	b := at(r.bounds, shift)
-	draw.rect(dc, b, draw.Color{0.30, 0.55, 0.95, 0.95}, 0, 1)
+	draw.rect(dc, b, draw.Color {0.30, 0.55, 0.95, 0.95}, 0, 1)
 	// the label: tag#id.class  width x height
 	label := css_label(p, h)
-	size := fmt.temp("{} \u00d7 {}", int(math.round((r.border.max.x - r.border.min.x) / (max(t.zoom, 0.01) * ui.scale()))), int(math.round((r.border.max.y - r.border.min.y) / (max(t.zoom, 0.01) * ui.scale()))))
-	text := fmt.temp("{}   {}", label, size)
-	fs := app.dtm.fs > 0 ? app.dtm.fs : 12 * ui.scale()
-	f := app.dtm.ui_font != 0 ? app.dtm.ui_font : app.ui_font
-	w := dt_w(f, fs, text) + 14
-	hh := fs * 1.7
-	x := clamp(b.min.x, area.min.x, max(area.max.x - w, area.min.x))
-	y := b.min.y - hh - 3
+	size  := fmt.temp("{} \u00d7 {}", int(math.round((r.border.max.x - r.border.min.x) / (max(t.zoom, 0.01) * ui.scale()))), int(math.round((r.border.max.y - r.border.min.y) / (max(t.zoom, 0.01) * ui.scale()))))
+	text  := fmt.temp("{}   {}", label, size)
+	fs    := app.dtm.fs > 0 ?app.dtm.fs: 12 * ui.scale()
+	f     := app.dtm.ui_font != 0 ?app.dtm.ui_font: app.ui_font
+	w     := dt_w(f, fs, text) + 14
+	hh    := fs * 1.7
+	x     := clamp(b.min.x, area.min.x, max(area.max.x - w, area.min.x))
+	y     := b.min.y - hh - 3
 	if y < area.min.y { y = min(b.max.y + 3, area.max.y - hh) }
-	draw.rect(dc, {{x, y}, {x + w, y + hh}}, draw.Color{0.12, 0.14, 0.20, 0.95}, 4)
-	draw.rect(dc, {{x, y}, {x + w, y + hh}}, draw.Color{0.30, 0.55, 0.95, 0.9}, 4, 1)
-	draw.text(dc, f, fs, {x + 7, math.round(y + hh * 0.5 + fs * 0.34)}, draw.Color{0.93, 0.95, 1, 1}, text)
+	draw.rect(dc, {{x, y}, {x + w, y + hh}}, draw.Color {0.12, 0.14, 0.20, 0.95}, 4)
+	draw.rect(dc, {{x, y}, {x + w, y + hh}}, draw.Color {0.30, 0.55, 0.95, 0.9}, 4, 1)
+	draw.text(dc, f, fs, {x + 7, math.round(y + hh * 0.5 + fs * 0.34)}, draw.Color {0.93, 0.95, 1, 1}, text)
 }
 
 @(private = "file")
 ring :: proc(dc: ^draw.Context, outer, inner: draw.Rect, c: draw.Color) {
 	parts, n := ring_parts(outer, inner)
+
 	for r in parts[:n] { draw.rect(dc, r, c) }
 }
 
 // `outer` less `inner` (clamped inside it), as up to four rectangles that do not overlap: no pixel painted twice.
 ring_parts :: proc(outer, inner: draw.Rect) -> (parts: [4]draw.Rect, n: int) {
-	in_ := draw.Rect{{clamp(inner.min.x, outer.min.x, outer.max.x), clamp(inner.min.y, outer.min.y, outer.max.y)}, {clamp(inner.max.x, outer.min.x, outer.max.x), clamp(inner.max.y, outer.min.y, outer.max.y)}}
+	in_ := draw.Rect {{clamp(inner.min.x, outer.min.x, outer.max.x), clamp(inner.min.y, outer.min.y, outer.max.y)}, {clamp(inner.max.x, outer.min.x, outer.max.x), clamp(inner.max.y, outer.min.y, outer.max.y)}}
 	add :: proc(parts: ^[4]draw.Rect, n: ^int, r: draw.Rect) { parts[n^] = r; n^ += 1 }
-	if in_.min.y > outer.min.y { add(&parts, &n, {outer.min, {outer.max.x, in_.min.y}}) }
-	if outer.max.y > in_.max.y { add(&parts, &n, {{outer.min.x, in_.max.y}, outer.max}) }
-	if in_.min.x > outer.min.x { add(&parts, &n, {{outer.min.x, in_.min.y}, {in_.min.x, in_.max.y}}) }
-	if outer.max.x > in_.max.x { add(&parts, &n, {{in_.max.x, in_.min.y}, {outer.max.x, in_.max.y}}) }
+	if in_.min.y > outer.min.y { add(&parts, &n, { outer.min, { outer.max.x, in_.min.y } }) }
+	if outer.max.y > in_.max.y { add(&parts, &n, { { outer.min.x, in_.max.y }, outer.max }) }
+	if in_.min.x > outer.min.x { add(&parts, &n, { { outer.min.x, in_.min.y }, { in_.min.x, in_.max.y } }) }
+	if outer.max.x > in_.max.x { add(&parts, &n, { { in_.max.x, in_.min.y }, { outer.max.x, in_.max.y } }) }
 	return
 }
 
@@ -1293,9 +1351,10 @@ px_of :: proc(p: ^page.Page, h: base.Handle, name: string) -> f32 {
 	v := page.computed_property(p, h, name)
 	f: f32
 	neg := false
-	i := 0
+	i   := 0
 	if i < len(v) && v[i] == '-' { neg = true; i += 1 }
 	div: f32 = 0
+
 	for i < len(v) {
 		c := v[i]
 		if c == '.' { div = 1 } else if c >= '0' && c <= '9' {
@@ -1303,7 +1362,8 @@ px_of :: proc(p: ^page.Page, h: base.Handle, name: string) -> f32 {
 		} else { break }
 		i += 1
 	}
-	return neg ? -f : f
+
+	return neg ? - f: f
 }
 
 // "div#hero.card.big" for the label of the overlay.

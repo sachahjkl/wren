@@ -36,16 +36,16 @@ ax_frame :: proc(t: ^testing.T, f: ^Fixture, loc := #caller_location) {
 // Where the box of an element is drawn (no scrolling of the page).
 @(private = "file")
 rect :: proc(f: ^Fixture, id: string) -> Rect {
-	h := dom.find_by_id(f.doc, id)
+	h     := dom.find_by_id(f.doc, id)
 	r, ok := box_of(&f.l, h, f.vp, 0)
-	return ok ? r.border : Rect{{-1, -1}, {-1, -1}}
+	return ok ?r.border: Rect {{-1, -1}, {-1, -1}}
 }
 
 @(private = "file")
 is_ :: proc(t: ^testing.T, f: ^Fixture, id: string, x, y, w, h: f32, loc := #caller_location) {
-	r := rect(f, id)
-	got := [4]f32{r.min.x, r.min.y, r.max.x - r.min.x, r.max.y - r.min.y}
-	testing.expectf(t, got == [4]f32{x, y, w, h}, "#{} at {}, want {}", id, fmt.temp("[{}, {}, {}, {}]", got[0], got[1], got[2], got[3]), fmt.temp("[{}, {}, {}, {}]", ([4]f32{x, y, w, h})[0], ([4]f32{x, y, w, h})[1], ([4]f32{x, y, w, h})[2], ([4]f32{x, y, w, h})[3]), loc = loc)
+	r   := rect(f, id)
+	got := [4]f32 {r.min.x, r.min.y, r.max.x - r.min.x, r.max.y - r.min.y}
+	testing.expectf(t, got == [4]f32 {x, y, w, h}, "#{} at {}, want {}", id, fmt.temp("[{}, {}, {}, {}]", got[0], got[1], got[2], got[3]), fmt.temp("[{}, {}, {}, {}]", ([4]f32 {x, y, w, h})[0], ([4]f32 {x, y, w, h})[1], ([4]f32 {x, y, w, h})[2], ([4]f32 {x, y, w, h})[3]), loc = loc)
 }
 
 @(private = "file")
@@ -105,16 +105,16 @@ anchor_size_in_sizes :: proc(t: ^testing.T) {
 	</div>`))
 	defer fixture_unload(f)
 	r := rect(f, "s")
-	testing.expect_value(t, r.max - r.min, Vec2{40, 20})
+	testing.expect_value(t, r.max - r.min, Vec2 {40, 20})
 	r = rect(f, "x")
-	testing.expect_value(t, r.max - r.min, Vec2{20, 80})
+	testing.expect_value(t, r.max - r.min, Vec2 {20, 80})
 	r = rect(f, "m")
-	testing.expect_value(t, r.max - r.min, Vec2{40, 10})
+	testing.expect_value(t, r.max - r.min, Vec2 {40, 10})
 	r = rect(f, "f")
 	testing.expect_value(t, r.max.x - r.min.x, 33)
 	r = rect(f, "flow")
-	testing.expect_value(t, r.max.x - r.min.x, 44)   // not absolutely positioned: the fallback
-	testing.expect_value(t, r.max.y - r.min.y, 0)    // and with none, as if auto
+	testing.expect_value(t, r.max.x - r.min.x, 44) // not absolutely positioned: the fallback
+	testing.expect_value(t, r.max.y - r.min.y, 0) // and with none, as if auto
 }
 
 // Which anchor: the last acceptable one in tree order, in-flow ones after the box too, not an absolutely positioned one that
@@ -139,10 +139,10 @@ anchor_acceptability :: proc(t: ^testing.T) {
 	<div class=cb><div class=scope><div class=x style="margin-left: 60px"></div><div class=t id=t3></div></div></div>`)
 	defer fixture_unload(f)
 	testing.expect_value(t, rect(f, "t1").min.x, 20)
-	testing.expect_value(t, rect(f, "u1").min.x, 2)    // comes after it, and absolutely positioned
+	testing.expect_value(t, rect(f, "u1").min.x, 2) // comes after it, and absolutely positioned
 	testing.expect_value(t, rect(f, "u2").min.x, 77)
-	testing.expect_value(t, rect(f, "c1").min.x, 3)    // its own containing block
-	testing.expect_value(t, rect(f, "t3").min.x, 60)   // inside the scope
+	testing.expect_value(t, rect(f, "c1").min.x, 3) // its own containing block
+	testing.expect_value(t, rect(f, "t3").min.x, 60) // inside the scope
 	// out of the scope: an anchor of an earlier row, outside of its containing block, comes first
 	testing.expect_value(t, rect(f, "t2").min.x, 20)
 }
@@ -159,7 +159,7 @@ anchor_outside_containing_block :: proc(t: ^testing.T) {
 	defer fixture_unload(f)
 	// anchor at (70, 0) to (100, 10) in the page, the containing block starts at x = 20
 	r := rect(f, "q")
-	testing.expect_value(t, r.min, Vec2{100, 10})
+	testing.expect_value(t, r.min, Vec2 {100, 10})
 }
 
 @(test)
@@ -194,7 +194,7 @@ anchor_center_centers :: proc(t: ^testing.T) {
 	defer fixture_unload(f)
 	is_(t, f, "j", 115, 0, 10, 10)
 	is_(t, f, "b", 0, 55, 10, 10)
-	is_(t, f, "no", 195, 0, 10, 10)   // no anchor: as center
+	is_(t, f, "no", 195, 0, 10, 10) // no anchor: as center
 }
 
 @(test)
@@ -228,7 +228,7 @@ fallbacks_flip_and_rules :: proc(t: ^testing.T) {
 	is_(t, f, "start", 50, 200, 160, 60)
 	is_(t, f, "area", 0, 50, 60, 60)
 	is_(t, f, "stays", 0, 50, 60, 60)
-	testing.expect_value(t, rect(f, "none").max.y, 0)   // no option fits: its own style
+	testing.expect_value(t, rect(f, "none").max.y, 0) // no option fits: its own style
 	is_(t, f, "miss", 0, 50, 60, 60)
 	// bottom: anchor(bottom) leaves 200 px above, flipped (top: anchor(top)) 50: its own style has the most height
 	is_(t, f, "order", 140, 140, 60, 60)
@@ -248,13 +248,13 @@ last_successful_option_stays :: proc(t: ^testing.T) {
 	a := dom.find_by_id(f.doc, "a")
 	dom.set_attribute(f.doc, a, "style", "top: 20px")
 	ax_frame(t, f)
-	testing.expect_value(t, rect(f, "t").min.y, 70)   // no room above: flipped
+	testing.expect_value(t, rect(f, "t").min.y, 70) // no room above: flipped
 	dom.set_attribute(f.doc, a, "style", "top: 100px")
 	ax_frame(t, f)
-	testing.expect_value(t, rect(f, "t").min.y, 150)  // above fits again, below still does: it stays
+	testing.expect_value(t, rect(f, "t").min.y, 150) // above fits again, below still does: it stays
 	dom.set_attribute(f.doc, dom.find_by_id(f.doc, "t"), "style", "height: 59px")
 	ax_frame(t, f)
-	testing.expect_value(t, rect(f, "t").min.y, 41)   // its style changed: starts again
+	testing.expect_value(t, rect(f, "t").min.y, 41) // its style changed: starts again
 }
 
 // The anchor moved, its name changed, the box is new: an incremental pass follows, and agrees with a full one.
@@ -278,10 +278,10 @@ anchors_follow_changes_incrementally :: proc(t: ^testing.T) {
 	is_(t, f, "q", 200, 200, 10, 10)
 	dom.set_attribute(f.doc, a, "style", "anchor-name: --o; left: 300px; top: 10px")
 	ax_frame(t, f)
-	is_(t, f, "q", 200, 200, 10, 10)   // #other comes after #a: it is the last one
+	is_(t, f, "q", 200, 200, 10, 10) // #other comes after #a: it is the last one
 	dom.set_attribute(f.doc, dom.find_by_id(f.doc, "other"), "style", "display: none")
 	ax_frame(t, f)
-	is_(t, f, "q", 300, 10, 10, 10)    // gone: the other one
+	is_(t, f, "q", 300, 10, 10, 10) // gone: the other one
 	dom.set_attribute(f.doc, a, "style", "display: none")
 	ax_frame(t, f)
 	testing.expect_value(t, f.l.inc.verify_failures, 0)
@@ -299,12 +299,12 @@ fixed_anchored_box :: proc(t: ^testing.T) {
 		#spacer { height: 3000px }
 	</style><div id=a></div><div id=spacer></div><div id=q></div>`)
 	defer fixture_unload(f)
-	h := dom.find_by_id(f.doc, "q")
+	h     := dom.find_by_id(f.doc, "q")
 	r, ok := box_of(&f.l, h, f.vp, 0)
 	testing.expect(t, ok)
-	testing.expect_value(t, r.border.min, Vec2{80, 100})
+	testing.expect_value(t, r.border.min, Vec2 {80, 100})
 	// the page scrolled by 60: a fixed box is drawn in the viewport, its anchor went up
-	v := view_make(&f.l, f.vp, 60, cull = false)
+	v  := view_make(&f.l, f.vp, 60, cull = false)
 	bi := box_index(&f.l, h)
 	testing.expect_value(t, v.offsets[f.l.boxes.data[bi].space].y, -60)
 }
@@ -343,14 +343,14 @@ box_follows_scrolling_anchor :: proc(t: ^testing.T) {
 		#x { position: absolute; position-anchor: --a; position-visibility: always; left: anchor(right); top: 0; width: 5px; height: 5px }
 	</style><div id=cb><div id=s><div id=a></div><div id=end></div></div><div id=q></div><div id=o></div><div id=x></div></div>`)
 	defer fixture_unload(f)
-	testing.expect_value(t, rect(f, "q").min, Vec2{30, 100})
-	s := dom.find_by_id(f.doc, "s")
+	testing.expect_value(t, rect(f, "q").min, Vec2 {30, 100})
+	s      := dom.find_by_id(f.doc, "s")
 	passes := f.l.passes
 	set_scroll(&f.l, s, {0, 70})
-	testing.expect_value(t, rect(f, "q").min, Vec2{30, 30})   // no pass: its space moved
-	testing.expect_value(t, rect(f, "a").min, Vec2{0, 30})
-	testing.expect_value(t, rect(f, "o").min, Vec2{30, 0})    // no default anchor: it stays
-	testing.expect_value(t, rect(f, "x").min, Vec2{30, 0})    // refers to the anchor in x only: it stays in y
+	testing.expect_value(t, rect(f, "q").min, Vec2 {30, 30}) // no pass: its space moved
+	testing.expect_value(t, rect(f, "a").min, Vec2 {0, 30})
+	testing.expect_value(t, rect(f, "o").min, Vec2 {30, 0}) // no default anchor: it stays
+	testing.expect_value(t, rect(f, "x").min, Vec2 {30, 0}) // refers to the anchor in x only: it stays in y
 	testing.expect(t, passes == f.l.passes)
 	testing.expect(t, !f.l.anchor_stale)
 }
@@ -377,7 +377,7 @@ scrolling_switches_fallback :: proc(t: ^testing.T) {
 	testing.expect(t, f.l.anchor_stale)
 	ax_frame(t, f)
 	testing.expect(t, !f.l.anchor_stale)
-	testing.expect_value(t, rect(f, "q").min.y, 129)   // below the anchor, which is at 99 .. 129
+	testing.expect_value(t, rect(f, "q").min.y, 129) // below the anchor, which is at 99 .. 129
 }
 
 @(test)
@@ -399,7 +399,9 @@ visibility_hides_painting :: proc(t: ^testing.T) {
 	defer fixture_unload(f)
 	painted :: proc(f: ^Fixture, id: string) -> bool {
 		h := dom.find_by_id(f.doc, id)
+
 		for &it in collections.to_slice(&f.l.items) { if it.node == h { return true } }
+
 		return false
 	}
 	testing.expect(t, painted(f, "v"))
@@ -409,7 +411,7 @@ visibility_hides_painting :: proc(t: ^testing.T) {
 	testing.expect(t, painted(f, "keep"))
 	set_scroll(&f.l, dom.find_by_id(f.doc, "s"), {0, 60})
 	ax_frame(t, f)
-	testing.expect(t, !painted(f, "v"))   // scrolled out of its scroll container
+	testing.expect(t, !painted(f, "v")) // scrolled out of its scroll container
 	testing.expect(t, painted(f, "al"))
 	hit := hit_test(&f.l, {150, 2}, f.vp, 0)
 	testing.expect(t, hit.node != dom.find_by_id(f.doc, "v"))
@@ -431,13 +433,15 @@ pseudo_and_attribute_anchors :: proc(t: ^testing.T) {
 	defer fixture_unload(f)
 	testing.expect_value(t, rect(f, "q").min.x, 120)
 	found := false
+
 	for &e in collections.to_slice(&f.l.anchored) {
 		b := &f.l.boxes.data[e.box]
 		if .Pseudo in b.flags {
 			found = true
-			testing.expect_value(t, b.abs, Vec2{80, 0})
+			testing.expect_value(t, b.abs, Vec2 {80, 0})
 		}
 	}
+
 	testing.expect(t, found)
 }
 
@@ -451,8 +455,8 @@ grid_area_contains_anchored_box :: proc(t: ^testing.T) {
 		#r { position: absolute; grid-column: 2; grid-row: 2; position-anchor: --a; position-area: bottom right; width: 3px; height: 3px }
 	</style><div id=g><div id=a></div><div id=q></div><div id=r></div></div>`)
 	defer fixture_unload(f)
-	testing.expect_value(t, rect(f, "q").min, Vec2{100, 50})
-	testing.expect_value(t, rect(f, "r").min, Vec2{100, 50})
+	testing.expect_value(t, rect(f, "q").min, Vec2 {100, 50})
+	testing.expect_value(t, rect(f, "r").min, Vec2 {100, 50})
 }
 
 @(private = "file")
@@ -505,22 +509,22 @@ end_margins_where_axes_end :: proc(t: ^testing.T) {
 		<div class=s id=ltr><div class=c style="margin-right: 500px; margin-bottom: 500px"></div></div>`)
 	defer fixture_unload(f)
 	range :: proc(f: ^Fixture, id: string) -> (lo, hi: Vec2) {
-		h := dom.find_by_id(f.doc, id)
+		h    := dom.find_by_id(f.doc, id)
 		hi, _ = scroll_max(&f.l, h)
 		return scroll_min(&f.l, h), hi
 	}
 	lo, hi := range(f, "vrl")
-	testing.expect_value(t, lo, Vec2{-350, 0})
-	testing.expect_value(t, hi, Vec2{0, 0})
+	testing.expect_value(t, lo, Vec2 {-350, 0})
+	testing.expect_value(t, hi, Vec2 {0, 0})
 	lo, hi = range(f, "vlr")
-	testing.expect_value(t, lo, Vec2{0, 0})
-	testing.expect_value(t, hi, Vec2{350, 0})
+	testing.expect_value(t, lo, Vec2 {0, 0})
+	testing.expect_value(t, hi, Vec2 {350, 0})
 	lo, hi = range(f, "vup")
-	testing.expect_value(t, lo, Vec2{0, -450})
+	testing.expect_value(t, lo, Vec2 {0, -450})
 	lo, hi = range(f, "rtl")
-	testing.expect_value(t, lo, Vec2{-350, 0})
+	testing.expect_value(t, lo, Vec2 {-350, 0})
 	lo, hi = range(f, "ltr")
-	testing.expect_value(t, hi, Vec2{350, 450})
+	testing.expect_value(t, hi, Vec2 {350, 450})
 }
 
 // The page scrolls upwards when its lines do; the viewport has the principal direction, for anchor(start) and anchor(end) too.
@@ -534,12 +538,12 @@ doc_scroll_origin_at_the_bottom :: proc(t: ^testing.T) {
 	</style><div id=a></div><div id=q></div>`)
 	defer fixture_unload(f)
 	// (the page shows less its two classic scroll bars: `port`)
-	port := doc_port(&f.l, f.vp)
+	port   := doc_port(&f.l, f.vp)
 	lo, hi := doc_scroll_y_range(&f.l, f.vp.y)
 	testing.expect_value(t, lo, port.y - 1000)
 	testing.expect_value(t, hi, f32(0))
 	is_(t, f, "a", port.x - 100, port.y - 100, 100, 100)
-	testing.expect_value(t, rect(f, "q").min.y, port.y)   // the start of the anchor, the low side being its end
+	testing.expect_value(t, rect(f, "q").min.y, port.y) // the start of the anchor, the low side being its end
 	_, thumb, shown := doc_scrollbar(&f.l, f.vp, 0)
 	testing.expect(t, shown)
 	_, top, _ := doc_scrollbar(&f.l, f.vp, -400)
@@ -579,7 +583,7 @@ anchored_in_a_spanner :: proc(t: ^testing.T) {
 	is_(t, f, "a", 10, 20, 40, 20)
 	is_(t, f, "inner", 10, 20, 40, 20)
 	is_(t, f, "contained", 10, 20, 40, 20)
-	testing.expect_value(t, rect(f, "none").max.x - rect(f, "none").min.x, 0)   // the anchor is not for what is contained by #between
+	testing.expect_value(t, rect(f, "none").max.x - rect(f, "none").min.x, 0) // the anchor is not for what is contained by #between
 	bi := box_index(&f.l, dom.find_by_id(f.doc, "contained"))
 	testing.expect_value(t, f.l.cold.data[bi].cb, box_index(&f.l, dom.find_by_id(f.doc, "mc")))
 }

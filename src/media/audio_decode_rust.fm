@@ -22,12 +22,12 @@ Rust_Audio_Block :: struct {
 
 @(private, default_calling_convention = "c")
 #foreign wren_native_media {
-	wm_audio_open      :: proc(codec: u32, config: [^]u8, config_len: uint, rate, channels, pre_skip: u32, out: ^rawptr) -> i32 ---
-	wm_audio_send      :: proc(d: rawptr, data: [^]u8, len: uint, pts: i64) -> i32 ---
-	wm_audio_get       :: proc(d: rawptr, blk: ^Rust_Audio_Block) -> i32 ---
-	wm_audio_taken     :: proc(d: rawptr) ---
-	wm_audio_flush     :: proc(d: rawptr) ---
-	wm_audio_close     :: proc(d: rawptr) ---
+	wm_audio_open :: proc(codec: u32, config: [^]u8, config_len: uint, rate, channels, pre_skip: u32, out: ^rawptr) -> i32 ---
+	wm_audio_send :: proc(d: rawptr, data: [^]u8, len: uint, pts: i64) -> i32 ---
+	wm_audio_get :: proc(d: rawptr, blk: ^Rust_Audio_Block) -> i32 ---
+	wm_audio_taken :: proc(d: rawptr) ---
+	wm_audio_flush :: proc(d: rawptr) ---
+	wm_audio_close :: proc(d: rawptr) ---
 	wm_audio_supported :: proc(codec: u32) -> i32 ---
 }
 
@@ -35,8 +35,8 @@ Rust_Audio_Block :: struct {
 Rust_Audio :: struct {
 	ctx:   rawptr,
 	track: Track,
-	block: Audio_Block,   // the last block copied out of Rust (its memory is reused across pulls)
-	have:  bool,          // a block is in `block`, not yet taken by pull's caller
+	block: Audio_Block, // the last block copied out of Rust (its memory is reused across pulls)
+	have:  bool, // a block is in `block`, not yet taken by pull's caller
 }
 
 rust_audio_supported :: proc(codec: Codec) -> Decoder_Support {
@@ -54,16 +54,16 @@ rust_audio_create :: proc(track: Track) -> ^Audio_Decoder {
 	if wm_audio_open(u32(track.codec), cfg, uint(len(track.config)), u32(track.sample_rate), u32(track.channels), pre_skip, &ctx) != 0 || ctx == nil {
 		return nil
 	}
-	a := (memory.new(Rust_Audio, base.process_allocator()) or_else nil)
-	a.ctx = ctx
-	a.track = track_clone(track)
-	d := (memory.new(Audio_Decoder, base.process_allocator()) or_else nil)
-	d.impl = a
-	d.name = "Symphonia/libopus"
-	d.push = rust_audio_push
-	d.pull = rust_audio_pull
-	d.flush = rust_audio_flush
-	d.drain = rust_audio_drain
+	a        := (memory.new(Rust_Audio, base.process_allocator()) or_else nil)
+	a.ctx     = ctx
+	a.track   = track_clone(track)
+	d        := (memory.new(Audio_Decoder, base.process_allocator()) or_else nil)
+	d.impl    = a
+	d.name    = "Symphonia/libopus"
+	d.push    = rust_audio_push
+	d.pull    = rust_audio_pull
+	d.flush   = rust_audio_flush
+	d.drain   = rust_audio_drain
 	d.destroy = rust_audio_destroy
 	return d
 }
@@ -73,7 +73,7 @@ rust_audio_push :: proc(d: ^Audio_Decoder, s: ^Sample) -> bool {
 	a := (^Rust_Audio)(d.impl)
 	if len(s.data) == 0 { return true }
 	r := wm_audio_send(a.ctx, raw_data(s.data), uint(len(s.data)), i64(s.pts))
-	return r != 1   // 1: refused (pull first); an error drops the sample, playback recovers at the next one
+	return r != 1 // 1: refused (pull first); an error drops the sample, playback recovers at the next one
 }
 
 @(private)
@@ -81,9 +81,9 @@ rust_audio_pull :: proc(d: ^Audio_Decoder, out: ^Audio_Block) -> Pull_Result {
 	a := (^Rust_Audio)(d.impl)
 	// Hand back a block already copied (push produced one that pull has not emitted yet).
 	if a.have {
-		out^ = a.block
+		out^    = a.block
 		a.block = {}
-		a.have = false
+		a.have  = false
 		wm_audio_taken(a.ctx)
 		return .Frame
 	}
@@ -91,7 +91,7 @@ rust_audio_pull :: proc(d: ^Audio_Decoder, out: ^Audio_Block) -> Pull_Result {
 	switch wm_audio_get(a.ctx, &blk) {
 	case 0:
 	case 1: return .Need_Input
-	case:   return .Error
+	case: return .Error
 	}
 	n := int(blk.frames) * int(blk.channels)
 	if n == 0 {
@@ -100,12 +100,12 @@ rust_audio_pull :: proc(d: ^Audio_Decoder, out: ^Audio_Block) -> Pull_Result {
 	}
 	samples := (memory.make_slice(f32, int(n), base.process_allocator()) or_else nil)
 	copy(samples, blk.samples[:n])
-	out^ = Audio_Block{
-		pts = Time(blk.pts),
-		frames = int(blk.frames),
+	out^ = Audio_Block {
+		pts      = Time(blk.pts),
+		frames   = int(blk.frames),
 		channels = int(blk.channels),
-		rate = int(blk.rate),
-		samples = samples,
+		rate     = int(blk.rate),
+		samples  = samples,
 	}
 	wm_audio_taken(a.ctx)
 	return .Frame

@@ -22,13 +22,13 @@ fmt :: #import "std:format"
 // A decoder whose first pull blocks until the test releases it (a system decoder that does not answer).
 @(private = "file")
 Blocking_Decoder :: struct {
-	dec:       Video_Decoder,
-	mu:        sync.Mutex,
-	cv:        sync.Cond,
+	dec: Video_Decoder,
+	mu:  sync.Mutex,
+	cv:  sync.Cond,
 	pulled, inside, released, gave_up, destroyed: bool,
 	// notify: every call, and the calls that started after player_destroy returned
 	notified, late: Atomic(i32),
-	owner_gone: Atomic(bool),
+	owner_gone:     Atomic(bool),
 }
 
 @(private = "file")
@@ -40,24 +40,26 @@ blocking_pull :: proc(d: ^Video_Decoder, out: ^Video_Frame) -> Pull_Result {
 	b.pulled, b.inside = true, true
 	sync.cond_broadcast(&b.cv)
 	start := time.monotonic_now()
+
 	for !b.released {
 		left := DECODER_HOLD - time.monotonic_since(start)
 		if left <= 0 { b.gave_up = true; break }
 		sync.cond_wait_with_timeout(&b.cv, &b.mu, left)
 	}
+
 	// a picture: the thread then pokes its owner, which must not hear it any more
-	out^ = Video_Frame{format = .I420, width = 16, height = 16}
+	out^ = Video_Frame {format = .I420, width = 16, height = 16}
 	return .Frame
 }
 
 @(private = "file")
 blocking_make :: proc(user: rawptr, t: Track, prefer_gpu: bool) -> ^Video_Decoder {
 	b := (^Blocking_Decoder)(user)
-	b.dec = Video_Decoder{
-		impl = b,
-		name = "blocking",
-		push = proc(d: ^Video_Decoder, s: ^Sample) -> bool { return true },
-		pull = blocking_pull,
+	b.dec = Video_Decoder {
+		impl  = b,
+		name  = "blocking",
+		push  = proc(d: ^Video_Decoder, s: ^Sample) -> bool { return true },
+		pull  = blocking_pull,
 		flush = proc(d: ^Video_Decoder) {},
 		drain = proc(d: ^Video_Decoder) {},
 		destroy = proc(d: ^Video_Decoder) {
@@ -73,7 +75,7 @@ blocking_make :: proc(user: rawptr, t: Track, prefer_gpu: bool) -> ^Video_Decode
 @(private = "file")
 blocking_notify :: proc(user: rawptr) {
 	b := (^Blocking_Decoder)(user)
-	_ = b.notified.add(1, .Acq_Rel)
+	_  = b.notified.add(1, .Acq_Rel)
 	if b.owner_gone.load(.Acquire) { _ = b.late.add(1, .Acq_Rel) }
 }
 
@@ -83,11 +85,13 @@ blocking_wait :: proc(b: ^Blocking_Decoder, done: ^bool, bound: time.Duration) -
 	sync.mutex_lock(&b.mu)
 	defer sync.mutex_unlock(&b.mu)
 	start := time.monotonic_now()
+
 	for !done^ {
 		left := bound - time.monotonic_since(start)
 		if left <= 0 { return false }
 		sync.cond_wait_with_timeout(&b.cv, &b.mu, left)
 	}
+
 	return true
 }
 
@@ -97,11 +101,11 @@ blocking_wait :: proc(b: ^Blocking_Decoder, done: ^bool, bound: time.Duration) -
 player_destroy_does_not_wait_for_a_decoder_that_hangs :: proc(t: ^testing.T) {
 	b: Blocking_Decoder
 	store := store_create()
-	store_set_config(store, 1, Track{kind = .Video, codec = .H264, width = 16, height = 16})
-	store_append(store, Sample{dts = 0, pts = 0, duration = 40_000_000, flags = {.Keyframe}, config = 1, data = (memory.make_slice(u8, 4, base.process_allocator()) or_else nil)})
-	store_retain(store)   // (the test's own: it sees when the player let its reference go)
+	store_set_config(store, 1, Track {kind = .Video, codec = .H264, width = 16, height = 16})
+	store_append(store, Sample {dts = 0, pts = 0, duration = 40_000_000, flags = {.Keyframe}, config = 1, data = (memory.make_slice(u8, 4, base.process_allocator()) or_else nil)})
+	store_retain(store) // (the test's own: it sees when the player let its reference go)
 
-	p := player_create_with(store, nil, PLAYER_SETTINGS_DEFAULT, blocking_notify, &b, {make = blocking_make, user = &b})
+	p       := player_create_with(store, nil, PLAYER_SETTINGS_DEFAULT, blocking_notify, &b, {make = blocking_make, user = &b})
 	reached := blocking_wait(&b, &b.inside, REACH_BOUND)
 	testing.expect(t, reached, "the video thread reaches the decoder's pull")
 	if !reached {
@@ -113,7 +117,7 @@ player_destroy_does_not_wait_for_a_decoder_that_hangs :: proc(t: ^testing.T) {
 	player_destroy(p)
 	took := time.monotonic_since(start)
 	b.owner_gone.store(true, .Release)
-	store_release(store)   // (the owner's, at once, as media_teardown does)
+	store_release(store) // (the owner's, at once, as media_teardown does)
 	testing.expectf(t, took < DESTROY_BOUND, "player_destroy returns while the decoder hangs: it took {}", i64(took))
 	sync.mutex_lock(&b.mu)
 	testing.expect(t, !b.gave_up, "the decoder was still blocked when player_destroy returned")
@@ -127,7 +131,7 @@ player_destroy_does_not_wait_for_a_decoder_that_hangs :: proc(t: ^testing.T) {
 	testing.expectf(t, store.refs.load(.Acquire) == 1, "the player let its store go: {} references left", store.refs.load(.Acquire))
 	if store.refs.load(.Acquire) == 1 {
 		testing.expect(t, b.destroyed, "the decoder is destroyed")
-		testing.expect_value(t, b.late.load(.Acquire), 0)   // the picture the decoder gave after the end was not told
+		testing.expect_value(t, b.late.load(.Acquire), 0) // the picture the decoder gave after the end was not told
 		store_release(store)
 	}
 }

@@ -12,7 +12,7 @@ uni :: #import "../unicode"
 parse_pattern :: proc(p: ^Parser) -> ^Node {
 	prescan_groups(p)
 	// Reset the running capture counter used while building nodes; the prescan already filled names/indices.
-	saved_total := p.capture_count
+	saved_total    := p.capture_count
 	p.capture_count = 0
 	root := parse_disjunction(p)
 	if p.err != "" { return nil }
@@ -33,17 +33,20 @@ parse_disjunction :: proc(p: ^Parser) -> ^Node {
 	}
 	alt := new_node(p, .Alt)
 	collections.append(&alt.children, first)
+
 	for p_eat(p, '|') {
 		n := parse_alternative(p)
 		if p.err != "" { return nil }
 		collections.append(&alt.children, n)
 	}
+
 	return alt
 }
 
 @(private)
 parse_alternative :: proc(p: ^Parser) -> ^Node {
 	seq := new_node(p, .Concat)
+
 	for !p_eof(p) {
 		b := p_peek_byte(p)
 		if b == '|' || b == ')' { break }
@@ -51,6 +54,7 @@ parse_alternative :: proc(p: ^Parser) -> ^Node {
 		if p.err != "" { return nil }
 		if t != nil { collections.append(&seq.children, t) }
 	}
+
 	if seq.children.count == 0 {
 		return new_node(p, .Empty)
 	}
@@ -92,7 +96,7 @@ maybe_quantifier :: proc(p: ^Parser, atom: ^Node) -> ^Node {
 	switch b {
 	case '*': p.pos += 1; min = 0; max = -1; has = true
 	case '+': p.pos += 1; min = 1; max = -1; has = true
-	case '?': p.pos += 1; min = 0; max = 1;  has = true
+	case '?': p.pos += 1; min = 0; max = 1; has = true
 	case '{':
 		if m0, m1, ok := parse_brace_quantifier(p); ok {
 			min = m0; max = m1; has = true
@@ -106,16 +110,16 @@ maybe_quantifier :: proc(p: ^Parser, atom: ^Node) -> ^Node {
 		return nil
 	}
 	if atom.kind == .Assert_Start || atom.kind == .Assert_End ||
-	   atom.kind == .Word_Boundary || atom.kind == .Not_Word_Boundary {
+	atom.kind == .Word_Boundary || atom.kind == .Not_Word_Boundary {
 		if unicode_mode(p.flags) {
 			p_fail(p, "nothing to repeat")
 			return nil
 		}
 		return atom
 	}
-	q := new_node(p, .Quant)
-	q.min = min
-	q.max = max
+	q       := new_node(p, .Quant)
+	q.min    = min
+	q.max    = max
 	q.greedy = !p_eat(p, '?')
 	collections.append(&q.children, atom)
 	return q
@@ -125,8 +129,8 @@ maybe_quantifier :: proc(p: ^Parser, atom: ^Node) -> ^Node {
 // literal. In unicode mode a lone `{` is a syntax error (handled by parse_atom rejecting it).
 @(private)
 parse_brace_quantifier :: proc(p: ^Parser) -> (min: int, max: int, ok: bool) {
-	start := p.pos
-	p.pos += 1 // consume '{'
+	start   := p.pos
+	p.pos   += 1 // consume '{'
 	n0, ok0 := parse_decimal(p)
 	if !ok0 { p.pos = start; return 0, 0, false }
 	min = n0
@@ -151,12 +155,14 @@ parse_brace_quantifier :: proc(p: ^Parser) -> (min: int, max: int, ok: bool) {
 @(private)
 parse_decimal :: proc(p: ^Parser) -> (int, bool) {
 	start := p.pos
-	v := 0
+	v     := 0
+
 	for p.pos < len(p.src) && p.src[p.pos] >= '0' && p.src[p.pos] <= '9' {
-		v = v * 10 + int(p.src[p.pos] - '0')
+		v      = v * 10 + int(p.src[p.pos] - '0')
 		p.pos += 1
 		if v > QUANTIFIER_COUNT_CAP { v = QUANTIFIER_COUNT_CAP } // clamp to avoid overflow; spec allows large but we cap
 	}
+
 	return v, p.pos > start
 }
 
@@ -182,8 +188,8 @@ parse_atom :: proc(p: ^Parser) -> ^Node {
 			return p_fail(p, "lone quantifier brace")
 		}
 		p.pos += 1
-		n := new_node(p, .Char)
-		n.ch = '{'
+		n     := new_node(p, .Char)
+		n.ch   = '{'
 		return n
 	case ')':
 		return p_fail(p, "unmatched )")
@@ -192,13 +198,13 @@ parse_atom :: proc(p: ^Parser) -> ^Node {
 			return p_fail(p, "lone bracket")
 		}
 		p.pos += 1
-		n := new_node(p, .Char)
-		n.ch = rune(b)
+		n     := new_node(p, .Char)
+		n.ch   = rune(b)
 		return n
 	}
 	// A plain character (possibly multibyte).
-	r := p_next(p)
-	n := new_node(p, .Char)
+	r   := p_next(p)
+	n   := new_node(p, .Char)
 	n.ch = r
 	return n
 }
@@ -223,19 +229,19 @@ parse_group :: proc(p: ^Parser) -> ^Node {
 			child := parse_disjunction(p)
 			if p.err != "" { return nil }
 			if !p_eat(p, ')') { return p_fail(p, "unterminated lookahead") }
-			la := new_node(p, .Lookahead)
+			la    := new_node(p, .Lookahead)
 			la.neg = c == '!'
 			collections.append(&la.children, child)
 			return la
 		case '<':
 			p.pos += 1
-			c2 := p_peek_byte(p)
+			c2    := p_peek_byte(p)
 			if c2 == '=' || c2 == '!' {
 				p.pos += 1
 				child := parse_disjunction(p)
 				if p.err != "" { return nil }
 				if !p_eat(p, ')') { return p_fail(p, "unterminated lookbehind") }
-				lb := new_node(p, .Lookbehind)
+				lb    := new_node(p, .Lookbehind)
 				lb.neg = c2 == '!'
 				collections.append(&lb.children, child)
 				return lb
@@ -244,13 +250,13 @@ parse_group :: proc(p: ^Parser) -> ^Node {
 			name := parse_group_name(p)
 			if p.err != "" { return nil }
 			p.capture_count += 1
-			idx := p.capture_count
+			idx   := p.capture_count
 			child := parse_disjunction(p)
 			if p.err != "" { return nil }
 			if !p_eat(p, ')') { return p_fail(p, "unterminated group") }
 			g := new_node(p, .Group)
 			g.capture_index = idx
-			g.group_name = name
+			g.group_name    = name
 			collections.append(&g.children, child)
 			return g
 		case:
@@ -259,7 +265,7 @@ parse_group :: proc(p: ^Parser) -> ^Node {
 	}
 	// Plain capturing group.
 	p.capture_count += 1
-	idx := p.capture_count
+	idx   := p.capture_count
 	child := parse_disjunction(p)
 	if p.err != "" { return nil }
 	if !p_eat(p, ')') { return p_fail(p, "unterminated group") }
@@ -272,14 +278,16 @@ parse_group :: proc(p: ^Parser) -> ^Node {
 @(private)
 parse_group_name :: proc(p: ^Parser) -> string {
 	start := p.pos
+
 	for p.pos < len(p.src) && p.src[p.pos] != '>' {
 		p.pos += 1
 	}
+
 	if p.pos >= len(p.src) {
 		p_fail(p, "unterminated group name")
 		return ""
 	}
-	name := p.src[start:p.pos]
+	name  := p.src[start:p.pos]
 	p.pos += 1 // '>'
 	return (strings.clone(name, p.allocator) or_else "")
 }

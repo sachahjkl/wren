@@ -8,7 +8,7 @@
 
 config :: #import "trame:config"
 
-PREFS := [1]config.Def{
+PREFS := [1]config.Def {
 	{name = "unicode.version", kind = .String, default = {s = UNICODE_VERSION},
 		description = "The Unicode release the character database tables were generated from (regexp \\p{}, case folding, normalization, scripts). Informational: the tables are compiled in, so editing this does not change behaviour; regenerate with tk gen_js_unicode to move to another release."},
 }

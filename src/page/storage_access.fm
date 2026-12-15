@@ -21,8 +21,8 @@ fmt :: #import "std:format"
 Storage_Access_Ask :: struct {
 	page:    u64,
 	promise: u64,
-	site:    string,   // owned: the frame's site
-	top:     string,   // owned: the tab's site
+	site:    string, // owned: the frame's site
+	top:     string, // owned: the tab's site
 }
 
 // The shell's prompt (browser/storage_access_shell.odin); nil: the requests that would ask are refused.
@@ -31,9 +31,8 @@ Storage_Access_Embedder :: struct {
 	user: rawptr,
 }
 
-
 @(private)
-sa_key :: proc(site, top: string) -> string { return (strings.concatenate([]string{site, "\t", top}, context.temp_allocator) or_else "") }
+sa_key :: proc(site, top: string) -> string { return (strings.concatenate([]string { site, "\t", top }, context.temp_allocator) or_else "") }
 
 // A frame of another site than its tab's (where storage access means anything).
 @(private)
@@ -53,6 +52,7 @@ storage_access_initial :: proc(c: ^Page) -> fetch.Storage_Access {
 @(private)
 sa_activate :: proc(p: ^Page) {
 	p.env.storage_access = .Active
+
 	for _me0 in live_pages.entries { if _me0.state != .Occupied do continue; q := _me0.value;
 		if q == p || q.closed || q.env.storage_access != .None { continue }
 		if url.same_site(q.env.site, p.env.site) && url.same_site(q.env.top_level_site, p.env.top_level_site) { q.env.storage_access = .Inactive }
@@ -67,15 +67,15 @@ sa_decide :: proc(site, top: string, granted: bool) {
 }
 
 Document_hasStorageAccess :: proc(c: ^Call) -> u64 {
-	p := c.page
-	pr := promise_create(p, c.owner)
+	p   := c.page
+	pr  := promise_create(p, c.owner)
 	has := !p.env.origin.opaque && (!sa_third_party(p) || p.env.storage_access == .Active)
-	promise_resolve(p, pr, has ? 1 : 0)
+	promise_resolve(p, pr, has ?1: 0)
 	return pr
 }
 
 Document_requestStorageAccess :: proc(c: ^Call) -> u64 {
-	p := c.page
+	p  := c.page
 	pr := promise_create(p, c.owner)
 	refuse :: proc(p: ^Page, pr: u64, why: string) { promise_reject(p, pr, i64(Api_Error.Not_Allowed), fmt.temp("NotAllowedError: {}", why)) }
 	switch {
@@ -130,16 +130,19 @@ storage_access_done :: proc(req: ^Storage_Access_Ask, granted: bool) {
 // Clearing a site's data: the decisions about it (as the frame's site or as the tab's) go.
 storage_access_forget :: proc(site: string) {
 	gone := collections.array_make(string, 0, context.temp_allocator)
+
 	for _me0 in the_pages.sa_decisions.entries { if _me0.state != .Occupied do continue; k := _me0.key;
 		a, _, b := strings.partition(k, "\t")
 		if a == site || b == site { collections.array_append(&gone, k) }
 	}
+
 	for k in collections.array_to_slice(&gone) { key, _, _ := collections.remove_kv(&the_pages.sa_decisions, k); memory.free_string(key, context.allocator) }
 }
 
 // The session ends (storage_manager_destroy).
 storage_access_reset :: proc() {
 	for _me0 in the_pages.sa_decisions.entries { if _me0.state != .Occupied do continue; k := _me0.key; memory.free_string(k, context.allocator) }
+
 	collections.map_destroy(&the_pages.sa_decisions)
 	the_pages.sa_decisions = nil
 }

@@ -13,7 +13,7 @@ win :: #import "std:sys/windows"
 // How much of a stack is copied; what a frame reads past the end of the copy stays in the buffer.
 STACK_COPY_MOST :: 1 << 20
 @(private = "file") STACK_COPY_SLACK :: 1 << 20
-@(private = "file") FRAME_REGISTER_BYTE :: 3   // of UNWIND_INFO: the frame register in its low bits
+@(private = "file") FRAME_REGISTER_BYTE :: 3 // of UNWIND_INFO: the frame register in its low bits
 @(private = "file") FRAME_REGISTER_MASK :: 0xF
 @(private = "file") DUMP_FRAMES :: 64
 
@@ -36,7 +36,7 @@ kernel32_copy :: #foreign "system:Kernel32.lib"
 // gone on: the lookup of an unwind table takes a lock of the loader, which the stopped thread may hold.
 Stack_Copy :: struct {
 	bytes:     [^]u8,
-	low, high: u64,   // what was copied, in the thread's addresses
+	low, high: u64, // what was copied, in the thread's addresses
 }
 
 stack_copy_init :: proc "contextless" (c: ^Stack_Copy) -> bool {
@@ -56,7 +56,7 @@ stack_copy_take :: proc "contextless" (c: ^Stack_Copy, rsp: u64) -> bool {
 	if c.bytes == nil { return false }
 	info: win.MEMORY_BASIC_INFORMATION
 	if win.VirtualQuery(rawptr(uintptr(rsp)), &info, size_of(info)) == 0 || info.State != win.MEM_COMMIT { return false }
-	end := u64(uintptr(info.BaseAddress)) + u64(info.RegionSize)
+	end  := u64(uintptr(info.BaseAddress)) + u64(info.RegionSize)
 	size := min(end - rsp, STACK_COPY_MOST)
 	got: uint
 	if !win.ReadProcessMemory(win.GetCurrentProcess(), rawptr(uintptr(rsp)), c.bytes, uint(size), &got) || got == 0 { return false }
@@ -68,18 +68,20 @@ stack_copy_take :: proc "contextless" (c: ^Stack_Copy, rsp: u64) -> bool {
 stack_walk :: proc "contextless" (c: ^Stack_Copy, ctx: ^win.CONTEXT, pcs: []u64) -> int {
 	stack_rebase(c, ctx)
 	n := 0
+
 	for n < len(pcs) && ctx.Rip != 0 {
 		pcs[n] = ctx.Rip
-		n += 1
+		n     += 1
 		if !stack_step(c, ctx) { break }
 	}
+
 	return n
 }
 
 // What points into the stack points into the copy, whatever register it came back in.
 @(private = "file")
 stack_rebase :: proc "contextless" (c: ^Stack_Copy, ctx: ^win.CONTEXT) {
-	for r in ([9]^u64{&ctx.Rsp, &ctx.Rbp, &ctx.Rbx, &ctx.Rsi, &ctx.Rdi, &ctx.R12, &ctx.R13, &ctx.R14, &ctx.R15}) {
+	for r in ([9]^u64 { &ctx.Rsp, &ctx.Rbp, &ctx.Rbx, &ctx.Rsi, &ctx.Rdi, &ctx.R12, &ctx.R13, &ctx.R14, &ctx.R15 }) {
 		if r^ >= c.low && r^ < c.high { r^ = r^ - c.low + u64(uintptr(c.bytes)) }
 	}
 }
@@ -98,7 +100,7 @@ stack_step :: proc "contextless" (c: ^Stack_Copy, ctx: ^win.CONTEXT) -> bool {
 	fn := RtlLookupFunctionEntry(ctx.Rip, &image, nil)
 	if fn == nil {
 		// a leaf, or code without tables: the return address is on top of the stack
-		ctx.Rip = (^u64)(uintptr(ctx.Rsp))^
+		ctx.Rip  = (^u64)(uintptr(ctx.Rsp))^
 		ctx.Rsp += size_of(u64)
 	} else {
 		// (registers in the order of the context, Rax first: the numbers of the unwind codes)
@@ -120,23 +122,24 @@ dump_thread :: proc(thread: win.HANDLE, what: string) {
 	defer stack_copy_destroy(&stack)
 	if win.SuspendThread(thread) == ~win.DWORD(0) { emit("*** dump: cannot suspend the thread"); return }
 	ctx: win.CONTEXT
-	ctx.ContextFlags = 0x0010000B   // CONTEXT_FULL (AMD64)
+	ctx.ContextFlags = 0x0010000B // CONTEXT_FULL (AMD64)
 	got := win.GetThreadContext(thread, &ctx)
 	if got { stack_copy_take(&stack, ctx.Rsp) }
 	win.ResumeThread(thread)
 	if !got { emit("*** dump: cannot read the thread's context"); return }
 	pcs: [DUMP_FRAMES]u64
-	n := stack_walk(&stack, &ctx, pcs[:])
+	n       := stack_walk(&stack, &ctx, pcs[:])
 	process := win.GetCurrentProcess()
 	win.SymSetOptions(win.SYMOPT_LOAD_LINES | win.SYMOPT_DEFERRED_LOADS)
 	win.SymInitialize(process, nil, true)
 	buf: [8192]u8
 	emit((fmt.to_buffer(buf[:], "\n*** stack of {}", what) or_else ""))
+
 	for pc, i in pcs[:n] {
 		raw: [size_of(win.SYMBOL_INFOW) + SYMBOL_NAME_CHARS * size_of(u16)]u8
 		sym := (^win.SYMBOL_INFOW)(&raw[0])
 		sym.SizeOfStruct = size_of(win.SYMBOL_INFOW)
-		sym.MaxNameLen = SYMBOL_NAME_CHARS
+		sym.MaxNameLen   = SYMBOL_NAME_CHARS
 		disp: u64
 		if win.SymFromAddrW(process, pc, &disp, sym) {
 			name, _ := tkbase.utf16_to_utf8(([^]u16)(&sym.Name[0])[:sym.NameLen], context.temp_allocator)
@@ -145,13 +148,14 @@ dump_thread :: proc(thread: win.HANDLE, what: string) {
 			emit((fmt.to_buffer(buf[:], "  #{:02d} 0x{:X}", i, pc) or_else ""))
 		}
 	}
+
 	emit("*** end of the stack\n")
 }
 
 // (both: test_all keeps a tool's standard output, a person sees its standard error)
 @(private = "file")
 emit :: proc(s: string) {
-	for h in ([2]win.DWORD{win.STD_OUTPUT_HANDLE, win.STD_ERROR_HANDLE}) {
+	for h in ([2]win.DWORD { win.STD_OUTPUT_HANDLE, win.STD_ERROR_HANDLE }) {
 		out := win.GetStdHandle(h)
 		if out == nil || out == win.INVALID_HANDLE_VALUE { continue }
 		written: win.DWORD

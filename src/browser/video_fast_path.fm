@@ -37,23 +37,23 @@ Video_Fast_Mode :: enum u8 { Auto, Off, Verify }
 
 @(private = "file")
 Video_Fast_Record :: struct {
-	tab:      u64,          // the tab whose page this video is in
-	page:     u64,
-	node:     base.Handle,
-	tex:      render.Texture,
-	dst:      draw.Rect,    // the video's rectangle in screen pixels, as painted this frame
-	page_rect: draw.Rect,   // the page area when it was recorded (to shift like the snapshot)
-	scroll:   draw.Vec2,      // the document's offsets then
-	frame:    u64,          // chrome_frames.frame_no it was recorded in (a record older than the snapshot is dropped)
-	filter:   draw.Image_Filter,
-	eligible: bool,
+	tab:       u64, // the tab whose page this video is in
+	page:      u64,
+	node:      base.Handle,
+	tex:       render.Texture,
+	dst:       draw.Rect, // the video's rectangle in screen pixels, as painted this frame
+	page_rect: draw.Rect, // the page area when it was recorded (to shift like the snapshot)
+	scroll:    draw.Vec2, // the document's offsets then
+	frame:     u64, // chrome_frames.frame_no it was recorded in (a record older than the snapshot is dropped)
+	filter:    draw.Image_Filter,
+	eligible:  bool,
 }
 
 @(private)
 Video_Fast :: struct {
-	mode:    Video_Fast_Mode,
-	records: collections.Array(Video_Fast_Record),
-	overlaid: u64,          // statistics: pictures drawn by the fast path
+	mode:     Video_Fast_Mode,
+	records:  collections.Array(Video_Fast_Record),
+	overlaid: u64, // statistics: pictures drawn by the fast path
 }
 
 video_fast_path_init :: proc(app: ^App) {
@@ -76,7 +76,7 @@ video_fast_settings_from_prefs :: proc(p: ^config.Prefs) -> Video_Fast_Mode {
 
 // At the start of a full (non-chrome) frame: the records of the previous frame are stale.
 video_fast_path_begin_frame :: proc(app: ^App) {
-	if app.chrome_frames.nested { return }   // a chrome frame reads the records; it does not clear them
+	if app.chrome_frames.nested { return } // a chrome frame reads the records; it does not clear them
 	collections.clear(&app.vfast.records)
 }
 
@@ -87,10 +87,10 @@ video_fast_path_record :: proc(app: ^App, p: ^page.Page, node: base.Handle, tex:
 	t := current_tab(app)
 	if t == nil || t.page != p { return }
 	wnd := active_window(app)
-	collections.append(&app.vfast.records, Video_Fast_Record{
-		tab = t.id, page = page.page_id(p), node = node, tex = tex, dst = dst,
-		page_rect = wnd.page_rect, scroll = doc_scroll_vec(t), frame = app.chrome_frames.frame_no, filter = filter, eligible = eligible,
-	})
+	collections.append(&app.vfast.records, Video_Fast_Record {
+			tab = t.id, page = page.page_id(p), node = node, tex = tex, dst = dst,
+			page_rect = wnd.page_rect, scroll = doc_scroll_vec(t), frame = app.chrome_frames.frame_no, filter = filter, eligible = eligible,
+		})
 }
 
 // During a chrome frame, after shell_paint_page drew the tab's last frame in `rect`: draw each eligible video's newest
@@ -98,29 +98,31 @@ video_fast_path_record :: proc(app: ^App, p: ^page.Page, node: base.Handle, tex:
 // how many were drawn.
 video_fast_path_overlay :: proc(app: ^App, t: ^Tab, dc: ^draw.Context, rect: draw.Rect) -> int {
 	if app.vfast.mode == .Off { return 0 }
-	if _, state := shell_snapshot_state(app, t); state != .Fresh { return 0 }   // no frame of this page to overlay onto
+	if _, state := shell_snapshot_state(app, t); state != .Fresh { return 0 } // no frame of this page to overlay onto
 	drawn := 0
 	// the snapshot's shift this chrome frame (same as shell_paint_page): the page area moved and the wheel scrolled it
 	scroll := shell_shown_scroll(t)
+
 	for &r in collections.to_slice(&app.vfast.records) {
 		if r.tab != t.id || !r.eligible || r.tex == 0 { continue }
 		// the newest picture the player has now (its decode threads kept running under the script)
 		tex, size, ok := video_fast_live_texture(app, r.page, r.node)
-		if !ok || tex == 0 { tex = r.tex }   // nothing newer: the last one, still moving the box with the snapshot
-		_ = size
-		shift := (rect.min - r.page_rect.min) - (scroll - r.scroll)
-		dst := draw.Rect{r.dst.min + shift, r.dst.max + shift}
+		if !ok || tex == 0 { tex = r.tex } // nothing newer: the last one, still moving the box with the snapshot
+		_        = size
+		shift   := (rect.min - r.page_rect.min) - (scroll - r.scroll)
+		dst     := draw.Rect {r.dst.min + shift, r.dst.max + shift}
 		covered := draw.rect_intersect(rect, dst)
 		if covered.max.x <= covered.min.x || covered.max.y <= covered.min.y { continue }
 		draw.push_clip(dc, rect)
 		prev_filter := draw.set_image_filter(dc, r.filter)
-		draw.image(dc, tex, dst, {}, draw.Color{1, 1, 1, 1})
+		draw.image(dc, tex, dst, {}, draw.Color {1, 1, 1, 1})
 		draw.set_image_filter(dc, prev_filter)
 		draw.pop_clip(dc)
 		drawn += 1
 		app.vfast.overlaid += 1
 		if app.vfast.mode == .Verify { video_fast_verify(app, &r, dst) }
 	}
+
 	return drawn
 }
 

@@ -17,7 +17,7 @@ config :: #import "trame:config"
 // at the start and at each change; Wren's own defaults of them are in settings.odin (register_all_prefs: Slug). The text backend is
 // the build's (WREN_TEXT), and the emoji are the compiled-in font's unless appearance.text.emoji_font names another. Wren's own
 // settings here are about web content: the families pages ask for by a generic name.
-FONT_PREFS := [3]config.Def{
+FONT_PREFS := [3]config.Def {
 	{name = "font.family.emoji", kind = .String, default = {s = style.FONT_EMOJI}, description = "Font used for the generic family `emoji`."},
 	{name = "font.family.math", kind = .String, default = {s = style.FONT_MATH}, description = "Font used for the generic family `math`."},
 	{name = "font.family.fangsong", kind = .String, default = {s = "FangSong"}, description = "Font used for the generic family `fangsong`."},
@@ -28,23 +28,23 @@ register_font_prefs :: proc(p: ^config.Prefs) { config.register(p, FONT_PREFS[:]
 Font_Generics_Settings :: struct {
 	generics_loaded:  bool,
 	web_faces_loaded: bool,
-	emoji:            string,   // owned
-	math:             string,   // owned
-	fangsong:         string,   // owned
-	web_faces_kept:   int,
+	emoji:    string, // owned
+	math:     string, // owned
+	fangsong: string, // owned
+	web_faces_kept: int,
 }
 
 font_generics_settings_from_prefs :: proc(p: ^config.Prefs) -> Font_Generics_Settings {
-	s := Font_Generics_Settings{web_faces_kept = 64}
+	s := Font_Generics_Settings {web_faces_kept = 64}
 	if config.ref_of(p, "font.family.emoji") != config.NO_REF {
 		s.generics_loaded = true
-		s.emoji = (strings.clone(config.string_of(p, "font.family.emoji"), context.allocator) or_else "")
-		s.math = (strings.clone(config.string_of(p, "font.family.math"), context.allocator) or_else "")
+		s.emoji    = (strings.clone(config.string_of(p, "font.family.emoji"), context.allocator) or_else "")
+		s.math     = (strings.clone(config.string_of(p, "font.family.math"), context.allocator) or_else "")
 		s.fangsong = (strings.clone(config.string_of(p, "font.family.fangsong"), context.allocator) or_else "")
 	}
 	if config.ref_of(p, "font.web_faces.kept") != config.NO_REF {
 		s.web_faces_loaded = true
-		s.web_faces_kept = int(config.int_of(p, "font.web_faces.kept"))
+		s.web_faces_kept   = int(config.int_of(p, "font.web_faces.kept"))
 	}
 	return s
 }
@@ -62,7 +62,7 @@ font_generics_settings_destroy :: proc(s: ^Font_Generics_Settings) {
 font_settings_start :: proc(p: ^config.Prefs) -> font.Settings {
 	s := font.DEFAULT_SETTINGS
 	if config.ref_of(p, "appearance.text.page_size") != config.NO_REF { s.page_size = int(config.int_of(p, "appearance.text.page_size")) }
-	s.color_engine = emoji_font_path(p) != "" ? .Builtin : .System
+	s.color_engine = emoji_font_path(p) != "" ? .Builtin: .System
 	return s
 }
 
@@ -85,7 +85,7 @@ font_emoji_settings_from_prefs :: proc(p: ^config.Prefs, allocator: Allocator = 
 	if config.ref_of(p, "appearance.text.emoji_font") != config.NO_REF {
 		if own := strings.trim_space(config.string_of(p, "appearance.text.emoji_font")); own != "" { return (strings.clone(own, allocator) or_else "") }
 	}
-	return len(emoji_builtin) > 0 ? EMOJI_BUILTIN : ""
+	return len(emoji_builtin) > 0 ?EMOJI_BUILTIN: ""
 }
 
 emoji_font_path :: proc(p: ^config.Prefs, allocator: Allocator = context.temp_allocator) -> string {
@@ -98,7 +98,7 @@ emoji_font_path :: proc(p: ^config.Prefs, allocator: Allocator = context.temp_al
 @(private)
 emoji_source_apply :: proc(app: ^App) {
 	want := emoji_font_path(&app.prefs)
-	if want != "" && want != EMOJI_BUILTIN && !is_file(want) { want = "" }   // missing: the system's emoji font
+	if want != "" && want != EMOJI_BUILTIN && !is_file(want) { want = "" } // missing: the system's emoji font
 	if app.emoji_applied != EMOJI_BUILTIN { memory.free(app.emoji_applied, context.allocator) }
 	switch want {
 	case "":
@@ -111,7 +111,7 @@ emoji_source_apply :: proc(app: ^App) {
 		app.emoji_applied = (strings.clone(want, context.allocator) or_else "")
 		font.set_emoji_source(&app.fonts, app.emoji_applied)
 	}
-	engine := want != "" ? font.Color_Engine.Builtin : .System
+	engine := want != "" ?font.Color_Engine.Builtin: .System
 	if app.fonts.settings.color_engine != engine {
 		s := app.fonts.settings
 		s.color_engine = engine
@@ -122,17 +122,17 @@ emoji_source_apply :: proc(app: ^App) {
 // The generic families are resolved again when their preferences change; the emoji font is handed to the font state.
 font_settings_init :: proc(app: ^App) {
 	font_generics_apply(app)
-	emoji_source_apply(app)   // the face loads when the first emoji needs it, not now
+	emoji_source_apply(app) // the face loads when the first emoji needs it, not now
 	// color glyphs drawn on their thread: a frame shows them (host.post wakes the loop from any thread)
 	font.set_color_ready_callback(&app.fonts, proc(user: rawptr) {
-		a := (^App)(user)
-		host.post(&a.loop, proc(data: rawptr) { app := (^App)(data); request_frames(app, 2) }, a, .Input)
-	}, app)
+			a := (^App)(user)
+			host.post(&a.loop, proc(data: rawptr) { app := (^App)(data); request_frames(app, 2) }, a, .Input)
+		}, app)
 	config.watch(&app.prefs, "font.", proc(user: rawptr, name: string, p: ^config.Prefs) {
-		a := (^App)(user)
-		font_generics_apply(a)
-		request_frames(a, 2)
-	}, app)
+			a := (^App)(user)
+			font_generics_apply(a)
+			request_frames(a, 2)
+		}, app)
 }
 
 @(private)

@@ -14,13 +14,13 @@
 @(private)
 collect_matches :: proc(e: ^Engine, class: Class, c: ^Ctx, out: ^collections.Array(u32)) {
 	if class_empty(e, class) { return }
-	scan(e, class, c, Scan_Opts{collect = out})
+	scan(e, class, c, Scan_Opts {collect = out})
 }
 
 // The filters of `class` that match the request and, when there are any, the exceptions of `allow` that do (temp).
 @(private)
 request_matches :: proc(e: ^Engine, req: ^Request, class, allow: Class) -> (found, allowed: collections.Array(u32)) {
-	buf: [MAX_URL]u8 = ---   // (ctx_init writes what it reads: zeroing 8 KiB per request is waste)
+	buf: [MAX_URL]u8 = --- // (ctx_init writes what it reads: zeroing 8 KiB per request is waste)
 	c: Ctx
 	ctx_init(&c, req, buf[:])
 	if c.he <= c.hs { return }
@@ -40,16 +40,20 @@ request_args :: proc(e: ^Engine, req: ^Request, class, allow: Class, unique: boo
 	found, allowed := request_matches(e, req, class, allow)
 	if found.count == 0 { return nil }
 	out := collections.array_make(string, found.count, allocator)
+
 	for fid in collections.to_slice(&found) {
-		arg := cstr_at(e, e.filters[fid].arg_off)
+		arg       := cstr_at(e, e.filters[fid].arg_off)
 		cancelled := false
+
 		for a in collections.to_slice(&allowed) {
 			aa := cstr_at(e, e.filters[a].arg_off)
 			if aa == "" || aa == arg { cancelled = true; break }
 		}
+
 		if cancelled || (unique && slice.contains(collections.to_slice(&out), arg)) { continue }
 		collections.append(&out, arg)
 	}
+
 	return collections.to_slice(&out)
 }
 
@@ -58,40 +62,47 @@ request_args :: proc(e: ^Engine, req: ^Request, class, allow: Class, unique: boo
 rewrite_url :: proc(e: ^Engine, req: ^Request, allocator: Allocator = context.allocator) -> (out: string, changed: bool) {
 	if e == nil || class_empty(e, .Removeparam) { return req.url, false }
 	url := req.url
-	q := strings.index_byte(url, '?')
+	q   := strings.index_byte(url, '?')
 	if q < 0 { return url, false }
 	frag := len(url)
 	if h := strings.index_byte(url[q:], '#'); h >= 0 { frag = q + h }
 
 	found, allow := request_matches(e, req, .Removeparam, .Removeparam_Allow)
 	if found.count == 0 { return url, false }
+
 	for a in collections.to_slice(&allow) { if cstr_at(e, e.filters[a].arg_off) == "" { return url, false } }
 
 	query := url[q + 1:frag]
-	sb := strings.builder_make(0, context.temp_allocator)
+	sb    := strings.builder_make(0, context.temp_allocator)
 	strings.builder_write_string(&sb, url[:q])
 	kept := 0
 	rest := query
+
 	for len(rest) > 0 {
 		amp := strings.index_byte(rest, '&')
 		param: string
 		if amp < 0 { param, rest = rest, "" } else { param, rest = rest[:amp], rest[amp + 1:] }
 		if param == "" { continue }
 		remove := false
-		name := param
+		name   := param
 		if eq := strings.index_byte(param, '='); eq >= 0 { name = param[:eq] }
+
 		for fid in collections.to_slice(&found) {
 			arg := cstr_at(e, e.filters[fid].arg_off)
 			if !removal_applies(e, fid, arg, name, param) { continue }
 			cancelled := false
+
 			for a in collections.to_slice(&allow) { if cstr_at(e, e.filters[a].arg_off) == arg { cancelled = true; break } }
+
 			if !cancelled { remove = true; break }
 		}
+
 		if remove { changed = true; continue }
-		strings.builder_write_byte(&sb, kept == 0 ? '?' : '&')
+		strings.builder_write_byte(&sb, kept == 0 ?'?': '&')
 		strings.builder_write_string(&sb, param)
 		kept += 1
 	}
+
 	if !changed { return url, false }
 	strings.builder_write_string(&sb, url[frag:])
 	return (strings.clone(strings.to_string(&sb), allocator) or_else ""), true
@@ -104,8 +115,8 @@ removal_applies :: proc(e: ^Engine, fid: u32, arg, name, param: string) -> bool 
 		// /regex/ or /regex/i, tried against "name=value"
 		last := strings.last_index_byte(arg, '/')
 		if last > 0 {
-			icase := strings.contains(arg[last + 1:], "i")
-			key := fid | 0x80000000
+			icase  := strings.contains(arg[last + 1:], "i")
+			key    := fid | 0x80000000
 			re, ok := collections.get(&e.regex, key)
 			if !ok {
 				r, good := regex_compile(arg[1:last], icase)
@@ -137,24 +148,25 @@ Header_Lookup :: proc(user: rawptr, name: string) -> (value: string, ok: bool)
 // `value` may be a plain string, `/regex/` or negated with `~`.
 match_response_headers :: proc(e: ^Engine, req: ^Request, lookup: Header_Lookup, user: rawptr) -> u32 {
 	if e == nil || class_empty(e, .Header) { return NO_FILTER }
-	buf: [MAX_URL]u8 = ---   // (ctx_init writes what it reads: zeroing 8 KiB per request is waste)
+	buf: [MAX_URL]u8 = --- // (ctx_init writes what it reads: zeroing 8 KiB per request is waste)
 	c: Ctx
 	ctx_init(&c, req, buf[:])
 	if c.he <= c.hs { return NO_FILTER }
 	found := collections.array_make(u32, 4, context.temp_allocator)
 	collect_matches(e, .Header, &c, &found)
+
 	for fid in collections.to_slice(&found) {
-		arg := cstr_at(e, e.filters[fid].arg_off)
+		arg        := cstr_at(e, e.filters[fid].arg_off)
 		name, want := arg, ""
-		has_value := false
+		has_value  := false
 		if i := strings.index_byte(arg, ':'); i >= 0 { name, want, has_value = arg[:i], arg[i + 1:], true }
 		neg := strings.has_prefix(want, "~")
 		if neg { want = want[1:] }
 		val, ok := lookup(user, base.ascii_lower(name))
-		hit := ok
+		hit     := ok
 		if ok && has_value {
 			if len(want) > 2 && want[0] == '/' && want[len(want) - 1] == '/' {
-				key := fid | 0x80000000
+				key        := fid | 0x80000000
 				re, cached := collections.get(&e.regex, key)
 				if !cached {
 					r, good := regex_compile(want[1:len(want) - 1], true)
@@ -179,6 +191,7 @@ match_response_headers :: proc(e: ^Engine, req: ^Request, lookup: Header_Lookup,
 		}
 		return fid
 	}
+
 	return NO_FILTER
 }
 

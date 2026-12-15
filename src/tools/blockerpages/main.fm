@@ -24,12 +24,12 @@ config :: #import "trame:config"
 Sample :: struct {
 	interactive_ms, complete_ms: f64,
 	requests, blocked: int,
-	bytes:     i64,
-	nodes:     int,
-	cpu_ms:    f64,
-	mem_mb:    f64,
-	failed:    string,
-	scripts:   int,
+	bytes:   i64,
+	nodes:   int,
+	cpu_ms:  f64,
+	mem_mb:  f64,
+	failed:  string,
+	scripts: int,
 }
 
 Counter :: struct {
@@ -69,22 +69,24 @@ measure :: proc(url, profile_dir: string, with_blocker: bool, timeout_s, settle_
 	}
 	mem0 := f64(base.process_memory().resident) / 1e6
 	cpu0 := proc_cpu_ms()
-	t0 := time.monotonic_now()
-	d := headless.open(&e, url)
+	t0   := time.monotonic_now()
+	d    := headless.open(&e, url)
 	interactive := false
 	until :: proc(d: ^headless.Doc) -> bool { return headless.loaded(d) }
 	deadline := time.monotonic_now()
-	_ = deadline
+	_         = deadline
+
 	for {
 		headless.pump(d, 20)
 		el := f64(time.monotonic_since(t0)) / 1e6
 		if !interactive && d.page != nil && d.parsed && d.page.scripts != nil && page.document_ready_state(d.page) != .Loading {
-			interactive = true
+			interactive      = true
 			s.interactive_ms = el
 		}
 		if headless.loaded(d) { s.complete_ms = el; break }
 		if el > timeout_s * 1000 { s.complete_ms = el; s.failed = "timeout"; break }
 	}
+
 	_ = until
 	// let late requests settle a moment (images, beacons), counting them too
 	headless.pump(d, settle_ms)
@@ -100,14 +102,15 @@ measure :: proc(url, profile_dir: string, with_blocker: bool, timeout_s, settle_
 }
 
 main :: proc() {
-	context = testenv.context_of_process()
+	context  = testenv.context_of_process()
 	profile := ""
-	runs := 3
+	runs    := 3
 	timeout := 40.0
-	settle := 3000.0
-	md := ""
-	urls := collections.array_make(string, 0, context.allocator)
-	args := os.args[1:]
+	settle  := 3000.0
+	md      := ""
+	urls    := collections.array_make(string, 0, context.allocator)
+	args    := os.args[1:]
+
 	for i := 0; i < len(args); i += 1 {
 		switch args[i] {
 		case "-profile": i += 1; profile = args[i]
@@ -119,42 +122,51 @@ main :: proc() {
 		case: collections.append(&urls, args[i])
 		}
 	}
+
 	if urls.count == 0 || profile == "" { _ = os.write_standard_error("usage: blockerpages -profile dir [-runs n] [-timeout s] [-md file] url...\n"); os.exit(2) }
 	out := strings.builder_make(0, context.allocator)
 	fmt.write(&out, "{}\n", "| site | blocker | interactive ms | complete ms | requests | blocked | MB received | DOM nodes | CPU ms | memory MB | scripts |")
 	fmt.write(&out, "{}\n", "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
+
 	for url in collections.to_slice(&urls) {
 		results: [2]collections.Array(Sample)
-		_ = measure(url, profile, false, timeout, 500)   // warm-up: the process-wide caches (modules, bytecode) are filled, not counted
-		for r in 0 ..< runs {
-			for mode in 0 ..< 2 {
-				m := (mode + r) % 2   // alternate which one goes first
+		_ = measure(url, profile, false, timeout, 500) // warm-up: the process-wide caches (modules, bytecode) are filled, not counted
+
+		for r in 0..<runs {
+			for mode in 0..<2 {
+				m := (mode + r) % 2 // alternate which one goes first
 				s := measure(url, profile, m == 1, timeout, settle)
 				collections.append(&results[m], s)
-				_ = os.write_standard_error(fmt.to_string("{} {} run {}: interactive {:.0f} ms, complete {:.0f} ms, {} requests ({} blocked), {:.2f} MB{}\n", url, m == 1 ? "on " : "off", r, s.interactive_ms, s.complete_ms, s.requests, s.blocked, f64(s.bytes) / 1e6, s.failed != "" ? fmt.temp(" [{}]", s.failed) : ""))
+				_ = os.write_standard_error(fmt.to_string("{} {} run {}: interactive {:.0f} ms, complete {:.0f} ms, {} requests ({} blocked), {:.2f} MB{}\n", url, m == 1 ?"on ": "off", r, s.interactive_ms, s.complete_ms, s.requests, s.blocked, f64(s.bytes) / 1e6, s.failed != "" ?fmt.temp(" [{}]", s.failed): ""))
 			}
 		}
-		for m in 0 ..< 2 {
+
+		for m in 0..<2 {
 			col :: proc(l: []Sample, f: proc(s: Sample) -> f64) -> f64 {
 				v := collections.array_make(f64, 0, context.temp_allocator)
+
 				for s in l { if s.failed == "" || s.failed == "timeout" { collections.append(&v, f(s)) } }
+
 				return tooling.median(collections.to_slice(&v))
 			}
 			l := collections.to_slice(&results[m])
-			fmt.write(&out, "| {} | {} | {:.0f} | {:.0f} | {:.0f} | {:.0f} | {:.2f} | {:.0f} | {:.0f} | {:.0f} | {:.0f} |\n", url, m == 1 ? "on" : "off", col(l, proc(s: Sample) -> f64 { return s.interactive_ms }), col(l, proc(s: Sample) -> f64 { return s.complete_ms }), col(l, proc(s: Sample) -> f64 { return f64(s.requests) }), col(l, proc(s: Sample) -> f64 { return f64(s.blocked) }), col(l, proc(s: Sample) -> f64 { return f64(s.bytes) / 1e6 }), col(l, proc(s: Sample) -> f64 { return f64(s.nodes) }), col(l, proc(s: Sample) -> f64 { return s.cpu_ms }), col(l, proc(s: Sample) -> f64 { return s.mem_mb }), col(l, proc(s: Sample) -> f64 { return f64(s.scripts) }))
+			fmt.write(&out, "| {} | {} | {:.0f} | {:.0f} | {:.0f} | {:.0f} | {:.2f} | {:.0f} | {:.0f} | {:.0f} | {:.0f} |\n", url, m == 1 ?"on": "off", col(l, proc(s: Sample) -> f64 { return s.interactive_ms }), col(l, proc(s: Sample) -> f64 { return s.complete_ms }), col(l, proc(s: Sample) -> f64 { return f64(s.requests) }), col(l, proc(s: Sample) -> f64 { return f64(s.blocked) }), col(l, proc(s: Sample) -> f64 { return f64(s.bytes) / 1e6 }), col(l, proc(s: Sample) -> f64 { return f64(s.nodes) }), col(l, proc(s: Sample) -> f64 { return s.cpu_ms }), col(l, proc(s: Sample) -> f64 { return s.mem_mb }), col(l, proc(s: Sample) -> f64 { return f64(s.scripts) }))
 		}
 	}
+
 	_ = os.write_standard_output(fmt.to_string("{}\n", strings.to_string(&out)))
 	if md != "" { _ = os.write_entire_file(md, transmute([]u8)(strings.to_string(&out))) }
 }
 
 parse :: proc(s: string) -> f64 {
 	n, frac, div := 0.0, false, 1.0
+
 	for c in s {
 		if c == '.' { frac = true; continue }
 		if c < '0' || c > '9' { continue }
 		if frac { div *= 10; n += f64(c - '0') / div } else { n = n * 10 + f64(c - '0') }
 	}
+
 	return n
 }
 

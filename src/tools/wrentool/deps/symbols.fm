@@ -31,6 +31,7 @@ publish_symbols :: proc(exe: string, store: bool) -> (named: string, ok: bool) {
 		// (the store keeps the newest: older releases' maps live in CI's artifacts)
 		kept, _ := os.read_directory(SYMBOL_STORE, context.temp_allocator)
 		slice.sort_by(kept, proc(a, b: os.File_Info) -> bool { return a.modification_time > b.modification_time })
+
 		for e, i in kept { if i >= SYMBOL_STORE_KEEP && strings.has_suffix(e.name, ".map") { _ = os.remove(e.fullpath) } }
 	}
 	return named, true
@@ -49,10 +50,10 @@ run_symbols :: proc(args: []string) -> int {
 		return 0
 	}
 	if !tooling.flag_has(f, "-Publish") { _ = os.write_standard_error("wrentool symbols -Publish exe [-Store] | -Build exe\n"); return 2 }
-	store := tooling.flag_has(f, "-Store")
+	store       := tooling.flag_has(f, "-Store")
 	named, good := publish_symbols(tooling.flag(f, "-Publish"), store)
 	if !good { return 1 }
-	_ = os.write_standard_output(fmt.to_string("symbols: {}{}\n", named, store ? " (and in build/symbols)" : ""))
+	_ = os.write_standard_output(fmt.to_string("symbols: {}{}\n", named, store ?" (and in build/symbols)": ""))
 	return 0
 }
 
@@ -78,11 +79,13 @@ run_symbolize :: proc(args: []string) -> int {
 	pdb, why := pdb_open(tooling.flag(f, "-Exe"), PE_DEFAULT_BASE, 0)
 	if why != "" { _ = os.write_standard_error(fmt.to_string("{}\n", why)); return 1 }
 	defer pdb_close(&pdb)
+
 	for o in f.rest {
 		v, good := strconv.parse_u64(strings.trim_prefix(o, "0x"), 16)
 		if !good { _ = os.write_standard_error(fmt.to_string("{} is not an offset\n", o)); return 2 }
 		name := pdb_name(&pdb, PE_DEFAULT_BASE + v)
-		_ = os.write_standard_output(fmt.to_string("{}  {}\n", o, name != "" ? name : "?"))
+		_     = os.write_standard_output(fmt.to_string("{}  {}\n", o, name != "" ?name: "?"))
 	}
+
 	return 0
 }

@@ -23,21 +23,21 @@
 #import "std:os"
 
 Nav_Phase :: enum u8 {
-	Idle,       // nothing under way: the tab shows a view of the browser, or nothing (stopped with no page to go back to)
-	Requested,  // the request is out; the page left is held, or gone
-	Responded,  // the head of the answer is in and it makes no document yet (an image: the document comes with its bytes)
-	Adopted,    // t.page is the new document; it has not painted
-	Painted,    // it has
+	Idle, // nothing under way: the tab shows a view of the browser, or nothing (stopped with no page to go back to)
+	Requested, // the request is out; the page left is held, or gone
+	Responded, // the head of the answer is in and it makes no document yet (an image: the document comes with its bytes)
+	Adopted, // t.page is the new document; it has not painted
+	Painted, // it has
 }
 
 // How a navigation ended with no document.
 Nav_End :: enum u8 { Stopped, Downloaded }
 
 nav_to :: proc(app: ^App, t: ^Tab, to: Nav_Phase) {
-	n := &t.nav_state
+	n      := &t.nav_state
 	n.phase = to
 	if to == .Requested { n.started, n.arrived = host.now_ns(&app.loop), 0 }
-	ext_tab_nav(app, t, to)   // ext_window_api.odin: tabs.onUpdated (loading, complete)
+	ext_tab_nav(app, t, to) // ext_window_api.odin: tabs.onUpdated (loading, complete)
 }
 
 // No answer has made a document: nothing has replaced what the tab showed.
@@ -48,7 +48,7 @@ nav_fresh :: proc(t: ^Tab, kind: Tab_Kind) {
 	base.scope_close(t.nav)
 	t.nav = base.scope_make("navigation", t.scope)
 	t.page, t.load, t.kind = nil, nil, kind
-	t.nav_state.no_store = false
+	t.nav_state.no_store   = false
 }
 
 // A view of the browser, with no page (about:config, about:history...).
@@ -80,15 +80,17 @@ nav_arrived :: proc(app: ^App, t: ^Tab) {
 nav_painted :: proc(app: ^App, t: ^Tab) {
 	if t.nav_state.phase != .Adopted { return }
 	nav_to(app, t, .Painted)
-	request_frames(app, 2)   // (a paint from the draw, for a new size: the next frame's tick lets the old page go)
+	request_frames(app, 2) // (a paint from the draw, for a new size: the next frame's tick lets the old page go)
 }
 
 // Each frame of a window, in its page phase, before and after the page is prepared: what holds an old page ends here, so
 // no page closes or goes to the back/forward cache under a draw.
 nav_tick :: proc(app: ^App) {
 	wnd := active_window(app)
-	t := current_tab(app)
-	for other in collections.to_slice(&wnd.tabs) { if other != t { hold_step(app, other, .Over) } }   // a frame held in a tab not shown is of no use
+	t   := current_tab(app)
+
+	for other in collections.to_slice(&wnd.tabs) { if other != t { hold_step(app, other, .Over) } } // a frame held in a tab not shown is of no use
+
 	if t == nil { return }
 	if t.page != nil { nav_arrived(app, t) }
 	if hold_ended(app, t) { hold_step(app, t, .Over) }
@@ -100,7 +102,7 @@ nav_tick :: proc(app: ^App) {
 nav_cancel :: proc(app: ^App, t: ^Tab, load: ^Doc_Load, how: Nav_End) {
 	before := load.left_entry != 0 || (load.pushed && page.session_peek(&t.session, -1) != nil)
 	if how == .Stopped && t.hold.state == .None && !before {
-		t.load = nil   // (its scope still owns it)
+		t.load = nil // (its scope still owns it)
 		nav_to(app, t, .Idle)
 		return
 	}
@@ -111,7 +113,7 @@ nav_cancel :: proc(app: ^App, t: ^Tab, load: ^Doc_Load, how: Nav_End) {
 	sync_history(app, t)
 	if t.hold.state != .None {
 		hold_step(app, t, .Back)
-		set_status(t, how == .Stopped ? "Stopped" : "Done")
+		set_status(t, how == .Stopped ?"Stopped": "Done")
 		return
 	}
 	if cur := page.session_current(&t.session); cur != nil {

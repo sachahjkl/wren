@@ -8,7 +8,7 @@
 // enum missing from KEYWORD_ENUMS is still parsed, by comparing names (keyword_scan): only slower.
 
 @(private = "file")
-KEYWORD_ENUMS := [76]typeid{
+KEYWORD_ENUMS := [76]typeid {
 	Anim_Direction, Appearance, Backface_Visibility, Bg_Attachment, Blend_Mode, Border_Style, Box_Area, Box_Sizing,
 	Break_Inside, Break_Value, Clear, Color_Space, Column_Fill, Column_Span, Composition, Container_Type, Content_Align,
 	Content_Visibility, Counter_Style, Cursor, Direction, Display, Fill_Mode, Flex_Direction, Flex_Wrap, Float,
@@ -33,9 +33,9 @@ KEYWORD_LISTED_VALUE :: max(u16)
 
 @(private = "file")
 Keyword_Slot :: struct {
-	enum_type: typeid,   // nil: empty
+	enum_type: typeid, // nil: empty
 	hash:      u32,
-	value:     u16,      // the index of the name in the enum (what parse_enum returns as E(index))
+	value:     u16, // the index of the name in the enum (what parse_enum returns as E(index))
 }
 
 @(private = "file") keyword_table: [KEYWORD_SLOTS]Keyword_Slot
@@ -44,13 +44,15 @@ Keyword_Slot :: struct {
 // `name` lower-cased, with `_` read as `-` for an enum's own names (names_equal's rule), hashed with its enum.
 @(private = "file")
 keyword_hash :: proc "contextless" (enum_type: typeid, name: string, enum_name: bool) -> u32 {
-	h := u64(14695981039346656037) ~ transmute(u64)enum_type
-	for i in 0 ..< len(name) {
+	h := u64(14695981039346656037) ~ transmute(u64) enum_type
+
+	for i in 0..<len(name) {
 		c := name[i]
 		if c >= 'A' && c <= 'Z' { c += 32 }
 		if enum_name && c == '_' { c = '-' }
 		h = (h ~ u64(c)) * 1099511628211
 	}
+
 	return u32(h ~ (h >> 32))
 }
 
@@ -58,19 +60,25 @@ keyword_hash :: proc "contextless" (enum_type: typeid, name: string, enum_name: 
 keyword_insert :: proc(enum_type: typeid, name: string, value: u16) {
 	h := keyword_hash(enum_type, name, true)
 	i := int(h) & (KEYWORD_SLOTS - 1)
+
 	for keyword_table[i].enum_type != nil { i = (i + 1) & (KEYWORD_SLOTS - 1) }
-	keyword_table[i] = Keyword_Slot{enum_type, h, value}
+
+	keyword_table[i] = Keyword_Slot {enum_type, h, value}
 }
 
 @(private = "file")
 keyword_table_build :: proc() {
 	used := 0
+
 	for t in KEYWORD_ENUMS {
 		names := reflect.enum_field_names(t)
+
 		for n, i in names { keyword_insert(t, n, u16(i)) }
+
 		keyword_insert(t, KEYWORD_LISTED, KEYWORD_LISTED_VALUE)
 		used += len(names) + 1
 	}
+
 	assert(used * 2 <= KEYWORD_SLOTS, "the keyword table is more than half full: make KEYWORD_SLOTS larger")
 }
 
@@ -78,20 +86,23 @@ keyword_table_build :: proc() {
 @(private)
 keyword_index :: proc(id: string, $E: typeid) -> (int, bool) {
 	sync.once_do(&keyword_once, keyword_table_build)
-	names := reflect.enum_field_names(E)
-	h := keyword_hash(E, id, false)
-	listed := keyword_hash(E, KEYWORD_LISTED, true)
+	names     := reflect.enum_field_names(E)
+	h         := keyword_hash(E, id, false)
+	listed    := keyword_hash(E, KEYWORD_LISTED, true)
 	is_listed := false
+
 	for i := int(h) & (KEYWORD_SLOTS - 1); keyword_table[i].enum_type != nil; i = (i + 1) & (KEYWORD_SLOTS - 1) {
 		s := &keyword_table[i]
 		if s.enum_type != E { continue }
 		if s.hash == h && s.value != KEYWORD_LISTED_VALUE && names_equal(id, names[s.value]) { return int(s.value), true }
 	}
+
 	// a miss: no keyword of a listed enum; an enum that is not listed is read name by name
 	for i := int(listed) & (KEYWORD_SLOTS - 1); keyword_table[i].enum_type != nil; i = (i + 1) & (KEYWORD_SLOTS - 1) {
 		s := &keyword_table[i]
 		if s.enum_type == E && s.value == KEYWORD_LISTED_VALUE { is_listed = true; break }
 	}
+
 	if is_listed { return 0, false }
 	return keyword_scan(id, names)
 }
@@ -100,5 +111,6 @@ keyword_index :: proc(id: string, $E: typeid) -> (int, bool) {
 @(private)
 keyword_scan :: proc(id: string, names: []string) -> (int, bool) {
 	for n, i in names { if names_equal(id, n) { return i, true } }
+
 	return 0, false
 }

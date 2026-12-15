@@ -16,8 +16,8 @@ time :: #import "std:temporal"
 @(test)
 shutdown_watchdog_names_what_waits :: proc(t: ^testing.T) {
 	path := "build/shutdown_test.log"
-	_ = os.make_directory_all("build")
-	_ = os.remove(path)
+	_     = os.make_directory_all("build")
+	_     = os.remove(path)
 	stop: sync.Sema
 	th := thread_start(proc(data: rawptr) { sync.sema_wait((^sync.Sema)(data)) }, &stop, name = "test-stuck-thread")
 	testing.expect(t, th != nil)
@@ -41,35 +41,37 @@ shutdown_watchdog_names_what_waits :: proc(t: ^testing.T) {
 	// Apps of the process that tear down at once share one watchdog, stopped and freed by the last of them: both ending
 	// together joined it twice (the tracking allocator of the test says a second free)
 	together: _Odin2fm_Barrier
-	for _ in 0 ..< TEARDOWNS_AT_ONCE {
+
+	for _ in 0..<TEARDOWNS_AT_ONCE {
 		_odin2fm_barrier_init(&together, 2)
 		other := thread_start(proc(data: rawptr) {
-			shutdown_begin("", force_ms = 0, tick = WATCHDOG_TICK)
-			_odin2fm_barrier_wait((^_Odin2fm_Barrier)(data))
-			shutdown_end()
-		}, &together, name = "test-second-app")
+				shutdown_begin("", force_ms = 0, tick = WATCHDOG_TICK)
+				_odin2fm_barrier_wait((^_Odin2fm_Barrier)(data))
+				shutdown_end()
+			}, &together, name = "test-second-app")
 		shutdown_begin("", force_ms = 0, tick = WATCHDOG_TICK)
 		_odin2fm_barrier_wait(&together)
 		shutdown_end()
 		thread_join(other)
 	}
-	shutdown_end()   // (none under way: nothing happens)
+
+	shutdown_end() // (none under way: nothing happens)
 }
 
 @(private = "file")
 _Odin2fm_Barrier :: struct {
-	mutex:         sync.Mutex,
-	cond:          sync.Cond,
-	index:         int,
+	mutex: sync.Mutex,
+	cond:  sync.Cond,
+	index: int,
 	generation_id: int,
 	thread_count:  int,
 }
 
 @(private = "file")
 _odin2fm_barrier_init :: proc(b: ^_Odin2fm_Barrier, thread_count: int) {
-	b.index = 0
+	b.index         = 0
 	b.generation_id = 0
-	b.thread_count = thread_count
+	b.thread_count  = thread_count
 }
 
 @(private = "file")
@@ -77,11 +79,12 @@ _odin2fm_barrier_wait :: proc(b: ^_Odin2fm_Barrier) -> bool {
 	sync.mutex_lock(&b.mutex)
 	defer sync.mutex_unlock(&b.mutex)
 	local_gen := b.generation_id
-	b.index += 1
+	b.index   += 1
 	if b.index < b.thread_count {
 		for local_gen == b.generation_id {
 			sync.cond_wait(&b.cond, &b.mutex)
 		}
+
 		return false
 	}
 	b.index = 0

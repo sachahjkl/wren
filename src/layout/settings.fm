@@ -9,54 +9,54 @@ config :: #import "trame:config"
 // copy, so a layout pass never touches the registry.
 
 Settings :: struct {
-	max_depth:          int,       // boxes nested deeper are flattened into their ancestor at this depth
-	max_stack_bytes:    int,       // native stack a layout pass may use before it stops descending
-	scrollbar_overlay:  bool,      // bars drawn over the content; else classic bars, which take room (scrollbars.odin)
-	scrollbar_width:    f32,       // CSS px: an overlay bar
-	scrollbar_min_thumb: f32,      // CSS px
-	scrollbar_margin:   f32,       // CSS px between an overlay bar and the padding edge
-	scrollbar_thumb:    css.Color,
-	scrollbar_track:    css.Color,
-	classic_width, classic_thin: f32,   // CSS px: a classic bar (scrollbar-width: auto, thin)
+	max_depth:         int, // boxes nested deeper are flattened into their ancestor at this depth
+	max_stack_bytes:   int, // native stack a layout pass may use before it stops descending
+	scrollbar_overlay: bool, // bars drawn over the content; else classic bars, which take room (scrollbars.odin)
+	scrollbar_width:   f32, // CSS px: an overlay bar
+	scrollbar_min_thumb: f32, // CSS px
+	scrollbar_margin:    f32, // CSS px between an overlay bar and the padding edge
+	scrollbar_thumb:     css.Color,
+	scrollbar_track:     css.Color,
+	classic_width, classic_thin: f32, // CSS px: a classic bar (scrollbar-width: auto, thin)
 	classic_thumb, classic_track, classic_arrow: css.Color,
 	document_scrollbar: bool,
-	placeholder_w, placeholder_h: f32,   // CSS px: a replaced element with no known size (an image not decoded yet)
-	embed_w, embed_h:   f32,       // CSS px: iframe, embed, object, video without a natural size (width: audio too)
-	input_size:         int,       // characters of a text field without a size attribute
+	placeholder_w, placeholder_h: f32, // CSS px: a replaced element with no known size (an image not decoded yet)
+	embed_w, embed_h: f32, // CSS px: iframe, embed, object, video without a natural size (width: audio too)
+	input_size:       int, // characters of a text field without a size attribute
 	textarea_cols, textarea_rows: int,
-	select_arrow:       f32,       // CSS px kept on the right of a drop-down <select> for its arrow (drawn centered in it)
-	select_start:       f32,       // CSS px before a drop-down <select>'s label, inside its content box
-	picker_indicator:   f32,       // CSS px: the calendar / clock icon at the end of date and time fields
-	marker_gap:         f32,       // em: between an outside list marker and the content
-	sub_shift, super_shift: f32,   // em of the parent: vertical-align sub / super
-	sub_super_extra:    f32,       // device px added to both shifts
-	balance_max_lines:  int,       // text-wrap: balance: contexts of more lines are not balanced
-	balance_steps:      int,       // text-wrap: balance: steps of the search for the balanced width
-	marker_baseline_steps: int,    // boxes the search for a list item's first baseline visits
-	round_metrics:      bool,      // ascent, descent, line gap and the top half-leading on whole device pixels (Blink)
-	paint_refresh:      bool,      // paint-only style changes refresh the existing layout instead of redoing it
-	opacity_layers:     bool,      // opacity groups are composited from an offscreen layer (else per primitive)
-	transforms_3d:      bool,      // CSS 3D transforms are drawn in perspective (planes); off: flattened to their orthographic projection
-	grid_max_tracks:    int,       // grid lines are clamped to ± this (explicit and implicit tracks per axis)
-	grid_max_items:     int,       // grid items placed per container; the rest are not laid out
-	table_max_columns:  int,       // columns of one table; cells past it share the last column
+	select_arrow:     f32, // CSS px kept on the right of a drop-down <select> for its arrow (drawn centered in it)
+	select_start:     f32, // CSS px before a drop-down <select>'s label, inside its content box
+	picker_indicator: f32, // CSS px: the calendar / clock icon at the end of date and time fields
+	marker_gap:       f32, // em: between an outside list marker and the content
+	sub_shift, super_shift: f32, // em of the parent: vertical-align sub / super
+	sub_super_extra:        f32, // device px added to both shifts
+	balance_max_lines:      int, // text-wrap: balance: contexts of more lines are not balanced
+	balance_steps:         int, // text-wrap: balance: steps of the search for the balanced width
+	marker_baseline_steps: int, // boxes the search for a list item's first baseline visits
+	round_metrics:         bool, // ascent, descent, line gap and the top half-leading on whole device pixels (Blink)
+	paint_refresh:         bool, // paint-only style changes refresh the existing layout instead of redoing it
+	opacity_layers:        bool, // opacity groups are composited from an offscreen layer (else per primitive)
+	transforms_3d:         bool, // CSS 3D transforms are drawn in perspective (planes); off: flattened to their orthographic projection
+	grid_max_tracks:       int, // grid lines are clamped to ± this (explicit and implicit tracks per axis)
+	grid_max_items:        int, // grid items placed per container; the rest are not laid out
+	table_max_columns:     int, // columns of one table; cells past it share the last column
 	// incremental layout (incremental.odin)
-	incremental:        bool,      // lay out again only what changed
-	inc_max_ratio:      f32,       // share of the boxes to rebuild or invalidate past which a full pass is done
-	inc_garbage_ratio:  f32,       // memory left over by partial passes (share of what is alive) before a full pass
-	inc_garbage_floor:  int,       // ... once it is over this many bytes
-	inc_journal:        int,       // entries of the mutation and style journals
-	inc_splice:         bool,      // patch the display list of what changed instead of building it again
-	inc_verify:         bool,      // after each incremental pass, a full pass in parallel: both must agree
-	inc_line_garbage:   f32,       // lines and fragments replaced, per one in use, before they are packed
+	incremental:       bool, // lay out again only what changed
+	inc_max_ratio:     f32, // share of the boxes to rebuild or invalidate past which a full pass is done
+	inc_garbage_ratio: f32, // memory left over by partial passes (share of what is alive) before a full pass
+	inc_garbage_floor: int, // ... once it is over this many bytes
+	inc_journal:       int, // entries of the mutation and style journals
+	inc_splice:        bool, // patch the display list of what changed instead of building it again
+	inc_verify:        bool, // after each incremental pass, a full pass in parallel: both must agree
+	inc_line_garbage:  f32, // lines and fragments replaced, per one in use, before they are packed
 	// threads (parallel.odin)
-	threads:            int,       // helper threads of a full pass; -1: one less than the logical processors, at most 7
-	threads_min_contexts: int,     // inline formatting contexts a document needs before they are laid out on threads
-	threads_min_boxes:  int,       // elements (box tree) / boxes of a stacking context (display list) before threads help
-	threads_incremental: bool,     // incremental passes that lay many paragraphs out again use the threads too
+	threads: int, // helper threads of a full pass; -1: one less than the logical processors, at most 7
+	threads_min_contexts: int, // inline formatting contexts a document needs before they are laid out on threads
+	threads_min_boxes:    int, // elements (box tree) / boxes of a stacking context (display list) before threads help
+	threads_incremental:  bool, // incremental passes that lay many paragraphs out again use the threads too
 }
 
-PREFS := [50]config.Def{
+PREFS := [50]config.Def {
 	{name = "layout.max_depth", kind = .Int, default = {i = 256}, bounded = true, min = 16, max = 4096,
 		description = "Deepest nesting of boxes laid out as boxes. Deeper elements are flattened: their text joins the box at this depth (protects the native stack against hostile pages)."},
 	{name = "layout.max_stack_bytes", kind = .Int, default = {i = 512 << 10}, bounded = true, min = 64 << 10, max = 16 << 20, value_kind = .Size,
@@ -160,63 +160,65 @@ color_pref :: proc(p: ^config.Prefs, name: string, fallback: css.Color) -> css.C
 	text := config.string_of(p, name)
 	toks := css.tokenize(text, context.temp_allocator)
 	vals := collections.array_make(css.Value, 0, context.temp_allocator)
-	for t in toks { collections.append(&vals, css.Value{kind = .Token, tok = t}) }
+
+	for t in toks { collections.append(&vals, css.Value { kind = .Token, tok = t }) }
+
 	if cv, ok := css.parse_color(collections.to_slice(&vals), nil); ok && cv.kind == .Rgba { return cv.rgba }
 	return fallback
 }
 
 settings_from_prefs :: proc(p: ^config.Prefs) -> Settings {
-	return Settings{
-		max_depth = int(config.int_of(p, "layout.max_depth")),
-		max_stack_bytes = int(config.int_of(p, "layout.max_stack_bytes")),
+	return Settings {
+		max_depth         = int(config.int_of(p, "layout.max_depth")),
+		max_stack_bytes   = int(config.int_of(p, "layout.max_stack_bytes")),
 		scrollbar_overlay = config.bool_of(p, "layout.scrollbar.overlay"),
-		scrollbar_width = f32(config.float_of(p, "layout.scrollbar.width_px")),
+		scrollbar_width   = f32(config.float_of(p, "layout.scrollbar.width_px")),
 		scrollbar_min_thumb = f32(config.float_of(p, "layout.scrollbar.min_thumb_px")),
-		scrollbar_margin = f32(config.float_of(p, "layout.scrollbar.margin_px")),
-		scrollbar_thumb = color_pref(p, "layout.scrollbar.thumb_color", {0.43, 0.43, 0.47, 0.65}),
-		scrollbar_track = color_pref(p, "layout.scrollbar.track_color", {0, 0, 0, 0.06}),
-		classic_width = f32(config.float_of(p, "layout.scrollbar.classic.width_px")),
-		classic_thin = f32(config.float_of(p, "layout.scrollbar.classic.thin_width_px")),
-		classic_thumb = color_pref(p, "layout.scrollbar.classic.thumb_color", CLASSIC_THUMB),
-		classic_track = color_pref(p, "layout.scrollbar.classic.track_color", CLASSIC_TRACK),
-		classic_arrow = color_pref(p, "layout.scrollbar.classic.arrow_color", CLASSIC_ARROW),
-		document_scrollbar = config.bool_of(p, "layout.scrollbar.document"),
-		placeholder_w = f32(config.float_of(p, "layout.replaced.placeholder_width_px")),
-		placeholder_h = f32(config.float_of(p, "layout.replaced.placeholder_height_px")),
-		embed_w = f32(config.float_of(p, "layout.replaced.embed_width_px")),
-		embed_h = f32(config.float_of(p, "layout.replaced.embed_height_px")),
-		input_size = int(config.int_of(p, "layout.form.input_size_chars")),
+		scrollbar_margin    = f32(config.float_of(p, "layout.scrollbar.margin_px")),
+		scrollbar_thumb     = color_pref(p, "layout.scrollbar.thumb_color", {0.43, 0.43, 0.47, 0.65}),
+		scrollbar_track     = color_pref(p, "layout.scrollbar.track_color", {0, 0, 0, 0.06}),
+		classic_width       = f32(config.float_of(p, "layout.scrollbar.classic.width_px")),
+		classic_thin        = f32(config.float_of(p, "layout.scrollbar.classic.thin_width_px")),
+		classic_thumb       = color_pref(p, "layout.scrollbar.classic.thumb_color", CLASSIC_THUMB),
+		classic_track       = color_pref(p, "layout.scrollbar.classic.track_color", CLASSIC_TRACK),
+		classic_arrow       = color_pref(p, "layout.scrollbar.classic.arrow_color", CLASSIC_ARROW),
+		document_scrollbar  = config.bool_of(p, "layout.scrollbar.document"),
+		placeholder_w       = f32(config.float_of(p, "layout.replaced.placeholder_width_px")),
+		placeholder_h       = f32(config.float_of(p, "layout.replaced.placeholder_height_px")),
+		embed_w       = f32(config.float_of(p, "layout.replaced.embed_width_px")),
+		embed_h       = f32(config.float_of(p, "layout.replaced.embed_height_px")),
+		input_size    = int(config.int_of(p, "layout.form.input_size_chars")),
 		textarea_cols = int(config.int_of(p, "layout.form.textarea_cols")),
 		textarea_rows = int(config.int_of(p, "layout.form.textarea_rows")),
-		select_arrow = f32(config.float_of(p, "layout.form.select_arrow_px")),
-		select_start = f32(config.float_of(p, "layout.form.select_padding_start_px")),
-		picker_indicator = f32(config.float_of(p, "layout.form.picker_indicator_px")),
-		marker_gap = f32(config.float_of(p, "layout.list.marker_gap_em")),
-		sub_shift = f32(config.float_of(p, "layout.text.sub_shift_em")),
-		super_shift = f32(config.float_of(p, "layout.text.super_shift_em")),
-		sub_super_extra = f32(config.float_of(p, "layout.text.sub_super_extra_device_px")),
+		select_arrow  = f32(config.float_of(p, "layout.form.select_arrow_px")),
+		select_start  = f32(config.float_of(p, "layout.form.select_padding_start_px")),
+		picker_indicator  = f32(config.float_of(p, "layout.form.picker_indicator_px")),
+		marker_gap        = f32(config.float_of(p, "layout.list.marker_gap_em")),
+		sub_shift         = f32(config.float_of(p, "layout.text.sub_shift_em")),
+		super_shift       = f32(config.float_of(p, "layout.text.super_shift_em")),
+		sub_super_extra   = f32(config.float_of(p, "layout.text.sub_super_extra_device_px")),
 		balance_max_lines = int(config.int_of(p, "layout.text.balance_max_lines")),
-		balance_steps = int(config.int_of(p, "layout.text.balance_search_steps")),
+		balance_steps     = int(config.int_of(p, "layout.text.balance_search_steps")),
 		marker_baseline_steps = int(config.int_of(p, "layout.list.marker_baseline_max_boxes")),
-		round_metrics = config.bool_of(p, "layout.text.round_font_metrics"),
-		paint_refresh = config.bool_of(p, "layout.paint_refresh"),
-		opacity_layers = config.bool_of(p, "layout.paint.opacity_layers"),
-		transforms_3d = config.bool_of(p, "layout.transforms_3d"),
-		grid_max_tracks = int(config.int_of(p, "layout.grid.max_tracks")),
-		grid_max_items = int(config.int_of(p, "layout.grid.max_items")),
-		table_max_columns = int(config.int_of(p, "layout.table.max_columns")),
-		incremental = config.bool_of(p, "layout.incremental.enabled"),
-		inc_max_ratio = f32(config.float_of(p, "layout.incremental.max_ratio")),
+		round_metrics         = config.bool_of(p, "layout.text.round_font_metrics"),
+		paint_refresh         = config.bool_of(p, "layout.paint_refresh"),
+		opacity_layers        = config.bool_of(p, "layout.paint.opacity_layers"),
+		transforms_3d         = config.bool_of(p, "layout.transforms_3d"),
+		grid_max_tracks       = int(config.int_of(p, "layout.grid.max_tracks")),
+		grid_max_items        = int(config.int_of(p, "layout.grid.max_items")),
+		table_max_columns     = int(config.int_of(p, "layout.table.max_columns")),
+		incremental       = config.bool_of(p, "layout.incremental.enabled"),
+		inc_max_ratio     = f32(config.float_of(p, "layout.incremental.max_ratio")),
 		inc_garbage_ratio = f32(config.float_of(p, "layout.incremental.garbage_ratio")),
 		inc_garbage_floor = int(config.int_of(p, "layout.incremental.garbage_floor_bytes")),
-		inc_journal = int(config.int_of(p, "layout.incremental.journal_entries")),
-		inc_splice = config.bool_of(p, "layout.incremental.splice_display_list"),
-		inc_verify = config.bool_of(p, "layout.incremental.verify"),
-		inc_line_garbage = f32(config.float_of(p, "layout.incremental.line_garbage_ratio")),
+		inc_journal       = int(config.int_of(p, "layout.incremental.journal_entries")),
+		inc_splice        = config.bool_of(p, "layout.incremental.splice_display_list"),
+		inc_verify        = config.bool_of(p, "layout.incremental.verify"),
+		inc_line_garbage  = f32(config.float_of(p, "layout.incremental.line_garbage_ratio")),
 		threads = int(config.int_of(p, "layout.threads")),
 		threads_min_contexts = int(config.int_of(p, "layout.threads.min_inline_contexts")),
-		threads_min_boxes = int(config.int_of(p, "layout.threads.min_boxes")),
-		threads_incremental = config.bool_of(p, "layout.threads.incremental"),
+		threads_min_boxes    = int(config.int_of(p, "layout.threads.min_boxes")),
+		threads_incremental  = config.bool_of(p, "layout.threads.incremental"),
 	}
 }
 

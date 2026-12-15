@@ -27,11 +27,12 @@ Vx :: struct {
 }
 
 @(private = "file") MAIN :: Font(1)
-@(private = "file") TALL :: Font(2)   // what the fallback of a non-ASCII character comes from (Segoe UI's metrics)
+@(private = "file") TALL :: Font(2) // what the fallback of a non-ASCII character comes from (Segoe UI's metrics)
 
 @(private = "file")
 vx_font :: proc(user: rawptr, families: []string, weight: u16, italic: bool) -> Font {
 	for f in families { if f == "tall" || f == "Tall" { return TALL } }
+
 	return MAIN
 }
 
@@ -41,11 +42,11 @@ vx_width :: proc(user: rawptr, f: Font, size: f32, text: string) -> f32 { return
 @(private = "file")
 face_metrics :: proc(f: Font, size: f32) -> Font_Metrics {
 	if f == TALL {
-		m := Font_Metrics{ascent = size * 2210 / 2048, descent = size * 514 / 2048, x_height = size * 1118 / 2048}
+		m := Font_Metrics {ascent = size * 2210 / 2048, descent = size * 514 / 2048, x_height = size * 1118 / 2048}
 		m.line_height = math.round(m.ascent + m.descent)
 		return m
 	}
-	m := Font_Metrics{ascent = size * 1854 / 2048, descent = size * 434 / 2048, line_gap = size * 67 / 2048, x_height = size * 1062 / 2048}
+	m := Font_Metrics {ascent = size * 1854 / 2048, descent = size * 434 / 2048, line_gap = size * 67 / 2048, x_height = size * 1062 / 2048}
 	m.line_height = math.round(m.ascent + m.descent + m.line_gap)
 	return m
 }
@@ -57,29 +58,31 @@ vx_metrics :: proc(user: rawptr, f: Font, size: f32) -> Font_Metrics { return fa
 @(private = "file")
 vx_fallback :: proc(user: rawptr, f: Font, size: f32, text: string, out: []Font_Metrics) -> int {
 	if f == TALL || len(out) == 0 { return 0 }
+
 	for r in text {
 		if r > 0xFF { out[0] = face_metrics(TALL, size); return 1 }
 	}
+
 	return 0
 }
 
 @(private = "file")
-vx_api :: Text_Api{font = vx_font, width = vx_width, metrics = vx_metrics, fallback_metrics = vx_fallback}
+vx_api :: Text_Api {font = vx_font, width = vx_width, metrics = vx_metrics, fallback_metrics = vx_fallback}
 
 @(private = "file")
 vx_load :: proc(src: string, round: bool = true) -> ^Vx {
-	f := (memory.new(Vx, context.allocator) or_else nil)
+	f    := (memory.new(Vx, context.allocator) or_else nil)
 	f.doc = dom.document_create(nil)
-	html.parse_into(f.doc, f.doc.root, transmute([]byte)src, 2_000_000)
-	ss := style.settings_default()
+	html.parse_into(f.doc, f.doc.root, transmute([]byte) src, 2_000_000)
+	ss   := style.settings_default()
 	f.eng = style.engine_make(ss)
 	style.settings_destroy(&ss)
 	style.sync_document_sheets(f.eng, f.doc, "about:test")
-	f.st = style.compute_styles(f.eng, f.doc, {})
+	f.st  = style.compute_styles(f.eng, f.doc, {})
 	f.set = settings_default()
 	f.set.round_metrics = round
 	f.vp = {1400, 1000}
-	run(&f.l, Input{doc = f.doc, styled = f.st, settings = &f.set, text = vx_api, viewport = f.vp, scale = 1.75, band_h = 256})
+	run(&f.l, Input {doc = f.doc, styled = f.st, settings = &f.set, text = vx_api, viewport = f.vp, scale = 1.75, band_h = 256})
 	return f
 }
 
@@ -95,15 +98,15 @@ vx_unload :: proc(f: ^Vx) {
 @(private = "file")
 vx_rect :: proc(f: ^Vx, id: string) -> Rect {
 	r, ok := box_of(&f.l, dom.find_by_id(f.doc, id), f.vp, 0)
-	if !ok { return Rect{{-1, -1}, {-1, -1}} }
+	if !ok { return Rect { { -1, -1 }, { -1, -1 } } }
 	return r.border
 }
 
 // Top and bottom of element `id` from the top of `case_id` (device px).
 @(private = "file")
 expect_y :: proc(t: ^testing.T, f: ^Vx, case_id, id: string, top, bottom: f32, loc := #caller_location) {
-	c := vx_rect(f, case_id)
-	r := vx_rect(f, id)
+	c  := vx_rect(f, case_id)
+	r  := vx_rect(f, id)
 	ok := math.absolute(r.min.y - c.min.y - top) < 0.01 && math.absolute(r.max.y - c.min.y - bottom) < 0.01
 	testing.expectf(t, ok, "{}: {}..{}, want {}..{}", id, r.min.y - c.min.y, r.max.y - c.min.y, top, bottom, loc = loc)
 }
@@ -245,9 +248,10 @@ stretched_buttons_center :: proc(t: ^testing.T) {
 <div id=f style="display:flex"><i style="display:block;height:40px;width:10px"></i><button id=f_b style="font:16px main;padding:0;border:0"><span id=f_s>Go</span></button></div>
 </body>`)
 	defer vx_unload(f)
-	for id in ([]string{"g", "f"}) {
-		b := vx_rect(f, id == "g" ? "g_b" : "f_b")
-		s := vx_rect(f, id == "g" ? "g_s" : "f_s")
+
+	for id in ([]string { "g", "f" }) {
+		b := vx_rect(f, id == "g" ?"g_b": "f_b")
+		s := vx_rect(f, id == "g" ?"g_s": "f_s")
 		testing.expectf(t, math.absolute(b.max.y - b.min.y - 70) < 0.01, "{}: stretched to 70: {}", id, b.max.y - b.min.y)
 		// the 32 px line centered in 70: 19 above (as the button of a specified height in buttons_cells_controls)
 		testing.expectf(t, math.absolute(s.min.y - b.min.y - 19) < 0.6, "{}: content at {}, not centered", id, s.min.y - b.min.y)

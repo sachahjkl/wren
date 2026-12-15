@@ -23,12 +23,13 @@ cpath :: proc(s: string) -> cstring { return (strings.clone_to_cstring(s, contex
 
 // `create`: made when missing (read and write); else it must exist.
 file_open :: proc(path: string, write: bool, create: bool) -> (f: File, ok: bool) {
-	flags := posix.O_Flags{.CLOEXEC}
-	flags += write || create ? {.RDWR} : {}
-	if create { flags += {.CREAT} }
+	flags := posix.O_Flags {.CLOEXEC}
+	flags += write || create ? {.RDWR}: {}
+	if create { flags += { .CREAT } }
+
 	for {
-		fd := posix.open(cpath(path), flags, posix.mode_t{.IRUSR, .IWUSR, .IRGRP, .IROTH})
-		if fd >= 0 { return File{fd, true}, true }
+		fd := posix.open(cpath(path), flags, posix.mode_t {.IRUSR, .IWUSR, .IRGRP, .IROTH})
+		if fd >= 0 { return File { fd, true }, true }
 		if posix.errno() != .EINTR { return {}, false }
 	}
 }
@@ -47,23 +48,27 @@ file_size :: proc(f: File) -> (n: i64, ok: bool) {
 // Reads exactly len(buf) bytes at `off`; false when the file is shorter or the read fails.
 file_read_at :: proc(f: File, off: i64, buf: []byte) -> bool {
 	at := 0
+
 	for at < len(buf) {
 		n := posix.pread(f.fd, raw_data(buf[at:]), uint(min(len(buf) - at, FILE_IO_MAX_CHUNK)), posix.off_t(off + i64(at)))
 		if n < 0 && posix.errno() == .EINTR { continue }
 		if n <= 0 { return false }
 		at += int(n)
 	}
+
 	return true
 }
 
 file_write_at :: proc(f: File, off: i64, data: []byte) -> bool {
 	at := 0
+
 	for at < len(data) {
 		n := i64(intrinsics.syscall(uintptr(18), uintptr(f.fd), uintptr(raw_data(data[at:])), uintptr(min(len(data) - at, FILE_IO_MAX_CHUNK)), uintptr(off + i64(at))))
 		if n == -4 { continue } // -EINTR
 		if n <= 0 { return false }
 		at += int(n)
 	}
+
 	return true
 }
 
@@ -88,7 +93,7 @@ file_sync :: proc(f: File) -> bool {
 file_rename :: proc(from, to: string) -> bool {
 	if libc.rename(cpath(from), cpath(to)) != 0 { return false }
 	dir := filepath.parent(to)
-	if fd := posix.open(cpath(dir), {.CLOEXEC}); fd >= 0 {
+	if fd := posix.open(cpath(dir), { .CLOEXEC }); fd >= 0 {
 		posix.fsync(fd)
 		posix.close(fd)
 	}
@@ -104,11 +109,13 @@ file_exists :: proc(path: string) -> bool {
 
 // The names of the plain files of a directory that start with `prefix` (temporary memory).
 dir_files_with_prefix :: proc(dir, prefix: string) -> []string {
-	out := collections.array_make(string, 0, context.temp_allocator)
+	out        := collections.array_make(string, 0, context.temp_allocator)
 	infos, err := os.read_directory(dir, context.temp_allocator)
 	if err != .None { return collections.to_slice(&out) }
+
 	for fi in infos {
 		if fi.type == .Regular && strings.has_prefix(fi.name, prefix) { collections.append(&out, fi.name) }
 	}
+
 	return collections.to_slice(&out)
 }
