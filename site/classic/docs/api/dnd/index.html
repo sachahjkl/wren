@@ -117,152 +117,152 @@ otherwise (types and kinds are visible, data and files are not).</p>
 <h3 id="datatransfer-create"><a class="anchor" href="#datatransfer-create" aria-hidden="true">#</a><code>DataTransfer_create</code></h3>
 <div class="code"><pre><code>DataTransfer DataTransfer_create()</code></pre></div>
 <p>new DataTransfer(): an empty store in read/write mode.</p>
-<p>Host: <code>DataTransfer_create :: proc(c: ^Call) -&gt; u64</code></p>
+<p>Host: <code>api_host_data_transfer_create :: proc(c: ^Call) -&gt; u64</code></p>
 <h3 id="datatransfer-get-dropeffect"><a class="anchor" href="#datatransfer-get-dropeffect" aria-hidden="true">#</a><code>DataTransfer_get_dropEffect</code></h3>
 <div class="code"><pre><code>string DataTransfer_get_dropEffect(DataTransfer dt)</code></pre></div>
 <p>dataTransfer.dropEffect ("none", "copy", "link", "move")</p>
-<p>Host: <code>DataTransfer_get_dropEffect :: proc(c: ^Call, dt: Api_DataTransfer) -&gt; string</code></p>
+<p>Host: <code>api_host_data_transfer_get_drop_effect :: proc(c: ^Call, dt: Api_DataTransfer) -&gt; string</code></p>
 <h3 id="datatransfer-set-dropeffect"><a class="anchor" href="#datatransfer-set-dropeffect" aria-hidden="true">#</a><code>DataTransfer_set_dropEffect</code></h3>
 <div class="code"><pre><code>void DataTransfer_set_dropEffect(DataTransfer dt, string value)</code></pre></div>
 <p>Values other than the four are ignored.</p>
-<p>Host: <code>DataTransfer_set_dropEffect :: proc(c: ^Call, dt: Api_DataTransfer, value: string)</code></p>
+<p>Host: <code>api_host_data_transfer_set_drop_effect :: proc(c: ^Call, dt: Api_DataTransfer, value: string)</code></p>
 <h3 id="datatransfer-get-effectallowed"><a class="anchor" href="#datatransfer-get-effectallowed" aria-hidden="true">#</a><code>DataTransfer_get_effectAllowed</code></h3>
 <div class="code"><pre><code>string DataTransfer_get_effectAllowed(DataTransfer dt)</code></pre></div>
 <p>dataTransfer.effectAllowed</p>
-<p>Host: <code>DataTransfer_get_effectAllowed :: proc(c: ^Call, dt: Api_DataTransfer) -&gt; string</code></p>
+<p>Host: <code>api_host_data_transfer_get_effect_allowed :: proc(c: ^Call, dt: Api_DataTransfer) -&gt; string</code></p>
 <h3 id="datatransfer-set-effectallowed"><a class="anchor" href="#datatransfer-set-effectallowed" aria-hidden="true">#</a><code>DataTransfer_set_effectAllowed</code></h3>
 <div class="code"><pre><code>void DataTransfer_set_effectAllowed(DataTransfer dt, string value)</code></pre></div>
 <p>Ignored outside read/write mode and for a value that is not one of the nine.</p>
-<p>Host: <code>DataTransfer_set_effectAllowed :: proc(c: ^Call, dt: Api_DataTransfer, value: string)</code></p>
+<p>Host: <code>api_host_data_transfer_set_effect_allowed :: proc(c: ^Call, dt: Api_DataTransfer, value: string)</code></p>
 <h3 id="datatransfer-getdata"><a class="anchor" href="#datatransfer-getdata" aria-hidden="true">#</a><code>DataTransfer_getData</code></h3>
 <div class="code"><pre><code>string DataTransfer_getData(DataTransfer dt, string format)</code></pre></div>
 <p>getData(format): "" in protected mode or when absent ("text" is text/plain, "url" the first URL of text/uri-list).</p>
-<p>Host: <code>DataTransfer_getData :: proc(c: ^Call, dt: Api_DataTransfer, format: string) -&gt; string</code></p>
+<p>Host: <code>api_host_data_transfer_get_data :: proc(c: ^Call, dt: Api_DataTransfer, format: string) -&gt; string</code></p>
 <h3 id="datatransfer-setdata"><a class="anchor" href="#datatransfer-setdata" aria-hidden="true">#</a><code>DataTransfer_setData</code></h3>
 <div class="code"><pre><code>void DataTransfer_setData(DataTransfer dt, string format, string data)</code></pre></div>
 <p>setData(format, data): ignored outside read/write mode.</p>
-<p>Host: <code>DataTransfer_setData :: proc(c: ^Call, dt: Api_DataTransfer, format: string, data: string)</code></p>
+<p>Host: <code>api_host_data_transfer_set_data :: proc(c: ^Call, dt: Api_DataTransfer, format: string, data: string)</code></p>
 <h3 id="datatransfer-cleardata"><a class="anchor" href="#datatransfer-cleardata" aria-hidden="true">#</a><code>DataTransfer_clearData</code></h3>
 <div class="code"><pre><code>void DataTransfer_clearData(DataTransfer dt, optional string format)</code></pre></div>
 <p>clearData(format): every string item, or those of the format; ignored outside read/write mode.</p>
-<p>Host: <code>DataTransfer_clearData :: proc(c: ^Call, dt: Api_DataTransfer, format: Maybe(string))</code></p>
+<p>Host: <code>api_host_data_transfer_clear_data :: proc(c: ^Call, dt: Api_DataTransfer, format: Maybe(string))</code></p>
 <h3 id="datatransfer-setdragimage"><a class="anchor" href="#datatransfer-setdragimage" aria-hidden="true">#</a><code>DataTransfer_setDragImage</code></h3>
 <div class="code"><pre><code>void DataTransfer_setDragImage(DataTransfer dt, Element image, i32 x, i32 y)</code></pre></div>
 <p>setDragImage(image, x, y): ignored outside read/write mode.</p>
-<p>Host: <code>DataTransfer_setDragImage :: proc(c: ^Call, dt: Api_DataTransfer, image: Api_Element, x: i32, y: i32)</code></p>
+<p>Host: <code>api_host_data_transfer_set_drag_image :: proc(c: ^Call, dt: Api_DataTransfer, image: Api_Element, x: i32, y: i32)</code></p>
 <h3 id="datatransfer-typelist"><a class="anchor" href="#datatransfer-typelist" aria-hidden="true">#</a><code>DataTransfer_typeList</code></h3>
 <div class="code"><pre><code>string DataTransfer_typeList(DataTransfer dt)</code></pre></div>
 <p>The types, in order, separated by "\n" ("Files" last when there are files).</p>
-<p>Host: <code>DataTransfer_typeList :: proc(c: ^Call, dt: Api_DataTransfer) -&gt; string</code></p>
+<p>Host: <code>api_host_data_transfer_type_list :: proc(c: ^Call, dt: Api_DataTransfer) -&gt; string</code></p>
 <h3 id="datatransfer-itemcount"><a class="anchor" href="#datatransfer-itemcount" aria-hidden="true">#</a><code>DataTransfer_itemCount</code></h3>
 <div class="code"><pre><code>i32 DataTransfer_itemCount(DataTransfer dt)</code></pre></div>
 <p>The number of items (DataTransferItemList.length; 0 in disabled mode).</p>
-<p>Host: <code>DataTransfer_itemCount :: proc(c: ^Call, dt: Api_DataTransfer) -&gt; i32</code></p>
+<p>Host: <code>api_host_data_transfer_item_count :: proc(c: ^Call, dt: Api_DataTransfer) -&gt; i32</code></p>
 <h3 id="datatransfer-itemkind"><a class="anchor" href="#datatransfer-itemkind" aria-hidden="true">#</a><code>DataTransfer_itemKind</code></h3>
 <div class="code"><pre><code>DragItemKind DataTransfer_itemKind(DataTransfer dt, i32 index) raises</code></pre></div>
 <p>An item's kind (Invalid_Argument past the end).</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>DataTransfer_itemKind :: proc(c: ^Call, dt: Api_DataTransfer, index: i32) -&gt; (Api_DragItemKind, Api_Error)</code></p>
+<p>Host: <code>api_host_data_transfer_item_kind :: proc(c: ^Call, dt: Api_DataTransfer, index: i32) -&gt; (Api_DragItemKind, Api_Error)</code></p>
 <h3 id="datatransfer-itemtype"><a class="anchor" href="#datatransfer-itemtype" aria-hidden="true">#</a><code>DataTransfer_itemType</code></h3>
 <div class="code"><pre><code>string DataTransfer_itemType(DataTransfer dt, i32 index) raises</code></pre></div>
 <p>An item's type.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>DataTransfer_itemType :: proc(c: ^Call, dt: Api_DataTransfer, index: i32) -&gt; (string, Api_Error)</code></p>
+<p>Host: <code>api_host_data_transfer_item_type :: proc(c: ^Call, dt: Api_DataTransfer, index: i32) -&gt; (string, Api_Error)</code></p>
 <h3 id="datatransfer-itemstring"><a class="anchor" href="#datatransfer-itemstring" aria-hidden="true">#</a><code>DataTransfer_itemString</code></h3>
 <div class="code"><pre><code>string DataTransfer_itemString(DataTransfer dt, i32 index) raises</code></pre></div>
 <p>A string item's data (Invalid_State in protected mode).</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>DataTransfer_itemString :: proc(c: ^Call, dt: Api_DataTransfer, index: i32) -&gt; (string, Api_Error)</code></p>
+<p>Host: <code>api_host_data_transfer_item_string :: proc(c: ^Call, dt: Api_DataTransfer, index: i32) -&gt; (string, Api_Error)</code></p>
 <h3 id="datatransfer-itemfile"><a class="anchor" href="#datatransfer-itemfile" aria-hidden="true">#</a><code>DataTransfer_itemFile</code></h3>
 <div class="code"><pre><code>LocalFile DataTransfer_itemFile(DataTransfer dt, i32 index) raises</code></pre></div>
 <p>A file item's file (0: not a file, or protected mode).</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>DataTransfer_itemFile :: proc(c: ^Call, dt: Api_DataTransfer, index: i32) -&gt; (u64, Api_Error)</code></p>
+<p>Host: <code>api_host_data_transfer_item_file :: proc(c: ^Call, dt: Api_DataTransfer, index: i32) -&gt; (u64, Api_Error)</code></p>
 <h3 id="datatransfer-addstring"><a class="anchor" href="#datatransfer-addstring" aria-hidden="true">#</a><code>DataTransfer_addString</code></h3>
 <div class="code"><pre><code>void DataTransfer_addString(DataTransfer dt, string data, string type) raises</code></pre></div>
 <p>items.add(data, type): Invalid_State outside read/write mode, Not_Supported when a string item of the type exists.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>DataTransfer_addString :: proc(c: ^Call, dt: Api_DataTransfer, data: string, type: string) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_data_transfer_add_string :: proc(c: ^Call, dt: Api_DataTransfer, data: string, type: string) -&gt; Api_Error</code></p>
 <h3 id="datatransfer-addfile"><a class="anchor" href="#datatransfer-addfile" aria-hidden="true">#</a><code>DataTransfer_addFile</code></h3>
 <div class="code"><pre><code>void DataTransfer_addFile(DataTransfer dt, LocalFile file) raises</code></pre></div>
 <p>items.add(file) for a file of the browser (a dropped or chosen one).</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>DataTransfer_addFile :: proc(c: ^Call, dt: Api_DataTransfer, file: Api_LocalFile) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_data_transfer_add_file :: proc(c: ^Call, dt: Api_DataTransfer, file: Api_LocalFile) -&gt; Api_Error</code></p>
 <h3 id="datatransfer-addbytes"><a class="anchor" href="#datatransfer-addbytes" aria-hidden="true">#</a><code>DataTransfer_addBytes</code></h3>
 <div class="code"><pre><code>void DataTransfer_addBytes(DataTransfer dt, string name, string type, bytes data, f64 last_modified) raises</code></pre></div>
 <p>items.add(file) for a File made by the page: its bytes are copied (Quota past the page's memory limit).</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>DataTransfer_addBytes :: proc(c: ^Call, dt: Api_DataTransfer, name: string, type: string, data: []u8, last_modified: f64) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_data_transfer_add_bytes :: proc(c: ^Call, dt: Api_DataTransfer, name: string, type: string, data: []u8, last_modified: f64) -&gt; Api_Error</code></p>
 <h3 id="datatransfer-removeitem"><a class="anchor" href="#datatransfer-removeitem" aria-hidden="true">#</a><code>DataTransfer_removeItem</code></h3>
 <div class="code"><pre><code>void DataTransfer_removeItem(DataTransfer dt, i32 index) raises</code></pre></div>
 <p>items.remove(index): Invalid_State outside read/write mode.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>DataTransfer_removeItem :: proc(c: ^Call, dt: Api_DataTransfer, index: i32) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_data_transfer_remove_item :: proc(c: ^Call, dt: Api_DataTransfer, index: i32) -&gt; Api_Error</code></p>
 <h3 id="datatransfer-clearitems"><a class="anchor" href="#datatransfer-clearitems" aria-hidden="true">#</a><code>DataTransfer_clearItems</code></h3>
 <div class="code"><pre><code>void DataTransfer_clearItems(DataTransfer dt) raises</code></pre></div>
 <p>items.clear(): Invalid_State outside read/write mode.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>DataTransfer_clearItems :: proc(c: ^Call, dt: Api_DataTransfer) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_data_transfer_clear_items :: proc(c: ^Call, dt: Api_DataTransfer) -&gt; Api_Error</code></p>
 <h3 id="datatransfer-filecount"><a class="anchor" href="#datatransfer-filecount" aria-hidden="true">#</a><code>DataTransfer_fileCount</code></h3>
 <div class="code"><pre><code>i32 DataTransfer_fileCount(DataTransfer dt)</code></pre></div>
 <p>The files (dataTransfer.files: none outside read/write and read-only mode).</p>
-<p>Host: <code>DataTransfer_fileCount :: proc(c: ^Call, dt: Api_DataTransfer) -&gt; i32</code></p>
+<p>Host: <code>api_host_data_transfer_file_count :: proc(c: ^Call, dt: Api_DataTransfer) -&gt; i32</code></p>
 <h3 id="datatransfer-file"><a class="anchor" href="#datatransfer-file" aria-hidden="true">#</a><code>DataTransfer_file</code></h3>
 <div class="code"><pre><code>LocalFile DataTransfer_file(DataTransfer dt, i32 index) raises</code></pre></div>
 <p>One of them.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>DataTransfer_file :: proc(c: ^Call, dt: Api_DataTransfer, index: i32) -&gt; (u64, Api_Error)</code></p>
+<p>Host: <code>api_host_data_transfer_file :: proc(c: ^Call, dt: Api_DataTransfer, index: i32) -&gt; (u64, Api_Error)</code></p>
 <h3 id="datatransfer-mode"><a class="anchor" href="#datatransfer-mode" aria-hidden="true">#</a><code>DataTransfer_mode</code></h3>
 <div class="code"><pre><code>i32 DataTransfer_mode(DataTransfer dt)</code></pre></div>
 <p>The mode: 0 protected, 1 read/write, 2 read-only.</p>
-<p>Host: <code>DataTransfer_mode :: proc(c: ^Call, dt: Api_DataTransfer) -&gt; i32</code></p>
+<p>Host: <code>api_host_data_transfer_mode :: proc(c: ^Call, dt: Api_DataTransfer) -&gt; i32</code></p>
 <h3 id="localfile-name"><a class="anchor" href="#localfile-name" aria-hidden="true">#</a><code>LocalFile_name</code></h3>
 <div class="code"><pre><code>string LocalFile_name(LocalFile file)</code></pre></div>
 <p>A file's name (no directory).</p>
 <p>Exposed to: Window, Worker.</p>
-<p>Host: <code>LocalFile_name :: proc(c: ^Call, file: Api_LocalFile) -&gt; string</code></p>
+<p>Host: <code>api_host_local_file_name :: proc(c: ^Call, file: Api_LocalFile) -&gt; string</code></p>
 <h3 id="localfile-type"><a class="anchor" href="#localfile-type" aria-hidden="true">#</a><code>LocalFile_type</code></h3>
 <div class="code"><pre><code>string LocalFile_type(LocalFile file)</code></pre></div>
 <p>Its MIME type ("" when unknown).</p>
 <p>Exposed to: Window, Worker.</p>
-<p>Host: <code>LocalFile_type :: proc(c: ^Call, file: Api_LocalFile) -&gt; string</code></p>
+<p>Host: <code>api_host_local_file_type :: proc(c: ^Call, file: Api_LocalFile) -&gt; string</code></p>
 <h3 id="localfile-info"><a class="anchor" href="#localfile-info" aria-hidden="true">#</a><code>LocalFile_info</code></h3>
 <div class="code"><pre><code>LocalFileInfo LocalFile_info(LocalFile file)</code></pre></div>
 <p>Its size and time.</p>
 <p>Exposed to: Window, Worker.</p>
-<p>Host: <code>LocalFile_info :: proc(c: ^Call, file: Api_LocalFile) -&gt; Api_LocalFileInfo</code></p>
+<p>Host: <code>api_host_local_file_info :: proc(c: ^Call, file: Api_LocalFile) -&gt; Api_LocalFileInfo</code></p>
 <h3 id="localfile-read"><a class="anchor" href="#localfile-read" aria-hidden="true">#</a><code>LocalFile_read</code></h3>
 <div class="code"><pre><code>i64 LocalFile_read(LocalFile file, i64 offset, out bytes into) raises</code></pre></div>
 <p>Reads up to <code>into</code>'s capacity from <code>offset</code>: the number of bytes read (Not_Found when the file is gone or
 changed since it was given: File API "NotReadableError").</p>
 <p>Exposed to: Window, Worker.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>LocalFile_read :: proc(c: ^Call, file: Api_LocalFile, offset: i64, into: []u8) -&gt; (i64, Api_Error)</code></p>
+<p>Host: <code>api_host_local_file_read :: proc(c: ^Call, file: Api_LocalFile, offset: i64, into: []u8) -&gt; (i64, Api_Error)</code></p>
 <h3 id="datatransfer-itemfshandle"><a class="anchor" href="#datatransfer-itemfshandle" aria-hidden="true">#</a><code>DataTransfer_itemFsHandle</code></h3>
 <div class="code"><pre><code>string DataTransfer_itemFsHandle(DataTransfer dt, i32 index) raises</code></pre></div>
 <p>DataTransferItem.getAsFileSystemHandle(): the dropped file's or folder's handle (as Fs_showPicker describes one:
 root TAB path TAB kind TAB name), "" for a string item or outside read-only and read/write mode.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>DataTransfer_itemFsHandle :: proc(c: ^Call, dt: Api_DataTransfer, index: i32) -&gt; (string, Api_Error)</code></p>
+<p>Host: <code>api_host_data_transfer_item_fs_handle :: proc(c: ^Call, dt: Api_DataTransfer, index: i32) -&gt; (string, Api_Error)</code></p>
 <h3 id="dragevent-datatransfer"><a class="anchor" href="#dragevent-datatransfer" aria-hidden="true">#</a><code>DragEvent_dataTransfer</code></h3>
 <div class="code"><pre><code>DataTransfer DragEvent_dataTransfer(Event event)</code></pre></div>
 <p>DragEvent.dataTransfer of an event the browser dispatches (0 for another event).</p>
-<p>Host: <code>DragEvent_dataTransfer :: proc(c: ^Call, event: Api_Event) -&gt; u64</code></p>
+<p>Host: <code>api_host_drag_event_data_transfer :: proc(c: ^Call, event: Api_Event) -&gt; u64</code></p>
 <h3 id="inputfiles-count"><a class="anchor" href="#inputfiles-count" aria-hidden="true">#</a><code>InputFiles_count</code></h3>
 <div class="code"><pre><code>i32 InputFiles_count(Element input)</code></pre></div>
 <p>input.files.length (0 for an element that is not a file input).</p>
-<p>Host: <code>InputFiles_count :: proc(c: ^Call, input: Api_Element) -&gt; i32</code></p>
+<p>Host: <code>api_host_input_files_count :: proc(c: ^Call, input: Api_Element) -&gt; i32</code></p>
 <h3 id="inputfiles-item"><a class="anchor" href="#inputfiles-item" aria-hidden="true">#</a><code>InputFiles_item</code></h3>
 <div class="code"><pre><code>LocalFile InputFiles_item(Element input, i32 index) raises</code></pre></div>
 <p>input.files[index]</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>InputFiles_item :: proc(c: ^Call, input: Api_Element, index: i32) -&gt; (u64, Api_Error)</code></p>
+<p>Host: <code>api_host_input_files_item :: proc(c: ^Call, input: Api_Element, index: i32) -&gt; (u64, Api_Error)</code></p>
 <h3 id="inputfiles-assign"><a class="anchor" href="#inputfiles-assign" aria-hidden="true">#</a><code>InputFiles_assign</code></h3>
 <div class="code"><pre><code>void InputFiles_assign(Element input, DataTransfer from) raises</code></pre></div>
 <p>input.files = dataTransfer.files: the store's files become the input's selection (Invalid_State for an element
 that is not a file input).</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>InputFiles_assign :: proc(c: ^Call, input: Api_Element, from: Api_DataTransfer) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_input_files_assign :: proc(c: ^Call, input: Api_Element, from: Api_DataTransfer) -&gt; Api_Error</code></p>
 <nav class="doc-seq" aria-label="Previous and next page">
 <a class="doc-prev" href="../../../docs/api/crypto/"><span>Previous</span><strong>Module crypto</strong></a>
 <a class="doc-next" href="../../../docs/api/document/"><span>Next</span><strong>Module document</strong></a>
@@ -440,6 +440,7 @@ that is not a file input).</p>
 <li><a href="../../../docs/releases/v0.17.0/">Wren 0.17.0</a></li>
 <li><a href="../../../docs/releases/v0.17.1/">V0.17.1</a></li>
 <li><a href="../../../docs/releases/v0.17.2/">V0.17.2</a></li>
+<li><a href="../../../docs/releases/v0.17.3/">V0.17.3</a></li>
 <li><a href="../../../docs/releases/v0.2.0/">Wren 0.2.0</a></li>
 <li><a href="../../../docs/releases/v0.2.1/">Wren 0.2.1</a></li>
 <li><a href="../../../docs/releases/v0.3.0/">Wren 0.3.0</a></li>

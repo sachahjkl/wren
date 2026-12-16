@@ -60,20 +60,20 @@ native/js/odin/web_fontface.js and web_compat.odin.</p>
 <div class="code"><pre><code>i32 FontFace_addRule(string rule)</code></pre></div>
 <p>The @font-face rule, in force: a number for FontFace_removeRule, -1 when there is no document to style.</p>
 <p>Odin: <code>fontface.addRule</code>.</p>
-<p>Host: <code>FontFace_addRule :: proc(c: ^Call, rule: string) -&gt; i32</code></p>
+<p>Host: <code>api_host_font_face_add_rule :: proc(c: ^Call, rule: string) -&gt; i32</code></p>
 <h3 id="fontface-removerule"><a class="anchor" href="#fontface-removerule" aria-hidden="true">#</a><code>FontFace_removeRule</code></h3>
 <div class="code"><pre><code>void FontFace_removeRule(i32 id)</code></pre></div>
 <p>Odin: <code>fontface.removeRule</code>.</p>
-<p>Host: <code>FontFace_removeRule :: proc(c: ^Call, id: i32)</code></p>
+<p>Host: <code>api_host_font_face_remove_rule :: proc(c: ^Call, id: i32)</code></p>
 <h3 id="fontfaceset-loading"><a class="anchor" href="#fontfaceset-loading" aria-hidden="true">#</a><code>FontFaceSet_loading</code></h3>
 <div class="code"><pre><code>bool FontFaceSet_loading()</code></pre></div>
 <p>A web font the document's elements use is on its way, its styles brought up to date first (they queue what an element
 asks for): document.fonts.status is "loading".</p>
-<p>Host: <code>FontFaceSet_loading :: proc(c: ^Call) -&gt; bool</code></p>
+<p>Host: <code>api_host_font_face_set_loading :: proc(c: ^Call) -&gt; bool</code></p>
 <h3 id="fontfaceset-ready"><a class="anchor" href="#fontfaceset-ready" aria-hidden="true">#</a><code>FontFaceSet_ready</code></h3>
 <div class="code"><pre><code>Promise FontFaceSet_ready()</code></pre></div>
 <p>Fulfilled once none is (document.fonts.ready): at once when none is now.</p>
-<p>Host: <code>FontFaceSet_ready :: proc(c: ^Call) -&gt; u64</code></p>
+<p>Host: <code>api_host_font_face_set_ready :: proc(c: ^Call) -&gt; u64</code></p>
 <nav class="doc-seq" aria-label="Previous and next page">
 <a class="doc-prev" href="../../../docs/api/fetch/"><span>Previous</span><strong>Module fetch</strong></a>
 <a class="doc-next" href="../../../docs/api/forms/"><span>Next</span><strong>Module forms</strong></a>
@@ -251,6 +251,7 @@ asks for): document.fonts.status is "loading".</p>
 <li><a href="../../../docs/releases/v0.17.0/">Wren 0.17.0</a></li>
 <li><a href="../../../docs/releases/v0.17.1/">V0.17.1</a></li>
 <li><a href="../../../docs/releases/v0.17.2/">V0.17.2</a></li>
+<li><a href="../../../docs/releases/v0.17.3/">V0.17.3</a></li>
 <li><a href="../../../docs/releases/v0.2.0/">Wren 0.2.0</a></li>
 <li><a href="../../../docs/releases/v0.2.1/">Wren 0.2.1</a></li>
 <li><a href="../../../docs/releases/v0.3.0/">Wren 0.3.0</a></li>

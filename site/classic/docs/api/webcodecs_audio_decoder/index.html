@@ -75,35 +75,35 @@ delivered through the output callback.</p>
 <h3 id="audiodecoder-create"><a class="anchor" href="#audiodecoder-create" aria-hidden="true">#</a><code>AudioDecoder_create</code></h3>
 <div class="code"><pre><code>AudioDecoder AudioDecoder_create(AudioDecoderOutput output, i32 output_user, AudioDecoderError error, i32 error_user) raises</code></pre></div>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>AudioDecoder_create :: proc(c: ^Call, output: u32, output_user: i32, error: u32, error_user: i32) -&gt; (u64, Api_Error)</code></p>
+<p>Host: <code>api_host_audio_decoder_create :: proc(c: ^Call, output: u32, output_user: i32, error: u32, error_user: i32) -&gt; (u64, Api_Error)</code></p>
 <h3 id="audiodecoder-isconfigsupported"><a class="anchor" href="#audiodecoder-isconfigsupported" aria-hidden="true">#</a><code>AudioDecoder_isConfigSupported</code></h3>
 <div class="code"><pre><code>bool AudioDecoder_isConfigSupported(string codec)</code></pre></div>
 <p>AudioDecoder.isConfigSupported(config.codec): honest (AAC, MP3, Opus, FLAC).</p>
-<p>Host: <code>AudioDecoder_isConfigSupported :: proc(c: ^Call, codec: string) -&gt; bool</code></p>
+<p>Host: <code>api_host_audio_decoder_is_config_supported :: proc(c: ^Call, codec: string) -&gt; bool</code></p>
 <h3 id="audiodecoder-configure"><a class="anchor" href="#audiodecoder-configure" aria-hidden="true">#</a><code>AudioDecoder_configure</code></h3>
 <div class="code"><pre><code>void AudioDecoder_configure(AudioDecoder decoder, string codec, bytes description, u32 sample_rate, u32 channels) raises</code></pre></div>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>AudioDecoder_configure :: proc(c: ^Call, decoder: Api_AudioDecoder, codec: string, description: []u8, sample_rate: u32, channels: u32) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_audio_decoder_configure :: proc(c: ^Call, decoder: Api_AudioDecoder, codec: string, description: []u8, sample_rate: u32, channels: u32) -&gt; Api_Error</code></p>
 <h3 id="audiodecoder-decode"><a class="anchor" href="#audiodecoder-decode" aria-hidden="true">#</a><code>AudioDecoder_decode</code></h3>
 <div class="code"><pre><code>void AudioDecoder_decode(AudioDecoder decoder, bool key, i64 timestamp, i64 duration, bool has_duration, bytes data) raises</code></pre></div>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>AudioDecoder_decode :: proc(c: ^Call, decoder: Api_AudioDecoder, key: bool, timestamp: i64, duration: i64, has_duration: bool, data: []u8) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_audio_decoder_decode :: proc(c: ^Call, decoder: Api_AudioDecoder, key: bool, timestamp: i64, duration: i64, has_duration: bool, data: []u8) -&gt; Api_Error</code></p>
 <h3 id="audiodecoder-flush"><a class="anchor" href="#audiodecoder-flush" aria-hidden="true">#</a><code>AudioDecoder_flush</code></h3>
 <div class="code"><pre><code>void AudioDecoder_flush(AudioDecoder decoder) raises</code></pre></div>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>AudioDecoder_flush :: proc(c: ^Call, decoder: Api_AudioDecoder) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_audio_decoder_flush :: proc(c: ^Call, decoder: Api_AudioDecoder) -&gt; Api_Error</code></p>
 <h3 id="audiodecoder-reset"><a class="anchor" href="#audiodecoder-reset" aria-hidden="true">#</a><code>AudioDecoder_reset</code></h3>
 <div class="code"><pre><code>void AudioDecoder_reset(AudioDecoder decoder)</code></pre></div>
-<p>Host: <code>AudioDecoder_reset :: proc(c: ^Call, decoder: Api_AudioDecoder)</code></p>
+<p>Host: <code>api_host_audio_decoder_reset :: proc(c: ^Call, decoder: Api_AudioDecoder)</code></p>
 <h3 id="audiodecoder-close"><a class="anchor" href="#audiodecoder-close" aria-hidden="true">#</a><code>AudioDecoder_close</code></h3>
 <div class="code"><pre><code>void AudioDecoder_close(AudioDecoder decoder)</code></pre></div>
-<p>Host: <code>AudioDecoder_close :: proc(c: ^Call, decoder: Api_AudioDecoder)</code></p>
+<p>Host: <code>api_host_audio_decoder_close :: proc(c: ^Call, decoder: Api_AudioDecoder)</code></p>
 <h3 id="audiodecoder-decodequeuesize"><a class="anchor" href="#audiodecoder-decodequeuesize" aria-hidden="true">#</a><code>AudioDecoder_decodeQueueSize</code></h3>
 <div class="code"><pre><code>u32 AudioDecoder_decodeQueueSize(AudioDecoder decoder)</code></pre></div>
-<p>Host: <code>AudioDecoder_decodeQueueSize :: proc(c: ^Call, decoder: Api_AudioDecoder) -&gt; u32</code></p>
+<p>Host: <code>api_host_audio_decoder_decode_queue_size :: proc(c: ^Call, decoder: Api_AudioDecoder) -&gt; u32</code></p>
 <h3 id="audiodecoder-state"><a class="anchor" href="#audiodecoder-state" aria-hidden="true">#</a><code>AudioDecoder_state</code></h3>
 <div class="code"><pre><code>i32 AudioDecoder_state(AudioDecoder decoder)</code></pre></div>
-<p>Host: <code>AudioDecoder_state :: proc(c: ^Call, decoder: Api_AudioDecoder) -&gt; i32</code></p>
+<p>Host: <code>api_host_audio_decoder_state :: proc(c: ^Call, decoder: Api_AudioDecoder) -&gt; i32</code></p>
 <nav class="doc-seq" aria-label="Previous and next page">
 <a class="doc-prev" href="../../../docs/api/webcodecs/"><span>Previous</span><strong>Module webcodecs</strong></a>
 <a class="doc-next" href="../../../docs/api/webcodecs_codec/"><span>Next</span><strong>Module webcodecs_codec</strong></a>
@@ -281,6 +281,7 @@ delivered through the output callback.</p>
 <li><a href="../../../docs/releases/v0.17.0/">Wren 0.17.0</a></li>
 <li><a href="../../../docs/releases/v0.17.1/">V0.17.1</a></li>
 <li><a href="../../../docs/releases/v0.17.2/">V0.17.2</a></li>
+<li><a href="../../../docs/releases/v0.17.3/">V0.17.3</a></li>
 <li><a href="../../../docs/releases/v0.2.0/">Wren 0.2.0</a></li>
 <li><a href="../../../docs/releases/v0.2.1/">Wren 0.2.1</a></li>
 <li><a href="../../../docs/releases/v0.3.0/">Wren 0.3.0</a></li>

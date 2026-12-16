@@ -244,6 +244,7 @@
 <li><a href="../../../docs/releases/v0.17.0/">Wren 0.17.0</a></li>
 <li><a href="../../../docs/releases/v0.17.1/">V0.17.1</a></li>
 <li><a href="../../../docs/releases/v0.17.2/">V0.17.2</a></li>
+<li><a href="../../../docs/releases/v0.17.3/">V0.17.3</a></li>
 <li><a href="../../../docs/releases/v0.2.0/">Wren 0.2.0</a></li>
 <li><a href="../../../docs/releases/v0.2.1/">Wren 0.2.1</a></li>
 <li><a href="../../../docs/releases/v0.3.0/">Wren 0.3.0</a></li>
@@ -342,45 +343,45 @@ sources as the specification describes.</p>
 <h3 id="abortcontroller-create"><a class="anchor" href="#abortcontroller-create" aria-hidden="true">#</a><code>AbortController_create</code></h3>
 <div class="code"><pre><code>AbortController AbortController_create()</code></pre></div>
 <p>new AbortController()</p>
-<p>Host: <code>AbortController_create :: proc(c: ^Call) -&gt; u64</code></p>
+<p>Host: <code>api_host_abort_controller_create :: proc(c: ^Call) -&gt; u64</code></p>
 <h3 id="abortcontroller-signal"><a class="anchor" href="#abortcontroller-signal" aria-hidden="true">#</a><code>AbortController_signal</code></h3>
 <div class="code"><pre><code>AbortSignal AbortController_signal(AbortController controller)</code></pre></div>
 <p>controller.signal</p>
-<p>Host: <code>AbortController_signal :: proc(c: ^Call, controller: Api_AbortController) -&gt; u64</code></p>
+<p>Host: <code>api_host_abort_controller_signal :: proc(c: ^Call, controller: Api_AbortController) -&gt; u64</code></p>
 <h3 id="abortcontroller-abort"><a class="anchor" href="#abortcontroller-abort" aria-hidden="true">#</a><code>AbortController_abort</code></h3>
 <div class="code"><pre><code>void AbortController_abort(AbortController controller, i64 code = 0, string reason = "")</code></pre></div>
 <p>controller.abort(reason): code 0 and an empty reason give the default AbortError.</p>
-<p>Host: <code>AbortController_abort :: proc(c: ^Call, controller: Api_AbortController, code: i64, reason: string)</code></p>
+<p>Host: <code>api_host_abort_controller_abort :: proc(c: ^Call, controller: Api_AbortController, code: i64, reason: string)</code></p>
 <h3 id="abortsignal-aborted"><a class="anchor" href="#abortsignal-aborted" aria-hidden="true">#</a><code>AbortSignal_aborted</code></h3>
 <div class="code"><pre><code>bool AbortSignal_aborted(AbortSignal signal)</code></pre></div>
 <p>signal.aborted</p>
-<p>Host: <code>AbortSignal_aborted :: proc(c: ^Call, signal: Api_AbortSignal) -&gt; bool</code></p>
+<p>Host: <code>api_host_abort_signal_aborted :: proc(c: ^Call, signal: Api_AbortSignal) -&gt; bool</code></p>
 <h3 id="abortsignal-reasoncode"><a class="anchor" href="#abortsignal-reasoncode" aria-hidden="true">#</a><code>AbortSignal_reasonCode</code></h3>
 <div class="code"><pre><code>i64 AbortSignal_reasonCode(AbortSignal signal)</code></pre></div>
 <p>The code of signal.reason (0 while not aborted).</p>
-<p>Host: <code>AbortSignal_reasonCode :: proc(c: ^Call, signal: Api_AbortSignal) -&gt; i64</code></p>
+<p>Host: <code>api_host_abort_signal_reason_code :: proc(c: ^Call, signal: Api_AbortSignal) -&gt; i64</code></p>
 <h3 id="abortsignal-reason"><a class="anchor" href="#abortsignal-reason" aria-hidden="true">#</a><code>AbortSignal_reason</code></h3>
 <div class="code"><pre><code>string AbortSignal_reason(AbortSignal signal)</code></pre></div>
 <p>The text of signal.reason.</p>
-<p>Host: <code>AbortSignal_reason :: proc(c: ^Call, signal: Api_AbortSignal) -&gt; string</code></p>
+<p>Host: <code>api_host_abort_signal_reason :: proc(c: ^Call, signal: Api_AbortSignal) -&gt; string</code></p>
 <h3 id="abortsignal-throwifaborted"><a class="anchor" href="#abortsignal-throwifaborted" aria-hidden="true">#</a><code>AbortSignal_throwIfAborted</code></h3>
 <div class="code"><pre><code>i64 AbortSignal_throwIfAborted(AbortSignal signal)</code></pre></div>
 <p>signal.throwIfAborted(): 0, or the reason's code.</p>
-<p>Host: <code>AbortSignal_throwIfAborted :: proc(c: ^Call, signal: Api_AbortSignal) -&gt; i64</code></p>
+<p>Host: <code>api_host_abort_signal_throw_if_aborted :: proc(c: ^Call, signal: Api_AbortSignal) -&gt; i64</code></p>
 <h3 id="abortsignal-abort"><a class="anchor" href="#abortsignal-abort" aria-hidden="true">#</a><code>AbortSignal_abort</code></h3>
 <div class="code"><pre><code>AbortSignal AbortSignal_abort(i64 code = 0, string reason = "")</code></pre></div>
 <p>AbortSignal.abort(reason): a signal aborted already.</p>
-<p>Host: <code>AbortSignal_abort :: proc(c: ^Call, code: i64, reason: string) -&gt; u64</code></p>
+<p>Host: <code>api_host_abort_signal_abort :: proc(c: ^Call, code: i64, reason: string) -&gt; u64</code></p>
 <h3 id="abortsignal-timeout"><a class="anchor" href="#abortsignal-timeout" aria-hidden="true">#</a><code>AbortSignal_timeout</code></h3>
 <div class="code"><pre><code>AbortSignal AbortSignal_timeout(f64 ms) raises</code></pre></div>
 <p>AbortSignal.timeout(ms): aborted with TimeoutError after <code>ms</code>. Range for a negative or NaN delay.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>AbortSignal_timeout :: proc(c: ^Call, ms: f64) -&gt; (u64, Api_Error)</code></p>
+<p>Host: <code>api_host_abort_signal_timeout :: proc(c: ^Call, ms: f64) -&gt; (u64, Api_Error)</code></p>
 <h3 id="abortsignal-any"><a class="anchor" href="#abortsignal-any" aria-hidden="true">#</a><code>AbortSignal_any</code></h3>
 <div class="code"><pre><code>AbortSignal AbortSignal_any(AbortSignal[] signals) raises</code></pre></div>
 <p>AbortSignal.any(signals). Invalid_Handle when one is not a signal, Range past abort.max_signal_sources.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>AbortSignal_any :: proc(c: ^Call, signals: []u64) -&gt; (u64, Api_Error)</code></p>
+<p>Host: <code>api_host_abort_signal_any :: proc(c: ^Call, signals: []u64) -&gt; (u64, Api_Error)</code></p>
 <nav class="doc-seq" aria-label="Previous and next page">
 <a class="doc-prev" href="../../../docs/api/README/"><span>Previous</span><strong>Web API of Wren (Wasm imports)</strong></a>
 <a class="doc-next" href="../../../docs/api/animations/"><span>Next</span><strong>Module animations</strong></a>

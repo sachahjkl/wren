@@ -211,35 +211,35 @@ FormDataEvent.formData are Event_object.</li>
 <p>control.value = value: Invalid_State for a file input given anything but "".</p>
 <p>Imported as <code>HTMLInputElement_setValue</code>, <code>HTMLTextAreaElement_setValue</code>, <code>HTMLSelectElement_setValue</code>, <code>HTMLButtonElement_setValue</code>, <code>HTMLOptionElement_setValue</code>, <code>HTMLOutputElement_setValue</code>.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>forms_setValue :: proc(c: ^Call, control: Api_Element, value: string) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_forms_set_value :: proc(c: ^Call, control: Api_Element, value: string) -&gt; Api_Error</code></p>
 <h3 id="htmlinputelement-defaultvalue"><a class="anchor" href="#htmlinputelement-defaultvalue" aria-hidden="true">#</a><code>HTMLInputElement_defaultValue</code></h3>
 <div class="code"><pre><code>string defaultValue(Element control)</code></pre></div>
 <p>Imported as <code>HTMLInputElement_defaultValue</code>, <code>HTMLTextAreaElement_defaultValue</code>, <code>HTMLOutputElement_defaultValue</code>.</p>
-<p>Host: <code>forms_defaultValue :: proc(c: ^Call, control: Api_Element) -&gt; string</code></p>
+<p>Host: <code>api_host_forms_default_value :: proc(c: ^Call, control: Api_Element) -&gt; string</code></p>
 <h3 id="htmlinputelement-setdefaultvalue"><a class="anchor" href="#htmlinputelement-setdefaultvalue" aria-hidden="true">#</a><code>HTMLInputElement_setDefaultValue</code></h3>
 <div class="code"><pre><code>void setDefaultValue(Element control, string value) raises</code></pre></div>
 <p>Imported as <code>HTMLInputElement_setDefaultValue</code>, <code>HTMLTextAreaElement_setDefaultValue</code>, <code>HTMLOutputElement_setDefaultValue</code>.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>forms_setDefaultValue :: proc(c: ^Call, control: Api_Element, value: string) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_forms_set_default_value :: proc(c: ^Call, control: Api_Element, value: string) -&gt; Api_Error</code></p>
 <h3 id="htmlinputelement-checked"><a class="anchor" href="#htmlinputelement-checked" aria-hidden="true">#</a><code>HTMLInputElement_checked</code></h3>
 <div class="code"><pre><code>bool checked(Element control)</code></pre></div>
 <p>Host: <code>forms_checked :: proc(c: ^Call, control: Api_Element) -&gt; bool</code></p>
 <h3 id="htmlinputelement-setchecked"><a class="anchor" href="#htmlinputelement-setchecked" aria-hidden="true">#</a><code>HTMLInputElement_setChecked</code></h3>
 <div class="code"><pre><code>void setChecked(Element control, bool checked) raises</code></pre></div>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>forms_setChecked :: proc(c: ^Call, control: Api_Element, checked: bool) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_forms_set_checked :: proc(c: ^Call, control: Api_Element, checked: bool) -&gt; Api_Error</code></p>
 <h3 id="htmlinputelement-defaultchecked"><a class="anchor" href="#htmlinputelement-defaultchecked" aria-hidden="true">#</a><code>HTMLInputElement_defaultChecked</code></h3>
 <div class="code"><pre><code>bool defaultChecked(Element control)</code></pre></div>
-<p>Host: <code>forms_defaultChecked :: proc(c: ^Call, control: Api_Element) -&gt; bool</code></p>
+<p>Host: <code>api_host_forms_default_checked :: proc(c: ^Call, control: Api_Element) -&gt; bool</code></p>
 <h3 id="htmlinputelement-setdefaultchecked"><a class="anchor" href="#htmlinputelement-setdefaultchecked" aria-hidden="true">#</a><code>HTMLInputElement_setDefaultChecked</code></h3>
 <div class="code"><pre><code>void setDefaultChecked(Element control, bool checked)</code></pre></div>
-<p>Host: <code>forms_setDefaultChecked :: proc(c: ^Call, control: Api_Element, checked: bool)</code></p>
+<p>Host: <code>api_host_forms_set_default_checked :: proc(c: ^Call, control: Api_Element, checked: bool)</code></p>
 <h3 id="htmlinputelement-indeterminate"><a class="anchor" href="#htmlinputelement-indeterminate" aria-hidden="true">#</a><code>HTMLInputElement_indeterminate</code></h3>
 <div class="code"><pre><code>bool indeterminate(Element control)</code></pre></div>
 <p>Host: <code>forms_indeterminate :: proc(c: ^Call, control: Api_Element) -&gt; bool</code></p>
 <h3 id="htmlinputelement-setindeterminate"><a class="anchor" href="#htmlinputelement-setindeterminate" aria-hidden="true">#</a><code>HTMLInputElement_setIndeterminate</code></h3>
 <div class="code"><pre><code>void setIndeterminate(Element control, bool indeterminate)</code></pre></div>
-<p>Host: <code>forms_setIndeterminate :: proc(c: ^Call, control: Api_Element, indeterminate: bool)</code></p>
+<p>Host: <code>api_host_forms_set_indeterminate :: proc(c: ^Call, control: Api_Element, indeterminate: bool)</code></p>
 <h3 id="htmlinputelement-type"><a class="anchor" href="#htmlinputelement-type" aria-hidden="true">#</a><code>HTMLInputElement_type</code></h3>
 <div class="code"><pre><code>string type(Element control)</code></pre></div>
 <p>control.type</p>
@@ -262,15 +262,15 @@ FormDataEvent.formData are Event_object.</li>
 <h3 id="htmlinputelement-setdisabled"><a class="anchor" href="#htmlinputelement-setdisabled" aria-hidden="true">#</a><code>HTMLInputElement_setDisabled</code></h3>
 <div class="code"><pre><code>void setDisabled(Element control, bool disabled)</code></pre></div>
 <p>Imported as <code>HTMLInputElement_setDisabled</code>, <code>HTMLTextAreaElement_setDisabled</code>, <code>HTMLSelectElement_setDisabled</code>, <code>HTMLButtonElement_setDisabled</code>, <code>HTMLFieldSetElement_setDisabled</code>, <code>HTMLOptionElement_setDisabled</code>, <code>HTMLOptGroupElement_setDisabled</code>.</p>
-<p>Host: <code>forms_setDisabled :: proc(c: ^Call, control: Api_Element, disabled: bool)</code></p>
+<p>Host: <code>api_host_forms_set_disabled :: proc(c: ^Call, control: Api_Element, disabled: bool)</code></p>
 <h3 id="htmlinputelement-readonly"><a class="anchor" href="#htmlinputelement-readonly" aria-hidden="true">#</a><code>HTMLInputElement_readOnly</code></h3>
 <div class="code"><pre><code>bool readOnly(Element control)</code></pre></div>
 <p>Imported as <code>HTMLInputElement_readOnly</code>, <code>HTMLTextAreaElement_readOnly</code>.</p>
-<p>Host: <code>forms_readOnly :: proc(c: ^Call, control: Api_Element) -&gt; bool</code></p>
+<p>Host: <code>api_host_forms_read_only :: proc(c: ^Call, control: Api_Element) -&gt; bool</code></p>
 <h3 id="htmlinputelement-setreadonly"><a class="anchor" href="#htmlinputelement-setreadonly" aria-hidden="true">#</a><code>HTMLInputElement_setReadOnly</code></h3>
 <div class="code"><pre><code>void setReadOnly(Element control, bool read_only)</code></pre></div>
 <p>Imported as <code>HTMLInputElement_setReadOnly</code>, <code>HTMLTextAreaElement_setReadOnly</code>.</p>
-<p>Host: <code>forms_setReadOnly :: proc(c: ^Call, control: Api_Element, read_only: bool)</code></p>
+<p>Host: <code>api_host_forms_set_read_only :: proc(c: ^Call, control: Api_Element, read_only: bool)</code></p>
 <h3 id="htmlinputelement-required"><a class="anchor" href="#htmlinputelement-required" aria-hidden="true">#</a><code>HTMLInputElement_required</code></h3>
 <div class="code"><pre><code>bool required(Element control)</code></pre></div>
 <p>Imported as <code>HTMLInputElement_required</code>, <code>HTMLTextAreaElement_required</code>, <code>HTMLSelectElement_required</code>.</p>
@@ -278,11 +278,11 @@ FormDataEvent.formData are Event_object.</li>
 <h3 id="htmlinputelement-setrequired"><a class="anchor" href="#htmlinputelement-setrequired" aria-hidden="true">#</a><code>HTMLInputElement_setRequired</code></h3>
 <div class="code"><pre><code>void setRequired(Element control, bool required)</code></pre></div>
 <p>Imported as <code>HTMLInputElement_setRequired</code>, <code>HTMLTextAreaElement_setRequired</code>, <code>HTMLSelectElement_setRequired</code>.</p>
-<p>Host: <code>forms_setRequired :: proc(c: ^Call, control: Api_Element, required: bool)</code></p>
+<p>Host: <code>api_host_forms_set_required :: proc(c: ^Call, control: Api_Element, required: bool)</code></p>
 <h3 id="htmlinputelement-willvalidate"><a class="anchor" href="#htmlinputelement-willvalidate" aria-hidden="true">#</a><code>HTMLInputElement_willValidate</code></h3>
 <div class="code"><pre><code>bool willValidate(Element control)</code></pre></div>
 <p>Imported as <code>HTMLInputElement_willValidate</code>, <code>HTMLTextAreaElement_willValidate</code>, <code>HTMLSelectElement_willValidate</code>, <code>HTMLButtonElement_willValidate</code>, <code>HTMLOutputElement_willValidate</code>, <code>HTMLFieldSetElement_willValidate</code>, <code>HTMLObjectElement_willValidate</code>.</p>
-<p>Host: <code>forms_willValidate :: proc(c: ^Call, control: Api_Element) -&gt; bool</code></p>
+<p>Host: <code>api_host_forms_will_validate :: proc(c: ^Call, control: Api_Element) -&gt; bool</code></p>
 <h3 id="htmlinputelement-validity"><a class="anchor" href="#htmlinputelement-validity" aria-hidden="true">#</a><code>HTMLInputElement_validity</code></h3>
 <div class="code"><pre><code>ValidityState validity(Element control)</code></pre></div>
 <p>control.validity</p>
@@ -291,21 +291,21 @@ FormDataEvent.formData are Event_object.</li>
 <h3 id="htmlinputelement-validationmessage"><a class="anchor" href="#htmlinputelement-validationmessage" aria-hidden="true">#</a><code>HTMLInputElement_validationMessage</code></h3>
 <div class="code"><pre><code>string validationMessage(Element control)</code></pre></div>
 <p>Imported as <code>HTMLInputElement_validationMessage</code>, <code>HTMLTextAreaElement_validationMessage</code>, <code>HTMLSelectElement_validationMessage</code>, <code>HTMLButtonElement_validationMessage</code>, <code>HTMLOutputElement_validationMessage</code>, <code>HTMLFieldSetElement_validationMessage</code>, <code>HTMLObjectElement_validationMessage</code>.</p>
-<p>Host: <code>forms_validationMessage :: proc(c: ^Call, control: Api_Element) -&gt; string</code></p>
+<p>Host: <code>api_host_forms_validation_message :: proc(c: ^Call, control: Api_Element) -&gt; string</code></p>
 <h3 id="htmlinputelement-setcustomvalidity"><a class="anchor" href="#htmlinputelement-setcustomvalidity" aria-hidden="true">#</a><code>HTMLInputElement_setCustomValidity</code></h3>
 <div class="code"><pre><code>void setCustomValidity(Element control, string message)</code></pre></div>
 <p>Imported as <code>HTMLInputElement_setCustomValidity</code>, <code>HTMLTextAreaElement_setCustomValidity</code>, <code>HTMLSelectElement_setCustomValidity</code>, <code>HTMLButtonElement_setCustomValidity</code>, <code>HTMLOutputElement_setCustomValidity</code>, <code>HTMLFieldSetElement_setCustomValidity</code>, <code>HTMLObjectElement_setCustomValidity</code>.</p>
-<p>Host: <code>forms_setCustomValidity :: proc(c: ^Call, control: Api_Element, message: string)</code></p>
+<p>Host: <code>api_host_forms_set_custom_validity :: proc(c: ^Call, control: Api_Element, message: string)</code></p>
 <h3 id="htmlinputelement-checkvalidity"><a class="anchor" href="#htmlinputelement-checkvalidity" aria-hidden="true">#</a><code>HTMLInputElement_checkValidity</code></h3>
 <div class="code"><pre><code>bool checkValidity(Element control)</code></pre></div>
 <p>checkValidity(): fires "invalid" when it is not valid.</p>
 <p>Imported as <code>HTMLInputElement_checkValidity</code>, <code>HTMLTextAreaElement_checkValidity</code>, <code>HTMLSelectElement_checkValidity</code>, <code>HTMLButtonElement_checkValidity</code>, <code>HTMLOutputElement_checkValidity</code>, <code>HTMLFieldSetElement_checkValidity</code>, <code>HTMLObjectElement_checkValidity</code>, <code>HTMLFormElement_checkValidity</code>.</p>
-<p>Host: <code>forms_checkValidity :: proc(c: ^Call, control: Api_Element) -&gt; bool</code></p>
+<p>Host: <code>api_host_forms_check_validity :: proc(c: ^Call, control: Api_Element) -&gt; bool</code></p>
 <h3 id="htmlinputelement-reportvalidity"><a class="anchor" href="#htmlinputelement-reportvalidity" aria-hidden="true">#</a><code>HTMLInputElement_reportValidity</code></h3>
 <div class="code"><pre><code>bool reportValidity(Element control)</code></pre></div>
 <p>reportValidity(): also shows the problem to the user.</p>
 <p>Imported as <code>HTMLInputElement_reportValidity</code>, <code>HTMLTextAreaElement_reportValidity</code>, <code>HTMLSelectElement_reportValidity</code>, <code>HTMLButtonElement_reportValidity</code>, <code>HTMLOutputElement_reportValidity</code>, <code>HTMLFieldSetElement_reportValidity</code>, <code>HTMLObjectElement_reportValidity</code>, <code>HTMLFormElement_reportValidity</code>.</p>
-<p>Host: <code>forms_reportValidity :: proc(c: ^Call, control: Api_Element) -&gt; bool</code></p>
+<p>Host: <code>api_host_forms_report_validity :: proc(c: ^Call, control: Api_Element) -&gt; bool</code></p>
 <h3 id="htmlinputelement-select"><a class="anchor" href="#htmlinputelement-select" aria-hidden="true">#</a><code>HTMLInputElement_select</code></h3>
 <div class="code"><pre><code>void select(Element control) raises</code></pre></div>
 <p>Imported as <code>HTMLInputElement_select</code>, <code>HTMLTextAreaElement_select</code>.</p>
@@ -314,60 +314,60 @@ FormDataEvent.formData are Event_object.</li>
 <h3 id="htmlinputelement-selectionstart"><a class="anchor" href="#htmlinputelement-selectionstart" aria-hidden="true">#</a><code>HTMLInputElement_selectionStart</code></h3>
 <div class="code"><pre><code>i32 selectionStart(Element control)</code></pre></div>
 <p>Imported as <code>HTMLInputElement_selectionStart</code>, <code>HTMLTextAreaElement_selectionStart</code>.</p>
-<p>Host: <code>forms_selectionStart :: proc(c: ^Call, control: Api_Element) -&gt; i32</code></p>
+<p>Host: <code>api_host_forms_selection_start :: proc(c: ^Call, control: Api_Element) -&gt; i32</code></p>
 <h3 id="htmlinputelement-selectionend"><a class="anchor" href="#htmlinputelement-selectionend" aria-hidden="true">#</a><code>HTMLInputElement_selectionEnd</code></h3>
 <div class="code"><pre><code>i32 selectionEnd(Element control)</code></pre></div>
 <p>Imported as <code>HTMLInputElement_selectionEnd</code>, <code>HTMLTextAreaElement_selectionEnd</code>.</p>
-<p>Host: <code>forms_selectionEnd :: proc(c: ^Call, control: Api_Element) -&gt; i32</code></p>
+<p>Host: <code>api_host_forms_selection_end :: proc(c: ^Call, control: Api_Element) -&gt; i32</code></p>
 <h3 id="htmlinputelement-selectiondirection"><a class="anchor" href="#htmlinputelement-selectiondirection" aria-hidden="true">#</a><code>HTMLInputElement_selectionDirection</code></h3>
 <div class="code"><pre><code>string selectionDirection(Element control) raises</code></pre></div>
 <p>"forward", "backward" or "none". Invalid_State when the control has no selection.</p>
 <p>Imported as <code>HTMLInputElement_selectionDirection</code>, <code>HTMLTextAreaElement_selectionDirection</code>.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>forms_selectionDirection :: proc(c: ^Call, control: Api_Element) -&gt; (string, Api_Error)</code></p>
+<p>Host: <code>api_host_forms_selection_direction :: proc(c: ^Call, control: Api_Element) -&gt; (string, Api_Error)</code></p>
 <h3 id="htmlinputelement-setselectionrange"><a class="anchor" href="#htmlinputelement-setselectionrange" aria-hidden="true">#</a><code>HTMLInputElement_setSelectionRange</code></h3>
 <div class="code"><pre><code>void setSelectionRange(Element control, i32 start, i32 end, SelectionDirection direction = None) raises</code></pre></div>
 <p>Imported as <code>HTMLInputElement_setSelectionRange</code>, <code>HTMLTextAreaElement_setSelectionRange</code>.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>forms_setSelectionRange :: proc(c: ^Call, control: Api_Element, start: i32, end: i32, direction: Api_SelectionDirection) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_forms_set_selection_range :: proc(c: ^Call, control: Api_Element, start: i32, end: i32, direction: Api_SelectionDirection) -&gt; Api_Error</code></p>
 <h3 id="htmlinputelement-setrangetext"><a class="anchor" href="#htmlinputelement-setrangetext" aria-hidden="true">#</a><code>HTMLInputElement_setRangeText</code></h3>
 <div class="code"><pre><code>void setRangeText(Element control, string text, i32 start = -1, i32 end = -1, SelectionMode mode = Preserve) raises</code></pre></div>
 <p>setRangeText(text, start, end, mode): start / end &lt; 0 use the selection.</p>
 <p>Imported as <code>HTMLInputElement_setRangeText</code>, <code>HTMLTextAreaElement_setRangeText</code>.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>forms_setRangeText :: proc(c: ^Call, control: Api_Element, text: string, start: i32, end: i32, mode: Api_SelectionMode) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_forms_set_range_text :: proc(c: ^Call, control: Api_Element, text: string, start: i32, end: i32, mode: Api_SelectionMode) -&gt; Api_Error</code></p>
 <h3 id="htmlinputelement-maxlength"><a class="anchor" href="#htmlinputelement-maxlength" aria-hidden="true">#</a><code>HTMLInputElement_maxLength</code></h3>
 <div class="code"><pre><code>i32 maxLength(Element control)</code></pre></div>
 <p>Imported as <code>HTMLInputElement_maxLength</code>, <code>HTMLTextAreaElement_maxLength</code>.</p>
-<p>Host: <code>forms_maxLength :: proc(c: ^Call, control: Api_Element) -&gt; i32</code></p>
+<p>Host: <code>api_host_forms_max_length :: proc(c: ^Call, control: Api_Element) -&gt; i32</code></p>
 <h3 id="htmlinputelement-minlength"><a class="anchor" href="#htmlinputelement-minlength" aria-hidden="true">#</a><code>HTMLInputElement_minLength</code></h3>
 <div class="code"><pre><code>i32 minLength(Element control)</code></pre></div>
 <p>Imported as <code>HTMLInputElement_minLength</code>, <code>HTMLTextAreaElement_minLength</code>.</p>
-<p>Host: <code>forms_minLength :: proc(c: ^Call, control: Api_Element) -&gt; i32</code></p>
+<p>Host: <code>api_host_forms_min_length :: proc(c: ^Call, control: Api_Element) -&gt; i32</code></p>
 <h3 id="htmlinputelement-stepup"><a class="anchor" href="#htmlinputelement-stepup" aria-hidden="true">#</a><code>HTMLInputElement_stepUp</code></h3>
 <div class="code"><pre><code>void stepUp(Element control, i32 count = 1) raises</code></pre></div>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>forms_stepUp :: proc(c: ^Call, control: Api_Element, count: i32) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_forms_step_up :: proc(c: ^Call, control: Api_Element, count: i32) -&gt; Api_Error</code></p>
 <h3 id="htmlinputelement-stepdown"><a class="anchor" href="#htmlinputelement-stepdown" aria-hidden="true">#</a><code>HTMLInputElement_stepDown</code></h3>
 <div class="code"><pre><code>void stepDown(Element control, i32 count = 1) raises</code></pre></div>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>forms_stepDown :: proc(c: ^Call, control: Api_Element, count: i32) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_forms_step_down :: proc(c: ^Call, control: Api_Element, count: i32) -&gt; Api_Error</code></p>
 <h3 id="htmlinputelement-valueasnumber"><a class="anchor" href="#htmlinputelement-valueasnumber" aria-hidden="true">#</a><code>HTMLInputElement_valueAsNumber</code></h3>
 <div class="code"><pre><code>f64 valueAsNumber(Element control)</code></pre></div>
-<p>Host: <code>forms_valueAsNumber :: proc(c: ^Call, control: Api_Element) -&gt; f64</code></p>
+<p>Host: <code>api_host_forms_value_as_number :: proc(c: ^Call, control: Api_Element) -&gt; f64</code></p>
 <h3 id="htmlinputelement-setvalueasnumber"><a class="anchor" href="#htmlinputelement-setvalueasnumber" aria-hidden="true">#</a><code>HTMLInputElement_setValueAsNumber</code></h3>
 <div class="code"><pre><code>void setValueAsNumber(Element control, f64 value) raises</code></pre></div>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>forms_setValueAsNumber :: proc(c: ^Call, control: Api_Element, value: f64) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_forms_set_value_as_number :: proc(c: ^Call, control: Api_Element, value: f64) -&gt; Api_Error</code></p>
 <h3 id="htmlinputelement-valueasdate"><a class="anchor" href="#htmlinputelement-valueasdate" aria-hidden="true">#</a><code>HTMLInputElement_valueAsDate</code></h3>
 <div class="code"><pre><code>f64 valueAsDate(Element control)</code></pre></div>
 <p>NaN for null.</p>
-<p>Host: <code>forms_valueAsDate :: proc(c: ^Call, control: Api_Element) -&gt; f64</code></p>
+<p>Host: <code>api_host_forms_value_as_date :: proc(c: ^Call, control: Api_Element) -&gt; f64</code></p>
 <h3 id="htmlinputelement-setvalueasdate"><a class="anchor" href="#htmlinputelement-setvalueasdate" aria-hidden="true">#</a><code>HTMLInputElement_setValueAsDate</code></h3>
 <div class="code"><pre><code>void setValueAsDate(Element control, f64 ms) raises</code></pre></div>
 <p>NaN sets null.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>forms_setValueAsDate :: proc(c: ^Call, control: Api_Element, ms: f64) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_forms_set_value_as_date :: proc(c: ^Call, control: Api_Element, ms: f64) -&gt; Api_Error</code></p>
 <h3 id="htmlinputelement-files-length"><a class="anchor" href="#htmlinputelement-files-length" aria-hidden="true">#</a><code>HTMLInputElement_files_length</code></h3>
 <div class="code"><pre><code>i32 files_length(Element control)</code></pre></div>
 <p>input.files.length</p>
@@ -375,190 +375,190 @@ FormDataEvent.formData are Event_object.</li>
 <h3 id="htmlinputelement-filename"><a class="anchor" href="#htmlinputelement-filename" aria-hidden="true">#</a><code>HTMLInputElement_fileName</code></h3>
 <div class="code"><pre><code>string fileName(Element control, i32 index) raises</code></pre></div>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>forms_fileName :: proc(c: ^Call, control: Api_Element, index: i32) -&gt; (string, Api_Error)</code></p>
+<p>Host: <code>api_host_forms_file_name :: proc(c: ^Call, control: Api_Element, index: i32) -&gt; (string, Api_Error)</code></p>
 <h3 id="htmlinputelement-filesize"><a class="anchor" href="#htmlinputelement-filesize" aria-hidden="true">#</a><code>HTMLInputElement_fileSize</code></h3>
 <div class="code"><pre><code>i64 fileSize(Element control, i32 index)</code></pre></div>
 <p>-1 past the end.</p>
-<p>Host: <code>forms_fileSize :: proc(c: ^Call, control: Api_Element, index: i32) -&gt; i64</code></p>
+<p>Host: <code>api_host_forms_file_size :: proc(c: ^Call, control: Api_Element, index: i32) -&gt; i64</code></p>
 <h3 id="htmlinputelement-filetype"><a class="anchor" href="#htmlinputelement-filetype" aria-hidden="true">#</a><code>HTMLInputElement_fileType</code></h3>
 <div class="code"><pre><code>string fileType(Element control, i32 index) raises</code></pre></div>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>forms_fileType :: proc(c: ^Call, control: Api_Element, index: i32) -&gt; (string, Api_Error)</code></p>
+<p>Host: <code>api_host_forms_file_type :: proc(c: ^Call, control: Api_Element, index: i32) -&gt; (string, Api_Error)</code></p>
 <h3 id="htmlselectelement-selectedindex"><a class="anchor" href="#htmlselectelement-selectedindex" aria-hidden="true">#</a><code>HTMLSelectElement_selectedIndex</code></h3>
 <div class="code"><pre><code>i32 HTMLSelectElement_selectedIndex(Element select)</code></pre></div>
-<p>Host: <code>HTMLSelectElement_selectedIndex :: proc(c: ^Call, select: Api_Element) -&gt; i32</code></p>
+<p>Host: <code>api_host_html_select_element_selected_index :: proc(c: ^Call, select: Api_Element) -&gt; i32</code></p>
 <h3 id="htmlselectelement-setselectedindex"><a class="anchor" href="#htmlselectelement-setselectedindex" aria-hidden="true">#</a><code>HTMLSelectElement_setSelectedIndex</code></h3>
 <div class="code"><pre><code>void HTMLSelectElement_setSelectedIndex(Element select, i32 index) raises</code></pre></div>
 <p>Invalid_Handle when it is not a select.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>HTMLSelectElement_setSelectedIndex :: proc(c: ^Call, select: Api_Element, index: i32) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_html_select_element_set_selected_index :: proc(c: ^Call, select: Api_Element, index: i32) -&gt; Api_Error</code></p>
 <h3 id="htmlselectelement-length"><a class="anchor" href="#htmlselectelement-length" aria-hidden="true">#</a><code>HTMLSelectElement_length</code></h3>
 <div class="code"><pre><code>i32 HTMLSelectElement_length(Element select)</code></pre></div>
-<p>Host: <code>HTMLSelectElement_length :: proc(c: ^Call, select: Api_Element) -&gt; i32</code></p>
+<p>Host: <code>api_host_html_select_element_length :: proc(c: ^Call, select: Api_Element) -&gt; i32</code></p>
 <h3 id="htmlselectelement-item"><a class="anchor" href="#htmlselectelement-item" aria-hidden="true">#</a><code>HTMLSelectElement_item</code></h3>
 <div class="code"><pre><code>Element HTMLSelectElement_item(Element select, i32 index)</code></pre></div>
 <p>select.item(index): null past the end.</p>
-<p>Host: <code>HTMLSelectElement_item :: proc(c: ^Call, select: Api_Element, index: i32) -&gt; u64</code></p>
+<p>Host: <code>api_host_html_select_element_item :: proc(c: ^Call, select: Api_Element, index: i32) -&gt; u64</code></p>
 <h3 id="htmlselectelement-selectedoptions-length"><a class="anchor" href="#htmlselectelement-selectedoptions-length" aria-hidden="true">#</a><code>HTMLSelectElement_selectedOptions_length</code></h3>
 <div class="code"><pre><code>i32 HTMLSelectElement_selectedOptions_length(Element select)</code></pre></div>
-<p>Host: <code>HTMLSelectElement_selectedOptions_length :: proc(c: ^Call, select: Api_Element) -&gt; i32</code></p>
+<p>Host: <code>api_host_html_select_element_selected_options_length :: proc(c: ^Call, select: Api_Element) -&gt; i32</code></p>
 <h3 id="htmlselectelement-selectedoptions-item"><a class="anchor" href="#htmlselectelement-selectedoptions-item" aria-hidden="true">#</a><code>HTMLSelectElement_selectedOptions_item</code></h3>
 <div class="code"><pre><code>Element HTMLSelectElement_selectedOptions_item(Element select, i32 index)</code></pre></div>
-<p>Host: <code>HTMLSelectElement_selectedOptions_item :: proc(c: ^Call, select: Api_Element, index: i32) -&gt; u64</code></p>
+<p>Host: <code>api_host_html_select_element_selected_options_item :: proc(c: ^Call, select: Api_Element, index: i32) -&gt; u64</code></p>
 <h3 id="htmloptionelement-selected"><a class="anchor" href="#htmloptionelement-selected" aria-hidden="true">#</a><code>HTMLOptionElement_selected</code></h3>
 <div class="code"><pre><code>bool HTMLOptionElement_selected(Element option)</code></pre></div>
-<p>Host: <code>HTMLOptionElement_selected :: proc(c: ^Call, option: Api_Element) -&gt; bool</code></p>
+<p>Host: <code>api_host_html_option_element_selected :: proc(c: ^Call, option: Api_Element) -&gt; bool</code></p>
 <h3 id="htmloptionelement-setselected"><a class="anchor" href="#htmloptionelement-setselected" aria-hidden="true">#</a><code>HTMLOptionElement_setSelected</code></h3>
 <div class="code"><pre><code>void HTMLOptionElement_setSelected(Element option, bool selected) raises</code></pre></div>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>HTMLOptionElement_setSelected :: proc(c: ^Call, option: Api_Element, selected: bool) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_html_option_element_set_selected :: proc(c: ^Call, option: Api_Element, selected: bool) -&gt; Api_Error</code></p>
 <h3 id="htmloptionelement-defaultselected"><a class="anchor" href="#htmloptionelement-defaultselected" aria-hidden="true">#</a><code>HTMLOptionElement_defaultSelected</code></h3>
 <div class="code"><pre><code>bool HTMLOptionElement_defaultSelected(Element option)</code></pre></div>
-<p>Host: <code>HTMLOptionElement_defaultSelected :: proc(c: ^Call, option: Api_Element) -&gt; bool</code></p>
+<p>Host: <code>api_host_html_option_element_default_selected :: proc(c: ^Call, option: Api_Element) -&gt; bool</code></p>
 <h3 id="htmloptionelement-setdefaultselected"><a class="anchor" href="#htmloptionelement-setdefaultselected" aria-hidden="true">#</a><code>HTMLOptionElement_setDefaultSelected</code></h3>
 <div class="code"><pre><code>void HTMLOptionElement_setDefaultSelected(Element option, bool selected) raises</code></pre></div>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>HTMLOptionElement_setDefaultSelected :: proc(c: ^Call, option: Api_Element, selected: bool) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_html_option_element_set_default_selected :: proc(c: ^Call, option: Api_Element, selected: bool) -&gt; Api_Error</code></p>
 <h3 id="htmloptionelement-index"><a class="anchor" href="#htmloptionelement-index" aria-hidden="true">#</a><code>HTMLOptionElement_index</code></h3>
 <div class="code"><pre><code>i32 HTMLOptionElement_index(Element option)</code></pre></div>
-<p>Host: <code>HTMLOptionElement_index :: proc(c: ^Call, option: Api_Element) -&gt; i32</code></p>
+<p>Host: <code>api_host_html_option_element_index :: proc(c: ^Call, option: Api_Element) -&gt; i32</code></p>
 <h3 id="htmloptionelement-text"><a class="anchor" href="#htmloptionelement-text" aria-hidden="true">#</a><code>HTMLOptionElement_text</code></h3>
 <div class="code"><pre><code>string HTMLOptionElement_text(Element option)</code></pre></div>
-<p>Host: <code>HTMLOptionElement_text :: proc(c: ^Call, option: Api_Element) -&gt; string</code></p>
+<p>Host: <code>api_host_html_option_element_text :: proc(c: ^Call, option: Api_Element) -&gt; string</code></p>
 <h3 id="htmloptionelement-label"><a class="anchor" href="#htmloptionelement-label" aria-hidden="true">#</a><code>HTMLOptionElement_label</code></h3>
 <div class="code"><pre><code>string HTMLOptionElement_label(Element option)</code></pre></div>
-<p>Host: <code>HTMLOptionElement_label :: proc(c: ^Call, option: Api_Element) -&gt; string</code></p>
+<p>Host: <code>api_host_html_option_element_label :: proc(c: ^Call, option: Api_Element) -&gt; string</code></p>
 <h3 id="htmlformelement-submit"><a class="anchor" href="#htmlformelement-submit" aria-hidden="true">#</a><code>HTMLFormElement_submit</code></h3>
 <div class="code"><pre><code>void HTMLFormElement_submit(Element form) raises</code></pre></div>
 <p>form.submit(): no submit event, no validation.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>HTMLFormElement_submit :: proc(c: ^Call, form: Api_Element) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_html_form_element_submit :: proc(c: ^Call, form: Api_Element) -&gt; Api_Error</code></p>
 <h3 id="htmlformelement-requestsubmit"><a class="anchor" href="#htmlformelement-requestsubmit" aria-hidden="true">#</a><code>HTMLFormElement_requestSubmit</code></h3>
 <div class="code"><pre><code>void HTMLFormElement_requestSubmit(Element form, optional Element submitter) raises</code></pre></div>
 <p>form.requestSubmit(submitter)</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>HTMLFormElement_requestSubmit :: proc(c: ^Call, form: Api_Element, submitter: Api_Element) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_html_form_element_request_submit :: proc(c: ^Call, form: Api_Element, submitter: Api_Element) -&gt; Api_Error</code></p>
 <h3 id="htmlformelement-reset"><a class="anchor" href="#htmlformelement-reset" aria-hidden="true">#</a><code>HTMLFormElement_reset</code></h3>
 <div class="code"><pre><code>void HTMLFormElement_reset(Element form) raises</code></pre></div>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>HTMLFormElement_reset :: proc(c: ^Call, form: Api_Element) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_html_form_element_reset :: proc(c: ^Call, form: Api_Element) -&gt; Api_Error</code></p>
 <h3 id="htmlformelement-length"><a class="anchor" href="#htmlformelement-length" aria-hidden="true">#</a><code>HTMLFormElement_length</code></h3>
 <div class="code"><pre><code>i32 HTMLFormElement_length(Element form)</code></pre></div>
-<p>Host: <code>HTMLFormElement_length :: proc(c: ^Call, form: Api_Element) -&gt; i32</code></p>
+<p>Host: <code>api_host_html_form_element_length :: proc(c: ^Call, form: Api_Element) -&gt; i32</code></p>
 <h3 id="htmlformelement-elements"><a class="anchor" href="#htmlformelement-elements" aria-hidden="true">#</a><code>HTMLFormElement_elements</code></h3>
 <div class="code"><pre><code>Element HTMLFormElement_elements(Element form, i32 index)</code></pre></div>
 <p>form.elements[index]: null past the end.</p>
-<p>Host: <code>HTMLFormElement_elements :: proc(c: ^Call, form: Api_Element, index: i32) -&gt; u64</code></p>
+<p>Host: <code>api_host_html_form_element_elements :: proc(c: ^Call, form: Api_Element, index: i32) -&gt; u64</code></p>
 <h3 id="htmlformelement-nameditem"><a class="anchor" href="#htmlformelement-nameditem" aria-hidden="true">#</a><code>HTMLFormElement_namedItem</code></h3>
 <div class="code"><pre><code>Element HTMLFormElement_namedItem(Element form, string name)</code></pre></div>
 <p>form.elements.namedItem(name): the first owned element whose id or name is <code>name</code> (null when none).</p>
-<p>Host: <code>HTMLFormElement_namedItem :: proc(c: ^Call, form: Api_Element, name: string) -&gt; u64</code></p>
+<p>Host: <code>api_host_html_form_element_named_item :: proc(c: ^Call, form: Api_Element, name: string) -&gt; u64</code></p>
 <h3 id="htmllabelelement-control"><a class="anchor" href="#htmllabelelement-control" aria-hidden="true">#</a><code>HTMLLabelElement_control</code></h3>
 <div class="code"><pre><code>Element HTMLLabelElement_control(Element label)</code></pre></div>
 <p>label.control (null when none).</p>
-<p>Host: <code>HTMLLabelElement_control :: proc(c: ^Call, label: Api_Element) -&gt; u64</code></p>
+<p>Host: <code>api_host_html_label_element_control :: proc(c: ^Call, label: Api_Element) -&gt; u64</code></p>
 <h3 id="htmlelement-focus"><a class="anchor" href="#htmlelement-focus" aria-hidden="true">#</a><code>HTMLElement_focus</code></h3>
 <div class="code"><pre><code>bool HTMLElement_focus(Element element)</code></pre></div>
 <p>element.focus(): whether it got the focus.</p>
-<p>Host: <code>HTMLElement_focus :: proc(c: ^Call, element: Api_Element) -&gt; bool</code></p>
+<p>Host: <code>api_host_html_element_focus :: proc(c: ^Call, element: Api_Element) -&gt; bool</code></p>
 <h3 id="htmlelement-blur"><a class="anchor" href="#htmlelement-blur" aria-hidden="true">#</a><code>HTMLElement_blur</code></h3>
 <div class="code"><pre><code>void HTMLElement_blur(Element element)</code></pre></div>
-<p>Host: <code>HTMLElement_blur :: proc(c: ^Call, element: Api_Element)</code></p>
+<p>Host: <code>api_host_html_element_blur :: proc(c: ^Call, element: Api_Element)</code></p>
 <h3 id="htmlelement-click"><a class="anchor" href="#htmlelement-click" aria-hidden="true">#</a><code>HTMLElement_click</code></h3>
 <div class="code"><pre><code>bool HTMLElement_click(Element element)</code></pre></div>
 <p>element.click(): false when the click was cancelled.</p>
-<p>Host: <code>HTMLElement_click :: proc(c: ^Call, element: Api_Element) -&gt; bool</code></p>
+<p>Host: <code>api_host_html_element_click :: proc(c: ^Call, element: Api_Element) -&gt; bool</code></p>
 <h3 id="document-activeelement"><a class="anchor" href="#document-activeelement" aria-hidden="true">#</a><code>Document_activeElement</code></h3>
 <div class="code"><pre><code>Element Document_activeElement()</code></pre></div>
 <p>document.activeElement (the body when nothing has the focus).</p>
-<p>Host: <code>Document_activeElement :: proc(c: ^Call) -&gt; u64</code></p>
+<p>Host: <code>api_host_document_active_element :: proc(c: ^Call) -&gt; u64</code></p>
 <h3 id="htmldialogelement-returnvalue"><a class="anchor" href="#htmldialogelement-returnvalue" aria-hidden="true">#</a><code>HTMLDialogElement_returnValue</code></h3>
 <div class="code"><pre><code>string HTMLDialogElement_returnValue(Element dialog)</code></pre></div>
-<p>Host: <code>HTMLDialogElement_returnValue :: proc(c: ^Call, dialog: Api_Element) -&gt; string</code></p>
+<p>Host: <code>api_host_html_dialog_element_return_value :: proc(c: ^Call, dialog: Api_Element) -&gt; string</code></p>
 <h3 id="htmldialogelement-set-returnvalue"><a class="anchor" href="#htmldialogelement-set-returnvalue" aria-hidden="true">#</a><code>HTMLDialogElement_set_returnValue</code></h3>
 <div class="code"><pre><code>void HTMLDialogElement_set_returnValue(Element dialog, string value)</code></pre></div>
-<p>Host: <code>HTMLDialogElement_set_returnValue :: proc(c: ^Call, dialog: Api_Element, value: string)</code></p>
+<p>Host: <code>api_host_html_dialog_element_set_return_value :: proc(c: ^Call, dialog: Api_Element, value: string)</code></p>
 <h3 id="formdata-create"><a class="anchor" href="#formdata-create" aria-hidden="true">#</a><code>FormData_create</code></h3>
 <div class="code"><pre><code>FormData FormData_create(optional Element form, optional Element submitter) raises</code></pre></div>
 <p>new FormData(form, submitter): both optional. Invalid_Handle when form is not a form or submitter not one of its
 submit buttons, Invalid_State while the form is constructing its entry list.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>FormData_create :: proc(c: ^Call, form: Api_Element, submitter: Api_Element) -&gt; (u64, Api_Error)</code></p>
+<p>Host: <code>api_host_form_data_create :: proc(c: ^Call, form: Api_Element, submitter: Api_Element) -&gt; (u64, Api_Error)</code></p>
 <h3 id="formdata-append"><a class="anchor" href="#formdata-append" aria-hidden="true">#</a><code>FormData_append</code></h3>
 <div class="code"><pre><code>void FormData_append(FormData data, usvstring name, usvstring value) raises</code></pre></div>
 <p>Invalid_Argument past forms.max_entries.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>FormData_append :: proc(c: ^Call, data: Api_FormData, name: string, value: string) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_form_data_append :: proc(c: ^Call, data: Api_FormData, name: string, value: string) -&gt; Api_Error</code></p>
 <h3 id="formdata-appendblob"><a class="anchor" href="#formdata-appendblob" aria-hidden="true">#</a><code>FormData_appendBlob</code></h3>
 <div class="code"><pre><code>void FormData_appendBlob(FormData data, usvstring name, Buffer blob, usvstring filename = "", string mime = "") raises</code></pre></div>
 <p>append(name, blob, filename): the bytes of a buffer as a file entry ("blob" when no file name is given).</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>FormData_appendBlob :: proc(c: ^Call, data: Api_FormData, name: string, blob: Api_Buffer, filename: string, mime: string) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_form_data_append_blob :: proc(c: ^Call, data: Api_FormData, name: string, blob: Api_Buffer, filename: string, mime: string) -&gt; Api_Error</code></p>
 <h3 id="formdata-set"><a class="anchor" href="#formdata-set" aria-hidden="true">#</a><code>FormData_set</code></h3>
 <div class="code"><pre><code>void FormData_set(FormData data, usvstring name, usvstring value) raises</code></pre></div>
 <p>set(name, value): replaces the first entry of that name and removes the others.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>FormData_set :: proc(c: ^Call, data: Api_FormData, name: string, value: string) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_form_data_set :: proc(c: ^Call, data: Api_FormData, name: string, value: string) -&gt; Api_Error</code></p>
 <h3 id="formdata-delete"><a class="anchor" href="#formdata-delete" aria-hidden="true">#</a><code>FormData_delete</code></h3>
 <div class="code"><pre><code>void FormData_delete(FormData data, string name)</code></pre></div>
-<p>Host: <code>FormData_delete :: proc(c: ^Call, data: Api_FormData, name: string)</code></p>
+<p>Host: <code>api_host_form_data_delete :: proc(c: ^Call, data: Api_FormData, name: string)</code></p>
 <h3 id="formdata-has"><a class="anchor" href="#formdata-has" aria-hidden="true">#</a><code>FormData_has</code></h3>
 <div class="code"><pre><code>bool FormData_has(FormData data, string name)</code></pre></div>
-<p>Host: <code>FormData_has :: proc(c: ^Call, data: Api_FormData, name: string) -&gt; bool</code></p>
+<p>Host: <code>api_host_form_data_has :: proc(c: ^Call, data: Api_FormData, name: string) -&gt; bool</code></p>
 <h3 id="formdata-count"><a class="anchor" href="#formdata-count" aria-hidden="true">#</a><code>FormData_count</code></h3>
 <div class="code"><pre><code>i32 FormData_count(FormData data, string name)</code></pre></div>
 <p>getAll(name).length</p>
-<p>Host: <code>FormData_count :: proc(c: ^Call, data: Api_FormData, name: string) -&gt; i32</code></p>
+<p>Host: <code>api_host_form_data_count :: proc(c: ^Call, data: Api_FormData, name: string) -&gt; i32</code></p>
 <h3 id="formdata-get"><a class="anchor" href="#formdata-get" aria-hidden="true">#</a><code>FormData_get</code></h3>
 <div class="code"><pre><code>string FormData_get(FormData data, string name) raises</code></pre></div>
 <p>get(name): the value (a file entry gives its file name). Not_Found when absent.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>FormData_get :: proc(c: ^Call, data: Api_FormData, name: string) -&gt; (string, Api_Error)</code></p>
+<p>Host: <code>api_host_form_data_get :: proc(c: ^Call, data: Api_FormData, name: string) -&gt; (string, Api_Error)</code></p>
 <h3 id="formdata-getat"><a class="anchor" href="#formdata-getat" aria-hidden="true">#</a><code>FormData_getAt</code></h3>
 <div class="code"><pre><code>string FormData_getAt(FormData data, string name, i32 index) raises</code></pre></div>
 <p>getAll(name)[index]</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>FormData_getAt :: proc(c: ^Call, data: Api_FormData, name: string, index: i32) -&gt; (string, Api_Error)</code></p>
+<p>Host: <code>api_host_form_data_get_at :: proc(c: ^Call, data: Api_FormData, name: string, index: i32) -&gt; (string, Api_Error)</code></p>
 <h3 id="formdata-size"><a class="anchor" href="#formdata-size" aria-hidden="true">#</a><code>FormData_size</code></h3>
 <div class="code"><pre><code>i32 FormData_size(FormData data)</code></pre></div>
 <p>The number of entries.</p>
-<p>Host: <code>FormData_size :: proc(c: ^Call, data: Api_FormData) -&gt; i32</code></p>
+<p>Host: <code>api_host_form_data_size :: proc(c: ^Call, data: Api_FormData) -&gt; i32</code></p>
 <h3 id="formdata-nameat"><a class="anchor" href="#formdata-nameat" aria-hidden="true">#</a><code>FormData_nameAt</code></h3>
 <div class="code"><pre><code>string FormData_nameAt(FormData data, i32 index) raises</code></pre></div>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>FormData_nameAt :: proc(c: ^Call, data: Api_FormData, index: i32) -&gt; (string, Api_Error)</code></p>
+<p>Host: <code>api_host_form_data_name_at :: proc(c: ^Call, data: Api_FormData, index: i32) -&gt; (string, Api_Error)</code></p>
 <h3 id="formdata-valueat"><a class="anchor" href="#formdata-valueat" aria-hidden="true">#</a><code>FormData_valueAt</code></h3>
 <div class="code"><pre><code>string FormData_valueAt(FormData data, i32 index) raises</code></pre></div>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>FormData_valueAt :: proc(c: ^Call, data: Api_FormData, index: i32) -&gt; (string, Api_Error)</code></p>
+<p>Host: <code>api_host_form_data_value_at :: proc(c: ^Call, data: Api_FormData, index: i32) -&gt; (string, Api_Error)</code></p>
 <h3 id="formdata-isfileat"><a class="anchor" href="#formdata-isfileat" aria-hidden="true">#</a><code>FormData_isFileAt</code></h3>
 <div class="code"><pre><code>bool FormData_isFileAt(FormData data, i32 index) raises</code></pre></div>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>FormData_isFileAt :: proc(c: ^Call, data: Api_FormData, index: i32) -&gt; (bool, Api_Error)</code></p>
+<p>Host: <code>api_host_form_data_is_file_at :: proc(c: ^Call, data: Api_FormData, index: i32) -&gt; (bool, Api_Error)</code></p>
 <h3 id="formdata-filesizeat"><a class="anchor" href="#formdata-filesizeat" aria-hidden="true">#</a><code>FormData_fileSizeAt</code></h3>
 <div class="code"><pre><code>i64 FormData_fileSizeAt(FormData data, i32 index)</code></pre></div>
 <p>-1 for a non-file entry or past the end.</p>
-<p>Host: <code>FormData_fileSizeAt :: proc(c: ^Call, data: Api_FormData, index: i32) -&gt; i64</code></p>
+<p>Host: <code>api_host_form_data_file_size_at :: proc(c: ^Call, data: Api_FormData, index: i32) -&gt; i64</code></p>
 <h3 id="formdata-filetypeat"><a class="anchor" href="#formdata-filetypeat" aria-hidden="true">#</a><code>FormData_fileTypeAt</code></h3>
 <div class="code"><pre><code>string FormData_fileTypeAt(FormData data, i32 index) raises</code></pre></div>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>FormData_fileTypeAt :: proc(c: ^Call, data: Api_FormData, index: i32) -&gt; (string, Api_Error)</code></p>
+<p>Host: <code>api_host_form_data_file_type_at :: proc(c: ^Call, data: Api_FormData, index: i32) -&gt; (string, Api_Error)</code></p>
 <h3 id="formdata-fileat"><a class="anchor" href="#formdata-fileat" aria-hidden="true">#</a><code>FormData_fileAt</code></h3>
 <div class="code"><pre><code>Buffer FormData_fileAt(FormData data, i32 index) raises</code></pre></div>
 <p>The bytes of the index-th entry, a file (a file chosen in an &lt;input type=file&gt; is read now). Not_Found when there
 is no such entry or it is not a file.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>FormData_fileAt :: proc(c: ^Call, data: Api_FormData, index: i32) -&gt; (u64, Api_Error)</code></p>
+<p>Host: <code>api_host_form_data_file_at :: proc(c: ^Call, data: Api_FormData, index: i32) -&gt; (u64, Api_Error)</code></p>
 <h3 id="formdata-setblob"><a class="anchor" href="#formdata-setblob" aria-hidden="true">#</a><code>FormData_setBlob</code></h3>
 <div class="code"><pre><code>void FormData_setBlob(FormData data, usvstring name, Buffer blob, usvstring filename = "", string mime = "") raises</code></pre></div>
 <p>set(name, blob, filename): like FormData_set with a file entry.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>FormData_setBlob :: proc(c: ^Call, data: Api_FormData, name: string, blob: Api_Buffer, filename: string, mime: string) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_form_data_set_blob :: proc(c: ^Call, data: Api_FormData, name: string, blob: Api_Buffer, filename: string, mime: string) -&gt; Api_Error</code></p>
 <h3 id="formdata-encode"><a class="anchor" href="#formdata-encode" aria-hidden="true">#</a><code>FormData_encode</code></h3>
 <div class="code"><pre><code>Buffer FormData_encode(FormData data, string boundary) raises</code></pre></div>
 <p>The entries as a multipart/form-data body with this boundary (files chosen in an &lt;input type=file&gt; are read now).</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>FormData_encode :: proc(c: ^Call, data: Api_FormData, boundary: string) -&gt; (u64, Api_Error)</code></p>
+<p>Host: <code>api_host_form_data_encode :: proc(c: ^Call, data: Api_FormData, boundary: string) -&gt; (u64, Api_Error)</code></p>
 <nav class="doc-seq" aria-label="Previous and next page">
 <a class="doc-prev" href="../../../docs/api/fontface/"><span>Previous</span><strong>Module fontface</strong></a>
 <a class="doc-next" href="../../../docs/api/frames/"><span>Next</span><strong>Module frames</strong></a>
@@ -736,6 +736,7 @@ is no such entry or it is not a file.</p>
 <li><a href="../../../docs/releases/v0.17.0/">Wren 0.17.0</a></li>
 <li><a href="../../../docs/releases/v0.17.1/">V0.17.1</a></li>
 <li><a href="../../../docs/releases/v0.17.2/">V0.17.2</a></li>
+<li><a href="../../../docs/releases/v0.17.3/">V0.17.3</a></li>
 <li><a href="../../../docs/releases/v0.2.0/">Wren 0.2.0</a></li>
 <li><a href="../../../docs/releases/v0.2.1/">Wren 0.2.1</a></li>
 <li><a href="../../../docs/releases/v0.3.0/">Wren 0.3.0</a></li>

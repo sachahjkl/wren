@@ -244,6 +244,7 @@
 <li><a href="../../../docs/releases/v0.17.0/">Wren 0.17.0</a></li>
 <li><a href="../../../docs/releases/v0.17.1/">V0.17.1</a></li>
 <li><a href="../../../docs/releases/v0.17.2/">V0.17.2</a></li>
+<li><a href="../../../docs/releases/v0.17.3/">V0.17.3</a></li>
 <li><a href="../../../docs/releases/v0.2.0/">Wren 0.2.0</a></li>
 <li><a href="../../../docs/releases/v0.2.1/">Wren 0.2.1</a></li>
 <li><a href="../../../docs/releases/v0.3.0/">Wren 0.3.0</a></li>
@@ -344,94 +345,94 @@ realm holds a CryptoKeyData, and CryptoKey_export gives what is secret only of a
 <p>crypto.getRandomValues(destination). Quota past crypto.max_random_bytes.</p>
 <p>Odin: <code>crypto.getRandomValues</code>.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>Crypto_getRandomValues :: proc(c: ^Call, destination: []u8) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_crypto_get_random_values :: proc(c: ^Call, destination: []u8) -&gt; Api_Error</code></p>
 <h3 id="crypto-randomuuid"><a class="anchor" href="#crypto-randomuuid" aria-hidden="true">#</a><code>Crypto_randomUUID</code></h3>
 <div class="code"><pre><code>string Crypto_randomUUID() raises</code></pre></div>
 <p>crypto.randomUUID()</p>
 <p>Odin: <code>crypto.randomUUID</code>.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
 <p>Has effects: call it once per result (no length query).</p>
-<p>Host: <code>Crypto_randomUUID :: proc(c: ^Call) -&gt; (string, Api_Error)</code></p>
+<p>Host: <code>api_host_crypto_random_uuid :: proc(c: ^Call) -&gt; (string, Api_Error)</code></p>
 <h3 id="subtlecrypto-digest"><a class="anchor" href="#subtlecrypto-digest" aria-hidden="true">#</a><code>SubtleCrypto_digest</code></h3>
 <div class="code"><pre><code>Promise&lt;Buffer&gt; SubtleCrypto_digest(string algorithm, bytes data)</code></pre></div>
 <p>crypto.subtle.digest(algorithm, data): settles with a buffer; rejected with Not_Supported for an unknown algorithm.</p>
-<p>Host: <code>SubtleCrypto_digest :: proc(c: ^Call, algorithm: string, data: []u8) -&gt; u64</code></p>
+<p>Host: <code>api_host_subtle_crypto_digest :: proc(c: ^Call, algorithm: string, data: []u8) -&gt; u64</code></p>
 <h3 id="subtlecrypto-digestbuffer"><a class="anchor" href="#subtlecrypto-digestbuffer" aria-hidden="true">#</a><code>SubtleCrypto_digestBuffer</code></h3>
 <div class="code"><pre><code>Promise&lt;Buffer&gt; SubtleCrypto_digestBuffer(string algorithm, Buffer data)</code></pre></div>
 <p>The same over a buffer.</p>
-<p>Host: <code>SubtleCrypto_digestBuffer :: proc(c: ^Call, algorithm: string, data: Api_Buffer) -&gt; u64</code></p>
+<p>Host: <code>api_host_subtle_crypto_digest_buffer :: proc(c: ^Call, algorithm: string, data: Api_Buffer) -&gt; u64</code></p>
 <h3 id="cryptokey-importraw"><a class="anchor" href="#cryptokey-importraw" aria-hidden="true">#</a><code>CryptoKey_importRaw</code></h3>
 <div class="code"><pre><code>CryptoKeyData CryptoKey_importRaw(string kind, bytes value, bytes public_value, bool is_private, bool extractable)</code></pre></div>
 <p>A key from its values. <code>kind</code> "secret" (<code>value</code>: the bytes), "P-256", "P-384", "Ed25519", "X25519": <code>value</code> the
 private value when <code>is_private</code>, and <code>public_value</code> empty or what must match it; else <code>value</code> the public value.
 0 when they are not a valid key.</p>
-<p>Host: <code>CryptoKey_importRaw :: proc(c: ^Call, kind: string, value: []u8, public_value: []u8, is_private: bool, extractable: bool) -&gt; u64</code></p>
+<p>Host: <code>api_host_crypto_key_import_raw :: proc(c: ^Call, kind: string, value: []u8, public_value: []u8, is_private: bool, extractable: bool) -&gt; u64</code></p>
 <h3 id="cryptokey-importder"><a class="anchor" href="#cryptokey-importder" aria-hidden="true">#</a><code>CryptoKey_importDer</code></h3>
 <div class="code"><pre><code>CryptoKeyData CryptoKey_importDer(string kind, bool pkcs8, bytes der, bool extractable)</code></pre></div>
 <p>A key from a DER SubjectPublicKeyInfo (<code>pkcs8</code> false) or PrivateKeyInfo (<code>pkcs8</code> true) that must be of <code>kind</code>
 (as above, or "RSA"). 0 when it is not.</p>
-<p>Host: <code>CryptoKey_importDer :: proc(c: ^Call, kind: string, pkcs8: bool, der: []u8, extractable: bool) -&gt; u64</code></p>
+<p>Host: <code>api_host_crypto_key_import_der :: proc(c: ^Call, kind: string, pkcs8: bool, der: []u8, extractable: bool) -&gt; u64</code></p>
 <h3 id="cryptokey-importrsa"><a class="anchor" href="#cryptokey-importrsa" aria-hidden="true">#</a><code>CryptoKey_importRsa</code></h3>
 <div class="code"><pre><code>CryptoKeyData CryptoKey_importRsa(bytes n, bytes e, bytes d, bytes p, bytes q, bytes dp, bytes dq, bytes qi, bool extractable)</code></pre></div>
 <p>An RSA key from its integers, big-endian: a public key when <code>d</code> is empty. 0 when they are not a valid key.</p>
-<p>Host: <code>CryptoKey_importRsa :: proc(c: ^Call, n: []u8, e: []u8, d: []u8, p: []u8, q: []u8, dp: []u8, dq: []u8, qi: []u8, extractable: bool) -&gt; u64</code></p>
+<p>Host: <code>api_host_crypto_key_import_rsa :: proc(c: ^Call, n: []u8, e: []u8, d: []u8, p: []u8, q: []u8, dp: []u8, dq: []u8, qi: []u8, extractable: bool) -&gt; u64</code></p>
 <h3 id="cryptokey-generate"><a class="anchor" href="#cryptokey-generate" aria-hidden="true">#</a><code>CryptoKey_generate</code></h3>
 <div class="code"><pre><code>Promise&lt;CryptoKeyData&gt; CryptoKey_generate(string kind, i32 bits, bool extractable)</code></pre></div>
 <p>A new key of <code>kind</code>: "secret" of <code>bits</code> random bits, "RSA" of a modulus of <code>bits</code> bits and the exponent 65537, or a
 curve (the private key of a pair). On a thread of the blocking pool; rejected when it cannot be made.</p>
-<p>Host: <code>CryptoKey_generate :: proc(c: ^Call, kind: string, bits: i32, extractable: bool) -&gt; u64</code></p>
+<p>Host: <code>api_host_crypto_key_generate :: proc(c: ^Call, kind: string, bits: i32, extractable: bool) -&gt; u64</code></p>
 <h3 id="cryptokey-publicof"><a class="anchor" href="#cryptokey-publicof" aria-hidden="true">#</a><code>CryptoKey_publicOf</code></h3>
 <div class="code"><pre><code>CryptoKeyData CryptoKey_publicOf(CryptoKeyData key)</code></pre></div>
 <p>The public key of a private key, a new object.</p>
-<p>Host: <code>CryptoKey_publicOf :: proc(c: ^Call, key: Api_CryptoKeyData) -&gt; u64</code></p>
+<p>Host: <code>api_host_crypto_key_public_of :: proc(c: ^Call, key: Api_CryptoKeyData) -&gt; u64</code></p>
 <h3 id="cryptokey-export"><a class="anchor" href="#cryptokey-export" aria-hidden="true">#</a><code>CryptoKey_export</code></h3>
 <div class="code"><pre><code>bytes CryptoKey_export(CryptoKeyData key, string part) raises</code></pre></div>
 <p>A part of a key: "secret", "spki", "pkcs8", "public" (a curve's public value), "x", "y", "d" (of a curve), or of an RSA key
 "n", "e", "rsa_d", "p", "q", "dp", "dq", "qi". Invalid_Access for what is secret in a key that is not extractable, Not_Supported for
 a part the key does not have.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>CryptoKey_export :: proc(c: ^Call, key: Api_CryptoKeyData, part: string) -&gt; ([]u8, Api_Error)</code></p>
+<p>Host: <code>api_host_crypto_key_export :: proc(c: ^Call, key: Api_CryptoKeyData, part: string) -&gt; ([]u8, Api_Error)</code></p>
 <h3 id="cryptokey-modulusbits"><a class="anchor" href="#cryptokey-modulusbits" aria-hidden="true">#</a><code>CryptoKey_modulusBits</code></h3>
 <div class="code"><pre><code>i32 CryptoKey_modulusBits(CryptoKeyData key)</code></pre></div>
 <p>The size of an RSA key's modulus in bits.</p>
-<p>Host: <code>CryptoKey_modulusBits :: proc(c: ^Call, key: Api_CryptoKeyData) -&gt; i32</code></p>
+<p>Host: <code>api_host_crypto_key_modulus_bits :: proc(c: ^Call, key: Api_CryptoKeyData) -&gt; i32</code></p>
 <h3 id="cryptokey-serialize"><a class="anchor" href="#cryptokey-serialize" aria-hidden="true">#</a><code>CryptoKey_serialize</code></h3>
 <div class="code"><pre><code>bytes CryptoKey_serialize(CryptoKeyData key)</code></pre></div>
 <p>The form of a key that goes through structured serialization, whether it is extractable or not.</p>
-<p>Host: <code>CryptoKey_serialize :: proc(c: ^Call, key: Api_CryptoKeyData) -&gt; []u8</code></p>
+<p>Host: <code>api_host_crypto_key_serialize :: proc(c: ^Call, key: Api_CryptoKeyData) -&gt; []u8</code></p>
 <h3 id="cryptokey-deserialize"><a class="anchor" href="#cryptokey-deserialize" aria-hidden="true">#</a><code>CryptoKey_deserialize</code></h3>
 <div class="code"><pre><code>CryptoKeyData CryptoKey_deserialize(bytes data)</code></pre></div>
 <p>The key of CryptoKey_serialize's bytes. 0 when they are not one.</p>
-<p>Host: <code>CryptoKey_deserialize :: proc(c: ^Call, data: []u8) -&gt; u64</code></p>
+<p>Host: <code>api_host_crypto_key_deserialize :: proc(c: ^Call, data: []u8) -&gt; u64</code></p>
 <h3 id="subtlecrypto-aes"><a class="anchor" href="#subtlecrypto-aes" aria-hidden="true">#</a><code>SubtleCrypto_aes</code></h3>
 <div class="code"><pre><code>Promise&lt;Buffer&gt; SubtleCrypto_aes(string mode, bool encrypt, CryptoKeyData key, bytes iv, bytes aad, i32 n, bytes data)</code></pre></div>
 <p>AES-GCM, AES-CBC, AES-CTR (<code>mode</code> "GCM", "CBC", "CTR"). <code>iv</code> the IV or the counter block, <code>aad</code> GCM's additional
 data, <code>n</code> GCM's tag size in bytes or CTR's counter size in bits. Every rejection here is an OperationError.</p>
-<p>Host: <code>SubtleCrypto_aes :: proc(c: ^Call, mode: string, encrypt: bool, key: Api_CryptoKeyData, iv: []u8, aad: []u8, n: i32, data: []u8) -&gt; u64</code></p>
+<p>Host: <code>api_host_subtle_crypto_aes :: proc(c: ^Call, mode: string, encrypt: bool, key: Api_CryptoKeyData, iv: []u8, aad: []u8, n: i32, data: []u8) -&gt; u64</code></p>
 <h3 id="subtlecrypto-aeskw"><a class="anchor" href="#subtlecrypto-aeskw" aria-hidden="true">#</a><code>SubtleCrypto_aesKw</code></h3>
 <div class="code"><pre><code>Promise&lt;Buffer&gt; SubtleCrypto_aesKw(bool wrap, CryptoKeyData key, bytes data)</code></pre></div>
 <p>AES-KW: RFC 3394.</p>
-<p>Host: <code>SubtleCrypto_aesKw :: proc(c: ^Call, wrap: bool, key: Api_CryptoKeyData, data: []u8) -&gt; u64</code></p>
+<p>Host: <code>api_host_subtle_crypto_aes_kw :: proc(c: ^Call, wrap: bool, key: Api_CryptoKeyData, data: []u8) -&gt; u64</code></p>
 <h3 id="subtlecrypto-rsaoaep"><a class="anchor" href="#subtlecrypto-rsaoaep" aria-hidden="true">#</a><code>SubtleCrypto_rsaOaep</code></h3>
 <div class="code"><pre><code>Promise&lt;Buffer&gt; SubtleCrypto_rsaOaep(bool encrypt, CryptoKeyData key, string hash, bytes label, bytes data)</code></pre></div>
 <p>RSA-OAEP, with MGF1 over the same hash.</p>
-<p>Host: <code>SubtleCrypto_rsaOaep :: proc(c: ^Call, encrypt: bool, key: Api_CryptoKeyData, hash: string, label: []u8, data: []u8) -&gt; u64</code></p>
+<p>Host: <code>api_host_subtle_crypto_rsa_oaep :: proc(c: ^Call, encrypt: bool, key: Api_CryptoKeyData, hash: string, label: []u8, data: []u8) -&gt; u64</code></p>
 <h3 id="subtlecrypto-sign"><a class="anchor" href="#subtlecrypto-sign" aria-hidden="true">#</a><code>SubtleCrypto_sign</code></h3>
 <div class="code"><pre><code>Promise&lt;Buffer&gt; SubtleCrypto_sign(string scheme, CryptoKeyData key, string hash, i32 salt, bytes data)</code></pre></div>
 <p>A signature. <code>scheme</code> "HMAC", "ECDSA", "Ed25519", "PKCS1", "PSS" (<code>salt</code>: its salt size in bytes).</p>
-<p>Host: <code>SubtleCrypto_sign :: proc(c: ^Call, scheme: string, key: Api_CryptoKeyData, hash: string, salt: i32, data: []u8) -&gt; u64</code></p>
+<p>Host: <code>api_host_subtle_crypto_sign :: proc(c: ^Call, scheme: string, key: Api_CryptoKeyData, hash: string, salt: i32, data: []u8) -&gt; u64</code></p>
 <h3 id="subtlecrypto-verify"><a class="anchor" href="#subtlecrypto-verify" aria-hidden="true">#</a><code>SubtleCrypto_verify</code></h3>
 <div class="code"><pre><code>Promise&lt;bool&gt; SubtleCrypto_verify(string scheme, CryptoKeyData key, string hash, i32 salt, bytes signature, bytes data)</code></pre></div>
 <p>Whether <code>signature</code> is one.</p>
-<p>Host: <code>SubtleCrypto_verify :: proc(c: ^Call, scheme: string, key: Api_CryptoKeyData, hash: string, salt: i32, signature: []u8, data: []u8) -&gt; u64</code></p>
+<p>Host: <code>api_host_subtle_crypto_verify :: proc(c: ^Call, scheme: string, key: Api_CryptoKeyData, hash: string, salt: i32, signature: []u8, data: []u8) -&gt; u64</code></p>
 <h3 id="subtlecrypto-agree"><a class="anchor" href="#subtlecrypto-agree" aria-hidden="true">#</a><code>SubtleCrypto_agree</code></h3>
 <div class="code"><pre><code>Promise&lt;Buffer&gt; SubtleCrypto_agree(CryptoKeyData key, CryptoKeyData peer)</code></pre></div>
 <p>ECDH and X25519: the shared secret of a private key and a public key of the same curve.</p>
-<p>Host: <code>SubtleCrypto_agree :: proc(c: ^Call, key: Api_CryptoKeyData, peer: Api_CryptoKeyData) -&gt; u64</code></p>
+<p>Host: <code>api_host_subtle_crypto_agree :: proc(c: ^Call, key: Api_CryptoKeyData, peer: Api_CryptoKeyData) -&gt; u64</code></p>
 <h3 id="subtlecrypto-derive"><a class="anchor" href="#subtlecrypto-derive" aria-hidden="true">#</a><code>SubtleCrypto_derive</code></h3>
 <div class="code"><pre><code>Promise&lt;Buffer&gt; SubtleCrypto_derive(CryptoKeyData key, string hash, bytes salt, bytes info, i64 iterations, i32 size)</code></pre></div>
 <p><code>size</code> bytes of PBKDF2 (<code>iterations</code> &gt; 0; <code>info</code> unused) or HKDF (<code>iterations</code> 0).</p>
-<p>Host: <code>SubtleCrypto_derive :: proc(c: ^Call, key: Api_CryptoKeyData, hash: string, salt: []u8, info: []u8, iterations: i64, size: i32) -&gt; u64</code></p>
+<p>Host: <code>api_host_subtle_crypto_derive :: proc(c: ^Call, key: Api_CryptoKeyData, hash: string, salt: []u8, info: []u8, iterations: i64, size: i32) -&gt; u64</code></p>
 <nav class="doc-seq" aria-label="Previous and next page">
 <a class="doc-prev" href="../../../docs/api/credentials/"><span>Previous</span><strong>Module credentials</strong></a>
 <a class="doc-next" href="../../../docs/api/dnd/"><span>Next</span><strong>Module dnd</strong></a>

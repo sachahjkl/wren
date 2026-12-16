@@ -57,15 +57,15 @@ which sends the whole registry again after a change, in a microtask (src/page/hi
 <h3 id="highlights-clear"><a class="anchor" href="#highlights-clear" aria-hidden="true">#</a><code>Highlights_clear</code></h3>
 <div class="code"><pre><code>void Highlights_clear()</code></pre></div>
 <p>The registry starts over, empty.</p>
-<p>Host: <code>Highlights_clear :: proc(c: ^Call)</code></p>
+<p>Host: <code>api_host_highlights_clear :: proc(c: ^Call)</code></p>
 <h3 id="highlights-add"><a class="anchor" href="#highlights-add" aria-hidden="true">#</a><code>Highlights_add</code></h3>
 <div class="code"><pre><code>void Highlights_add(string name, i32 priority)</code></pre></div>
 <p>A registered highlight, the one the next Highlights_addRange calls fill.</p>
-<p>Host: <code>Highlights_add :: proc(c: ^Call, name: string, priority: i32)</code></p>
+<p>Host: <code>api_host_highlights_add :: proc(c: ^Call, name: string, priority: i32)</code></p>
 <h3 id="highlights-addrange"><a class="anchor" href="#highlights-addrange" aria-hidden="true">#</a><code>Highlights_addRange</code></h3>
 <div class="code"><pre><code>void Highlights_addRange(Node start, u32 start_offset, Node end, u32 end_offset)</code></pre></div>
 <p>A range of the last highlight added. One of another document is left out.</p>
-<p>Host: <code>Highlights_addRange :: proc(c: ^Call, start: Api_Node, start_offset: u32, end: Api_Node, end_offset: u32)</code></p>
+<p>Host: <code>api_host_highlights_add_range :: proc(c: ^Call, start: Api_Node, start_offset: u32, end: Api_Node, end_offset: u32)</code></p>
 <nav class="doc-seq" aria-label="Previous and next page">
 <a class="doc-prev" href="../../../docs/api/fullscreen/"><span>Previous</span><strong>Module fullscreen</strong></a>
 <a class="doc-next" href="../../../docs/api/history/"><span>Next</span><strong>Module history</strong></a>
@@ -243,6 +243,7 @@ which sends the whole registry again after a change, in a microtask (src/page/hi
 <li><a href="../../../docs/releases/v0.17.0/">Wren 0.17.0</a></li>
 <li><a href="../../../docs/releases/v0.17.1/">V0.17.1</a></li>
 <li><a href="../../../docs/releases/v0.17.2/">V0.17.2</a></li>
+<li><a href="../../../docs/releases/v0.17.3/">V0.17.3</a></li>
 <li><a href="../../../docs/releases/v0.2.0/">Wren 0.2.0</a></li>
 <li><a href="../../../docs/releases/v0.2.1/">Wren 0.2.1</a></li>
 <li><a href="../../../docs/releases/v0.3.0/">Wren 0.3.0</a></li>

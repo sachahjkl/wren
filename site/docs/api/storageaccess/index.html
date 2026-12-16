@@ -244,6 +244,7 @@
 <li><a href="../../../docs/releases/v0.17.0/">Wren 0.17.0</a></li>
 <li><a href="../../../docs/releases/v0.17.1/">V0.17.1</a></li>
 <li><a href="../../../docs/releases/v0.17.2/">V0.17.2</a></li>
+<li><a href="../../../docs/releases/v0.17.3/">V0.17.3</a></li>
 <li><a href="../../../docs/releases/v0.2.0/">Wren 0.2.0</a></li>
 <li><a href="../../../docs/releases/v0.2.1/">Wren 0.2.1</a></li>
 <li><a href="../../../docs/releases/v0.3.0/">Wren 0.3.0</a></li>
@@ -339,13 +340,13 @@ the page) or by storage.access_requests; its requests then say so (Sec-Fetch-Sto
 <div class="code"><pre><code>Promise Document_hasStorageAccess()</code></pre></div>
 <p>document.hasStorageAccess(): a promise of true when the document uses its unpartitioned storage and cookies (a
 first-party document always does), false else.</p>
-<p>Host: <code>Document_hasStorageAccess :: proc(c: ^Call) -&gt; u64</code></p>
+<p>Host: <code>api_host_document_has_storage_access :: proc(c: ^Call) -&gt; u64</code></p>
 <h3 id="document-requeststorageaccess"><a class="anchor" href="#document-requeststorageaccess" aria-hidden="true">#</a><code>Document_requestStorageAccess</code></h3>
 <div class="code"><pre><code>Promise Document_requestStorageAccess()</code></pre></div>
 <p>document.requestStorageAccess(): resolves once the document uses its unpartitioned storage and cookies; rejects
 with NotAllowedError when it is refused (no user gesture, a sandbox without
 allow-storage-access-by-user-activation, the storage-access permission policy, the person or the preference).</p>
-<p>Host: <code>Document_requestStorageAccess :: proc(c: ^Call) -&gt; u64</code></p>
+<p>Host: <code>api_host_document_request_storage_access :: proc(c: ^Call) -&gt; u64</code></p>
 <nav class="doc-seq" aria-label="Previous and next page">
 <a class="doc-prev" href="../../../docs/api/storage/"><span>Previous</span><strong>Module storage</strong></a>
 <a class="doc-next" href="../../../docs/api/testhost/"><span>Next</span><strong>Module testhost</strong></a>

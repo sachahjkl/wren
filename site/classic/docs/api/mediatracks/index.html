@@ -135,170 +135,170 @@ showing tracks over the video.</p>
 <h2 id="functions"><a class="anchor" href="#functions" aria-hidden="true">#</a>Functions</h2>
 <h3 id="audiotracklist-length"><a class="anchor" href="#audiotracklist-length" aria-hidden="true">#</a><code>AudioTrackList_length</code></h3>
 <div class="code"><pre><code>u32 AudioTrackList_length(AudioTrackList list)</code></pre></div>
-<p>Host: <code>AudioTrackList_length :: proc(c: ^Call, list: Api_AudioTrackList) -&gt; u32</code></p>
+<p>Host: <code>api_host_audio_track_list_length :: proc(c: ^Call, list: Api_AudioTrackList) -&gt; u32</code></p>
 <h3 id="audiotracklist-item"><a class="anchor" href="#audiotracklist-item" aria-hidden="true">#</a><code>AudioTrackList_item</code></h3>
 <div class="code"><pre><code>AudioTrack AudioTrackList_item(AudioTrackList list, u32 index) raises</code></pre></div>
 <p>list[index]: Not_Found past the end.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>AudioTrackList_item :: proc(c: ^Call, list: Api_AudioTrackList, index: u32) -&gt; (u64, Api_Error)</code></p>
+<p>Host: <code>api_host_audio_track_list_item :: proc(c: ^Call, list: Api_AudioTrackList, index: u32) -&gt; (u64, Api_Error)</code></p>
 <h3 id="audiotracklist-gettrackbyid"><a class="anchor" href="#audiotracklist-gettrackbyid" aria-hidden="true">#</a><code>AudioTrackList_getTrackById</code></h3>
 <div class="code"><pre><code>AudioTrack AudioTrackList_getTrackById(AudioTrackList list, string id)</code></pre></div>
 <p>list.getTrackById(id): 0 (null) when none matches.</p>
-<p>Host: <code>AudioTrackList_getTrackById :: proc(c: ^Call, list: Api_AudioTrackList, id: string) -&gt; u64</code></p>
+<p>Host: <code>api_host_audio_track_list_get_track_by_id :: proc(c: ^Call, list: Api_AudioTrackList, id: string) -&gt; u64</code></p>
 <h3 id="videotracklist-length"><a class="anchor" href="#videotracklist-length" aria-hidden="true">#</a><code>VideoTrackList_length</code></h3>
 <div class="code"><pre><code>u32 VideoTrackList_length(VideoTrackList list)</code></pre></div>
-<p>Host: <code>VideoTrackList_length :: proc(c: ^Call, list: Api_VideoTrackList) -&gt; u32</code></p>
+<p>Host: <code>api_host_video_track_list_length :: proc(c: ^Call, list: Api_VideoTrackList) -&gt; u32</code></p>
 <h3 id="videotracklist-item"><a class="anchor" href="#videotracklist-item" aria-hidden="true">#</a><code>VideoTrackList_item</code></h3>
 <div class="code"><pre><code>VideoTrack VideoTrackList_item(VideoTrackList list, u32 index) raises</code></pre></div>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>VideoTrackList_item :: proc(c: ^Call, list: Api_VideoTrackList, index: u32) -&gt; (u64, Api_Error)</code></p>
+<p>Host: <code>api_host_video_track_list_item :: proc(c: ^Call, list: Api_VideoTrackList, index: u32) -&gt; (u64, Api_Error)</code></p>
 <h3 id="videotracklist-gettrackbyid"><a class="anchor" href="#videotracklist-gettrackbyid" aria-hidden="true">#</a><code>VideoTrackList_getTrackById</code></h3>
 <div class="code"><pre><code>VideoTrack VideoTrackList_getTrackById(VideoTrackList list, string id)</code></pre></div>
-<p>Host: <code>VideoTrackList_getTrackById :: proc(c: ^Call, list: Api_VideoTrackList, id: string) -&gt; u64</code></p>
+<p>Host: <code>api_host_video_track_list_get_track_by_id :: proc(c: ^Call, list: Api_VideoTrackList, id: string) -&gt; u64</code></p>
 <h3 id="videotracklist-selectedindex"><a class="anchor" href="#videotracklist-selectedindex" aria-hidden="true">#</a><code>VideoTrackList_selectedIndex</code></h3>
 <div class="code"><pre><code>i32 VideoTrackList_selectedIndex(VideoTrackList list)</code></pre></div>
 <p>videoTrackList.selectedIndex: the index of the selected track, -1 when none.</p>
-<p>Host: <code>VideoTrackList_selectedIndex :: proc(c: ^Call, list: Api_VideoTrackList) -&gt; i32</code></p>
+<p>Host: <code>api_host_video_track_list_selected_index :: proc(c: ^Call, list: Api_VideoTrackList) -&gt; i32</code></p>
 <h3 id="texttracklist-length"><a class="anchor" href="#texttracklist-length" aria-hidden="true">#</a><code>TextTrackList_length</code></h3>
 <div class="code"><pre><code>u32 TextTrackList_length(TextTrackList list)</code></pre></div>
-<p>Host: <code>TextTrackList_length :: proc(c: ^Call, list: Api_TextTrackList) -&gt; u32</code></p>
+<p>Host: <code>api_host_text_track_list_length :: proc(c: ^Call, list: Api_TextTrackList) -&gt; u32</code></p>
 <h3 id="texttracklist-item"><a class="anchor" href="#texttracklist-item" aria-hidden="true">#</a><code>TextTrackList_item</code></h3>
 <div class="code"><pre><code>TextTrack TextTrackList_item(TextTrackList list, u32 index) raises</code></pre></div>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>TextTrackList_item :: proc(c: ^Call, list: Api_TextTrackList, index: u32) -&gt; (u64, Api_Error)</code></p>
+<p>Host: <code>api_host_text_track_list_item :: proc(c: ^Call, list: Api_TextTrackList, index: u32) -&gt; (u64, Api_Error)</code></p>
 <h3 id="texttracklist-gettrackbyid"><a class="anchor" href="#texttracklist-gettrackbyid" aria-hidden="true">#</a><code>TextTrackList_getTrackById</code></h3>
 <div class="code"><pre><code>TextTrack TextTrackList_getTrackById(TextTrackList list, string id)</code></pre></div>
-<p>Host: <code>TextTrackList_getTrackById :: proc(c: ^Call, list: Api_TextTrackList, id: string) -&gt; u64</code></p>
+<p>Host: <code>api_host_text_track_list_get_track_by_id :: proc(c: ^Call, list: Api_TextTrackList, id: string) -&gt; u64</code></p>
 <h3 id="audiotrack-id"><a class="anchor" href="#audiotrack-id" aria-hidden="true">#</a><code>AudioTrack_id</code></h3>
 <div class="code"><pre><code>string AudioTrack_id(AudioTrack track)</code></pre></div>
-<p>Host: <code>AudioTrack_id :: proc(c: ^Call, track: Api_AudioTrack) -&gt; string</code></p>
+<p>Host: <code>api_host_audio_track_id :: proc(c: ^Call, track: Api_AudioTrack) -&gt; string</code></p>
 <h3 id="audiotrack-kind"><a class="anchor" href="#audiotrack-kind" aria-hidden="true">#</a><code>AudioTrack_kind</code></h3>
 <div class="code"><pre><code>string AudioTrack_kind(AudioTrack track)</code></pre></div>
-<p>Host: <code>AudioTrack_kind :: proc(c: ^Call, track: Api_AudioTrack) -&gt; string</code></p>
+<p>Host: <code>api_host_audio_track_kind :: proc(c: ^Call, track: Api_AudioTrack) -&gt; string</code></p>
 <h3 id="audiotrack-label"><a class="anchor" href="#audiotrack-label" aria-hidden="true">#</a><code>AudioTrack_label</code></h3>
 <div class="code"><pre><code>string AudioTrack_label(AudioTrack track)</code></pre></div>
-<p>Host: <code>AudioTrack_label :: proc(c: ^Call, track: Api_AudioTrack) -&gt; string</code></p>
+<p>Host: <code>api_host_audio_track_label :: proc(c: ^Call, track: Api_AudioTrack) -&gt; string</code></p>
 <h3 id="audiotrack-language"><a class="anchor" href="#audiotrack-language" aria-hidden="true">#</a><code>AudioTrack_language</code></h3>
 <div class="code"><pre><code>string AudioTrack_language(AudioTrack track)</code></pre></div>
-<p>Host: <code>AudioTrack_language :: proc(c: ^Call, track: Api_AudioTrack) -&gt; string</code></p>
+<p>Host: <code>api_host_audio_track_language :: proc(c: ^Call, track: Api_AudioTrack) -&gt; string</code></p>
 <h3 id="audiotrack-enabled"><a class="anchor" href="#audiotrack-enabled" aria-hidden="true">#</a><code>AudioTrack_enabled</code></h3>
 <div class="code"><pre><code>bool AudioTrack_enabled(AudioTrack track)</code></pre></div>
-<p>Host: <code>AudioTrack_enabled :: proc(c: ^Call, track: Api_AudioTrack) -&gt; bool</code></p>
+<p>Host: <code>api_host_audio_track_enabled :: proc(c: ^Call, track: Api_AudioTrack) -&gt; bool</code></p>
 <h3 id="audiotrack-set-enabled"><a class="anchor" href="#audiotrack-set-enabled" aria-hidden="true">#</a><code>AudioTrack_set_enabled</code></h3>
 <div class="code"><pre><code>void AudioTrack_set_enabled(AudioTrack track, bool value)</code></pre></div>
-<p>Host: <code>AudioTrack_set_enabled :: proc(c: ^Call, track: Api_AudioTrack, value: bool)</code></p>
+<p>Host: <code>api_host_audio_track_set_enabled :: proc(c: ^Call, track: Api_AudioTrack, value: bool)</code></p>
 <h3 id="videotrack-id"><a class="anchor" href="#videotrack-id" aria-hidden="true">#</a><code>VideoTrack_id</code></h3>
 <div class="code"><pre><code>string VideoTrack_id(VideoTrack track)</code></pre></div>
-<p>Host: <code>VideoTrack_id :: proc(c: ^Call, track: Api_VideoTrack) -&gt; string</code></p>
+<p>Host: <code>api_host_video_track_id :: proc(c: ^Call, track: Api_VideoTrack) -&gt; string</code></p>
 <h3 id="videotrack-kind"><a class="anchor" href="#videotrack-kind" aria-hidden="true">#</a><code>VideoTrack_kind</code></h3>
 <div class="code"><pre><code>string VideoTrack_kind(VideoTrack track)</code></pre></div>
-<p>Host: <code>VideoTrack_kind :: proc(c: ^Call, track: Api_VideoTrack) -&gt; string</code></p>
+<p>Host: <code>api_host_video_track_kind :: proc(c: ^Call, track: Api_VideoTrack) -&gt; string</code></p>
 <h3 id="videotrack-label"><a class="anchor" href="#videotrack-label" aria-hidden="true">#</a><code>VideoTrack_label</code></h3>
 <div class="code"><pre><code>string VideoTrack_label(VideoTrack track)</code></pre></div>
-<p>Host: <code>VideoTrack_label :: proc(c: ^Call, track: Api_VideoTrack) -&gt; string</code></p>
+<p>Host: <code>api_host_video_track_label :: proc(c: ^Call, track: Api_VideoTrack) -&gt; string</code></p>
 <h3 id="videotrack-language"><a class="anchor" href="#videotrack-language" aria-hidden="true">#</a><code>VideoTrack_language</code></h3>
 <div class="code"><pre><code>string VideoTrack_language(VideoTrack track)</code></pre></div>
-<p>Host: <code>VideoTrack_language :: proc(c: ^Call, track: Api_VideoTrack) -&gt; string</code></p>
+<p>Host: <code>api_host_video_track_language :: proc(c: ^Call, track: Api_VideoTrack) -&gt; string</code></p>
 <h3 id="videotrack-selected"><a class="anchor" href="#videotrack-selected" aria-hidden="true">#</a><code>VideoTrack_selected</code></h3>
 <div class="code"><pre><code>bool VideoTrack_selected(VideoTrack track)</code></pre></div>
-<p>Host: <code>VideoTrack_selected :: proc(c: ^Call, track: Api_VideoTrack) -&gt; bool</code></p>
+<p>Host: <code>api_host_video_track_selected :: proc(c: ^Call, track: Api_VideoTrack) -&gt; bool</code></p>
 <h3 id="videotrack-set-selected"><a class="anchor" href="#videotrack-set-selected" aria-hidden="true">#</a><code>VideoTrack_set_selected</code></h3>
 <div class="code"><pre><code>void VideoTrack_set_selected(VideoTrack track, bool value)</code></pre></div>
-<p>Host: <code>VideoTrack_set_selected :: proc(c: ^Call, track: Api_VideoTrack, value: bool)</code></p>
+<p>Host: <code>api_host_video_track_set_selected :: proc(c: ^Call, track: Api_VideoTrack, value: bool)</code></p>
 <h3 id="texttrack-kind"><a class="anchor" href="#texttrack-kind" aria-hidden="true">#</a><code>TextTrack_kind</code></h3>
 <div class="code"><pre><code>string TextTrack_kind(TextTrack track)</code></pre></div>
 <p>track.kind / label / language / id (TextTrack).</p>
-<p>Host: <code>TextTrack_kind :: proc(c: ^Call, track: Api_TextTrack) -&gt; string</code></p>
+<p>Host: <code>api_host_text_track_kind :: proc(c: ^Call, track: Api_TextTrack) -&gt; string</code></p>
 <h3 id="texttrack-label"><a class="anchor" href="#texttrack-label" aria-hidden="true">#</a><code>TextTrack_label</code></h3>
 <div class="code"><pre><code>string TextTrack_label(TextTrack track)</code></pre></div>
-<p>Host: <code>TextTrack_label :: proc(c: ^Call, track: Api_TextTrack) -&gt; string</code></p>
+<p>Host: <code>api_host_text_track_label :: proc(c: ^Call, track: Api_TextTrack) -&gt; string</code></p>
 <h3 id="texttrack-language"><a class="anchor" href="#texttrack-language" aria-hidden="true">#</a><code>TextTrack_language</code></h3>
 <div class="code"><pre><code>string TextTrack_language(TextTrack track)</code></pre></div>
-<p>Host: <code>TextTrack_language :: proc(c: ^Call, track: Api_TextTrack) -&gt; string</code></p>
+<p>Host: <code>api_host_text_track_language :: proc(c: ^Call, track: Api_TextTrack) -&gt; string</code></p>
 <h3 id="texttrack-id"><a class="anchor" href="#texttrack-id" aria-hidden="true">#</a><code>TextTrack_id</code></h3>
 <div class="code"><pre><code>string TextTrack_id(TextTrack track)</code></pre></div>
-<p>Host: <code>TextTrack_id :: proc(c: ^Call, track: Api_TextTrack) -&gt; string</code></p>
+<p>Host: <code>api_host_text_track_id :: proc(c: ^Call, track: Api_TextTrack) -&gt; string</code></p>
 <h3 id="texttrack-mode"><a class="anchor" href="#texttrack-mode" aria-hidden="true">#</a><code>TextTrack_mode</code></h3>
 <div class="code"><pre><code>string TextTrack_mode(TextTrack track)</code></pre></div>
 <p>track.mode: "disabled", "hidden" or "showing".</p>
-<p>Host: <code>TextTrack_mode :: proc(c: ^Call, track: Api_TextTrack) -&gt; string</code></p>
+<p>Host: <code>api_host_text_track_mode :: proc(c: ^Call, track: Api_TextTrack) -&gt; string</code></p>
 <h3 id="texttrack-set-mode"><a class="anchor" href="#texttrack-set-mode" aria-hidden="true">#</a><code>TextTrack_set_mode</code></h3>
 <div class="code"><pre><code>void TextTrack_set_mode(TextTrack track, string value)</code></pre></div>
-<p>Host: <code>TextTrack_set_mode :: proc(c: ^Call, track: Api_TextTrack, value: string)</code></p>
+<p>Host: <code>api_host_text_track_set_mode :: proc(c: ^Call, track: Api_TextTrack, value: string)</code></p>
 <h3 id="texttrack-cues"><a class="anchor" href="#texttrack-cues" aria-hidden="true">#</a><code>TextTrack_cues</code></h3>
 <div class="code"><pre><code>TextTrackCueList TextTrack_cues(TextTrack track)</code></pre></div>
 <p>track.cues / activeCues: a TextTrackCueList (0: the track is disabled).</p>
-<p>Host: <code>TextTrack_cues :: proc(c: ^Call, track: Api_TextTrack) -&gt; u64</code></p>
+<p>Host: <code>api_host_text_track_cues :: proc(c: ^Call, track: Api_TextTrack) -&gt; u64</code></p>
 <h3 id="texttrack-activecues"><a class="anchor" href="#texttrack-activecues" aria-hidden="true">#</a><code>TextTrack_activeCues</code></h3>
 <div class="code"><pre><code>TextTrackCueList TextTrack_activeCues(TextTrack track)</code></pre></div>
-<p>Host: <code>TextTrack_activeCues :: proc(c: ^Call, track: Api_TextTrack) -&gt; u64</code></p>
+<p>Host: <code>api_host_text_track_active_cues :: proc(c: ^Call, track: Api_TextTrack) -&gt; u64</code></p>
 <h3 id="texttrack-addcue"><a class="anchor" href="#texttrack-addcue" aria-hidden="true">#</a><code>TextTrack_addCue</code></h3>
 <div class="code"><pre><code>void TextTrack_addCue(TextTrack track, TextTrackCue cue) raises</code></pre></div>
 <p>track.addCue(cue) / removeCue(cue).</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>TextTrack_addCue :: proc(c: ^Call, track: Api_TextTrack, cue: Api_TextTrackCue) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_text_track_add_cue :: proc(c: ^Call, track: Api_TextTrack, cue: Api_TextTrackCue) -&gt; Api_Error</code></p>
 <h3 id="texttrack-removecue"><a class="anchor" href="#texttrack-removecue" aria-hidden="true">#</a><code>TextTrack_removeCue</code></h3>
 <div class="code"><pre><code>void TextTrack_removeCue(TextTrack track, TextTrackCue cue) raises</code></pre></div>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>TextTrack_removeCue :: proc(c: ^Call, track: Api_TextTrack, cue: Api_TextTrackCue) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_text_track_remove_cue :: proc(c: ^Call, track: Api_TextTrack, cue: Api_TextTrackCue) -&gt; Api_Error</code></p>
 <h3 id="texttrackcue-id"><a class="anchor" href="#texttrackcue-id" aria-hidden="true">#</a><code>TextTrackCue_id</code></h3>
 <div class="code"><pre><code>string TextTrackCue_id(TextTrackCue cue)</code></pre></div>
-<p>Host: <code>TextTrackCue_id :: proc(c: ^Call, cue: Api_TextTrackCue) -&gt; string</code></p>
+<p>Host: <code>api_host_text_track_cue_id :: proc(c: ^Call, cue: Api_TextTrackCue) -&gt; string</code></p>
 <h3 id="texttrackcue-set-id"><a class="anchor" href="#texttrackcue-set-id" aria-hidden="true">#</a><code>TextTrackCue_set_id</code></h3>
 <div class="code"><pre><code>void TextTrackCue_set_id(TextTrackCue cue, string value)</code></pre></div>
-<p>Host: <code>TextTrackCue_set_id :: proc(c: ^Call, cue: Api_TextTrackCue, value: string)</code></p>
+<p>Host: <code>api_host_text_track_cue_set_id :: proc(c: ^Call, cue: Api_TextTrackCue, value: string)</code></p>
 <h3 id="texttrackcue-starttime"><a class="anchor" href="#texttrackcue-starttime" aria-hidden="true">#</a><code>TextTrackCue_startTime</code></h3>
 <div class="code"><pre><code>f64 TextTrackCue_startTime(TextTrackCue cue)</code></pre></div>
-<p>Host: <code>TextTrackCue_startTime :: proc(c: ^Call, cue: Api_TextTrackCue) -&gt; f64</code></p>
+<p>Host: <code>api_host_text_track_cue_start_time :: proc(c: ^Call, cue: Api_TextTrackCue) -&gt; f64</code></p>
 <h3 id="texttrackcue-set-starttime"><a class="anchor" href="#texttrackcue-set-starttime" aria-hidden="true">#</a><code>TextTrackCue_set_startTime</code></h3>
 <div class="code"><pre><code>void TextTrackCue_set_startTime(TextTrackCue cue, f64 value)</code></pre></div>
-<p>Host: <code>TextTrackCue_set_startTime :: proc(c: ^Call, cue: Api_TextTrackCue, value: f64)</code></p>
+<p>Host: <code>api_host_text_track_cue_set_start_time :: proc(c: ^Call, cue: Api_TextTrackCue, value: f64)</code></p>
 <h3 id="texttrackcue-endtime"><a class="anchor" href="#texttrackcue-endtime" aria-hidden="true">#</a><code>TextTrackCue_endTime</code></h3>
 <div class="code"><pre><code>f64 TextTrackCue_endTime(TextTrackCue cue)</code></pre></div>
-<p>Host: <code>TextTrackCue_endTime :: proc(c: ^Call, cue: Api_TextTrackCue) -&gt; f64</code></p>
+<p>Host: <code>api_host_text_track_cue_end_time :: proc(c: ^Call, cue: Api_TextTrackCue) -&gt; f64</code></p>
 <h3 id="texttrackcue-set-endtime"><a class="anchor" href="#texttrackcue-set-endtime" aria-hidden="true">#</a><code>TextTrackCue_set_endTime</code></h3>
 <div class="code"><pre><code>void TextTrackCue_set_endTime(TextTrackCue cue, f64 value)</code></pre></div>
-<p>Host: <code>TextTrackCue_set_endTime :: proc(c: ^Call, cue: Api_TextTrackCue, value: f64)</code></p>
+<p>Host: <code>api_host_text_track_cue_set_end_time :: proc(c: ^Call, cue: Api_TextTrackCue, value: f64)</code></p>
 <h3 id="texttrackcue-pauseonexit"><a class="anchor" href="#texttrackcue-pauseonexit" aria-hidden="true">#</a><code>TextTrackCue_pauseOnExit</code></h3>
 <div class="code"><pre><code>bool TextTrackCue_pauseOnExit(TextTrackCue cue)</code></pre></div>
-<p>Host: <code>TextTrackCue_pauseOnExit :: proc(c: ^Call, cue: Api_TextTrackCue) -&gt; bool</code></p>
+<p>Host: <code>api_host_text_track_cue_pause_on_exit :: proc(c: ^Call, cue: Api_TextTrackCue) -&gt; bool</code></p>
 <h3 id="texttrackcue-set-pauseonexit"><a class="anchor" href="#texttrackcue-set-pauseonexit" aria-hidden="true">#</a><code>TextTrackCue_set_pauseOnExit</code></h3>
 <div class="code"><pre><code>void TextTrackCue_set_pauseOnExit(TextTrackCue cue, bool value)</code></pre></div>
-<p>Host: <code>TextTrackCue_set_pauseOnExit :: proc(c: ^Call, cue: Api_TextTrackCue, value: bool)</code></p>
+<p>Host: <code>api_host_text_track_cue_set_pause_on_exit :: proc(c: ^Call, cue: Api_TextTrackCue, value: bool)</code></p>
 <h3 id="texttrackcue-track"><a class="anchor" href="#texttrackcue-track" aria-hidden="true">#</a><code>TextTrackCue_track</code></h3>
 <div class="code"><pre><code>TextTrack TextTrackCue_track(TextTrackCue cue)</code></pre></div>
 <p>cue.track: the TextTrack it is in (0: none).</p>
-<p>Host: <code>TextTrackCue_track :: proc(c: ^Call, cue: Api_TextTrackCue) -&gt; u64</code></p>
+<p>Host: <code>api_host_text_track_cue_track :: proc(c: ^Call, cue: Api_TextTrackCue) -&gt; u64</code></p>
 <h3 id="vttcue-create"><a class="anchor" href="#vttcue-create" aria-hidden="true">#</a><code>VTTCue_create</code></h3>
 <div class="code"><pre><code>TextTrackCue VTTCue_create(f64 start, f64 end, string text) raises</code></pre></div>
 <p>new VTTCue(startTime, endTime, text): a script-made cue.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>VTTCue_create :: proc(c: ^Call, start: f64, end: f64, text: string) -&gt; (u64, Api_Error)</code></p>
+<p>Host: <code>api_host_vtt_cue_create :: proc(c: ^Call, start: f64, end: f64, text: string) -&gt; (u64, Api_Error)</code></p>
 <h3 id="vttcue-text"><a class="anchor" href="#vttcue-text" aria-hidden="true">#</a><code>VTTCue_text</code></h3>
 <div class="code"><pre><code>string VTTCue_text(TextTrackCue cue)</code></pre></div>
 <p>vttCue.text (the cue payload).</p>
-<p>Host: <code>VTTCue_text :: proc(c: ^Call, cue: Api_TextTrackCue) -&gt; string</code></p>
+<p>Host: <code>api_host_vtt_cue_text :: proc(c: ^Call, cue: Api_TextTrackCue) -&gt; string</code></p>
 <h3 id="vttcue-set-text"><a class="anchor" href="#vttcue-set-text" aria-hidden="true">#</a><code>VTTCue_set_text</code></h3>
 <div class="code"><pre><code>void VTTCue_set_text(TextTrackCue cue, string value)</code></pre></div>
-<p>Host: <code>VTTCue_set_text :: proc(c: ^Call, cue: Api_TextTrackCue, value: string)</code></p>
+<p>Host: <code>api_host_vtt_cue_set_text :: proc(c: ^Call, cue: Api_TextTrackCue, value: string)</code></p>
 <h3 id="texttrackcuelist-length"><a class="anchor" href="#texttrackcuelist-length" aria-hidden="true">#</a><code>TextTrackCueList_length</code></h3>
 <div class="code"><pre><code>u32 TextTrackCueList_length(TextTrackCueList list)</code></pre></div>
-<p>Host: <code>TextTrackCueList_length :: proc(c: ^Call, list: Api_TextTrackCueList) -&gt; u32</code></p>
+<p>Host: <code>api_host_text_track_cue_list_length :: proc(c: ^Call, list: Api_TextTrackCueList) -&gt; u32</code></p>
 <h3 id="texttrackcuelist-item"><a class="anchor" href="#texttrackcuelist-item" aria-hidden="true">#</a><code>TextTrackCueList_item</code></h3>
 <div class="code"><pre><code>TextTrackCue TextTrackCueList_item(TextTrackCueList list, u32 index) raises</code></pre></div>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>TextTrackCueList_item :: proc(c: ^Call, list: Api_TextTrackCueList, index: u32) -&gt; (u64, Api_Error)</code></p>
+<p>Host: <code>api_host_text_track_cue_list_item :: proc(c: ^Call, list: Api_TextTrackCueList, index: u32) -&gt; (u64, Api_Error)</code></p>
 <h3 id="texttrackcuelist-getcuebyid"><a class="anchor" href="#texttrackcuelist-getcuebyid" aria-hidden="true">#</a><code>TextTrackCueList_getCueById</code></h3>
 <div class="code"><pre><code>TextTrackCue TextTrackCueList_getCueById(TextTrackCueList list, string id)</code></pre></div>
-<p>Host: <code>TextTrackCueList_getCueById :: proc(c: ^Call, list: Api_TextTrackCueList, id: string) -&gt; u64</code></p>
+<p>Host: <code>api_host_text_track_cue_list_get_cue_by_id :: proc(c: ^Call, list: Api_TextTrackCueList, id: string) -&gt; u64</code></p>
 <h3 id="htmltrackelement-track"><a class="anchor" href="#htmltrackelement-track" aria-hidden="true">#</a><code>HTMLTrackElement_track</code></h3>
 <div class="code"><pre><code>TextTrack HTMLTrackElement_track(HTMLTrackElement track)</code></pre></div>
 <p>track.track: the &lt;track&gt; element's TextTrack (0: not attached to a media element).</p>
-<p>Host: <code>HTMLTrackElement_track :: proc(c: ^Call, track: Api_HTMLTrackElement) -&gt; u64</code></p>
+<p>Host: <code>api_host_html_track_element_track :: proc(c: ^Call, track: Api_HTMLTrackElement) -&gt; u64</code></p>
 <h3 id="htmltrackelement-readystate"><a class="anchor" href="#htmltrackelement-readystate" aria-hidden="true">#</a><code>HTMLTrackElement_readyState</code></h3>
 <div class="code"><pre><code>i32 HTMLTrackElement_readyState(HTMLTrackElement track)</code></pre></div>
 <p>track.readyState: 0 NONE, 1 LOADING, 2 LOADED, 3 ERROR.</p>
-<p>Host: <code>HTMLTrackElement_readyState :: proc(c: ^Call, track: Api_HTMLTrackElement) -&gt; i32</code></p>
+<p>Host: <code>api_host_html_track_element_ready_state :: proc(c: ^Call, track: Api_HTMLTrackElement) -&gt; i32</code></p>
 <nav class="doc-seq" aria-label="Previous and next page">
 <a class="doc-prev" href="../../../docs/api/media/"><span>Previous</span><strong>Module media</strong></a>
 <a class="doc-next" href="../../../docs/api/mse/"><span>Next</span><strong>Module mse</strong></a>
@@ -476,6 +476,7 @@ showing tracks over the video.</p>
 <li><a href="../../../docs/releases/v0.17.0/">Wren 0.17.0</a></li>
 <li><a href="../../../docs/releases/v0.17.1/">V0.17.1</a></li>
 <li><a href="../../../docs/releases/v0.17.2/">V0.17.2</a></li>
+<li><a href="../../../docs/releases/v0.17.3/">V0.17.3</a></li>
 <li><a href="../../../docs/releases/v0.2.0/">Wren 0.2.0</a></li>
 <li><a href="../../../docs/releases/v0.2.1/">Wren 0.2.1</a></li>
 <li><a href="../../../docs/releases/v0.3.0/">Wren 0.3.0</a></li>

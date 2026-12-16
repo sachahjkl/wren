@@ -244,6 +244,7 @@
 <li><a href="../../../docs/releases/v0.17.0/">Wren 0.17.0</a></li>
 <li><a href="../../../docs/releases/v0.17.1/">V0.17.1</a></li>
 <li><a href="../../../docs/releases/v0.17.2/">V0.17.2</a></li>
+<li><a href="../../../docs/releases/v0.17.3/">V0.17.3</a></li>
 <li><a href="../../../docs/releases/v0.2.0/">Wren 0.2.0</a></li>
 <li><a href="../../../docs/releases/v0.2.1/">Wren 0.2.1</a></li>
 <li><a href="../../../docs/releases/v0.3.0/">Wren 0.3.0</a></li>
@@ -384,7 +385,7 @@ timelineTime, NaN for null).</p>
 <div class="code"><pre><code>Animation Animation_create(MicrotaskCallback notify, i32 user)</code></pre></div>
 <p>new Animation(): no effect, on the document timeline. <code>notify(user)</code> runs as a microtask when there is something
 to take (Animation_takeOps).</p>
-<p>Host: <code>Animation_create :: proc(c: ^Call, notify: u32, user: i32) -&gt; u64</code></p>
+<p>Host: <code>api_host_animation_create :: proc(c: ^Call, notify: u32, user: i32) -&gt; u64</code></p>
 <h3 id="animation-seteffect"><a class="anchor" href="#animation-seteffect" aria-hidden="true">#</a><code>Animation_setEffect</code></h3>
 <div class="code"><pre><code>void Animation_setEffect(Animation animation, optional Element target, string keyframes, f64 duration, f64 delay, f64 end_delay, f64 iterations, f64 iteration_start, i32 direction, i32 fill, string easing, i32 composite) raises</code></pre></div>
 <p>Sets the animation's keyframe effect: its target (0: none), its keyframes packed by the engine (offsets computed:
@@ -392,90 +393,90 @@ keyframes separated by U+001E, fields by U+001F: offset, easing, then property /
 (duration NaN: "auto"; direction and fill as the style engine's enums, fill "auto" as none) and composite
 operation (0 replace, 1 add, 2 accumulate). Type when an easing does not parse.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>Animation_setEffect :: proc(c: ^Call, animation: Api_Animation, target: Api_Element, keyframes: string, duration: f64, delay: f64, end_delay: f64, iterations: f64, iteration_start: f64, direction: i32, fill: i32, easing: string, composite: i32) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_animation_set_effect :: proc(c: ^Call, animation: Api_Animation, target: Api_Element, keyframes: string, duration: f64, delay: f64, end_delay: f64, iterations: f64, iteration_start: f64, direction: i32, fill: i32, easing: string, composite: i32) -&gt; Api_Error</code></p>
 <h3 id="animation-cleareffect"><a class="anchor" href="#animation-cleareffect" aria-hidden="true">#</a><code>Animation_clearEffect</code></h3>
 <div class="code"><pre><code>void Animation_clearEffect(Animation animation)</code></pre></div>
 <p>animation.effect = null</p>
-<p>Host: <code>Animation_clearEffect :: proc(c: ^Call, animation: Api_Animation)</code></p>
+<p>Host: <code>api_host_animation_clear_effect :: proc(c: ^Call, animation: Api_Animation)</code></p>
 <h3 id="animation-settimeline"><a class="anchor" href="#animation-settimeline" aria-hidden="true">#</a><code>Animation_setTimeline</code></h3>
 <div class="code"><pre><code>void Animation_setTimeline(Animation animation, bool document_timeline)</code></pre></div>
 <p>animation.timeline = document.timeline (true) or null (false).</p>
-<p>Host: <code>Animation_setTimeline :: proc(c: ^Call, animation: Api_Animation, document_timeline: bool)</code></p>
+<p>Host: <code>api_host_animation_set_timeline :: proc(c: ^Call, animation: Api_Animation, document_timeline: bool)</code></p>
 <h3 id="animation-play"><a class="anchor" href="#animation-play" aria-hidden="true">#</a><code>Animation_play</code></h3>
 <div class="code"><pre><code>void Animation_play(Animation animation) raises</code></pre></div>
 <p>play(): Invalid_State to play backwards an effect that never ends.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>Animation_play :: proc(c: ^Call, animation: Api_Animation) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_animation_play :: proc(c: ^Call, animation: Api_Animation) -&gt; Api_Error</code></p>
 <h3 id="animation-pause"><a class="anchor" href="#animation-pause" aria-hidden="true">#</a><code>Animation_pause</code></h3>
 <div class="code"><pre><code>void Animation_pause(Animation animation) raises</code></pre></div>
 <p>pause(): Invalid_State to pause before the start of an effect that never ends, backwards.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>Animation_pause :: proc(c: ^Call, animation: Api_Animation) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_animation_pause :: proc(c: ^Call, animation: Api_Animation) -&gt; Api_Error</code></p>
 <h3 id="animation-finish"><a class="anchor" href="#animation-finish" aria-hidden="true">#</a><code>Animation_finish</code></h3>
 <div class="code"><pre><code>void Animation_finish(Animation animation) raises</code></pre></div>
 <p>finish(): Invalid_State at a playback rate of 0, or forwards with an effect that never ends.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>Animation_finish :: proc(c: ^Call, animation: Api_Animation) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_animation_finish :: proc(c: ^Call, animation: Api_Animation) -&gt; Api_Error</code></p>
 <h3 id="animation-cancel"><a class="anchor" href="#animation-cancel" aria-hidden="true">#</a><code>Animation_cancel</code></h3>
 <div class="code"><pre><code>void Animation_cancel(Animation animation)</code></pre></div>
 <p>cancel()</p>
-<p>Host: <code>Animation_cancel :: proc(c: ^Call, animation: Api_Animation)</code></p>
+<p>Host: <code>api_host_animation_cancel :: proc(c: ^Call, animation: Api_Animation)</code></p>
 <h3 id="animation-reverse"><a class="anchor" href="#animation-reverse" aria-hidden="true">#</a><code>Animation_reverse</code></h3>
 <div class="code"><pre><code>void Animation_reverse(Animation animation) raises</code></pre></div>
 <p>reverse(): Invalid_State without a timeline, or as play().</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>Animation_reverse :: proc(c: ^Call, animation: Api_Animation) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_animation_reverse :: proc(c: ^Call, animation: Api_Animation) -&gt; Api_Error</code></p>
 <h3 id="animation-persist"><a class="anchor" href="#animation-persist" aria-hidden="true">#</a><code>Animation_persist</code></h3>
 <div class="code"><pre><code>void Animation_persist(Animation animation)</code></pre></div>
 <p>persist()</p>
-<p>Host: <code>Animation_persist :: proc(c: ^Call, animation: Api_Animation)</code></p>
+<p>Host: <code>api_host_animation_persist :: proc(c: ^Call, animation: Api_Animation)</code></p>
 <h3 id="animation-commitstyles"><a class="anchor" href="#animation-commitstyles" aria-hidden="true">#</a><code>Animation_commitStyles</code></h3>
 <div class="code"><pre><code>void Animation_commitStyles(Animation animation) raises</code></pre></div>
 <p>commitStyles(): the effect's animated values written into the target's style attribute. No_Modification_Allowed
 without a target element, Invalid_State when it is not rendered.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>Animation_commitStyles :: proc(c: ^Call, animation: Api_Animation) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_animation_commit_styles :: proc(c: ^Call, animation: Api_Animation) -&gt; Api_Error</code></p>
 <h3 id="animation-updateplaybackrate"><a class="anchor" href="#animation-updateplaybackrate" aria-hidden="true">#</a><code>Animation_updatePlaybackRate</code></h3>
 <div class="code"><pre><code>void Animation_updatePlaybackRate(Animation animation, f64 rate)</code></pre></div>
 <p>updatePlaybackRate(rate)</p>
-<p>Host: <code>Animation_updatePlaybackRate :: proc(c: ^Call, animation: Api_Animation, rate: f64)</code></p>
+<p>Host: <code>api_host_animation_update_playback_rate :: proc(c: ^Call, animation: Api_Animation, rate: f64)</code></p>
 <h3 id="animation-playbackrate"><a class="anchor" href="#animation-playbackrate" aria-hidden="true">#</a><code>Animation_playbackRate</code></h3>
 <div class="code"><pre><code>f64 Animation_playbackRate(Animation animation)</code></pre></div>
 <p>animation.playbackRate</p>
-<p>Host: <code>Animation_playbackRate :: proc(c: ^Call, animation: Api_Animation) -&gt; f64</code></p>
+<p>Host: <code>api_host_animation_playback_rate :: proc(c: ^Call, animation: Api_Animation) -&gt; f64</code></p>
 <h3 id="animation-set-playbackrate"><a class="anchor" href="#animation-set-playbackrate" aria-hidden="true">#</a><code>Animation_set_playbackRate</code></h3>
 <div class="code"><pre><code>void Animation_set_playbackRate(Animation animation, f64 rate)</code></pre></div>
 <p>animation.playbackRate = rate (the current time is kept)</p>
-<p>Host: <code>Animation_set_playbackRate :: proc(c: ^Call, animation: Api_Animation, rate: f64)</code></p>
+<p>Host: <code>api_host_animation_set_playback_rate :: proc(c: ^Call, animation: Api_Animation, rate: f64)</code></p>
 <h3 id="animation-currenttime"><a class="anchor" href="#animation-currenttime" aria-hidden="true">#</a><code>Animation_currentTime</code></h3>
 <div class="code"><pre><code>f64 Animation_currentTime(Animation animation)</code></pre></div>
 <p>animation.currentTime (NaN: null)</p>
-<p>Host: <code>Animation_currentTime :: proc(c: ^Call, animation: Api_Animation) -&gt; f64</code></p>
+<p>Host: <code>api_host_animation_current_time :: proc(c: ^Call, animation: Api_Animation) -&gt; f64</code></p>
 <h3 id="animation-set-currenttime"><a class="anchor" href="#animation-set-currenttime" aria-hidden="true">#</a><code>Animation_set_currentTime</code></h3>
 <div class="code"><pre><code>void Animation_set_currentTime(Animation animation, f64 time) raises</code></pre></div>
 <p>animation.currentTime = t: Type for null when the current time is resolved.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>Animation_set_currentTime :: proc(c: ^Call, animation: Api_Animation, time: f64) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_animation_set_current_time :: proc(c: ^Call, animation: Api_Animation, time: f64) -&gt; Api_Error</code></p>
 <h3 id="animation-starttime"><a class="anchor" href="#animation-starttime" aria-hidden="true">#</a><code>Animation_startTime</code></h3>
 <div class="code"><pre><code>f64 Animation_startTime(Animation animation)</code></pre></div>
 <p>animation.startTime (NaN: null)</p>
-<p>Host: <code>Animation_startTime :: proc(c: ^Call, animation: Api_Animation) -&gt; f64</code></p>
+<p>Host: <code>api_host_animation_start_time :: proc(c: ^Call, animation: Api_Animation) -&gt; f64</code></p>
 <h3 id="animation-set-starttime"><a class="anchor" href="#animation-set-starttime" aria-hidden="true">#</a><code>Animation_set_startTime</code></h3>
 <div class="code"><pre><code>void Animation_set_startTime(Animation animation, f64 time)</code></pre></div>
 <p>animation.startTime = t (NaN: null)</p>
-<p>Host: <code>Animation_set_startTime :: proc(c: ^Call, animation: Api_Animation, time: f64)</code></p>
+<p>Host: <code>api_host_animation_set_start_time :: proc(c: ^Call, animation: Api_Animation, time: f64)</code></p>
 <h3 id="animation-playstate"><a class="anchor" href="#animation-playstate" aria-hidden="true">#</a><code>Animation_playState</code></h3>
 <div class="code"><pre><code>AnimationPlayState Animation_playState(Animation animation)</code></pre></div>
 <p>animation.playState</p>
-<p>Host: <code>Animation_playState :: proc(c: ^Call, animation: Api_Animation) -&gt; Api_AnimationPlayState</code></p>
+<p>Host: <code>api_host_animation_play_state :: proc(c: ^Call, animation: Api_Animation) -&gt; Api_AnimationPlayState</code></p>
 <h3 id="animation-replacestate"><a class="anchor" href="#animation-replacestate" aria-hidden="true">#</a><code>Animation_replaceState</code></h3>
 <div class="code"><pre><code>AnimationReplaceState Animation_replaceState(Animation animation)</code></pre></div>
 <p>animation.replaceState</p>
-<p>Host: <code>Animation_replaceState :: proc(c: ^Call, animation: Api_Animation) -&gt; Api_AnimationReplaceState</code></p>
+<p>Host: <code>api_host_animation_replace_state :: proc(c: ^Call, animation: Api_Animation) -&gt; Api_AnimationReplaceState</code></p>
 <h3 id="animation-pending"><a class="anchor" href="#animation-pending" aria-hidden="true">#</a><code>Animation_pending</code></h3>
 <div class="code"><pre><code>bool Animation_pending(Animation animation)</code></pre></div>
 <p>animation.pending</p>
-<p>Host: <code>Animation_pending :: proc(c: ^Call, animation: Api_Animation) -&gt; bool</code></p>
+<p>Host: <code>api_host_animation_pending :: proc(c: ^Call, animation: Api_Animation) -&gt; bool</code></p>
 <h3 id="animation-takeops"><a class="anchor" href="#animation-takeops" aria-hidden="true">#</a><code>Animation_takeOps</code></h3>
 <div class="code"><pre><code>string Animation_takeOps(Animation animation)</code></pre></div>
 <p>What changed for the engine since the last call, one letter each, in order: r the ready promise is resolved, R it
@@ -483,73 +484,73 @@ is rejected (AbortError) and replaced by a resolved one, n a new pending ready p
 resolved, F it is rejected (AbortError) and replaced by a pending one, m a new pending finished promise; k / u the
 wrapper must be kept alive (the animation may still fire events or show its effect) / may go.
 Nothing is taken away: Animation_dropOps does once the engine applied them.</p>
-<p>Host: <code>Animation_takeOps :: proc(c: ^Call, animation: Api_Animation) -&gt; string</code></p>
+<p>Host: <code>api_host_animation_take_ops :: proc(c: ^Call, animation: Api_Animation) -&gt; string</code></p>
 <h3 id="animation-dropops"><a class="anchor" href="#animation-dropops" aria-hidden="true">#</a><code>Animation_dropOps</code></h3>
 <div class="code"><pre><code>void Animation_dropOps(Animation animation, i32 count)</code></pre></div>
 <p>The first <code>count</code> letters of Animation_takeOps were applied.</p>
-<p>Host: <code>Animation_dropOps :: proc(c: ^Call, animation: Api_Animation, count: i32)</code></p>
+<p>Host: <code>api_host_animation_drop_ops :: proc(c: ^Call, animation: Api_Animation, count: i32)</code></p>
 <h3 id="animationplaybackevent-time"><a class="anchor" href="#animationplaybackevent-time" aria-hidden="true">#</a><code>AnimationPlaybackEvent_time</code></h3>
 <div class="code"><pre><code>f64 AnimationPlaybackEvent_time(Event event, i32 which)</code></pre></div>
 <p>AnimationPlaybackEvent of the browser: which 0 currentTime, 1 timelineTime (NaN: null).</p>
-<p>Host: <code>AnimationPlaybackEvent_time :: proc(c: ^Call, event: Api_Event, which: i32) -&gt; f64</code></p>
+<p>Host: <code>api_host_animation_playback_event_time :: proc(c: ^Call, event: Api_Event, which: i32) -&gt; f64</code></p>
 <h3 id="animation-computedtiming"><a class="anchor" href="#animation-computedtiming" aria-hidden="true">#</a><code>Animation_computedTiming</code></h3>
 <div class="code"><pre><code>f64 Animation_computedTiming(Animation animation, i32 which)</code></pre></div>
 <p>effect.getComputedTiming() of the animation's effect: which 0 localTime, 1 progress, 2 currentIteration; NaN: null.</p>
-<p>Host: <code>Animation_computedTiming :: proc(c: ^Call, animation: Api_Animation, which: i32) -&gt; f64</code></p>
+<p>Host: <code>api_host_animation_computed_timing :: proc(c: ^Call, animation: Api_Animation, which: i32) -&gt; f64</code></p>
 <h3 id="animation-relevant"><a class="anchor" href="#animation-relevant" aria-hidden="true">#</a><code>Animation_relevant</code></h3>
 <div class="code"><pre><code>bytes Animation_relevant(optional Node root, bool subtree)</code></pre></div>
 <p>The relevant animations (Web Animations 1 §5.7) of <code>root</code> (with <code>subtree</code>: of it and its descendants), or of the
 whole document when <code>root</code> is 0, in composite order: 8 bytes per handle.</p>
-<p>Host: <code>Animation_relevant :: proc(c: ^Call, root: Api_Node, subtree: bool) -&gt; []u8</code></p>
+<p>Host: <code>api_host_animation_relevant :: proc(c: ^Call, root: Api_Node, subtree: bool) -&gt; []u8</code></p>
 <h3 id="animation-cssbind"><a class="anchor" href="#animation-cssbind" aria-hidden="true">#</a><code>Animation_cssBind</code></h3>
 <div class="code"><pre><code>CssAnimationInfo Animation_cssBind(Animation animation, MicrotaskCallback notify, i32 user)</code></pre></div>
 <p>What a CSS animation or transition is, for its wrapper; <code>notify(user)</code> then runs as for Animation_create.</p>
-<p>Host: <code>Animation_cssBind :: proc(c: ^Call, animation: Api_Animation, notify: u32, user: i32) -&gt; Api_CssAnimationInfo</code></p>
+<p>Host: <code>api_host_animation_css_bind :: proc(c: ^Call, animation: Api_Animation, notify: u32, user: i32) -&gt; Api_CssAnimationInfo</code></p>
 <h3 id="animation-cssname"><a class="anchor" href="#animation-cssname" aria-hidden="true">#</a><code>Animation_cssName</code></h3>
 <div class="code"><pre><code>string Animation_cssName(Animation animation)</code></pre></div>
 <p>CSSAnimation.animationName / CSSTransition.transitionProperty ("" once it is gone).</p>
-<p>Host: <code>Animation_cssName :: proc(c: ^Call, animation: Api_Animation) -&gt; string</code></p>
+<p>Host: <code>api_host_animation_css_name :: proc(c: ^Call, animation: Api_Animation) -&gt; string</code></p>
 <h3 id="documenttimeline-currenttime"><a class="anchor" href="#documenttimeline-currenttime" aria-hidden="true">#</a><code>DocumentTimeline_currentTime</code></h3>
 <div class="code"><pre><code>f64 DocumentTimeline_currentTime()</code></pre></div>
 <p>document.timeline.currentTime (NaN: null)</p>
-<p>Host: <code>DocumentTimeline_currentTime :: proc(c: ^Call) -&gt; f64</code></p>
+<p>Host: <code>api_host_document_timeline_current_time :: proc(c: ^Call) -&gt; f64</code></p>
 <h3 id="progresstimeline-create"><a class="anchor" href="#progresstimeline-create" aria-hidden="true">#</a><code>ProgressTimeline_create</code></h3>
 <div class="code"><pre><code>u64 ProgressTimeline_create(optional Element source, bool none, optional Element subject, i32 axis, string inset)</code></pre></div>
 <p>new ScrollTimeline({source, axis}), new ViewTimeline({subject, axis, inset}): <code>source</code> absent with <code>none</code>: a null source; absent
 without it: the viewport. <code>subject</code>: a view timeline's. <code>axis</code>: 0 block, 1 inline, 2 x, 3 y. <code>inset</code> as CSS text.</p>
-<p>Host: <code>ProgressTimeline_create :: proc(c: ^Call, source: Api_Element, none: bool, subject: Api_Element, axis: i32, inset: string) -&gt; u64</code></p>
+<p>Host: <code>api_host_progress_timeline_create :: proc(c: ^Call, source: Api_Element, none: bool, subject: Api_Element, axis: i32, inset: string) -&gt; u64</code></p>
 <h3 id="progresstimeline-currenttime"><a class="anchor" href="#progresstimeline-currenttime" aria-hidden="true">#</a><code>ProgressTimeline_currentTime</code></h3>
 <div class="code"><pre><code>f64 ProgressTimeline_currentTime(ProgressTimeline timeline)</code></pre></div>
 <p>timeline.currentTime, in percents (NaN: null).</p>
-<p>Host: <code>ProgressTimeline_currentTime :: proc(c: ^Call, timeline: Api_ProgressTimeline) -&gt; f64</code></p>
+<p>Host: <code>api_host_progress_timeline_current_time :: proc(c: ^Call, timeline: Api_ProgressTimeline) -&gt; f64</code></p>
 <h3 id="progresstimeline-source"><a class="anchor" href="#progresstimeline-source" aria-hidden="true">#</a><code>ProgressTimeline_source</code></h3>
 <div class="code"><pre><code>u64 ProgressTimeline_source(ProgressTimeline timeline)</code></pre></div>
 <p>The scroller a view timeline found for its subject (0: the viewport).</p>
-<p>Host: <code>ProgressTimeline_source :: proc(c: ^Call, timeline: Api_ProgressTimeline) -&gt; u64</code></p>
+<p>Host: <code>api_host_progress_timeline_source :: proc(c: ^Call, timeline: Api_ProgressTimeline) -&gt; u64</code></p>
 <h3 id="progresstimeline-offset"><a class="anchor" href="#progresstimeline-offset" aria-hidden="true">#</a><code>ProgressTimeline_offset</code></h3>
 <div class="code"><pre><code>f64 ProgressTimeline_offset(ProgressTimeline timeline, i32 which)</code></pre></div>
 <p>ViewTimeline startOffset (0) and endOffset (1), CSS px.</p>
-<p>Host: <code>ProgressTimeline_offset :: proc(c: ^Call, timeline: Api_ProgressTimeline, which: i32) -&gt; f64</code></p>
+<p>Host: <code>api_host_progress_timeline_offset :: proc(c: ^Call, timeline: Api_ProgressTimeline, which: i32) -&gt; f64</code></p>
 <h3 id="animation-setprogresstimeline"><a class="anchor" href="#animation-setprogresstimeline" aria-hidden="true">#</a><code>Animation_setProgressTimeline</code></h3>
 <div class="code"><pre><code>void Animation_setProgressTimeline(Animation animation, ProgressTimeline timeline)</code></pre></div>
 <p>animation.timeline = a ScrollTimeline or ViewTimeline.</p>
-<p>Host: <code>Animation_setProgressTimeline :: proc(c: ^Call, animation: Api_Animation, timeline: Api_ProgressTimeline)</code></p>
+<p>Host: <code>api_host_animation_set_progress_timeline :: proc(c: ^Call, animation: Api_Animation, timeline: Api_ProgressTimeline)</code></p>
 <h3 id="animation-isprogress"><a class="anchor" href="#animation-isprogress" aria-hidden="true">#</a><code>Animation_isProgress</code></h3>
 <div class="code"><pre><code>bool Animation_isProgress(Animation animation)</code></pre></div>
 <p>The animation's times are percents of a ScrollTimeline or ViewTimeline.</p>
-<p>Host: <code>Animation_isProgress :: proc(c: ^Call, animation: Api_Animation) -&gt; bool</code></p>
+<p>Host: <code>api_host_animation_is_progress :: proc(c: ^Call, animation: Api_Animation) -&gt; bool</code></p>
 <h3 id="animation-setrange"><a class="anchor" href="#animation-setrange" aria-hidden="true">#</a><code>Animation_setRange</code></h3>
 <div class="code"><pre><code>bool Animation_setRange(Animation animation, i32 which, string text)</code></pre></div>
 <p>rangeStart (0) or rangeEnd (1) as CSS text; false when it is not one.</p>
-<p>Host: <code>Animation_setRange :: proc(c: ^Call, animation: Api_Animation, which: i32, text: string) -&gt; bool</code></p>
+<p>Host: <code>api_host_animation_set_range :: proc(c: ^Call, animation: Api_Animation, which: i32, text: string) -&gt; bool</code></p>
 <h3 id="animation-range"><a class="anchor" href="#animation-range" aria-hidden="true">#</a><code>Animation_range</code></h3>
 <div class="code"><pre><code>string Animation_range(Animation animation, i32 which)</code></pre></div>
 <p>rangeStart (0) or rangeEnd (1) as CSS text.</p>
-<p>Host: <code>Animation_range :: proc(c: ^Call, animation: Api_Animation, which: i32) -&gt; string</code></p>
+<p>Host: <code>api_host_animation_range :: proc(c: ^Call, animation: Api_Animation, which: i32) -&gt; string</code></p>
 <h3 id="animation-valideasing"><a class="anchor" href="#animation-valideasing" aria-hidden="true">#</a><code>Animation_validEasing</code></h3>
 <div class="code"><pre><code>bool Animation_validEasing(string easing)</code></pre></div>
 <p>Whether <code>easing</code> is an easing function (CSS Easing 2).</p>
-<p>Host: <code>Animation_validEasing :: proc(c: ^Call, easing: string) -&gt; bool</code></p>
+<p>Host: <code>api_host_animation_valid_easing :: proc(c: ^Call, easing: string) -&gt; bool</code></p>
 <nav class="doc-seq" aria-label="Previous and next page">
 <a class="doc-prev" href="../../../docs/api/abort/"><span>Previous</span><strong>Module abort</strong></a>
 <a class="doc-next" href="../../../docs/api/async/"><span>Next</span><strong>Module async</strong></a>

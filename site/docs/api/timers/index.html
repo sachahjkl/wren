@@ -244,6 +244,7 @@
 <li><a href="../../../docs/releases/v0.17.0/">Wren 0.17.0</a></li>
 <li><a href="../../../docs/releases/v0.17.1/">V0.17.1</a></li>
 <li><a href="../../../docs/releases/v0.17.2/">V0.17.2</a></li>
+<li><a href="../../../docs/releases/v0.17.3/">V0.17.3</a></li>
 <li><a href="../../../docs/releases/v0.2.0/">Wren 0.2.0</a></li>
 <li><a href="../../../docs/releases/v0.2.1/">Wren 0.2.1</a></li>
 <li><a href="../../../docs/releases/v0.3.0/">Wren 0.3.0</a></li>
@@ -362,55 +363,55 @@ callbacks are on the performance.now() timeline of the page.</p>
 <div class="code"><pre><code>Timer Timers_setTimeout(TimerHandler callback, i32 user, f64 delay_ms = 0)</code></pre></div>
 <p>setTimeout(callback, delay_ms)</p>
 <p>Odin: <code>timers.setTimeout</code>.</p>
-<p>Host: <code>Timers_setTimeout :: proc(c: ^Call, callback: u32, user: i32, delay_ms: f64) -&gt; u64</code></p>
+<p>Host: <code>api_host_timers_set_timeout :: proc(c: ^Call, callback: u32, user: i32, delay_ms: f64) -&gt; u64</code></p>
 <h3 id="timers-setinterval"><a class="anchor" href="#timers-setinterval" aria-hidden="true">#</a><code>Timers_setInterval</code></h3>
 <div class="code"><pre><code>Timer Timers_setInterval(TimerHandler callback, i32 user, f64 delay_ms = 0)</code></pre></div>
 <p>setInterval(callback, delay_ms)</p>
 <p>Odin: <code>timers.setInterval</code>.</p>
-<p>Host: <code>Timers_setInterval :: proc(c: ^Call, callback: u32, user: i32, delay_ms: f64) -&gt; u64</code></p>
+<p>Host: <code>api_host_timers_set_interval :: proc(c: ^Call, callback: u32, user: i32, delay_ms: f64) -&gt; u64</code></p>
 <h3 id="timers-settimeout64"><a class="anchor" href="#timers-settimeout64" aria-hidden="true">#</a><code>Timers_setTimeout64</code></h3>
 <div class="code"><pre><code>Timer Timers_setTimeout64(TimerHandler64 callback, i64 user, f64 delay_ms = 0)</code></pre></div>
 <p>setTimeout with a 64-bit user value.</p>
 <p>Odin: <code>timers.setTimeout64</code>.</p>
-<p>Host: <code>Timers_setTimeout64 :: proc(c: ^Call, callback: u32, user: i64, delay_ms: f64) -&gt; u64</code></p>
+<p>Host: <code>api_host_timers_set_timeout64 :: proc(c: ^Call, callback: u32, user: i64, delay_ms: f64) -&gt; u64</code></p>
 <h3 id="timers-setinterval64"><a class="anchor" href="#timers-setinterval64" aria-hidden="true">#</a><code>Timers_setInterval64</code></h3>
 <div class="code"><pre><code>Timer Timers_setInterval64(TimerHandler64 callback, i64 user, f64 delay_ms = 0)</code></pre></div>
 <p>setInterval with a 64-bit user value.</p>
 <p>Odin: <code>timers.setInterval64</code>.</p>
-<p>Host: <code>Timers_setInterval64 :: proc(c: ^Call, callback: u32, user: i64, delay_ms: f64) -&gt; u64</code></p>
+<p>Host: <code>api_host_timers_set_interval64 :: proc(c: ^Call, callback: u32, user: i64, delay_ms: f64) -&gt; u64</code></p>
 <h3 id="timers-clear"><a class="anchor" href="#timers-clear" aria-hidden="true">#</a><code>Timers_clear</code></h3>
 <div class="code"><pre><code>void Timers_clear(Timer timer) raises</code></pre></div>
 <p>clearTimeout / clearInterval. Invalid_Handle when the timer already fired or was cleared.</p>
 <p>Odin: <code>timers.clear</code>.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>Timers_clear :: proc(c: ^Call, timer: Api_Timer) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_timers_clear :: proc(c: ^Call, timer: Api_Timer) -&gt; Api_Error</code></p>
 <h3 id="timers-now"><a class="anchor" href="#timers-now" aria-hidden="true">#</a><code>Timers_now</code></h3>
 <div class="code"><pre><code>f64 Timers_now()</code></pre></div>
 <p>The browser's monotonic clock in ms (performance.now() is the page's own timeline).</p>
 <p>Odin: <code>timers.now</code>.</p>
-<p>Host: <code>Timers_now :: proc(c: ^Call) -&gt; f64</code></p>
+<p>Host: <code>api_host_timers_now :: proc(c: ^Call) -&gt; f64</code></p>
 <h3 id="requestanimationframe"><a class="anchor" href="#requestanimationframe" aria-hidden="true">#</a><code>requestAnimationFrame</code></h3>
 <div class="code"><pre><code>u64 requestAnimationFrame(FrameRequestCallback callback, i32 user = 0)</code></pre></div>
 <p>requestAnimationFrame(callback): an id, 0 when too many callbacks wait (timers.max_frame_callbacks).</p>
-<p>Host: <code>requestAnimationFrame :: proc(c: ^Call, callback: u32, user: i32) -&gt; u64</code></p>
+<p>Host: <code>api_host_request_animation_frame :: proc(c: ^Call, callback: u32, user: i32) -&gt; u64</code></p>
 <h3 id="cancelanimationframe"><a class="anchor" href="#cancelanimationframe" aria-hidden="true">#</a><code>cancelAnimationFrame</code></h3>
 <div class="code"><pre><code>void cancelAnimationFrame(u64 id) raises</code></pre></div>
 <p>cancelAnimationFrame(id). Not_Found when it ran or was cancelled already.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>cancelAnimationFrame :: proc(c: ^Call, id: u64) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_cancel_animation_frame :: proc(c: ^Call, id: u64) -&gt; Api_Error</code></p>
 <h3 id="requestidlecallback"><a class="anchor" href="#requestidlecallback" aria-hidden="true">#</a><code>requestIdleCallback</code></h3>
 <div class="code"><pre><code>u64 requestIdleCallback(IdleRequestCallback callback, i32 user = 0, f64 timeout_ms = 0)</code></pre></div>
 <p>requestIdleCallback(callback, {timeout}): an id, 0 when too many wait. timeout_ms &lt;= 0 means none.</p>
-<p>Host: <code>requestIdleCallback :: proc(c: ^Call, callback: u32, user: i32, timeout_ms: f64) -&gt; u64</code></p>
+<p>Host: <code>api_host_request_idle_callback :: proc(c: ^Call, callback: u32, user: i32, timeout_ms: f64) -&gt; u64</code></p>
 <h3 id="cancelidlecallback"><a class="anchor" href="#cancelidlecallback" aria-hidden="true">#</a><code>cancelIdleCallback</code></h3>
 <div class="code"><pre><code>void cancelIdleCallback(u64 id) raises</code></pre></div>
 <p>cancelIdleCallback(id). Not_Found when it ran or was cancelled already.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>cancelIdleCallback :: proc(c: ^Call, id: u64) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_cancel_idle_callback :: proc(c: ^Call, id: u64) -&gt; Api_Error</code></p>
 <h3 id="document-visibilitystate"><a class="anchor" href="#document-visibilitystate" aria-hidden="true">#</a><code>Document_visibilityState</code></h3>
 <div class="code"><pre><code>VisibilityState Document_visibilityState()</code></pre></div>
 <p>document.visibilityState</p>
-<p>Host: <code>Document_visibilityState :: proc(c: ^Call) -&gt; Api_VisibilityState</code></p>
+<p>Host: <code>api_host_document_visibility_state :: proc(c: ^Call) -&gt; Api_VisibilityState</code></p>
 <nav class="doc-seq" aria-label="Previous and next page">
 <a class="doc-prev" href="../../../docs/api/testhost/"><span>Previous</span><strong>Module testhost</strong></a>
 <a class="doc-next" href="../../../docs/api/url/"><span>Next</span><strong>Module url</strong></a>

@@ -103,151 +103,151 @@ reads the rest of the metadata back with HTMLVideoElement_videoFrameMetadata, ke
 <h3 id="htmlmediaelement-currentsrc"><a class="anchor" href="#htmlmediaelement-currentsrc" aria-hidden="true">#</a><code>HTMLMediaElement_currentSrc</code></h3>
 <div class="code"><pre><code>string HTMLMediaElement_currentSrc(HTMLMediaElement element)</code></pre></div>
 <p>element.currentSrc: the absolute URL of the resource being played ("" when none).</p>
-<p>Host: <code>HTMLMediaElement_currentSrc :: proc(c: ^Call, element: Api_HTMLMediaElement) -&gt; string</code></p>
+<p>Host: <code>api_host_html_media_element_current_src :: proc(c: ^Call, element: Api_HTMLMediaElement) -&gt; string</code></p>
 <h3 id="htmlmediaelement-networkstate"><a class="anchor" href="#htmlmediaelement-networkstate" aria-hidden="true">#</a><code>HTMLMediaElement_networkState</code></h3>
 <div class="code"><pre><code>i32 HTMLMediaElement_networkState(HTMLMediaElement element)</code></pre></div>
 <p>element.networkState: 0 empty, 1 idle, 2 loading, 3 no source.</p>
-<p>Host: <code>HTMLMediaElement_networkState :: proc(c: ^Call, element: Api_HTMLMediaElement) -&gt; i32</code></p>
+<p>Host: <code>api_host_html_media_element_network_state :: proc(c: ^Call, element: Api_HTMLMediaElement) -&gt; i32</code></p>
 <h3 id="htmlmediaelement-readystate"><a class="anchor" href="#htmlmediaelement-readystate" aria-hidden="true">#</a><code>HTMLMediaElement_readyState</code></h3>
 <div class="code"><pre><code>i32 HTMLMediaElement_readyState(HTMLMediaElement element)</code></pre></div>
 <p>element.readyState: 0 nothing ... 4 enough data.</p>
-<p>Host: <code>HTMLMediaElement_readyState :: proc(c: ^Call, element: Api_HTMLMediaElement) -&gt; i32</code></p>
+<p>Host: <code>api_host_html_media_element_ready_state :: proc(c: ^Call, element: Api_HTMLMediaElement) -&gt; i32</code></p>
 <h3 id="htmlmediaelement-seeking"><a class="anchor" href="#htmlmediaelement-seeking" aria-hidden="true">#</a><code>HTMLMediaElement_seeking</code></h3>
 <div class="code"><pre><code>bool HTMLMediaElement_seeking(HTMLMediaElement element)</code></pre></div>
 <p>element.seeking</p>
-<p>Host: <code>HTMLMediaElement_seeking :: proc(c: ^Call, element: Api_HTMLMediaElement) -&gt; bool</code></p>
+<p>Host: <code>api_host_html_media_element_seeking :: proc(c: ^Call, element: Api_HTMLMediaElement) -&gt; bool</code></p>
 <h3 id="htmlmediaelement-currenttime"><a class="anchor" href="#htmlmediaelement-currenttime" aria-hidden="true">#</a><code>HTMLMediaElement_currentTime</code></h3>
 <div class="code"><pre><code>f64 HTMLMediaElement_currentTime(HTMLMediaElement element)</code></pre></div>
 <p>element.currentTime, in seconds.</p>
-<p>Host: <code>HTMLMediaElement_currentTime :: proc(c: ^Call, element: Api_HTMLMediaElement) -&gt; f64</code></p>
+<p>Host: <code>api_host_html_media_element_current_time :: proc(c: ^Call, element: Api_HTMLMediaElement) -&gt; f64</code></p>
 <h3 id="htmlmediaelement-set-currenttime"><a class="anchor" href="#htmlmediaelement-set-currenttime" aria-hidden="true">#</a><code>HTMLMediaElement_set_currentTime</code></h3>
 <div class="code"><pre><code>void HTMLMediaElement_set_currentTime(HTMLMediaElement element, f64 value)</code></pre></div>
 <p>element.currentTime = value: a seek (a NaN or infinite value is refused by Web IDL before).</p>
-<p>Host: <code>HTMLMediaElement_set_currentTime :: proc(c: ^Call, element: Api_HTMLMediaElement, value: f64)</code></p>
+<p>Host: <code>api_host_html_media_element_set_current_time :: proc(c: ^Call, element: Api_HTMLMediaElement, value: f64)</code></p>
 <h3 id="htmlmediaelement-duration"><a class="anchor" href="#htmlmediaelement-duration" aria-hidden="true">#</a><code>HTMLMediaElement_duration</code></h3>
 <div class="code"><pre><code>f64 HTMLMediaElement_duration(HTMLMediaElement element)</code></pre></div>
 <p>element.duration: NaN until the metadata is known, Infinity for a stream with no end.</p>
-<p>Host: <code>HTMLMediaElement_duration :: proc(c: ^Call, element: Api_HTMLMediaElement) -&gt; f64</code></p>
+<p>Host: <code>api_host_html_media_element_duration :: proc(c: ^Call, element: Api_HTMLMediaElement) -&gt; f64</code></p>
 <h3 id="htmlmediaelement-paused"><a class="anchor" href="#htmlmediaelement-paused" aria-hidden="true">#</a><code>HTMLMediaElement_paused</code></h3>
 <div class="code"><pre><code>bool HTMLMediaElement_paused(HTMLMediaElement element)</code></pre></div>
 <p>element.paused</p>
-<p>Host: <code>HTMLMediaElement_paused :: proc(c: ^Call, element: Api_HTMLMediaElement) -&gt; bool</code></p>
+<p>Host: <code>api_host_html_media_element_paused :: proc(c: ^Call, element: Api_HTMLMediaElement) -&gt; bool</code></p>
 <h3 id="htmlmediaelement-ended"><a class="anchor" href="#htmlmediaelement-ended" aria-hidden="true">#</a><code>HTMLMediaElement_ended</code></h3>
 <div class="code"><pre><code>bool HTMLMediaElement_ended(HTMLMediaElement element)</code></pre></div>
 <p>element.ended</p>
-<p>Host: <code>HTMLMediaElement_ended :: proc(c: ^Call, element: Api_HTMLMediaElement) -&gt; bool</code></p>
+<p>Host: <code>api_host_html_media_element_ended :: proc(c: ^Call, element: Api_HTMLMediaElement) -&gt; bool</code></p>
 <h3 id="htmlmediaelement-defaultplaybackrate"><a class="anchor" href="#htmlmediaelement-defaultplaybackrate" aria-hidden="true">#</a><code>HTMLMediaElement_defaultPlaybackRate</code></h3>
 <div class="code"><pre><code>f64 HTMLMediaElement_defaultPlaybackRate(HTMLMediaElement element)</code></pre></div>
-<p>Host: <code>HTMLMediaElement_defaultPlaybackRate :: proc(c: ^Call, element: Api_HTMLMediaElement) -&gt; f64</code></p>
+<p>Host: <code>api_host_html_media_element_default_playback_rate :: proc(c: ^Call, element: Api_HTMLMediaElement) -&gt; f64</code></p>
 <h3 id="htmlmediaelement-set-defaultplaybackrate"><a class="anchor" href="#htmlmediaelement-set-defaultplaybackrate" aria-hidden="true">#</a><code>HTMLMediaElement_set_defaultPlaybackRate</code></h3>
 <div class="code"><pre><code>void HTMLMediaElement_set_defaultPlaybackRate(HTMLMediaElement element, f64 value)</code></pre></div>
-<p>Host: <code>HTMLMediaElement_set_defaultPlaybackRate :: proc(c: ^Call, element: Api_HTMLMediaElement, value: f64)</code></p>
+<p>Host: <code>api_host_html_media_element_set_default_playback_rate :: proc(c: ^Call, element: Api_HTMLMediaElement, value: f64)</code></p>
 <h3 id="htmlmediaelement-playbackrate"><a class="anchor" href="#htmlmediaelement-playbackrate" aria-hidden="true">#</a><code>HTMLMediaElement_playbackRate</code></h3>
 <div class="code"><pre><code>f64 HTMLMediaElement_playbackRate(HTMLMediaElement element)</code></pre></div>
-<p>Host: <code>HTMLMediaElement_playbackRate :: proc(c: ^Call, element: Api_HTMLMediaElement) -&gt; f64</code></p>
+<p>Host: <code>api_host_html_media_element_playback_rate :: proc(c: ^Call, element: Api_HTMLMediaElement) -&gt; f64</code></p>
 <h3 id="htmlmediaelement-set-playbackrate"><a class="anchor" href="#htmlmediaelement-set-playbackrate" aria-hidden="true">#</a><code>HTMLMediaElement_set_playbackRate</code></h3>
 <div class="code"><pre><code>void HTMLMediaElement_set_playbackRate(HTMLMediaElement element, f64 value)</code></pre></div>
-<p>Host: <code>HTMLMediaElement_set_playbackRate :: proc(c: ^Call, element: Api_HTMLMediaElement, value: f64)</code></p>
+<p>Host: <code>api_host_html_media_element_set_playback_rate :: proc(c: ^Call, element: Api_HTMLMediaElement, value: f64)</code></p>
 <h3 id="htmlmediaelement-preservespitch"><a class="anchor" href="#htmlmediaelement-preservespitch" aria-hidden="true">#</a><code>HTMLMediaElement_preservesPitch</code></h3>
 <div class="code"><pre><code>bool HTMLMediaElement_preservesPitch(HTMLMediaElement element)</code></pre></div>
-<p>Host: <code>HTMLMediaElement_preservesPitch :: proc(c: ^Call, element: Api_HTMLMediaElement) -&gt; bool</code></p>
+<p>Host: <code>api_host_html_media_element_preserves_pitch :: proc(c: ^Call, element: Api_HTMLMediaElement) -&gt; bool</code></p>
 <h3 id="htmlmediaelement-set-preservespitch"><a class="anchor" href="#htmlmediaelement-set-preservespitch" aria-hidden="true">#</a><code>HTMLMediaElement_set_preservesPitch</code></h3>
 <div class="code"><pre><code>void HTMLMediaElement_set_preservesPitch(HTMLMediaElement element, bool value)</code></pre></div>
-<p>Host: <code>HTMLMediaElement_set_preservesPitch :: proc(c: ^Call, element: Api_HTMLMediaElement, value: bool)</code></p>
+<p>Host: <code>api_host_html_media_element_set_preserves_pitch :: proc(c: ^Call, element: Api_HTMLMediaElement, value: bool)</code></p>
 <h3 id="htmlmediaelement-volume"><a class="anchor" href="#htmlmediaelement-volume" aria-hidden="true">#</a><code>HTMLMediaElement_volume</code></h3>
 <div class="code"><pre><code>f64 HTMLMediaElement_volume(HTMLMediaElement element)</code></pre></div>
-<p>Host: <code>HTMLMediaElement_volume :: proc(c: ^Call, element: Api_HTMLMediaElement) -&gt; f64</code></p>
+<p>Host: <code>api_host_html_media_element_volume :: proc(c: ^Call, element: Api_HTMLMediaElement) -&gt; f64</code></p>
 <h3 id="htmlmediaelement-set-volume"><a class="anchor" href="#htmlmediaelement-set-volume" aria-hidden="true">#</a><code>HTMLMediaElement_set_volume</code></h3>
 <div class="code"><pre><code>void HTMLMediaElement_set_volume(HTMLMediaElement element, f64 value) raises</code></pre></div>
 <p>element.volume = value: IndexSize outside [0, 1].</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>HTMLMediaElement_set_volume :: proc(c: ^Call, element: Api_HTMLMediaElement, value: f64) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_html_media_element_set_volume :: proc(c: ^Call, element: Api_HTMLMediaElement, value: f64) -&gt; Api_Error</code></p>
 <h3 id="htmlmediaelement-muted"><a class="anchor" href="#htmlmediaelement-muted" aria-hidden="true">#</a><code>HTMLMediaElement_muted</code></h3>
 <div class="code"><pre><code>bool HTMLMediaElement_muted(HTMLMediaElement element)</code></pre></div>
-<p>Host: <code>HTMLMediaElement_muted :: proc(c: ^Call, element: Api_HTMLMediaElement) -&gt; bool</code></p>
+<p>Host: <code>api_host_html_media_element_muted :: proc(c: ^Call, element: Api_HTMLMediaElement) -&gt; bool</code></p>
 <h3 id="htmlmediaelement-set-muted"><a class="anchor" href="#htmlmediaelement-set-muted" aria-hidden="true">#</a><code>HTMLMediaElement_set_muted</code></h3>
 <div class="code"><pre><code>void HTMLMediaElement_set_muted(HTMLMediaElement element, bool value)</code></pre></div>
-<p>Host: <code>HTMLMediaElement_set_muted :: proc(c: ^Call, element: Api_HTMLMediaElement, value: bool)</code></p>
+<p>Host: <code>api_host_html_media_element_set_muted :: proc(c: ^Call, element: Api_HTMLMediaElement, value: bool)</code></p>
 <h3 id="htmlmediaelement-ranges"><a class="anchor" href="#htmlmediaelement-ranges" aria-hidden="true">#</a><code>HTMLMediaElement_ranges</code></h3>
 <div class="code"><pre><code>bytes HTMLMediaElement_ranges(HTMLMediaElement element, i32 which)</code></pre></div>
 <p>element.buffered (0), played (1) or seekable (2) as pairs of f64 (start, end), seconds, little endian: the engine
 makes the TimeRanges object of them.</p>
-<p>Host: <code>HTMLMediaElement_ranges :: proc(c: ^Call, element: Api_HTMLMediaElement, which: i32) -&gt; []u8</code></p>
+<p>Host: <code>api_host_html_media_element_ranges :: proc(c: ^Call, element: Api_HTMLMediaElement, which: i32) -&gt; []u8</code></p>
 <h3 id="htmlmediaelement-setsourcehandle"><a class="anchor" href="#htmlmediaelement-setsourcehandle" aria-hidden="true">#</a><code>HTMLMediaElement_setSourceHandle</code></h3>
 <div class="code"><pre><code>void HTMLMediaElement_setSourceHandle(HTMLMediaElement element, u64 handle) raises</code></pre></div>
 <p>element.srcObject = a MediaSourceHandle (its object handle; 0: null): the element loads it, srcObject before src
 (HTML "media provider object"). Type for another kind of object.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>HTMLMediaElement_setSourceHandle :: proc(c: ^Call, element: Api_HTMLMediaElement, handle: u64) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_html_media_element_set_source_handle :: proc(c: ^Call, element: Api_HTMLMediaElement, handle: u64) -&gt; Api_Error</code></p>
 <h3 id="htmlmediaelement-errorcode"><a class="anchor" href="#htmlmediaelement-errorcode" aria-hidden="true">#</a><code>HTMLMediaElement_errorCode</code></h3>
 <div class="code"><pre><code>i32 HTMLMediaElement_errorCode(HTMLMediaElement element)</code></pre></div>
 <p>element.error: the code (0 when null) and the message.</p>
-<p>Host: <code>HTMLMediaElement_errorCode :: proc(c: ^Call, element: Api_HTMLMediaElement) -&gt; i32</code></p>
+<p>Host: <code>api_host_html_media_element_error_code :: proc(c: ^Call, element: Api_HTMLMediaElement) -&gt; i32</code></p>
 <h3 id="htmlmediaelement-errormessage"><a class="anchor" href="#htmlmediaelement-errormessage" aria-hidden="true">#</a><code>HTMLMediaElement_errorMessage</code></h3>
 <div class="code"><pre><code>string HTMLMediaElement_errorMessage(HTMLMediaElement element)</code></pre></div>
-<p>Host: <code>HTMLMediaElement_errorMessage :: proc(c: ^Call, element: Api_HTMLMediaElement) -&gt; string</code></p>
+<p>Host: <code>api_host_html_media_element_error_message :: proc(c: ^Call, element: Api_HTMLMediaElement) -&gt; string</code></p>
 <h3 id="htmlmediaelement-play"><a class="anchor" href="#htmlmediaelement-play" aria-hidden="true">#</a><code>HTMLMediaElement_play</code></h3>
 <div class="code"><pre><code>Promise HTMLMediaElement_play(HTMLMediaElement element)</code></pre></div>
 <p>element.play(): a promise settled when playback starts (NotAllowedError when the autoplay policy forbids it,
 NotSupportedError when there is no usable source, AbortError when a pause or a load interrupts it).</p>
-<p>Host: <code>HTMLMediaElement_play :: proc(c: ^Call, element: Api_HTMLMediaElement) -&gt; u64</code></p>
+<p>Host: <code>api_host_html_media_element_play :: proc(c: ^Call, element: Api_HTMLMediaElement) -&gt; u64</code></p>
 <h3 id="htmlmediaelement-pause"><a class="anchor" href="#htmlmediaelement-pause" aria-hidden="true">#</a><code>HTMLMediaElement_pause</code></h3>
 <div class="code"><pre><code>void HTMLMediaElement_pause(HTMLMediaElement element)</code></pre></div>
-<p>Host: <code>HTMLMediaElement_pause :: proc(c: ^Call, element: Api_HTMLMediaElement)</code></p>
+<p>Host: <code>api_host_html_media_element_pause :: proc(c: ^Call, element: Api_HTMLMediaElement)</code></p>
 <h3 id="htmlmediaelement-load"><a class="anchor" href="#htmlmediaelement-load" aria-hidden="true">#</a><code>HTMLMediaElement_load</code></h3>
 <div class="code"><pre><code>void HTMLMediaElement_load(HTMLMediaElement element)</code></pre></div>
 <p>element.load(): the media element load algorithm.</p>
-<p>Host: <code>HTMLMediaElement_load :: proc(c: ^Call, element: Api_HTMLMediaElement)</code></p>
+<p>Host: <code>api_host_html_media_element_load :: proc(c: ^Call, element: Api_HTMLMediaElement)</code></p>
 <h3 id="htmlmediaelement-canplaytype"><a class="anchor" href="#htmlmediaelement-canplaytype" aria-hidden="true">#</a><code>HTMLMediaElement_canPlayType</code></h3>
 <div class="code"><pre><code>string HTMLMediaElement_canPlayType(HTMLMediaElement element, string type)</code></pre></div>
 <p>element.canPlayType(type): "", "maybe" or "probably".</p>
-<p>Host: <code>HTMLMediaElement_canPlayType :: proc(c: ^Call, element: Api_HTMLMediaElement, type: string) -&gt; string</code></p>
+<p>Host: <code>api_host_html_media_element_can_play_type :: proc(c: ^Call, element: Api_HTMLMediaElement, type: string) -&gt; string</code></p>
 <h3 id="htmlvideoelement-videowidth"><a class="anchor" href="#htmlvideoelement-videowidth" aria-hidden="true">#</a><code>HTMLVideoElement_videoWidth</code></h3>
 <div class="code"><pre><code>u32 HTMLVideoElement_videoWidth(HTMLMediaElement element)</code></pre></div>
 <p>video.videoWidth / videoHeight: the size of the picture (0 before the metadata).</p>
-<p>Host: <code>HTMLVideoElement_videoWidth :: proc(c: ^Call, element: Api_HTMLMediaElement) -&gt; u32</code></p>
+<p>Host: <code>api_host_html_video_element_video_width :: proc(c: ^Call, element: Api_HTMLMediaElement) -&gt; u32</code></p>
 <h3 id="htmlvideoelement-videoheight"><a class="anchor" href="#htmlvideoelement-videoheight" aria-hidden="true">#</a><code>HTMLVideoElement_videoHeight</code></h3>
 <div class="code"><pre><code>u32 HTMLVideoElement_videoHeight(HTMLMediaElement element)</code></pre></div>
-<p>Host: <code>HTMLVideoElement_videoHeight :: proc(c: ^Call, element: Api_HTMLMediaElement) -&gt; u32</code></p>
+<p>Host: <code>api_host_html_video_element_video_height :: proc(c: ^Call, element: Api_HTMLMediaElement) -&gt; u32</code></p>
 <h3 id="htmlvideoelement-playbackquality"><a class="anchor" href="#htmlvideoelement-playbackquality" aria-hidden="true">#</a><code>HTMLVideoElement_playbackQuality</code></h3>
 <div class="code"><pre><code>bytes HTMLVideoElement_playbackQuality(HTMLMediaElement element)</code></pre></div>
 <p>video.getVideoPlaybackQuality(): five f64 (creationTime, droppedVideoFrames, totalVideoFrames, corruptedVideoFrames,
 totalFrameDelay in seconds).</p>
-<p>Host: <code>HTMLVideoElement_playbackQuality :: proc(c: ^Call, element: Api_HTMLMediaElement) -&gt; []u8</code></p>
+<p>Host: <code>api_host_html_video_element_playback_quality :: proc(c: ^Call, element: Api_HTMLMediaElement) -&gt; []u8</code></p>
 <h3 id="htmlvideoelement-requestvideoframecallback"><a class="anchor" href="#htmlvideoelement-requestvideoframecallback" aria-hidden="true">#</a><code>HTMLVideoElement_requestVideoFrameCallback</code></h3>
 <div class="code"><pre><code>u64 HTMLVideoElement_requestVideoFrameCallback(HTMLMediaElement element, VideoFrameRequestCallback callback, i32 user = 0)</code></pre></div>
 <p>video.requestVideoFrameCallback(callback): the callback runs once, when a new video frame is presented (the same
 moment the playback-quality counters advance). Returns an id for cancelVideoFrameCallback (0: too many waiting,
 media.max_video_frame_callbacks).</p>
-<p>Host: <code>HTMLVideoElement_requestVideoFrameCallback :: proc(c: ^Call, element: Api_HTMLMediaElement, callback: u32, user: i32) -&gt; u64</code></p>
+<p>Host: <code>api_host_html_video_element_request_video_frame_callback :: proc(c: ^Call, element: Api_HTMLMediaElement, callback: u32, user: i32) -&gt; u64</code></p>
 <h3 id="htmlvideoelement-cancelvideoframecallback"><a class="anchor" href="#htmlvideoelement-cancelvideoframecallback" aria-hidden="true">#</a><code>HTMLVideoElement_cancelVideoFrameCallback</code></h3>
 <div class="code"><pre><code>void HTMLVideoElement_cancelVideoFrameCallback(HTMLMediaElement element, u64 id)</code></pre></div>
 <p>video.cancelVideoFrameCallback(id).</p>
-<p>Host: <code>HTMLVideoElement_cancelVideoFrameCallback :: proc(c: ^Call, element: Api_HTMLMediaElement, id: u64)</code></p>
+<p>Host: <code>api_host_html_video_element_cancel_video_frame_callback :: proc(c: ^Call, element: Api_HTMLMediaElement, id: u64)</code></p>
 <h3 id="htmlvideoelement-videoframemetadata"><a class="anchor" href="#htmlvideoelement-videoframemetadata" aria-hidden="true">#</a><code>HTMLVideoElement_videoFrameMetadata</code></h3>
 <div class="code"><pre><code>bytes HTMLVideoElement_videoFrameMetadata(HTMLMediaElement element, u64 id)</code></pre></div>
 <p>The VideoFrameCallbackMetadata of the frame that fired callback <code>id</code>, snapshotted at presentation: eight f64
 (presentationTime, expectedDisplayTime, width, height, mediaTime, presentedFrames, processingDuration, and a
 bitmask of which of the optional fields are present; here always 0 — captureTime/receiveTime/rtpTimestamp absent).
 Empty when the id is unknown.</p>
-<p>Host: <code>HTMLVideoElement_videoFrameMetadata :: proc(c: ^Call, element: Api_HTMLMediaElement, id: u64) -&gt; []u8</code></p>
+<p>Host: <code>api_host_html_video_element_video_frame_metadata :: proc(c: ^Call, element: Api_HTMLMediaElement, id: u64) -&gt; []u8</code></p>
 <h3 id="htmlmediaelement-audiotracks"><a class="anchor" href="#htmlmediaelement-audiotracks" aria-hidden="true">#</a><code>HTMLMediaElement_audioTracks</code></h3>
 <div class="code"><pre><code>u64 HTMLMediaElement_audioTracks(HTMLMediaElement element)</code></pre></div>
 <p>element.audioTracks / videoTracks / textTracks: the handle of the list object (an AudioTrackList / VideoTrackList /
 TextTrackList of the mediatracks module; the engine wraps it). 0 when media.tracks.enabled is off. The same object
 each time (SameObject).</p>
-<p>Host: <code>HTMLMediaElement_audioTracks :: proc(c: ^Call, element: Api_HTMLMediaElement) -&gt; u64</code></p>
+<p>Host: <code>api_host_html_media_element_audio_tracks :: proc(c: ^Call, element: Api_HTMLMediaElement) -&gt; u64</code></p>
 <h3 id="htmlmediaelement-videotracks"><a class="anchor" href="#htmlmediaelement-videotracks" aria-hidden="true">#</a><code>HTMLMediaElement_videoTracks</code></h3>
 <div class="code"><pre><code>u64 HTMLMediaElement_videoTracks(HTMLMediaElement element)</code></pre></div>
-<p>Host: <code>HTMLMediaElement_videoTracks :: proc(c: ^Call, element: Api_HTMLMediaElement) -&gt; u64</code></p>
+<p>Host: <code>api_host_html_media_element_video_tracks :: proc(c: ^Call, element: Api_HTMLMediaElement) -&gt; u64</code></p>
 <h3 id="htmlmediaelement-texttracks"><a class="anchor" href="#htmlmediaelement-texttracks" aria-hidden="true">#</a><code>HTMLMediaElement_textTracks</code></h3>
 <div class="code"><pre><code>u64 HTMLMediaElement_textTracks(HTMLMediaElement element)</code></pre></div>
-<p>Host: <code>HTMLMediaElement_textTracks :: proc(c: ^Call, element: Api_HTMLMediaElement) -&gt; u64</code></p>
+<p>Host: <code>api_host_html_media_element_text_tracks :: proc(c: ^Call, element: Api_HTMLMediaElement) -&gt; u64</code></p>
 <h3 id="htmlmediaelement-addtexttrack"><a class="anchor" href="#htmlmediaelement-addtexttrack" aria-hidden="true">#</a><code>HTMLMediaElement_addTextTrack</code></h3>
 <div class="code"><pre><code>u64 HTMLMediaElement_addTextTrack(HTMLMediaElement element, string kind, string label = "", string language = "") raises</code></pre></div>
 <p>element.addTextTrack(kind, label, language): the handle of a new (hidden) TextTrack. NotSupported when off.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>HTMLMediaElement_addTextTrack :: proc(c: ^Call, element: Api_HTMLMediaElement, kind: string, label: string, language: string) -&gt; (u64, Api_Error)</code></p>
+<p>Host: <code>api_host_html_media_element_add_text_track :: proc(c: ^Call, element: Api_HTMLMediaElement, kind: string, label: string, language: string) -&gt; (u64, Api_Error)</code></p>
 <nav class="doc-seq" aria-label="Previous and next page">
 <a class="doc-prev" href="../../../docs/api/history/"><span>Previous</span><strong>Module history</strong></a>
 <a class="doc-next" href="../../../docs/api/idb/"><span>Next</span><strong>Module idb</strong></a>
@@ -425,6 +425,7 @@ each time (SameObject).</p>
 <li><a href="../../../docs/releases/v0.17.0/">Wren 0.17.0</a></li>
 <li><a href="../../../docs/releases/v0.17.1/">V0.17.1</a></li>
 <li><a href="../../../docs/releases/v0.17.2/">V0.17.2</a></li>
+<li><a href="../../../docs/releases/v0.17.3/">V0.17.3</a></li>
 <li><a href="../../../docs/releases/v0.2.0/">Wren 0.2.0</a></li>
 <li><a href="../../../docs/releases/v0.2.1/">Wren 0.2.1</a></li>
 <li><a href="../../../docs/releases/v0.3.0/">Wren 0.3.0</a></li>

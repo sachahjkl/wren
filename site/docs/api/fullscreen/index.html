@@ -244,6 +244,7 @@
 <li><a href="../../../docs/releases/v0.17.0/">Wren 0.17.0</a></li>
 <li><a href="../../../docs/releases/v0.17.1/">V0.17.1</a></li>
 <li><a href="../../../docs/releases/v0.17.2/">V0.17.2</a></li>
+<li><a href="../../../docs/releases/v0.17.3/">V0.17.3</a></li>
 <li><a href="../../../docs/releases/v0.2.0/">Wren 0.2.0</a></li>
 <li><a href="../../../docs/releases/v0.2.1/">Wren 0.2.1</a></li>
 <li><a href="../../../docs/releases/v0.3.0/">Wren 0.3.0</a></li>
@@ -351,28 +352,28 @@ events (bubbling, composed) fired at the element, or at the document when the el
 <p>element.requestFullscreen(options): settled once the window is in full screen. Rejected with TypeError when the
 element cannot go (not connected, not an element that may, the document is not allowed by the permissions policy or
 has no recent click or key press, the tab is not shown, full screen is turned off); "fullscreenerror" is fired too.</p>
-<p>Host: <code>Element_requestFullscreen :: proc(c: ^Call, element: Api_Element, navigationUI: Api_FullscreenNavigation) -&gt; u64</code></p>
+<p>Host: <code>api_host_element_request_fullscreen :: proc(c: ^Call, element: Api_Element, navigationUI: Api_FullscreenNavigation) -&gt; u64</code></p>
 <h3 id="document-exitfullscreen"><a class="anchor" href="#document-exitfullscreen" aria-hidden="true">#</a><code>Document_exitFullscreen</code></h3>
 <div class="code"><pre><code>Promise Document_exitFullscreen()</code></pre></div>
 <p>document.exitFullscreen(): settled once the window is back. Rejected with TypeError when the document has no
 fullscreen element.</p>
-<p>Host: <code>Document_exitFullscreen :: proc(c: ^Call) -&gt; u64</code></p>
+<p>Host: <code>api_host_document_exit_fullscreen :: proc(c: ^Call) -&gt; u64</code></p>
 <h3 id="document-fullscreenelement"><a class="anchor" href="#document-fullscreenelement" aria-hidden="true">#</a><code>Document_fullscreenElement</code></h3>
 <div class="code"><pre><code>Element Document_fullscreenElement()</code></pre></div>
 <p>document.fullscreenElement: the fullscreen element, retargeted against the document; null when there is none.</p>
-<p>Host: <code>Document_fullscreenElement :: proc(c: ^Call) -&gt; u64</code></p>
+<p>Host: <code>api_host_document_fullscreen_element :: proc(c: ^Call) -&gt; u64</code></p>
 <h3 id="shadowroot-fullscreenelement"><a class="anchor" href="#shadowroot-fullscreenelement" aria-hidden="true">#</a><code>ShadowRoot_fullscreenElement</code></h3>
 <div class="code"><pre><code>Element ShadowRoot_fullscreenElement(Node root)</code></pre></div>
 <p>shadowRoot.fullscreenElement: the fullscreen element retargeted against the root (null when not in its tree).</p>
-<p>Host: <code>ShadowRoot_fullscreenElement :: proc(c: ^Call, root: Api_Node) -&gt; u64</code></p>
+<p>Host: <code>api_host_shadow_root_fullscreen_element :: proc(c: ^Call, root: Api_Node) -&gt; u64</code></p>
 <h3 id="document-fullscreenenabled"><a class="anchor" href="#document-fullscreenenabled" aria-hidden="true">#</a><code>Document_fullscreenEnabled</code></h3>
 <div class="code"><pre><code>bool Document_fullscreenEnabled()</code></pre></div>
 <p>document.fullscreenEnabled: the document may request full screen (turned on, permissions policy "fullscreen").</p>
-<p>Host: <code>Document_fullscreenEnabled :: proc(c: ^Call) -&gt; bool</code></p>
+<p>Host: <code>api_host_document_fullscreen_enabled :: proc(c: ^Call) -&gt; bool</code></p>
 <h3 id="document-fullscreen"><a class="anchor" href="#document-fullscreen" aria-hidden="true">#</a><code>Document_fullscreen</code></h3>
 <div class="code"><pre><code>bool Document_fullscreen()</code></pre></div>
 <p>document.fullscreen (legacy): the document has a fullscreen element.</p>
-<p>Host: <code>Document_fullscreen :: proc(c: ^Call) -&gt; bool</code></p>
+<p>Host: <code>api_host_document_fullscreen :: proc(c: ^Call) -&gt; bool</code></p>
 <nav class="doc-seq" aria-label="Previous and next page">
 <a class="doc-prev" href="../../../docs/api/fs/"><span>Previous</span><strong>Module fs</strong></a>
 <a class="doc-next" href="../../../docs/api/highlight/"><span>Next</span><strong>Module highlight</strong></a>

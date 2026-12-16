@@ -244,6 +244,7 @@
 <li><a href="../../../docs/releases/v0.17.0/">Wren 0.17.0</a></li>
 <li><a href="../../../docs/releases/v0.17.1/">V0.17.1</a></li>
 <li><a href="../../../docs/releases/v0.17.2/">V0.17.2</a></li>
+<li><a href="../../../docs/releases/v0.17.3/">V0.17.3</a></li>
 <li><a href="../../../docs/releases/v0.2.0/">Wren 0.2.0</a></li>
 <li><a href="../../../docs/releases/v0.2.1/">Wren 0.2.1</a></li>
 <li><a href="../../../docs/releases/v0.3.0/">Wren 0.3.0</a></li>
@@ -358,47 +359,47 @@ past the quota, Not_Found for a null result.</p>
 <p>storage.length</p>
 <p>Odin: <code>storage.length</code>.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>Storage_length :: proc(c: ^Call, area: Api_StorageArea) -&gt; (i32, Api_Error)</code></p>
+<p>Host: <code>api_host_storage_length :: proc(c: ^Call, area: Api_StorageArea) -&gt; (i32, Api_Error)</code></p>
 <h3 id="storage-key"><a class="anchor" href="#storage-key" aria-hidden="true">#</a><code>Storage_key</code></h3>
 <div class="code"><pre><code>string Storage_key(StorageArea area, i32 index) raises</code></pre></div>
 <p>storage.key(index)</p>
 <p>Odin: <code>storage.key</code>.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>Storage_key :: proc(c: ^Call, area: Api_StorageArea, index: i32) -&gt; (string, Api_Error)</code></p>
+<p>Host: <code>api_host_storage_key :: proc(c: ^Call, area: Api_StorageArea, index: i32) -&gt; (string, Api_Error)</code></p>
 <h3 id="storage-getitem"><a class="anchor" href="#storage-getitem" aria-hidden="true">#</a><code>Storage_getItem</code></h3>
 <div class="code"><pre><code>string Storage_getItem(StorageArea area, string key) raises</code></pre></div>
 <p>storage.getItem(key)</p>
 <p>Odin: <code>storage.getItem</code>.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>Storage_getItem :: proc(c: ^Call, area: Api_StorageArea, key: string) -&gt; (string, Api_Error)</code></p>
+<p>Host: <code>api_host_storage_get_item :: proc(c: ^Call, area: Api_StorageArea, key: string) -&gt; (string, Api_Error)</code></p>
 <h3 id="storage-setitem"><a class="anchor" href="#storage-setitem" aria-hidden="true">#</a><code>Storage_setItem</code></h3>
 <div class="code"><pre><code>void Storage_setItem(StorageArea area, usvstring key, usvstring value) raises</code></pre></div>
 <p>storage.setItem(key, value)</p>
 <p>Odin: <code>storage.setItem</code>.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>Storage_setItem :: proc(c: ^Call, area: Api_StorageArea, key: string, value: string) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_storage_set_item :: proc(c: ^Call, area: Api_StorageArea, key: string, value: string) -&gt; Api_Error</code></p>
 <h3 id="storage-removeitem"><a class="anchor" href="#storage-removeitem" aria-hidden="true">#</a><code>Storage_removeItem</code></h3>
 <div class="code"><pre><code>void Storage_removeItem(StorageArea area, string key) raises</code></pre></div>
 <p>storage.removeItem(key)</p>
 <p>Odin: <code>storage.removeItem</code>.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>Storage_removeItem :: proc(c: ^Call, area: Api_StorageArea, key: string) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_storage_remove_item :: proc(c: ^Call, area: Api_StorageArea, key: string) -&gt; Api_Error</code></p>
 <h3 id="storage-clear"><a class="anchor" href="#storage-clear" aria-hidden="true">#</a><code>Storage_clear</code></h3>
 <div class="code"><pre><code>void Storage_clear(StorageArea area) raises</code></pre></div>
 <p>storage.clear()</p>
 <p>Odin: <code>storage.clear</code>.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>Storage_clear :: proc(c: ^Call, area: Api_StorageArea) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_storage_clear :: proc(c: ^Call, area: Api_StorageArea) -&gt; Api_Error</code></p>
 <h3 id="storageevent-get"><a class="anchor" href="#storageevent-get" aria-hidden="true">#</a><code>StorageEvent_get</code></h3>
 <div class="code"><pre><code>string StorageEvent_get(Event event, StorageEventField field) raises</code></pre></div>
 <p>A field of a "storage" event: Not_Found when null, Invalid_Handle for another event.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>StorageEvent_get :: proc(c: ^Call, event: Api_Event, field: Api_StorageEventField) -&gt; (string, Api_Error)</code></p>
+<p>Host: <code>api_host_storage_event_get :: proc(c: ^Call, event: Api_Event, field: Api_StorageEventField) -&gt; (string, Api_Error)</code></p>
 <h3 id="storageevent-storagearea"><a class="anchor" href="#storageevent-storagearea" aria-hidden="true">#</a><code>StorageEvent_storageArea</code></h3>
 <div class="code"><pre><code>StorageArea StorageEvent_storageArea(Event event) raises</code></pre></div>
 <p>StorageEvent.storageArea</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>StorageEvent_storageArea :: proc(c: ^Call, event: Api_Event) -&gt; (Api_StorageArea, Api_Error)</code></p>
+<p>Host: <code>api_host_storage_event_storage_area :: proc(c: ^Call, event: Api_Event) -&gt; (Api_StorageArea, Api_Error)</code></p>
 <nav class="doc-seq" aria-label="Previous and next page">
 <a class="doc-prev" href="../../../docs/api/serviceworker/"><span>Previous</span><strong>Module serviceworker</strong></a>
 <a class="doc-next" href="../../../docs/api/storageaccess/"><span>Next</span><strong>Module storageaccess</strong></a>

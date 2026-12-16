@@ -94,67 +94,67 @@ crate is added, configure()/encode() wire to it here.</p>
 <h3 id="videoencoder-create"><a class="anchor" href="#videoencoder-create" aria-hidden="true">#</a><code>VideoEncoder_create</code></h3>
 <div class="code"><pre><code>VideoEncoder VideoEncoder_create(VideoEncoderOutput output, i32 output_user, VideoEncoderError error, i32 error_user) raises</code></pre></div>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>VideoEncoder_create :: proc(c: ^Call, output: u32, output_user: i32, error: u32, error_user: i32) -&gt; (u64, Api_Error)</code></p>
+<p>Host: <code>api_host_video_encoder_create :: proc(c: ^Call, output: u32, output_user: i32, error: u32, error_user: i32) -&gt; (u64, Api_Error)</code></p>
 <h3 id="audioencoder-create"><a class="anchor" href="#audioencoder-create" aria-hidden="true">#</a><code>AudioEncoder_create</code></h3>
 <div class="code"><pre><code>AudioEncoder AudioEncoder_create(AudioEncoderOutput output, i32 output_user, AudioEncoderError error, i32 error_user) raises</code></pre></div>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>AudioEncoder_create :: proc(c: ^Call, output: u32, output_user: i32, error: u32, error_user: i32) -&gt; (u64, Api_Error)</code></p>
+<p>Host: <code>api_host_audio_encoder_create :: proc(c: ^Call, output: u32, output_user: i32, error: u32, error_user: i32) -&gt; (u64, Api_Error)</code></p>
 <h3 id="videoencoder-isconfigsupported"><a class="anchor" href="#videoencoder-isconfigsupported" aria-hidden="true">#</a><code>VideoEncoder_isConfigSupported</code></h3>
 <div class="code"><pre><code>bool VideoEncoder_isConfigSupported(string codec)</code></pre></div>
 <p>Honest: false for every codec (no encoder is linked).</p>
-<p>Host: <code>VideoEncoder_isConfigSupported :: proc(c: ^Call, codec: string) -&gt; bool</code></p>
+<p>Host: <code>api_host_video_encoder_is_config_supported :: proc(c: ^Call, codec: string) -&gt; bool</code></p>
 <h3 id="audioencoder-isconfigsupported"><a class="anchor" href="#audioencoder-isconfigsupported" aria-hidden="true">#</a><code>AudioEncoder_isConfigSupported</code></h3>
 <div class="code"><pre><code>bool AudioEncoder_isConfigSupported(string codec)</code></pre></div>
-<p>Host: <code>AudioEncoder_isConfigSupported :: proc(c: ^Call, codec: string) -&gt; bool</code></p>
+<p>Host: <code>api_host_audio_encoder_is_config_supported :: proc(c: ^Call, codec: string) -&gt; bool</code></p>
 <h3 id="videoencoder-configure"><a class="anchor" href="#videoencoder-configure" aria-hidden="true">#</a><code>VideoEncoder_configure</code></h3>
 <div class="code"><pre><code>void VideoEncoder_configure(VideoEncoder encoder, string codec) raises</code></pre></div>
 <p>Raises NotSupportedError (no encoder).</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>VideoEncoder_configure :: proc(c: ^Call, encoder: Api_VideoEncoder, codec: string) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_video_encoder_configure :: proc(c: ^Call, encoder: Api_VideoEncoder, codec: string) -&gt; Api_Error</code></p>
 <h3 id="audioencoder-configure"><a class="anchor" href="#audioencoder-configure" aria-hidden="true">#</a><code>AudioEncoder_configure</code></h3>
 <div class="code"><pre><code>void AudioEncoder_configure(AudioEncoder encoder, string codec) raises</code></pre></div>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>AudioEncoder_configure :: proc(c: ^Call, encoder: Api_AudioEncoder, codec: string) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_audio_encoder_configure :: proc(c: ^Call, encoder: Api_AudioEncoder, codec: string) -&gt; Api_Error</code></p>
 <h3 id="videoencoder-encode"><a class="anchor" href="#videoencoder-encode" aria-hidden="true">#</a><code>VideoEncoder_encode</code></h3>
 <div class="code"><pre><code>void VideoEncoder_encode(VideoEncoder encoder) raises</code></pre></div>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>VideoEncoder_encode :: proc(c: ^Call, encoder: Api_VideoEncoder) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_video_encoder_encode :: proc(c: ^Call, encoder: Api_VideoEncoder) -&gt; Api_Error</code></p>
 <h3 id="audioencoder-encode"><a class="anchor" href="#audioencoder-encode" aria-hidden="true">#</a><code>AudioEncoder_encode</code></h3>
 <div class="code"><pre><code>void AudioEncoder_encode(AudioEncoder encoder) raises</code></pre></div>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>AudioEncoder_encode :: proc(c: ^Call, encoder: Api_AudioEncoder) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_audio_encoder_encode :: proc(c: ^Call, encoder: Api_AudioEncoder) -&gt; Api_Error</code></p>
 <h3 id="videoencoder-flush"><a class="anchor" href="#videoencoder-flush" aria-hidden="true">#</a><code>VideoEncoder_flush</code></h3>
 <div class="code"><pre><code>void VideoEncoder_flush(VideoEncoder encoder) raises</code></pre></div>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>VideoEncoder_flush :: proc(c: ^Call, encoder: Api_VideoEncoder) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_video_encoder_flush :: proc(c: ^Call, encoder: Api_VideoEncoder) -&gt; Api_Error</code></p>
 <h3 id="audioencoder-flush"><a class="anchor" href="#audioencoder-flush" aria-hidden="true">#</a><code>AudioEncoder_flush</code></h3>
 <div class="code"><pre><code>void AudioEncoder_flush(AudioEncoder encoder) raises</code></pre></div>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>AudioEncoder_flush :: proc(c: ^Call, encoder: Api_AudioEncoder) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_audio_encoder_flush :: proc(c: ^Call, encoder: Api_AudioEncoder) -&gt; Api_Error</code></p>
 <h3 id="videoencoder-reset"><a class="anchor" href="#videoencoder-reset" aria-hidden="true">#</a><code>VideoEncoder_reset</code></h3>
 <div class="code"><pre><code>void VideoEncoder_reset(VideoEncoder encoder)</code></pre></div>
-<p>Host: <code>VideoEncoder_reset :: proc(c: ^Call, encoder: Api_VideoEncoder)</code></p>
+<p>Host: <code>api_host_video_encoder_reset :: proc(c: ^Call, encoder: Api_VideoEncoder)</code></p>
 <h3 id="audioencoder-reset"><a class="anchor" href="#audioencoder-reset" aria-hidden="true">#</a><code>AudioEncoder_reset</code></h3>
 <div class="code"><pre><code>void AudioEncoder_reset(AudioEncoder encoder)</code></pre></div>
-<p>Host: <code>AudioEncoder_reset :: proc(c: ^Call, encoder: Api_AudioEncoder)</code></p>
+<p>Host: <code>api_host_audio_encoder_reset :: proc(c: ^Call, encoder: Api_AudioEncoder)</code></p>
 <h3 id="videoencoder-close"><a class="anchor" href="#videoencoder-close" aria-hidden="true">#</a><code>VideoEncoder_close</code></h3>
 <div class="code"><pre><code>void VideoEncoder_close(VideoEncoder encoder)</code></pre></div>
-<p>Host: <code>VideoEncoder_close :: proc(c: ^Call, encoder: Api_VideoEncoder)</code></p>
+<p>Host: <code>api_host_video_encoder_close :: proc(c: ^Call, encoder: Api_VideoEncoder)</code></p>
 <h3 id="audioencoder-close"><a class="anchor" href="#audioencoder-close" aria-hidden="true">#</a><code>AudioEncoder_close</code></h3>
 <div class="code"><pre><code>void AudioEncoder_close(AudioEncoder encoder)</code></pre></div>
-<p>Host: <code>AudioEncoder_close :: proc(c: ^Call, encoder: Api_AudioEncoder)</code></p>
+<p>Host: <code>api_host_audio_encoder_close :: proc(c: ^Call, encoder: Api_AudioEncoder)</code></p>
 <h3 id="videoencoder-encodequeuesize"><a class="anchor" href="#videoencoder-encodequeuesize" aria-hidden="true">#</a><code>VideoEncoder_encodeQueueSize</code></h3>
 <div class="code"><pre><code>u32 VideoEncoder_encodeQueueSize(VideoEncoder encoder)</code></pre></div>
-<p>Host: <code>VideoEncoder_encodeQueueSize :: proc(c: ^Call, encoder: Api_VideoEncoder) -&gt; u32</code></p>
+<p>Host: <code>api_host_video_encoder_encode_queue_size :: proc(c: ^Call, encoder: Api_VideoEncoder) -&gt; u32</code></p>
 <h3 id="audioencoder-encodequeuesize"><a class="anchor" href="#audioencoder-encodequeuesize" aria-hidden="true">#</a><code>AudioEncoder_encodeQueueSize</code></h3>
 <div class="code"><pre><code>u32 AudioEncoder_encodeQueueSize(AudioEncoder encoder)</code></pre></div>
-<p>Host: <code>AudioEncoder_encodeQueueSize :: proc(c: ^Call, encoder: Api_AudioEncoder) -&gt; u32</code></p>
+<p>Host: <code>api_host_audio_encoder_encode_queue_size :: proc(c: ^Call, encoder: Api_AudioEncoder) -&gt; u32</code></p>
 <h3 id="videoencoder-state"><a class="anchor" href="#videoencoder-state" aria-hidden="true">#</a><code>VideoEncoder_state</code></h3>
 <div class="code"><pre><code>i32 VideoEncoder_state(VideoEncoder encoder)</code></pre></div>
-<p>Host: <code>VideoEncoder_state :: proc(c: ^Call, encoder: Api_VideoEncoder) -&gt; i32</code></p>
+<p>Host: <code>api_host_video_encoder_state :: proc(c: ^Call, encoder: Api_VideoEncoder) -&gt; i32</code></p>
 <h3 id="audioencoder-state"><a class="anchor" href="#audioencoder-state" aria-hidden="true">#</a><code>AudioEncoder_state</code></h3>
 <div class="code"><pre><code>i32 AudioEncoder_state(AudioEncoder encoder)</code></pre></div>
-<p>Host: <code>AudioEncoder_state :: proc(c: ^Call, encoder: Api_AudioEncoder) -&gt; i32</code></p>
+<p>Host: <code>api_host_audio_encoder_state :: proc(c: ^Call, encoder: Api_AudioEncoder) -&gt; i32</code></p>
 <nav class="doc-seq" aria-label="Previous and next page">
 <a class="doc-prev" href="../../../docs/api/webcodecs_codec/"><span>Previous</span><strong>Module webcodecs_codec</strong></a>
 <a class="doc-next" href="../../../docs/api/webcodecs_image/"><span>Next</span><strong>Module webcodecs_image</strong></a>
@@ -332,6 +332,7 @@ crate is added, configure()/encode() wire to it here.</p>
 <li><a href="../../../docs/releases/v0.17.0/">Wren 0.17.0</a></li>
 <li><a href="../../../docs/releases/v0.17.1/">V0.17.1</a></li>
 <li><a href="../../../docs/releases/v0.17.2/">V0.17.2</a></li>
+<li><a href="../../../docs/releases/v0.17.3/">V0.17.3</a></li>
 <li><a href="../../../docs/releases/v0.2.0/">Wren 0.2.0</a></li>
 <li><a href="../../../docs/releases/v0.2.1/">Wren 0.2.1</a></li>
 <li><a href="../../../docs/releases/v0.3.0/">Wren 0.3.0</a></li>

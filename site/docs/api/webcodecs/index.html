@@ -244,6 +244,7 @@
 <li><a href="../../../docs/releases/v0.17.0/">Wren 0.17.0</a></li>
 <li><a href="../../../docs/releases/v0.17.1/">V0.17.1</a></li>
 <li><a href="../../../docs/releases/v0.17.2/">V0.17.2</a></li>
+<li><a href="../../../docs/releases/v0.17.3/">V0.17.3</a></li>
 <li><a href="../../../docs/releases/v0.2.0/">Wren 0.2.0</a></li>
 <li><a href="../../../docs/releases/v0.2.1/">Wren 0.2.1</a></li>
 <li><a href="../../../docs/releases/v0.3.0/">Wren 0.3.0</a></li>
@@ -365,7 +366,7 @@ handle ImageBitmap / OffscreenCanvas / VideoFrame). The source's pixels are capt
 is required for a source without an intrinsic one; <code>has_ts</code> says it was given. Invalid_State when the source has no
 pixels (not loaded, empty, a GPU-only video), Quota when it is too large, Not_Supported when WebCodecs is off.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>VideoFrame_fromImage :: proc(c: ^Call, source: u64, timestamp: i64, has_ts: bool, duration: i64, has_duration: bool) -&gt; (u64, Api_Error)</code></p>
+<p>Host: <code>api_host_video_frame_from_image :: proc(c: ^Call, source: u64, timestamp: i64, has_ts: bool, duration: i64, has_duration: bool) -&gt; (u64, Api_Error)</code></p>
 <h3 id="videoframe-frombuffer"><a class="anchor" href="#videoframe-frombuffer" aria-hidden="true">#</a><code>VideoFrame_fromBuffer</code></h3>
 <div class="code"><pre><code>VideoFrame VideoFrame_fromBuffer(bytes data, VideoPixelFormat format, i32 coded_w, i32 coded_h, i64 timestamp, i64 duration, bool has_duration, i32 vis_x, i32 vis_y, i32 vis_w, i32 vis_h, bool has_visible, i32 display_w, i32 display_h, bool has_display, i32[] layout_offsets, i32[] layout_strides, bool has_layout, i32 cp_prim, i32 cp_trans, i32 cp_matrix, i32 cp_full, i32 cp_has) raises</code></pre></div>
 <p>new VideoFrame(bufferSource, init): build from raw pixel bytes with a VideoFrameBufferInit. <code>format</code>, <code>coded_w</code>,
@@ -373,51 +374,51 @@ pixels (not loaded, empty, a GPU-only video), Quota when it is too large, Not_Su
 visibleRect and displaySize; a custom plane layout gives <code>layout_offsets</code> / <code>layout_strides</code> (one per plane) when
 <code>has_layout</code>. Colour space members are -1 when absent; <code>cp_has</code> says a colorSpace was given at all.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>VideoFrame_fromBuffer :: proc(c: ^Call, data: []u8, format: Api_VideoPixelFormat, coded_w: i32, coded_h: i32, timestamp: i64, duration: i64, has_duration: bool, vis_x: i32, vis_y: i32, vis_w: i32, vis_h: i32, has_visible: bool, display_w: i32, display_h: i32, has_display: bool, layout_offsets: []i32, layout_strides: []i32, has_layout: bool, cp_prim: i32, cp_trans: i32, cp_matrix: i32, cp_full: i32, cp_has: i32) -&gt; (u64, Api_Error)</code></p>
+<p>Host: <code>api_host_video_frame_from_buffer :: proc(c: ^Call, data: []u8, format: Api_VideoPixelFormat, coded_w: i32, coded_h: i32, timestamp: i64, duration: i64, has_duration: bool, vis_x: i32, vis_y: i32, vis_w: i32, vis_h: i32, has_visible: bool, display_w: i32, display_h: i32, has_display: bool, layout_offsets: []i32, layout_strides: []i32, has_layout: bool, cp_prim: i32, cp_trans: i32, cp_matrix: i32, cp_full: i32, cp_has: i32) -&gt; (u64, Api_Error)</code></p>
 <h3 id="videoframe-format"><a class="anchor" href="#videoframe-format" aria-hidden="true">#</a><code>VideoFrame_format</code></h3>
 <div class="code"><pre><code>i32 VideoFrame_format(VideoFrame frame)</code></pre></div>
 <p>/////////////////////////////
 frame.format: -1 (null) for a closed frame.</p>
-<p>Host: <code>VideoFrame_format :: proc(c: ^Call, frame: Api_VideoFrame) -&gt; i32</code></p>
+<p>Host: <code>api_host_video_frame_format :: proc(c: ^Call, frame: Api_VideoFrame) -&gt; i32</code></p>
 <h3 id="videoframe-codedwidth"><a class="anchor" href="#videoframe-codedwidth" aria-hidden="true">#</a><code>VideoFrame_codedWidth</code></h3>
 <div class="code"><pre><code>u32 VideoFrame_codedWidth(VideoFrame frame)</code></pre></div>
-<p>Host: <code>VideoFrame_codedWidth :: proc(c: ^Call, frame: Api_VideoFrame) -&gt; u32</code></p>
+<p>Host: <code>api_host_video_frame_coded_width :: proc(c: ^Call, frame: Api_VideoFrame) -&gt; u32</code></p>
 <h3 id="videoframe-codedheight"><a class="anchor" href="#videoframe-codedheight" aria-hidden="true">#</a><code>VideoFrame_codedHeight</code></h3>
 <div class="code"><pre><code>u32 VideoFrame_codedHeight(VideoFrame frame)</code></pre></div>
-<p>Host: <code>VideoFrame_codedHeight :: proc(c: ^Call, frame: Api_VideoFrame) -&gt; u32</code></p>
+<p>Host: <code>api_host_video_frame_coded_height :: proc(c: ^Call, frame: Api_VideoFrame) -&gt; u32</code></p>
 <h3 id="videoframe-displaywidth"><a class="anchor" href="#videoframe-displaywidth" aria-hidden="true">#</a><code>VideoFrame_displayWidth</code></h3>
 <div class="code"><pre><code>u32 VideoFrame_displayWidth(VideoFrame frame)</code></pre></div>
-<p>Host: <code>VideoFrame_displayWidth :: proc(c: ^Call, frame: Api_VideoFrame) -&gt; u32</code></p>
+<p>Host: <code>api_host_video_frame_display_width :: proc(c: ^Call, frame: Api_VideoFrame) -&gt; u32</code></p>
 <h3 id="videoframe-displayheight"><a class="anchor" href="#videoframe-displayheight" aria-hidden="true">#</a><code>VideoFrame_displayHeight</code></h3>
 <div class="code"><pre><code>u32 VideoFrame_displayHeight(VideoFrame frame)</code></pre></div>
-<p>Host: <code>VideoFrame_displayHeight :: proc(c: ^Call, frame: Api_VideoFrame) -&gt; u32</code></p>
+<p>Host: <code>api_host_video_frame_display_height :: proc(c: ^Call, frame: Api_VideoFrame) -&gt; u32</code></p>
 <h3 id="videoframe-timestamp"><a class="anchor" href="#videoframe-timestamp" aria-hidden="true">#</a><code>VideoFrame_timestamp</code></h3>
 <div class="code"><pre><code>i64 VideoFrame_timestamp(VideoFrame frame)</code></pre></div>
 <p>frame.timestamp / duration, in microseconds (duration is -1 when the frame has none, which the engine maps to null).</p>
-<p>Host: <code>VideoFrame_timestamp :: proc(c: ^Call, frame: Api_VideoFrame) -&gt; i64</code></p>
+<p>Host: <code>api_host_video_frame_timestamp :: proc(c: ^Call, frame: Api_VideoFrame) -&gt; i64</code></p>
 <h3 id="videoframe-duration"><a class="anchor" href="#videoframe-duration" aria-hidden="true">#</a><code>VideoFrame_duration</code></h3>
 <div class="code"><pre><code>i64 VideoFrame_duration(VideoFrame frame)</code></pre></div>
-<p>Host: <code>VideoFrame_duration :: proc(c: ^Call, frame: Api_VideoFrame) -&gt; i64</code></p>
+<p>Host: <code>api_host_video_frame_duration :: proc(c: ^Call, frame: Api_VideoFrame) -&gt; i64</code></p>
 <h3 id="videoframe-visiblerect"><a class="anchor" href="#videoframe-visiblerect" aria-hidden="true">#</a><code>VideoFrame_visibleRect</code></h3>
 <div class="code"><pre><code>f64 VideoFrame_visibleRect(VideoFrame frame, i32 which)</code></pre></div>
 <p>frame.visibleRect: <code>which</code> 0..3 selects x, y, width, height. -1 for a closed frame (null).</p>
-<p>Host: <code>VideoFrame_visibleRect :: proc(c: ^Call, frame: Api_VideoFrame, which: i32) -&gt; f64</code></p>
+<p>Host: <code>api_host_video_frame_visible_rect :: proc(c: ^Call, frame: Api_VideoFrame, which: i32) -&gt; f64</code></p>
 <h3 id="videoframe-colorspace"><a class="anchor" href="#videoframe-colorspace" aria-hidden="true">#</a><code>VideoFrame_colorSpace</code></h3>
 <div class="code"><pre><code>i32 VideoFrame_colorSpace(VideoFrame frame, i32 which)</code></pre></div>
 <p>frame.colorSpace: which selects primaries (0), transfer (1), matrix (2) or full-range (3); -1 means null (absent),
 else the enum index (VideoColorPrimaries / VideoTransferCharacteristics / VideoMatrixCoefficients) or the bool.</p>
-<p>Host: <code>VideoFrame_colorSpace :: proc(c: ^Call, frame: Api_VideoFrame, which: i32) -&gt; i32</code></p>
+<p>Host: <code>api_host_video_frame_color_space :: proc(c: ^Call, frame: Api_VideoFrame, which: i32) -&gt; i32</code></p>
 <h3 id="videoframe-isclosed"><a class="anchor" href="#videoframe-isclosed" aria-hidden="true">#</a><code>VideoFrame_isClosed</code></h3>
 <div class="code"><pre><code>bool VideoFrame_isClosed(VideoFrame frame)</code></pre></div>
 <p>Whether the frame has been closed (its pixels freed).</p>
-<p>Host: <code>VideoFrame_isClosed :: proc(c: ^Call, frame: Api_VideoFrame) -&gt; bool</code></p>
+<p>Host: <code>api_host_video_frame_is_closed :: proc(c: ^Call, frame: Api_VideoFrame) -&gt; bool</code></p>
 <h3 id="videoframe-allocationsize"><a class="anchor" href="#videoframe-allocationsize" aria-hidden="true">#</a><code>VideoFrame_allocationSize</code></h3>
 <div class="code"><pre><code>i32 VideoFrame_allocationSize(VideoFrame frame, i32 format, i32 rx, i32 ry, i32 rw, i32 rh, bool has_rect, i32[] layout_offsets, i32[] layout_strides, bool has_layout) raises</code></pre></div>
 <p>/////////////////////////////
 frame.allocationSize(options): the bytes copyTo needs. <code>format</code> -1 keeps the frame's own; <code>has_rect</code> gives a crop
 rectangle; a custom layout's strides are honoured when <code>has_layout</code>.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>VideoFrame_allocationSize :: proc(c: ^Call, frame: Api_VideoFrame, format: i32, rx: i32, ry: i32, rw: i32, rh: i32, has_rect: bool, layout_offsets: []i32, layout_strides: []i32, has_layout: bool) -&gt; (i32, Api_Error)</code></p>
+<p>Host: <code>api_host_video_frame_allocation_size :: proc(c: ^Call, frame: Api_VideoFrame, format: i32, rx: i32, ry: i32, rw: i32, rh: i32, has_rect: bool, layout_offsets: []i32, layout_strides: []i32, has_layout: bool) -&gt; (i32, Api_Error)</code></p>
 <h3 id="videoframe-copyto"><a class="anchor" href="#videoframe-copyto" aria-hidden="true">#</a><code>VideoFrame_copyTo</code></h3>
 <div class="code"><pre><code>i32 VideoFrame_copyTo(VideoFrame frame, out bytes dst, i32 format, i32 rx, i32 ry, i32 rw, i32 rh, bool has_rect, i32[] in_offsets, i32[] in_strides, bool has_layout) raises</code></pre></div>
 <p>frame.copyTo(destination, options): copies the frame (or its crop rectangle) into <code>dst</code> as <code>format</code> (-1 = own).
@@ -425,37 +426,37 @@ The plane layout used is kept on the frame (read it with VideoFrame_copyLayout);
 count. The engine wraps this in a promise resolving to a PlaneLayout[]. Range for a rectangle outside the picture,
 Not_Supported for an unsupported conversion, Invalid_State for a closed frame.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>VideoFrame_copyTo :: proc(c: ^Call, frame: Api_VideoFrame, dst: []u8, format: i32, rx: i32, ry: i32, rw: i32, rh: i32, has_rect: bool, in_offsets: []i32, in_strides: []i32, has_layout: bool) -&gt; (i32, Api_Error)</code></p>
+<p>Host: <code>api_host_video_frame_copy_to :: proc(c: ^Call, frame: Api_VideoFrame, dst: []u8, format: i32, rx: i32, ry: i32, rw: i32, rh: i32, has_rect: bool, in_offsets: []i32, in_strides: []i32, has_layout: bool) -&gt; (i32, Api_Error)</code></p>
 <h3 id="videoframe-copylayout"><a class="anchor" href="#videoframe-copylayout" aria-hidden="true">#</a><code>VideoFrame_copyLayout</code></h3>
 <div class="code"><pre><code>i32 VideoFrame_copyLayout(VideoFrame frame, i32 plane, i32 which)</code></pre></div>
 <p>The plane layout the last copyTo of <code>frame</code> used: <code>which</code> 0 is the offset, 1 the stride, of plane <code>plane</code>.</p>
-<p>Host: <code>VideoFrame_copyLayout :: proc(c: ^Call, frame: Api_VideoFrame, plane: i32, which: i32) -&gt; i32</code></p>
+<p>Host: <code>api_host_video_frame_copy_layout :: proc(c: ^Call, frame: Api_VideoFrame, plane: i32, which: i32) -&gt; i32</code></p>
 <h3 id="videoframe-clone"><a class="anchor" href="#videoframe-clone" aria-hidden="true">#</a><code>VideoFrame_clone</code></h3>
 <div class="code"><pre><code>VideoFrame VideoFrame_clone(VideoFrame frame) raises</code></pre></div>
 <p>/////////////////////////////
 frame.clone(): a new VideoFrame sharing the timing, with its own copy of the pixels.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>VideoFrame_clone :: proc(c: ^Call, frame: Api_VideoFrame) -&gt; (u64, Api_Error)</code></p>
+<p>Host: <code>api_host_video_frame_clone :: proc(c: ^Call, frame: Api_VideoFrame) -&gt; (u64, Api_Error)</code></p>
 <h3 id="videoframe-close"><a class="anchor" href="#videoframe-close" aria-hidden="true">#</a><code>VideoFrame_close</code></h3>
 <div class="code"><pre><code>void VideoFrame_close(VideoFrame frame)</code></pre></div>
 <p>frame.close(): free the pixels; the handle stays valid but closed.</p>
-<p>Host: <code>VideoFrame_close :: proc(c: ^Call, frame: Api_VideoFrame)</code></p>
+<p>Host: <code>api_host_video_frame_close :: proc(c: ^Call, frame: Api_VideoFrame)</code></p>
 <h3 id="videoframe-transfer"><a class="anchor" href="#videoframe-transfer" aria-hidden="true">#</a><code>VideoFrame_transfer</code></h3>
 <div class="code"><pre><code>VideoFrame VideoFrame_transfer(VideoFrame frame, u32 owner) raises</code></pre></div>
 <p>postMessage transfer within one realm: move the pixels into a new object (owner = the receiving realm's instance),
 closing the original. Data_Clone when it is already detached.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>VideoFrame_transfer :: proc(c: ^Call, frame: Api_VideoFrame, owner: u32) -&gt; (u64, Api_Error)</code></p>
+<p>Host: <code>api_host_video_frame_transfer :: proc(c: ^Call, frame: Api_VideoFrame, owner: u32) -&gt; (u64, Api_Error)</code></p>
 <h3 id="videoframe-takefortransfer"><a class="anchor" href="#videoframe-takefortransfer" aria-hidden="true">#</a><code>VideoFrame_takeForTransfer</code></h3>
 <div class="code"><pre><code>u64 VideoFrame_takeForTransfer(VideoFrame frame)</code></pre></div>
 <p>Cross-realm transfer (postMessage to a worker): the source realm detaches the frame into a process-wide token;
 the destination realm adopts it. The pixels stay host-owned throughout. Both are used by structured clone
 (native/js/runtime/clone.c). takeForTransfer returns 0 when the frame is already closed; adoptTransfer returns 0
 when the token is unknown or the destination is over its memory budget.</p>
-<p>Host: <code>VideoFrame_takeForTransfer :: proc(c: ^Call, frame: Api_VideoFrame) -&gt; u64</code></p>
+<p>Host: <code>api_host_video_frame_take_for_transfer :: proc(c: ^Call, frame: Api_VideoFrame) -&gt; u64</code></p>
 <h3 id="videoframe-adopttransfer"><a class="anchor" href="#videoframe-adopttransfer" aria-hidden="true">#</a><code>VideoFrame_adoptTransfer</code></h3>
 <div class="code"><pre><code>VideoFrame VideoFrame_adoptTransfer(u64 token)</code></pre></div>
-<p>Host: <code>VideoFrame_adoptTransfer :: proc(c: ^Call, token: u64) -&gt; u64</code></p>
+<p>Host: <code>api_host_video_frame_adopt_transfer :: proc(c: ^Call, token: u64) -&gt; u64</code></p>
 <nav class="doc-seq" aria-label="Previous and next page">
 <a class="doc-prev" href="../../../docs/api/webaudio/"><span>Previous</span><strong>Module webaudio</strong></a>
 <a class="doc-next" href="../../../docs/api/webcodecs_audio_decoder/"><span>Next</span><strong>Module webcodecs_audio_decoder</strong></a>

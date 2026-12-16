@@ -83,73 +83,73 @@ inside the call; same-document changes (pushState, fragments) fire popstate / ha
 <h3 id="window-self"><a class="anchor" href="#window-self" aria-hidden="true">#</a><code>Window_self</code></h3>
 <div class="code"><pre><code>Window Window_self()</code></pre></div>
 <p>window (the same object every time).</p>
-<p>Host: <code>Window_self :: proc(c: ^Call) -&gt; u64</code></p>
+<p>Host: <code>api_host_window_self :: proc(c: ^Call) -&gt; u64</code></p>
 <h3 id="document-self"><a class="anchor" href="#document-self" aria-hidden="true">#</a><code>Document_self</code></h3>
 <div class="code"><pre><code>Node Document_self()</code></pre></div>
 <p>document, as a node (target of visibilitychange, readystatechange...).</p>
-<p>Host: <code>Document_self :: proc(c: ^Call) -&gt; u64</code></p>
+<p>Host: <code>api_host_document_self :: proc(c: ^Call) -&gt; u64</code></p>
 <h3 id="location-get"><a class="anchor" href="#location-get" aria-hidden="true">#</a><code>Location_get</code></h3>
 <div class="code"><pre><code>string Location_get(URLComponent component)</code></pre></div>
 <p>location.href, location.protocol...</p>
-<p>Host: <code>Location_get :: proc(c: ^Call, component: Api_URLComponent) -&gt; string</code></p>
+<p>Host: <code>api_host_location_get :: proc(c: ^Call, component: Api_URLComponent) -&gt; string</code></p>
 <h3 id="location-set"><a class="anchor" href="#location-set" aria-hidden="true">#</a><code>Location_set</code></h3>
 <div class="code"><pre><code>void Location_set(URLComponent component, string value) raises</code></pre></div>
 <p>location.protocol = ..., location.hash = ... (href behaves like assign). Syntax for an invalid URL, Type when too long.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>Location_set :: proc(c: ^Call, component: Api_URLComponent, value: string) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_location_set :: proc(c: ^Call, component: Api_URLComponent, value: string) -&gt; Api_Error</code></p>
 <h3 id="location-assign"><a class="anchor" href="#location-assign" aria-hidden="true">#</a><code>Location_assign</code></h3>
 <div class="code"><pre><code>void Location_assign(string url) raises</code></pre></div>
 <p>location.assign(url)</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>Location_assign :: proc(c: ^Call, url: string) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_location_assign :: proc(c: ^Call, url: string) -&gt; Api_Error</code></p>
 <h3 id="location-replace"><a class="anchor" href="#location-replace" aria-hidden="true">#</a><code>Location_replace</code></h3>
 <div class="code"><pre><code>void Location_replace(string url) raises</code></pre></div>
 <p>location.replace(url)</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>Location_replace :: proc(c: ^Call, url: string) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_location_replace :: proc(c: ^Call, url: string) -&gt; Api_Error</code></p>
 <h3 id="location-reload"><a class="anchor" href="#location-reload" aria-hidden="true">#</a><code>Location_reload</code></h3>
 <div class="code"><pre><code>void Location_reload()</code></pre></div>
 <p>location.reload()</p>
-<p>Host: <code>Location_reload :: proc(c: ^Call)</code></p>
+<p>Host: <code>api_host_location_reload :: proc(c: ^Call)</code></p>
 <h3 id="history-length"><a class="anchor" href="#history-length" aria-hidden="true">#</a><code>History_length</code></h3>
 <div class="code"><pre><code>i32 History_length()</code></pre></div>
 <p>history.length</p>
 <p>Odin: <code>history.length</code>.</p>
-<p>Host: <code>History_length :: proc(c: ^Call) -&gt; i32</code></p>
+<p>Host: <code>api_host_history_length :: proc(c: ^Call) -&gt; i32</code></p>
 <h3 id="history-state"><a class="anchor" href="#history-state" aria-hidden="true">#</a><code>History_state</code></h3>
 <div class="code"><pre><code>string History_state() raises</code></pre></div>
 <p>history.state: Not_Found when null.</p>
 <p>Odin: <code>history.state</code>.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>History_state :: proc(c: ^Call) -&gt; (string, Api_Error)</code></p>
+<p>Host: <code>api_host_history_state :: proc(c: ^Call) -&gt; (string, Api_Error)</code></p>
 <h3 id="history-pushstate"><a class="anchor" href="#history-pushstate" aria-hidden="true">#</a><code>History_pushState</code></h3>
 <div class="code"><pre><code>void History_pushState(optional string state, optional string url) raises</code></pre></div>
 <p>history.pushState(state, "", url): Data_Clone past history.max_state_bytes, Syntax for an invalid URL, Security
 for a URL the document cannot be rewritten to.</p>
 <p>Odin: <code>history.pushState</code>.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>History_pushState :: proc(c: ^Call, state: Maybe(string), url: Maybe(string)) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_history_push_state :: proc(c: ^Call, state: Maybe(string), url: Maybe(string)) -&gt; Api_Error</code></p>
 <h3 id="history-replacestate"><a class="anchor" href="#history-replacestate" aria-hidden="true">#</a><code>History_replaceState</code></h3>
 <div class="code"><pre><code>void History_replaceState(optional string state, optional string url) raises</code></pre></div>
 <p>history.replaceState(state, "", url)</p>
 <p>Odin: <code>history.replaceState</code>.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>History_replaceState :: proc(c: ^Call, state: Maybe(string), url: Maybe(string)) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_history_replace_state :: proc(c: ^Call, state: Maybe(string), url: Maybe(string)) -&gt; Api_Error</code></p>
 <h3 id="history-go"><a class="anchor" href="#history-go" aria-hidden="true">#</a><code>History_go</code></h3>
 <div class="code"><pre><code>void History_go(i32 delta = 0)</code></pre></div>
 <p>history.go(delta): back() is go(-1), forward() go(1), go(0) reloads. Asynchronous.</p>
 <p>Odin: <code>history.go</code>.</p>
-<p>Host: <code>History_go :: proc(c: ^Call, delta: i32)</code></p>
+<p>Host: <code>api_host_history_go :: proc(c: ^Call, delta: i32)</code></p>
 <h3 id="history-scrollrestoration"><a class="anchor" href="#history-scrollrestoration" aria-hidden="true">#</a><code>History_scrollRestoration</code></h3>
 <div class="code"><pre><code>ScrollRestoration History_scrollRestoration()</code></pre></div>
 <p>history.scrollRestoration, of the current entry.</p>
 <p>Odin: <code>history.scrollRestoration</code>.</p>
-<p>Host: <code>History_scrollRestoration :: proc(c: ^Call) -&gt; Api_ScrollRestoration</code></p>
+<p>Host: <code>api_host_history_scroll_restoration :: proc(c: ^Call) -&gt; Api_ScrollRestoration</code></p>
 <h3 id="history-set-scrollrestoration"><a class="anchor" href="#history-set-scrollrestoration" aria-hidden="true">#</a><code>History_set_scrollRestoration</code></h3>
 <div class="code"><pre><code>void History_set_scrollRestoration(ScrollRestoration mode)</code></pre></div>
 <p>history.scrollRestoration = mode, for the current entry (and the entries this document adds after it).</p>
 <p>Odin: <code>history.set_scrollRestoration</code>.</p>
-<p>Host: <code>History_set_scrollRestoration :: proc(c: ^Call, mode: Api_ScrollRestoration)</code></p>
+<p>Host: <code>api_host_history_set_scroll_restoration :: proc(c: ^Call, mode: Api_ScrollRestoration)</code></p>
 <nav class="doc-seq" aria-label="Previous and next page">
 <a class="doc-prev" href="../../../docs/api/highlight/"><span>Previous</span><strong>Module highlight</strong></a>
 <a class="doc-next" href="../../../docs/api/htmlmedia/"><span>Next</span><strong>Module htmlmedia</strong></a>
@@ -327,6 +327,7 @@ for a URL the document cannot be rewritten to.</p>
 <li><a href="../../../docs/releases/v0.17.0/">Wren 0.17.0</a></li>
 <li><a href="../../../docs/releases/v0.17.1/">V0.17.1</a></li>
 <li><a href="../../../docs/releases/v0.17.2/">V0.17.2</a></li>
+<li><a href="../../../docs/releases/v0.17.3/">V0.17.3</a></li>
 <li><a href="../../../docs/releases/v0.2.0/">Wren 0.2.0</a></li>
 <li><a href="../../../docs/releases/v0.2.1/">Wren 0.2.1</a></li>
 <li><a href="../../../docs/releases/v0.3.0/">Wren 0.3.0</a></li>

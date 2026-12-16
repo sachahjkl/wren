@@ -244,6 +244,7 @@
 <li><a href="../../../docs/releases/v0.17.0/">Wren 0.17.0</a></li>
 <li><a href="../../../docs/releases/v0.17.1/">V0.17.1</a></li>
 <li><a href="../../../docs/releases/v0.17.2/">V0.17.2</a></li>
+<li><a href="../../../docs/releases/v0.17.3/">V0.17.3</a></li>
 <li><a href="../../../docs/releases/v0.2.0/">Wren 0.2.0</a></li>
 <li><a href="../../../docs/releases/v0.2.1/">Wren 0.2.1</a></li>
 <li><a href="../../../docs/releases/v0.3.0/">Wren 0.3.0</a></li>
@@ -354,19 +355,19 @@ the new result.</p>
 <h3 id="mediaquerylist-create"><a class="anchor" href="#mediaquerylist-create" aria-hidden="true">#</a><code>MediaQueryList_create</code></h3>
 <div class="code"><pre><code>MediaQueryList MediaQueryList_create(string query)</code></pre></div>
 <p>window.matchMedia(query): an invalid query is "not all" (it never matches).</p>
-<p>Host: <code>MediaQueryList_create :: proc(c: ^Call, query: string) -&gt; u64</code></p>
+<p>Host: <code>api_host_media_query_list_create :: proc(c: ^Call, query: string) -&gt; u64</code></p>
 <h3 id="mediaquerylist-media"><a class="anchor" href="#mediaquerylist-media" aria-hidden="true">#</a><code>MediaQueryList_media</code></h3>
 <div class="code"><pre><code>string MediaQueryList_media(MediaQueryList list)</code></pre></div>
 <p>mql.media: the query list serialized.</p>
-<p>Host: <code>MediaQueryList_media :: proc(c: ^Call, list: Api_MediaQueryList) -&gt; string</code></p>
+<p>Host: <code>api_host_media_query_list_media :: proc(c: ^Call, list: Api_MediaQueryList) -&gt; string</code></p>
 <h3 id="mediaquerylist-matches"><a class="anchor" href="#mediaquerylist-matches" aria-hidden="true">#</a><code>MediaQueryList_matches</code></h3>
 <div class="code"><pre><code>bool MediaQueryList_matches(MediaQueryList list)</code></pre></div>
 <p>mql.matches, as of the page's last style computation (or now when it never had one).</p>
-<p>Host: <code>MediaQueryList_matches :: proc(c: ^Call, list: Api_MediaQueryList) -&gt; bool</code></p>
+<p>Host: <code>api_host_media_query_list_matches :: proc(c: ^Call, list: Api_MediaQueryList) -&gt; bool</code></p>
 <h3 id="screen-get"><a class="anchor" href="#screen-get" aria-hidden="true">#</a><code>Screen_get</code></h3>
 <div class="code"><pre><code>i32 Screen_get(ScreenField field)</code></pre></div>
 <p>screen.width, screen.availHeight...</p>
-<p>Host: <code>Screen_get :: proc(c: ^Call, field: Api_ScreenField) -&gt; i32</code></p>
+<p>Host: <code>api_host_screen_get :: proc(c: ^Call, field: Api_ScreenField) -&gt; i32</code></p>
 <nav class="doc-seq" aria-label="Previous and next page">
 <a class="doc-prev" href="../../../docs/api/locks/"><span>Previous</span><strong>Module locks</strong></a>
 <a class="doc-next" href="../../../docs/api/mediatracks/"><span>Next</span><strong>Module mediatracks</strong></a>

@@ -244,6 +244,7 @@
 <li><a href="../../../docs/releases/v0.17.0/">Wren 0.17.0</a></li>
 <li><a href="../../../docs/releases/v0.17.1/">V0.17.1</a></li>
 <li><a href="../../../docs/releases/v0.17.2/">V0.17.2</a></li>
+<li><a href="../../../docs/releases/v0.17.3/">V0.17.3</a></li>
 <li><a href="../../../docs/releases/v0.2.0/">Wren 0.2.0</a></li>
 <li><a href="../../../docs/releases/v0.2.1/">Wren 0.2.1</a></li>
 <li><a href="../../../docs/releases/v0.3.0/">Wren 0.3.0</a></li>
@@ -375,11 +376,11 @@ of the calling module, and the entry point of a page module.</p>
 <h3 id="exception-code"><a class="anchor" href="#exception-code" aria-hidden="true">#</a><code>Exception_code</code></h3>
 <div class="code"><pre><code>Error Exception_code()</code></pre></div>
 <p>The code of the last error a function raised to this module instance (0 when none did yet).</p>
-<p>Host: <code>Exception_code :: proc(c: ^Call) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_exception_code :: proc(c: ^Call) -&gt; Api_Error</code></p>
 <h3 id="exception-message"><a class="anchor" href="#exception-message" aria-hidden="true">#</a><code>Exception_message</code></h3>
 <div class="code"><pre><code>string Exception_message()</code></pre></div>
 <p>The message of that error ("" when it has none): what a DOMException's message would say.</p>
-<p>Host: <code>Exception_message :: proc(c: ^Call) -&gt; string</code></p>
+<p>Host: <code>api_host_exception_message :: proc(c: ^Call) -&gt; string</code></p>
 <nav class="doc-seq" aria-label="Previous and next page">
 <a class="doc-prev" href="../../../docs/api/url/"><span>Previous</span><strong>Module url</strong></a>
 <a class="doc-next" href="../../../docs/api/webassembly/"><span>Next</span><strong>Module webassembly</strong></a>

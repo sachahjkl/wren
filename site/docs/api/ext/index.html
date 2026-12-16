@@ -244,6 +244,7 @@
 <li><a href="../../../docs/releases/v0.17.0/">Wren 0.17.0</a></li>
 <li><a href="../../../docs/releases/v0.17.1/">V0.17.1</a></li>
 <li><a href="../../../docs/releases/v0.17.2/">V0.17.2</a></li>
+<li><a href="../../../docs/releases/v0.17.3/">V0.17.3</a></li>
 <li><a href="../../../docs/releases/v0.2.0/">Wren 0.2.0</a></li>
 <li><a href="../../../docs/releases/v0.2.1/">Wren 0.2.1</a></li>
 <li><a href="../../../docs/releases/v0.3.0/">Wren 0.3.0</a></li>
@@ -343,62 +344,62 @@ are bounded by extensions.message.max_bytes.</p>
 UI language, flavour, the API methods, events and local members this context may use (its permissions and its
 kind decide them), and the constants of its namespaces.</p>
 <p>Odin: <code>ext.info</code>.</p>
-<p>Host: <code>Ext_info :: proc(c: ^Call) -&gt; string</code></p>
+<p>Host: <code>api_host_ext_info :: proc(c: ^Call) -&gt; string</code></p>
 <h3 id="ext-manifest"><a class="anchor" href="#ext-manifest" aria-hidden="true">#</a><code>Ext_manifest</code></h3>
 <div class="code"><pre><code>string Ext_manifest()</code></pre></div>
 <p>runtime.getManifest(): the manifest as JSON text, comments removed and <strong>MSG_*</strong> replaced.</p>
 <p>Odin: <code>ext.manifest</code>.</p>
-<p>Host: <code>Ext_manifest :: proc(c: ^Call) -&gt; string</code></p>
+<p>Host: <code>api_host_ext_manifest :: proc(c: ^Call) -&gt; string</code></p>
 <h3 id="ext-message"><a class="anchor" href="#ext-message" aria-hidden="true">#</a><code>Ext_message</code></h3>
 <div class="code"><pre><code>string Ext_message(string name, string subs)</code></pre></div>
 <p>i18n.getMessage(name, substitutions): <code>subs</code> is a JSON list of strings. "" when no catalogue has the message.</p>
 <p>Odin: <code>ext.message</code>.</p>
-<p>Host: <code>Ext_message :: proc(c: ^Call, name: string, subs: string) -&gt; string</code></p>
+<p>Host: <code>api_host_ext_message :: proc(c: ^Call, name: string, subs: string) -&gt; string</code></p>
 <h3 id="ext-call"><a class="anchor" href="#ext-call" aria-hidden="true">#</a><code>Ext_call</code></h3>
 <div class="code"><pre><code>Promise Ext_call(string method, string args)</code></pre></div>
 <p>An API call (<code>method</code> as "storage.local.get", <code>args</code> a JSON list): a promise of the answer as text: a JSON value,
 "" for undefined, or "!" followed by the error's message (runtime.lastError).</p>
 <p>Odin: <code>ext.call</code>.</p>
-<p>Host: <code>Ext_call :: proc(c: ^Call, method: string, args: string) -&gt; u64</code></p>
+<p>Host: <code>api_host_ext_call :: proc(c: ^Call, method: string, args: string) -&gt; u64</code></p>
 <h3 id="ext-listen"><a class="anchor" href="#ext-listen" aria-hidden="true">#</a><code>Ext_listen</code></h3>
 <div class="code"><pre><code>void Ext_listen(string event, bool on)</code></pre></div>
 <p>The realm added a listener of <code>event</code> ("runtime.onMessage"), or removed its last one (<code>on</code> false): an event
 nobody listens to is not sent, and a stopped background does not start for it.</p>
 <p>Odin: <code>ext.listen</code>.</p>
-<p>Host: <code>Ext_listen :: proc(c: ^Call, event: string, on: bool)</code></p>
+<p>Host: <code>api_host_ext_listen :: proc(c: ^Call, event: string, on: bool)</code></p>
 <h3 id="ext-take"><a class="anchor" href="#ext-take" aria-hidden="true">#</a><code>Ext_take</code></h3>
 <div class="code"><pre><code>string Ext_take()</code></pre></div>
 <p>The next event for this realm as a JSON object ("" : none waits): {t: "event", e, a, r}, {t: "connect", p, n, s},
 {t: "port", p, m}, {t: "disconnect", p}. The host calls the realm's wj_ext_event when one arrives.</p>
 <p>Odin: <code>ext.take</code>.</p>
-<p>Host: <code>Ext_take :: proc(c: ^Call) -&gt; string</code></p>
+<p>Host: <code>api_host_ext_take :: proc(c: ^Call) -&gt; string</code></p>
 <h3 id="ext-respond"><a class="anchor" href="#ext-respond" aria-hidden="true">#</a><code>Ext_respond</code></h3>
 <div class="code"><pre><code>void Ext_respond(u64 reply, string value, bool has)</code></pre></div>
 <p>The answer of this realm to message <code>reply</code> (runtime.onMessage): <code>has</code> false when its listeners gave none.</p>
 <p>Odin: <code>ext.respond</code>.</p>
-<p>Host: <code>Ext_respond :: proc(c: ^Call, reply: u64, value: string, has: bool)</code></p>
+<p>Host: <code>api_host_ext_respond :: proc(c: ^Call, reply: u64, value: string, has: bool)</code></p>
 <h3 id="ext-connect"><a class="anchor" href="#ext-connect" aria-hidden="true">#</a><code>Ext_connect</code></h3>
 <div class="code"><pre><code>void Ext_connect(u64 port, string name)</code></pre></div>
 <p>runtime.connect: a port this realm opens, id <code>port</code> (its own choice), named <code>name</code>, to the other contexts of its
 extension that listen to runtime.onConnect.</p>
 <p>Odin: <code>ext.connect</code>.</p>
-<p>Host: <code>Ext_connect :: proc(c: ^Call, port: u64, name: string)</code></p>
+<p>Host: <code>api_host_ext_connect :: proc(c: ^Call, port: u64, name: string)</code></p>
 <h3 id="ext-connecttab"><a class="anchor" href="#ext-connecttab" aria-hidden="true">#</a><code>Ext_connectTab</code></h3>
 <div class="code"><pre><code>void Ext_connectTab(u64 port, string name, i64 tab, i64 frame)</code></pre></div>
 <p>tabs.connect: a port this realm opens, id <code>port</code> (its own choice), named <code>name</code>, to the content scripts of its
 extension in tab <code>tab</code> that listen to runtime.onConnect: in frame <code>frame</code> only, or in every frame when it is -1.</p>
 <p>Odin: <code>ext.connectTab</code>.</p>
-<p>Host: <code>Ext_connectTab :: proc(c: ^Call, port: u64, name: string, tab: i64, frame: i64)</code></p>
+<p>Host: <code>api_host_ext_connect_tab :: proc(c: ^Call, port: u64, name: string, tab: i64, frame: i64)</code></p>
 <h3 id="ext-portpost"><a class="anchor" href="#ext-portpost" aria-hidden="true">#</a><code>Ext_portPost</code></h3>
 <div class="code"><pre><code>void Ext_portPost(u64 port, string message)</code></pre></div>
 <p>Port.postMessage: <code>message</code> (JSON text) to the other end(s) of <code>port</code>.</p>
 <p>Odin: <code>ext.portPost</code>.</p>
-<p>Host: <code>Ext_portPost :: proc(c: ^Call, port: u64, message: string)</code></p>
+<p>Host: <code>api_host_ext_port_post :: proc(c: ^Call, port: u64, message: string)</code></p>
 <h3 id="ext-portclose"><a class="anchor" href="#ext-portclose" aria-hidden="true">#</a><code>Ext_portClose</code></h3>
 <div class="code"><pre><code>void Ext_portClose(u64 port)</code></pre></div>
 <p>Port.disconnect: the other end(s) get onDisconnect.</p>
 <p>Odin: <code>ext.portClose</code>.</p>
-<p>Host: <code>Ext_portClose :: proc(c: ^Call, port: u64)</code></p>
+<p>Host: <code>api_host_ext_port_close :: proc(c: ^Call, port: u64)</code></p>
 <nav class="doc-seq" aria-label="Previous and next page">
 <a class="doc-prev" href="../../../docs/api/eventsource/"><span>Previous</span><strong>Module eventsource</strong></a>
 <a class="doc-next" href="../../../docs/api/ext/README/"><span>Next</span><strong>Extension APIs of Wren</strong></a>

@@ -61,29 +61,29 @@ WindowOrWorkerGlobalScope: in a worker they describe the worker.</p>
 <p>document.URL. Invalid_Handle in a worker (see WorkerGlobalScope_location).</p>
 <p>Odin: <code>document.URL</code>.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>Document_URL :: proc(c: ^Call) -&gt; (string, Api_Error)</code></p>
+<p>Host: <code>api_host_document_url :: proc(c: ^Call) -&gt; (string, Api_Error)</code></p>
 <h3 id="window-origin"><a class="anchor" href="#window-origin" aria-hidden="true">#</a><code>Window_origin</code></h3>
 <div class="code"><pre><code>string Window_origin()</code></pre></div>
 <p>self.origin ("null" for an opaque origin).</p>
-<p>Host: <code>Window_origin :: proc(c: ^Call) -&gt; string</code></p>
+<p>Host: <code>api_host_window_origin :: proc(c: ^Call) -&gt; string</code></p>
 <h3 id="window-issecurecontext"><a class="anchor" href="#window-issecurecontext" aria-hidden="true">#</a><code>Window_isSecureContext</code></h3>
 <div class="code"><pre><code>bool Window_isSecureContext()</code></pre></div>
 <p>self.isSecureContext</p>
-<p>Host: <code>Window_isSecureContext :: proc(c: ^Call) -&gt; bool</code></p>
+<p>Host: <code>api_host_window_is_secure_context :: proc(c: ^Call) -&gt; bool</code></p>
 <h3 id="document-cookie-get"><a class="anchor" href="#document-cookie-get" aria-hidden="true">#</a><code>Document_cookie_get</code></h3>
 <div class="code"><pre><code>string Document_cookie_get() raises</code></pre></div>
 <p>document.cookie: the cookies scripts may see, "name=value; ...". Security for a document without a tuple origin
 on http(s), and in a worker.</p>
 <p>Odin: <code>document.cookie_get</code>.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>Document_cookie_get :: proc(c: ^Call) -&gt; (string, Api_Error)</code></p>
+<p>Host: <code>api_host_document_cookie_get :: proc(c: ^Call) -&gt; (string, Api_Error)</code></p>
 <h3 id="document-cookie-set"><a class="anchor" href="#document-cookie-set" aria-hidden="true">#</a><code>Document_cookie_set</code></h3>
 <div class="code"><pre><code>i32 Document_cookie_set(string cookie) raises</code></pre></div>
 <p>document.cookie = cookie. 0 when stored (or deleted), else 1 + the browser's reason (cookies.Store_Result) for
 refusing it. Security as for the getter.</p>
 <p>Odin: <code>document.cookie_set</code>.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>Document_cookie_set :: proc(c: ^Call, cookie: string) -&gt; (i32, Api_Error)</code></p>
+<p>Host: <code>api_host_document_cookie_set :: proc(c: ^Call, cookie: string) -&gt; (i32, Api_Error)</code></p>
 <nav class="doc-seq" aria-label="Previous and next page">
 <a class="doc-prev" href="../../../docs/api/dnd/"><span>Previous</span><strong>Module dnd</strong></a>
 <a class="doc-next" href="../../../docs/api/dom/"><span>Next</span><strong>Module dom</strong></a>
@@ -261,6 +261,7 @@ refusing it. Security as for the getter.</p>
 <li><a href="../../../docs/releases/v0.17.0/">Wren 0.17.0</a></li>
 <li><a href="../../../docs/releases/v0.17.1/">V0.17.1</a></li>
 <li><a href="../../../docs/releases/v0.17.2/">V0.17.2</a></li>
+<li><a href="../../../docs/releases/v0.17.3/">V0.17.3</a></li>
 <li><a href="../../../docs/releases/v0.2.0/">Wren 0.2.0</a></li>
 <li><a href="../../../docs/releases/v0.2.1/">Wren 0.2.1</a></li>
 <li><a href="../../../docs/releases/v0.3.0/">Wren 0.3.0</a></li>

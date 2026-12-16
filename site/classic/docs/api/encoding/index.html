@@ -89,41 +89,41 @@ the next call. Output is UTF-8.</p>
 <div class="code"><pre><code>Buffer TextEncoder_encode(usvstring text) raises</code></pre></div>
 <p>new TextEncoder().encode(text): a buffer of UTF-8. Quota past the page's memory limit.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>TextEncoder_encode :: proc(c: ^Call, text: string) -&gt; (u64, Api_Error)</code></p>
+<p>Host: <code>api_host_text_encoder_encode :: proc(c: ^Call, text: string) -&gt; (u64, Api_Error)</code></p>
 <h3 id="textencoder-encodeinto"><a class="anchor" href="#textencoder-encodeinto" aria-hidden="true">#</a><code>TextEncoder_encodeInto</code></h3>
 <div class="code"><pre><code>EncodeIntoResult TextEncoder_encodeInto(bytes source, out bytes destination)</code></pre></div>
 <p>encoder.encodeInto(source, destination): invalid UTF-8 in the source counts as U+FFFD (3 bytes).</p>
-<p>Host: <code>TextEncoder_encodeInto :: proc(c: ^Call, source: []u8, destination: []u8) -&gt; Api_EncodeIntoResult</code></p>
+<p>Host: <code>api_host_text_encoder_encode_into :: proc(c: ^Call, source: []u8, destination: []u8) -&gt; Api_EncodeIntoResult</code></p>
 <h3 id="textdecoder-create"><a class="anchor" href="#textdecoder-create" aria-hidden="true">#</a><code>TextDecoder_create</code></h3>
 <div class="code"><pre><code>TextDecoder TextDecoder_create(string label = "", TextDecoderOptions options = none) raises</code></pre></div>
 <p>new TextDecoder(label, options): Range for an unknown label ("" = utf-8).</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>TextDecoder_create :: proc(c: ^Call, label: string, options: Api_TextDecoderOptions) -&gt; (u64, Api_Error)</code></p>
+<p>Host: <code>api_host_text_decoder_create :: proc(c: ^Call, label: string, options: Api_TextDecoderOptions) -&gt; (u64, Api_Error)</code></p>
 <h3 id="textdecoder-encoding"><a class="anchor" href="#textdecoder-encoding" aria-hidden="true">#</a><code>TextDecoder_encoding</code></h3>
 <div class="code"><pre><code>string TextDecoder_encoding(TextDecoder decoder)</code></pre></div>
 <p>decoder.encoding (lower case)</p>
-<p>Host: <code>TextDecoder_encoding :: proc(c: ^Call, decoder: Api_TextDecoder) -&gt; string</code></p>
+<p>Host: <code>api_host_text_decoder_encoding :: proc(c: ^Call, decoder: Api_TextDecoder) -&gt; string</code></p>
 <h3 id="textdecoder-flags"><a class="anchor" href="#textdecoder-flags" aria-hidden="true">#</a><code>TextDecoder_flags</code></h3>
 <div class="code"><pre><code>TextDecoderOptions TextDecoder_flags(TextDecoder decoder)</code></pre></div>
 <p>decoder.fatal and decoder.ignoreBOM</p>
-<p>Host: <code>TextDecoder_flags :: proc(c: ^Call, decoder: Api_TextDecoder) -&gt; Api_TextDecoderOptions</code></p>
+<p>Host: <code>api_host_text_decoder_flags :: proc(c: ^Call, decoder: Api_TextDecoder) -&gt; Api_TextDecoderOptions</code></p>
 <h3 id="textdecoder-decode"><a class="anchor" href="#textdecoder-decode" aria-hidden="true">#</a><code>TextDecoder_decode</code></h3>
 <div class="code"><pre><code>string TextDecoder_decode(TextDecoder decoder, bytes input, bool stream = false) raises</code></pre></div>
 <p>decoder.decode(input, {stream}): Type for invalid input in fatal mode. TextDecoder_output reads the whole result
 again when the buffer was too small.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
 <p>Has effects: call it once per result (no length query).</p>
-<p>Host: <code>TextDecoder_decode :: proc(c: ^Call, decoder: Api_TextDecoder, input: []u8, stream: bool) -&gt; (string, Api_Error)</code></p>
+<p>Host: <code>api_host_text_decoder_decode :: proc(c: ^Call, decoder: Api_TextDecoder, input: []u8, stream: bool) -&gt; (string, Api_Error)</code></p>
 <h3 id="textdecoder-decodebuffer"><a class="anchor" href="#textdecoder-decodebuffer" aria-hidden="true">#</a><code>TextDecoder_decodeBuffer</code></h3>
 <div class="code"><pre><code>string TextDecoder_decodeBuffer(TextDecoder decoder, Buffer input, bool stream = false) raises</code></pre></div>
 <p>The same from a buffer (a fetch body, a stream chunk).</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
 <p>Has effects: call it once per result (no length query).</p>
-<p>Host: <code>TextDecoder_decodeBuffer :: proc(c: ^Call, decoder: Api_TextDecoder, input: Api_Buffer, stream: bool) -&gt; (string, Api_Error)</code></p>
+<p>Host: <code>api_host_text_decoder_decode_buffer :: proc(c: ^Call, decoder: Api_TextDecoder, input: Api_Buffer, stream: bool) -&gt; (string, Api_Error)</code></p>
 <h3 id="textdecoder-output"><a class="anchor" href="#textdecoder-output" aria-hidden="true">#</a><code>TextDecoder_output</code></h3>
 <div class="code"><pre><code>string TextDecoder_output(TextDecoder decoder)</code></pre></div>
 <p>The result of the last decode.</p>
-<p>Host: <code>TextDecoder_output :: proc(c: ^Call, decoder: Api_TextDecoder) -&gt; string</code></p>
+<p>Host: <code>api_host_text_decoder_output :: proc(c: ^Call, decoder: Api_TextDecoder) -&gt; string</code></p>
 <nav class="doc-seq" aria-label="Previous and next page">
 <a class="doc-prev" href="../../../docs/api/dom/"><span>Previous</span><strong>Module dom</strong></a>
 <a class="doc-next" href="../../../docs/api/entries/"><span>Next</span><strong>Module entries</strong></a>
@@ -301,6 +301,7 @@ again when the buffer was too small.</p>
 <li><a href="../../../docs/releases/v0.17.0/">Wren 0.17.0</a></li>
 <li><a href="../../../docs/releases/v0.17.1/">V0.17.1</a></li>
 <li><a href="../../../docs/releases/v0.17.2/">V0.17.2</a></li>
+<li><a href="../../../docs/releases/v0.17.3/">V0.17.3</a></li>
 <li><a href="../../../docs/releases/v0.2.0/">Wren 0.2.0</a></li>
 <li><a href="../../../docs/releases/v0.2.1/">Wren 0.2.1</a></li>
 <li><a href="../../../docs/releases/v0.3.0/">Wren 0.3.0</a></li>

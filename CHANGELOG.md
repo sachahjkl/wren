@@ -10,6 +10,15 @@ Semantic Versioning, since a patch version can add or remove features.
 
 ## [Unreleased]
 
+## [0.17.3] - 2026-12-17
+
+### Changed
+- **Formula diagnostics.** Builds now report all Formula diagnostics as errors in the project’s sources and tools.
+
+### Fixed
+- **Window size on Wayland.** Wren draws the page and toolbar at the correct size when you switch between tiled and floating windows.
+- **Build Wren with current Formula type information.** Style copying, comparisons and animations now read the native field and variant descriptors.
+
 ## [0.17.2] - 2026-12-13
 
 ### Fixed
@@ -1834,7 +1843,8 @@ Pages name their Wasm modules with `<script type="application/wasm">`; the web A
 - **The browser**: tabs, history, find in page, selection, zoom, view-source, `about:config`, frame pacing and
   statistics.
 
-[Unreleased]: https://github.com/sachahjkl/wren/compare/v0.17.2...HEAD
+[Unreleased]: https://github.com/sachahjkl/wren/compare/v0.17.3...HEAD
+[0.17.3]: https://github.com/sachahjkl/wren/compare/v0.17.2...v0.17.3
 [0.17.2]: https://github.com/sachahjkl/wren/compare/v0.17.1...v0.17.2
 [0.17.1]: https://github.com/sachahjkl/wren/compare/v0.17.0...v0.17.1
 [0.17.0]: https://github.com/sachahjkl/wren/compare/v0.16.2...v0.17.0

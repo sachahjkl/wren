@@ -57,11 +57,11 @@ realm that made it (an image, a stylesheet, a frame, a media element).</p>
 <div class="code"><pre><code>void BlobURL_register(string url, string type, bytes data)</code></pre></div>
 <p>The bytes (a copy) a blob: URL stands for, until BlobURL_revoke or the end of the realm.</p>
 <p>Odin: <code>bloburl.register</code>.</p>
-<p>Host: <code>BlobURL_register :: proc(c: ^Call, url: string, type: string, data: []u8)</code></p>
+<p>Host: <code>api_host_blob_url_register :: proc(c: ^Call, url: string, type: string, data: []u8)</code></p>
 <h3 id="bloburl-revoke"><a class="anchor" href="#bloburl-revoke" aria-hidden="true">#</a><code>BlobURL_revoke</code></h3>
 <div class="code"><pre><code>void BlobURL_revoke(string url)</code></pre></div>
 <p>Odin: <code>bloburl.revoke</code>.</p>
-<p>Host: <code>BlobURL_revoke :: proc(c: ^Call, url: string)</code></p>
+<p>Host: <code>api_host_blob_url_revoke :: proc(c: ^Call, url: string)</code></p>
 <nav class="doc-seq" aria-label="Previous and next page">
 <a class="doc-prev" href="../../../docs/api/async/"><span>Previous</span><strong>Module async</strong></a>
 <a class="doc-next" href="../../../docs/api/caches/"><span>Next</span><strong>Module caches</strong></a>
@@ -239,6 +239,7 @@ realm that made it (an image, a stylesheet, a frame, a media element).</p>
 <li><a href="../../../docs/releases/v0.17.0/">Wren 0.17.0</a></li>
 <li><a href="../../../docs/releases/v0.17.1/">V0.17.1</a></li>
 <li><a href="../../../docs/releases/v0.17.2/">V0.17.2</a></li>
+<li><a href="../../../docs/releases/v0.17.3/">V0.17.3</a></li>
 <li><a href="../../../docs/releases/v0.2.0/">Wren 0.2.0</a></li>
 <li><a href="../../../docs/releases/v0.2.1/">Wren 0.2.1</a></li>
 <li><a href="../../../docs/releases/v0.3.0/">Wren 0.3.0</a></li>

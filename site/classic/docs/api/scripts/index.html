@@ -120,88 +120,88 @@ attribute (script-src-attr), a javascript: URL.</p>
 loads (scripts written run before it returns), else the document is opened again first and replaced. Invalid_State
 for a document that does not accept it now (a custom element constructor, a parser that would have to be aborted).</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>Document_writeMarkup :: proc(c: ^Call, markup: string) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_document_write_markup :: proc(c: ^Call, markup: string) -&gt; Api_Error</code></p>
 <h3 id="document-openstream"><a class="anchor" href="#document-openstream" aria-hidden="true">#</a><code>Document_openStream</code></h3>
 <div class="code"><pre><code>void Document_openStream() raises</code></pre></div>
 <p>document.open(): the document is emptied and its parser starts again (does nothing while the parser runs a
 script; the listeners and handlers of its tree and of its Window are erased, the engine's records first through
 its export wj_document_opening). Invalid_State when the document cannot be opened.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>Document_openStream :: proc(c: ^Call) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_document_open_stream :: proc(c: ^Call) -&gt; Api_Error</code></p>
 <h3 id="document-closestream"><a class="anchor" href="#document-closestream" aria-hidden="true">#</a><code>Document_closeStream</code></h3>
 <div class="code"><pre><code>void Document_closeStream() raises</code></pre></div>
 <p>document.close(): the parser of a document.open() finishes (DOMContentLoaded, then load).</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>Document_closeStream :: proc(c: ^Call) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_document_close_stream :: proc(c: ^Call) -&gt; Api_Error</code></p>
 <h3 id="htmlscriptelement-forceasync"><a class="anchor" href="#htmlscriptelement-forceasync" aria-hidden="true">#</a><code>HTMLScriptElement_forceAsync</code></h3>
 <div class="code"><pre><code>bool HTMLScriptElement_forceAsync(u64 element)</code></pre></div>
 <p>The "force async" flag of a script element (set when a script creates it: dynamic scripts are async unless
 their async attribute is set to false).</p>
-<p>Host: <code>HTMLScriptElement_forceAsync :: proc(c: ^Call, element: u64) -&gt; bool</code></p>
+<p>Host: <code>api_host_html_script_element_force_async :: proc(c: ^Call, element: u64) -&gt; bool</code></p>
 <h3 id="htmlscriptelement-setforceasync"><a class="anchor" href="#htmlscriptelement-setforceasync" aria-hidden="true">#</a><code>HTMLScriptElement_setForceAsync</code></h3>
 <div class="code"><pre><code>void HTMLScriptElement_setForceAsync(u64 element, bool value)</code></pre></div>
 <p>script.async = value: the attribute is set or removed by the caller, this clears the flag.</p>
-<p>Host: <code>HTMLScriptElement_setForceAsync :: proc(c: ^Call, element: u64, value: bool)</code></p>
+<p>Host: <code>api_host_html_script_element_set_force_async :: proc(c: ^Call, element: u64, value: bool)</code></p>
 <h3 id="script-allowinline"><a class="anchor" href="#script-allowinline" aria-hidden="true">#</a><code>Script_allowInline</code></h3>
 <div class="code"><pre><code>bool Script_allowInline(u64 element, InlineScriptKind kind, usvstring source)</code></pre></div>
 <p>May this inline code run (Content-Security-Policy: 'unsafe-inline', nonces, hashes)? A refusal is reported as a
 violation. <code>element</code> is the element it comes from (0 for a javascript: URL).</p>
-<p>Host: <code>Script_allowInline :: proc(c: ^Call, element: u64, kind: Api_InlineScriptKind, source: string) -&gt; bool</code></p>
+<p>Host: <code>api_host_script_allow_inline :: proc(c: ^Call, element: u64, kind: Api_InlineScriptKind, source: string) -&gt; bool</code></p>
 <h3 id="script-alloweval"><a class="anchor" href="#script-alloweval" aria-hidden="true">#</a><code>Script_allowEval</code></h3>
 <div class="code"><pre><code>bool Script_allowEval(usvstring source)</code></pre></div>
 <p>May eval() / new Function / setTimeout(string) compile this ('unsafe-eval')? A refusal is reported.</p>
-<p>Host: <code>Script_allowEval :: proc(c: ^Call, source: string) -&gt; bool</code></p>
+<p>Host: <code>api_host_script_allow_eval :: proc(c: ^Call, source: string) -&gt; bool</code></p>
 <h3 id="script-javascriptresult"><a class="anchor" href="#script-javascriptresult" aria-hidden="true">#</a><code>Script_javascriptResult</code></h3>
 <div class="code"><pre><code>void Script_javascriptResult(usvstring html)</code></pre></div>
 <p>The result of a javascript: URL that was a string: it becomes the document (HTML "navigate to a javascript: URL").</p>
-<p>Host: <code>Script_javascriptResult :: proc(c: ^Call, html: string)</code></p>
+<p>Host: <code>api_host_script_javascript_result :: proc(c: ^Call, html: string)</code></p>
 <h3 id="script-basename"><a class="anchor" href="#script-basename" aria-hidden="true">#</a><code>Script_baseName</code></h3>
 <div class="code"><pre><code>string Script_baseName()</code></pre></div>
 <p>The URL naming code that has no script of its own in stack traces and as the base of import() (handlers,
 timer strings): the document's (the worker's script in a worker).</p>
-<p>Host: <code>Script_baseName :: proc(c: ^Call) -&gt; string</code></p>
+<p>Host: <code>api_host_script_base_name :: proc(c: ^Call) -&gt; string</code></p>
 <h3 id="module-resolve"><a class="anchor" href="#module-resolve" aria-hidden="true">#</a><code>Module_resolve</code></h3>
 <div class="code"><pre><code>string Module_resolve(usvstring specifier, usvstring base) raises</code></pre></div>
 <p>The URL a module specifier stands for, imported from the module (or script) at <code>base</code> ("" for the root of a
 graph, given as a URL already): import maps, then URL parsing. Type: a bare specifier nothing maps, or not a URL.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>Module_resolve :: proc(c: ^Call, specifier: string, base: string) -&gt; (string, Api_Error)</code></p>
+<p>Host: <code>api_host_module_resolve :: proc(c: ^Call, specifier: string, base: string) -&gt; (string, Api_Error)</code></p>
 <h3 id="module-source"><a class="anchor" href="#module-source" aria-hidden="true">#</a><code>Module_source</code></h3>
 <div class="code"><pre><code>string Module_source(usvstring url) raises</code></pre></div>
 <p>The source of a module of the page's module map. Not_Found when the browser does not have it.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>Module_source :: proc(c: ^Call, url: string) -&gt; (string, Api_Error)</code></p>
+<p>Host: <code>api_host_module_source :: proc(c: ^Call, url: string) -&gt; (string, Api_Error)</code></p>
 <h3 id="module-request"><a class="anchor" href="#module-request" aria-hidden="true">#</a><code>Module_request</code></h3>
 <div class="code"><pre><code>void Module_request(usvstring module_url, usvstring specifier, ModuleType type) raises</code></pre></div>
 <p>The module at <code>module_url</code> imports <code>specifier</code>: resolved and fetched if new (part of the module's graph).</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>Module_request :: proc(c: ^Call, module_url: string, specifier: string, type: Api_ModuleType) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_module_request :: proc(c: ^Call, module_url: string, specifier: string, type: Api_ModuleType) -&gt; Api_Error</code></p>
 <h3 id="module-import"><a class="anchor" href="#module-import" aria-hidden="true">#</a><code>Module_import</code></h3>
 <div class="code"><pre><code>void Module_import(i32 id, usvstring specifier, usvstring base, ModuleType type) raises</code></pre></div>
 <p>import(specifier) from code at <code>base</code>: the browser fetches the graph, then calls the engine's
 wj_module_import_done(id, ...) from a task of its own. Type: the specifier cannot be resolved.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>Module_import :: proc(c: ^Call, id: i32, specifier: string, base: string, type: Api_ModuleType) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_module_import :: proc(c: ^Call, id: i32, specifier: string, base: string, type: Api_ModuleType) -&gt; Api_Error</code></p>
 <h3 id="engine-queuerejectioncheck"><a class="anchor" href="#engine-queuerejectioncheck" aria-hidden="true">#</a><code>Engine_queueRejectionCheck</code></h3>
 <div class="code"><pre><code>void Engine_queueRejectionCheck()</code></pre></div>
 <p>Unhandled promise rejections are waiting: run the engine's wj_notify_rejections in a task of its own.</p>
-<p>Host: <code>Engine_queueRejectionCheck :: proc(c: ^Call)</code></p>
+<p>Host: <code>api_host_engine_queue_rejection_check :: proc(c: ^Call)</code></p>
 <h3 id="worker-createscript"><a class="anchor" href="#worker-createscript" aria-hidden="true">#</a><code>Worker_createScript</code></h3>
 <div class="code"><pre><code>u64 Worker_createScript(usvstring url, usvstring name, WorkerType type) raises</code></pre></div>
 <p>new Worker(url, {name, type}) for a JavaScript worker: the Worker object (a handle of module workers). Syntax for
 an invalid URL, Not_Allowed when the browser refuses (the console says why).</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>Worker_createScript :: proc(c: ^Call, url: string, name: string, type: Api_WorkerType) -&gt; (u64, Api_Error)</code></p>
+<p>Host: <code>api_host_worker_create_script :: proc(c: ^Call, url: string, name: string, type: Api_WorkerType) -&gt; (u64, Api_Error)</code></p>
 <h3 id="worker-postserialized"><a class="anchor" href="#worker-postserialized" aria-hidden="true">#</a><code>Worker_postSerialized</code></h3>
 <div class="code"><pre><code>void Worker_postSerialized(u64 worker, bytes data) raises</code></pre></div>
 <p>worker.postMessage(message): the message as structured serialization bytes (native/js/runtime/clone.c).</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>Worker_postSerialized :: proc(c: ^Call, worker: u64, data: []u8) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_worker_post_serialized :: proc(c: ^Call, worker: u64, data: []u8) -&gt; Api_Error</code></p>
 <h3 id="dedicatedworkerglobalscope-postserialized"><a class="anchor" href="#dedicatedworkerglobalscope-postserialized" aria-hidden="true">#</a><code>DedicatedWorkerGlobalScope_postSerialized</code></h3>
 <div class="code"><pre><code>void DedicatedWorkerGlobalScope_postSerialized(bytes data) raises</code></pre></div>
 <p>postMessage(message) in a JavaScript worker.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>DedicatedWorkerGlobalScope_postSerialized :: proc(c: ^Call, data: []u8) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_dedicated_worker_global_scope_post_serialized :: proc(c: ^Call, data: []u8) -&gt; Api_Error</code></p>
 <h3 id="workerglobalscope-importscript"><a class="anchor" href="#workerglobalscope-importscript" aria-hidden="true">#</a><code>WorkerGlobalScope_importScript</code></h3>
 <div class="code"><pre><code>string WorkerGlobalScope_importScript(usvstring url) raises</code></pre></div>
 <p>importScripts(url), one URL: fetched synchronously (same rules as the worker's script). The result is '1' when
@@ -209,11 +209,11 @@ the script's errors are muted (an opaque response: another origin without CORS) 
 a NUL byte, then the script. Network when it cannot be fetched or is not JavaScript; Type in a
 module worker (importScripts is a classic worker's).</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>WorkerGlobalScope_importScript :: proc(c: ^Call, url: string) -&gt; (string, Api_Error)</code></p>
+<p>Host: <code>api_host_worker_global_scope_import_script :: proc(c: ^Call, url: string) -&gt; (string, Api_Error)</code></p>
 <h3 id="workerglobalscope-ismodule"><a class="anchor" href="#workerglobalscope-ismodule" aria-hidden="true">#</a><code>WorkerGlobalScope_isModule</code></h3>
 <div class="code"><pre><code>bool WorkerGlobalScope_isModule()</code></pre></div>
 <p>Whether the calling worker's script is a module ({type: "module"}).</p>
-<p>Host: <code>WorkerGlobalScope_isModule :: proc(c: ^Call) -&gt; bool</code></p>
+<p>Host: <code>api_host_worker_global_scope_is_module :: proc(c: ^Call) -&gt; bool</code></p>
 <h3 id="sharedworker-connect"><a class="anchor" href="#sharedworker-connect" aria-hidden="true">#</a><code>SharedWorker_connect</code></h3>
 <div class="code"><pre><code>u64 SharedWorker_connect(usvstring url, usvstring name, WorkerType type, bool extended_lifetime) raises</code></pre></div>
 <p>new SharedWorker(url, {name, type, extendedLifetime}) from a document: the SharedWorker object (it gets <code>error</code>
@@ -221,30 +221,30 @@ events), connected to the shared worker of (the document's storage key, the URL,
 runs. Its port: SharedWorker_portEnd. Syntax for an invalid URL, Security for a URL of another origin,
 Not_Allowed when the browser refuses (shared workers disabled, too many: the console says why).</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>SharedWorker_connect :: proc(c: ^Call, url: string, name: string, type: Api_WorkerType, extended_lifetime: bool) -&gt; (u64, Api_Error)</code></p>
+<p>Host: <code>api_host_shared_worker_connect :: proc(c: ^Call, url: string, name: string, type: Api_WorkerType, extended_lifetime: bool) -&gt; (u64, Api_Error)</code></p>
 <h3 id="worker-createscriptbytes"><a class="anchor" href="#worker-createscriptbytes" aria-hidden="true">#</a><code>Worker_createScriptBytes</code></h3>
 <div class="code"><pre><code>u64 Worker_createScriptBytes(usvstring url, usvstring name, WorkerType type, bytes script) raises</code></pre></div>
 <p>new Worker(blobURL) / new SharedWorker(blobURL): the same, with the script the engine read from the Blob the
 URL stands for (blob: URLs live in the realm that made them, the browser cannot fetch them).</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>Worker_createScriptBytes :: proc(c: ^Call, url: string, name: string, type: Api_WorkerType, script: []u8) -&gt; (u64, Api_Error)</code></p>
+<p>Host: <code>api_host_worker_create_script_bytes :: proc(c: ^Call, url: string, name: string, type: Api_WorkerType, script: []u8) -&gt; (u64, Api_Error)</code></p>
 <h3 id="worker-pendingerror"><a class="anchor" href="#worker-pendingerror" aria-hidden="true">#</a><code>Worker_pendingError</code></h3>
 <div class="code"><pre><code>string Worker_pendingError()</code></pre></div>
 <p>While wj_worker_error_to_global runs: the worker's uncaught error that its Worker object's error event did not
 cancel, "message TAB filename" (HTML: it is reported in the owner's global, window.onerror).</p>
-<p>Host: <code>Worker_pendingError :: proc(c: ^Call) -&gt; string</code></p>
+<p>Host: <code>api_host_worker_pending_error :: proc(c: ^Call) -&gt; string</code></p>
 <h3 id="sharedworker-connectbytes"><a class="anchor" href="#sharedworker-connectbytes" aria-hidden="true">#</a><code>SharedWorker_connectBytes</code></h3>
 <div class="code"><pre><code>u64 SharedWorker_connectBytes(usvstring url, usvstring name, WorkerType type, bool extended_lifetime, bytes script) raises</code></pre></div>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>SharedWorker_connectBytes :: proc(c: ^Call, url: string, name: string, type: Api_WorkerType, extended_lifetime: bool, script: []u8) -&gt; (u64, Api_Error)</code></p>
+<p>Host: <code>api_host_shared_worker_connect_bytes :: proc(c: ^Call, url: string, name: string, type: Api_WorkerType, extended_lifetime: bool, script: []u8) -&gt; (u64, Api_Error)</code></p>
 <h3 id="sharedworker-portend"><a class="anchor" href="#sharedworker-portend" aria-hidden="true">#</a><code>SharedWorker_portEnd</code></h3>
 <div class="code"><pre><code>u64 SharedWorker_portEnd(u64 worker)</code></pre></div>
 <p>The port end of the SharedWorker's port, given once (the caller binds it with Port_bind); 0 afterwards.</p>
-<p>Host: <code>SharedWorker_portEnd :: proc(c: ^Call, worker: u64) -&gt; u64</code></p>
+<p>Host: <code>api_host_shared_worker_port_end :: proc(c: ^Call, worker: u64) -&gt; u64</code></p>
 <h3 id="sharedworkerglobalscope-takeconnection"><a class="anchor" href="#sharedworkerglobalscope-takeconnection" aria-hidden="true">#</a><code>SharedWorkerGlobalScope_takeConnection</code></h3>
 <div class="code"><pre><code>u64 SharedWorkerGlobalScope_takeConnection()</code></pre></div>
 <p>The end of the port of the next connect event of the calling shared worker (0: none waits).</p>
-<p>Host: <code>SharedWorkerGlobalScope_takeConnection :: proc(c: ^Call) -&gt; u64</code></p>
+<p>Host: <code>api_host_shared_worker_global_scope_take_connection :: proc(c: ^Call) -&gt; u64</code></p>
 <nav class="doc-seq" aria-label="Previous and next page">
 <a class="doc-prev" href="../../../docs/api/scheduler/"><span>Previous</span><strong>Module scheduler</strong></a>
 <a class="doc-next" href="../../../docs/api/serviceworker/"><span>Next</span><strong>Module serviceworker</strong></a>
@@ -422,6 +422,7 @@ cancel, "message TAB filename" (HTML: it is reported in the owner's global, wind
 <li><a href="../../../docs/releases/v0.17.0/">Wren 0.17.0</a></li>
 <li><a href="../../../docs/releases/v0.17.1/">V0.17.1</a></li>
 <li><a href="../../../docs/releases/v0.17.2/">V0.17.2</a></li>
+<li><a href="../../../docs/releases/v0.17.3/">V0.17.3</a></li>
 <li><a href="../../../docs/releases/v0.2.0/">Wren 0.2.0</a></li>
 <li><a href="../../../docs/releases/v0.2.1/">Wren 0.2.1</a></li>
 <li><a href="../../../docs/releases/v0.3.0/">Wren 0.3.0</a></li>

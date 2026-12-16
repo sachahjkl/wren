@@ -78,28 +78,28 @@ returns and runs the callback when the host grants the lock (wj_cb_lock_granted)
 callback with the Lock immediately), and the rest (&gt;&gt; 2) is the lock id used to release it. When available but
 not granted-now, the request waits and the engine is told on grant (the callback index / user name the engine
 record for that notification).</p>
-<p>Host: <code>LockManager_request :: proc(c: ^Call, name: string, mode: Api_LockMode, if_available: bool, steal: bool, callback: u32, user: i32, broken_callback: u32, has_signal: bool) -&gt; i64</code></p>
+<p>Host: <code>api_host_lock_manager_request :: proc(c: ^Call, name: string, mode: Api_LockMode, if_available: bool, steal: bool, callback: u32, user: i32, broken_callback: u32, has_signal: bool) -&gt; i64</code></p>
 <h3 id="lockmanager-release"><a class="anchor" href="#lockmanager-release" aria-hidden="true">#</a><code>LockManager_release</code></h3>
 <div class="code"><pre><code>void LockManager_release(u64 id)</code></pre></div>
 <p>The callback's returned promise settled, the callback was null, or a pending request was aborted: release the
 lock (or drop the queued request) and grant whatever waits.</p>
-<p>Host: <code>LockManager_release :: proc(c: ^Call, id: u64)</code></p>
+<p>Host: <code>api_host_lock_manager_release :: proc(c: ^Call, id: u64)</code></p>
 <h3 id="lockmanager-querycount"><a class="anchor" href="#lockmanager-querycount" aria-hidden="true">#</a><code>LockManager_queryCount</code></h3>
 <div class="code"><pre><code>i32 LockManager_queryCount(bool held)</code></pre></div>
 <p>navigator.locks.query(): the number of held / pending locks of the caller's origin, and the i-th entry's fields.</p>
-<p>Host: <code>LockManager_queryCount :: proc(c: ^Call, held: bool) -&gt; i32</code></p>
+<p>Host: <code>api_host_lock_manager_query_count :: proc(c: ^Call, held: bool) -&gt; i32</code></p>
 <h3 id="lockmanager-queryname"><a class="anchor" href="#lockmanager-queryname" aria-hidden="true">#</a><code>LockManager_queryName</code></h3>
 <div class="code"><pre><code>string LockManager_queryName(bool held, i32 index) raises</code></pre></div>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>LockManager_queryName :: proc(c: ^Call, held: bool, index: i32) -&gt; (string, Api_Error)</code></p>
+<p>Host: <code>api_host_lock_manager_query_name :: proc(c: ^Call, held: bool, index: i32) -&gt; (string, Api_Error)</code></p>
 <h3 id="lockmanager-querymode"><a class="anchor" href="#lockmanager-querymode" aria-hidden="true">#</a><code>LockManager_queryMode</code></h3>
 <div class="code"><pre><code>string LockManager_queryMode(bool held, i32 index) raises</code></pre></div>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>LockManager_queryMode :: proc(c: ^Call, held: bool, index: i32) -&gt; (string, Api_Error)</code></p>
+<p>Host: <code>api_host_lock_manager_query_mode :: proc(c: ^Call, held: bool, index: i32) -&gt; (string, Api_Error)</code></p>
 <h3 id="lockmanager-queryclient"><a class="anchor" href="#lockmanager-queryclient" aria-hidden="true">#</a><code>LockManager_queryClient</code></h3>
 <div class="code"><pre><code>string LockManager_queryClient(bool held, i32 index) raises</code></pre></div>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>LockManager_queryClient :: proc(c: ^Call, held: bool, index: i32) -&gt; (string, Api_Error)</code></p>
+<p>Host: <code>api_host_lock_manager_query_client :: proc(c: ^Call, held: bool, index: i32) -&gt; (string, Api_Error)</code></p>
 <nav class="doc-seq" aria-label="Previous and next page">
 <a class="doc-prev" href="../../../docs/api/js/"><span>Previous</span><strong>Module js</strong></a>
 <a class="doc-next" href="../../../docs/api/media/"><span>Next</span><strong>Module media</strong></a>
@@ -277,6 +277,7 @@ lock (or drop the queued request) and grant whatever waits.</p>
 <li><a href="../../../docs/releases/v0.17.0/">Wren 0.17.0</a></li>
 <li><a href="../../../docs/releases/v0.17.1/">V0.17.1</a></li>
 <li><a href="../../../docs/releases/v0.17.2/">V0.17.2</a></li>
+<li><a href="../../../docs/releases/v0.17.3/">V0.17.3</a></li>
 <li><a href="../../../docs/releases/v0.2.0/">Wren 0.2.0</a></li>
 <li><a href="../../../docs/releases/v0.2.1/">Wren 0.2.1</a></li>
 <li><a href="../../../docs/releases/v0.3.0/">Wren 0.3.0</a></li>

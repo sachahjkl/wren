@@ -83,13 +83,13 @@ AbortSignal or the buffer not a buffer. With <code>integrity</code> metadata (SR
 promise settles once the whole body is there: with the Response when it matches, rejected (Network) when not.</p>
 <p>Odin: <code>fetch.promise</code>.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>Fetch_promise :: proc(c: ^Call, url: string, method: string, headers: string, body: Maybe([]u8), body_buffer: Api_Buffer, signal: Api_AbortSignal, options: Api_FetchOptions, integrity: string) -&gt; (u64, Api_Error)</code></p>
+<p>Host: <code>api_host_fetch_promise :: proc(c: ^Call, url: string, method: string, headers: string, body: Maybe([]u8), body_buffer: Api_Buffer, signal: Api_AbortSignal, options: Api_FetchOptions, integrity: string) -&gt; (u64, Api_Error)</code></p>
 <h3 id="fetch-startwithsignal"><a class="anchor" href="#fetch-startwithsignal" aria-hidden="true">#</a><code>Fetch_startWithSignal</code></h3>
 <div class="code"><pre><code>Fetch Fetch_startWithSignal(string url, FetchCallback callback, i32 user = 0, string method = "GET", string headers = "", optional bytes body, optional Buffer body_buffer, optional AbortSignal signal, FetchOptions options = none) raises</code></pre></div>
 <p>The callback API (Fetch_start) with an abort signal and an optional buffer body.</p>
 <p>Odin: <code>fetch.startWithSignal</code>.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>Fetch_startWithSignal :: proc(c: ^Call, url: string, callback: u32, user: i32, method: string, headers: string, body: Maybe([]u8), body_buffer: Api_Buffer, signal: Api_AbortSignal, options: Api_FetchOptions) -&gt; (u64, Api_Error)</code></p>
+<p>Host: <code>api_host_fetch_start_with_signal :: proc(c: ^Call, url: string, callback: u32, user: i32, method: string, headers: string, body: Maybe([]u8), body_buffer: Api_Buffer, signal: Api_AbortSignal, options: Api_FetchOptions) -&gt; (u64, Api_Error)</code></p>
 <h3 id="fetch-sync"><a class="anchor" href="#fetch-sync" aria-hidden="true">#</a><code>Fetch_sync</code></h3>
 <div class="code"><pre><code>Fetch Fetch_sync(string url, string method = "GET", string headers = "", optional bytes body, FetchOptions options = none, u32 timeout_ms = 0) raises</code></pre></div>
 <p>A synchronous XMLHttpRequest of a worker: the request Fetch_startWithSignal would make, waited for on the worker's
@@ -97,43 +97,43 @@ thread; the finished record (read it with Fetch_status, Fetch_headers, Fetch_rea
 Not_Supported in a document (its thread is the page's), Timeout past <code>timeout_ms</code> (0: none), Network on a failure.</p>
 <p>Odin: <code>fetch.sync</code>.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>Fetch_sync :: proc(c: ^Call, url: string, method: string, headers: string, body: Maybe([]u8), options: Api_FetchOptions, timeout_ms: u32) -&gt; (u64, Api_Error)</code></p>
+<p>Host: <code>api_host_fetch_sync :: proc(c: ^Call, url: string, method: string, headers: string, body: Maybe([]u8), options: Api_FetchOptions, timeout_ms: u32) -&gt; (u64, Api_Error)</code></p>
 <h3 id="response-text"><a class="anchor" href="#response-text" aria-hidden="true">#</a><code>Response_text</code></h3>
 <div class="code"><pre><code>Promise&lt;string&gt; Response_text(Response response)</code></pre></div>
 <p>response.text(): settles with the text (decoded as UTF-8) in the promise's text, its length as value.
 A callback fetch can be read once it is done (Invalid_State before).</p>
-<p>Host: <code>Response_text :: proc(c: ^Call, response: Api_Fetch) -&gt; u64</code></p>
+<p>Host: <code>api_host_response_text :: proc(c: ^Call, response: Api_Fetch) -&gt; u64</code></p>
 <h3 id="response-arraybuffer"><a class="anchor" href="#response-arraybuffer" aria-hidden="true">#</a><code>Response_arrayBuffer</code></h3>
 <div class="code"><pre><code>Promise&lt;Buffer&gt; Response_arrayBuffer(Response response)</code></pre></div>
 <p>response.arrayBuffer(): settles with a buffer.</p>
-<p>Host: <code>Response_arrayBuffer :: proc(c: ^Call, response: Api_Fetch) -&gt; u64</code></p>
+<p>Host: <code>api_host_response_array_buffer :: proc(c: ^Call, response: Api_Fetch) -&gt; u64</code></p>
 <h3 id="response-bytes"><a class="anchor" href="#response-bytes" aria-hidden="true">#</a><code>Response_bytes</code></h3>
 <div class="code"><pre><code>Promise&lt;Buffer&gt; Response_bytes(Response response)</code></pre></div>
 <p>response.bytes(): the same as arrayBuffer on this platform.</p>
-<p>Host: <code>Response_bytes :: proc(c: ^Call, response: Api_Fetch) -&gt; u64</code></p>
+<p>Host: <code>api_host_response_bytes :: proc(c: ^Call, response: Api_Fetch) -&gt; u64</code></p>
 <h3 id="response-bodyused"><a class="anchor" href="#response-bodyused" aria-hidden="true">#</a><code>Response_bodyUsed</code></h3>
 <div class="code"><pre><code>bool Response_bodyUsed(Response response)</code></pre></div>
 <p>response.bodyUsed</p>
-<p>Host: <code>Response_bodyUsed :: proc(c: ^Call, response: Api_Fetch) -&gt; bool</code></p>
+<p>Host: <code>api_host_response_body_used :: proc(c: ^Call, response: Api_Fetch) -&gt; bool</code></p>
 <h3 id="response-body"><a class="anchor" href="#response-body" aria-hidden="true">#</a><code>Response_body</code></h3>
 <div class="code"><pre><code>ReadableStream Response_body(Response response) raises</code></pre></div>
 <p>response.body: the body as a stream. Type when the body was used already.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>Response_body :: proc(c: ^Call, response: Api_Fetch) -&gt; (u64, Api_Error)</code></p>
+<p>Host: <code>api_host_response_body :: proc(c: ^Call, response: Api_Fetch) -&gt; (u64, Api_Error)</code></p>
 <h3 id="stream-read"><a class="anchor" href="#stream-read" aria-hidden="true">#</a><code>Stream_read</code></h3>
 <div class="code"><pre><code>Promise&lt;Buffer&gt; Stream_read(ReadableStream stream)</code></pre></div>
 <p>reader.read(): settles with a buffer, or with 0 at the end.</p>
-<p>Host: <code>Stream_read :: proc(c: ^Call, stream: Api_ReadableStream) -&gt; u64</code></p>
+<p>Host: <code>api_host_stream_read :: proc(c: ^Call, stream: Api_ReadableStream) -&gt; u64</code></p>
 <h3 id="stream-cancel"><a class="anchor" href="#stream-cancel" aria-hidden="true">#</a><code>Stream_cancel</code></h3>
 <div class="code"><pre><code>void Stream_cancel(ReadableStream stream)</code></pre></div>
 <p>reader.cancel(): the download stops, waiting reads settle with "done".</p>
-<p>Host: <code>Stream_cancel :: proc(c: ^Call, stream: Api_ReadableStream)</code></p>
+<p>Host: <code>api_host_stream_cancel :: proc(c: ^Call, stream: Api_ReadableStream)</code></p>
 <h3 id="fetch-startformdata"><a class="anchor" href="#fetch-startformdata" aria-hidden="true">#</a><code>Fetch_startFormData</code></h3>
 <div class="code"><pre><code>Fetch Fetch_startFormData(string url, FormData data, FetchCallback callback, i32 user = 0, string method = "POST", string headers = "", FormEnctype enctype = Multipart, FetchOptions options = none)</code></pre></div>
 <p>fetch with a FormData body: the Content-Type (with its boundary) is set unless <code>headers</code> name one. Same callback
 and options as Fetch_start.</p>
 <p>Odin: <code>fetch.startFormData</code>.</p>
-<p>Host: <code>Fetch_startFormData :: proc(c: ^Call, url: string, data: Api_FormData, callback: u32, user: i32, method: string, headers: string, enctype: Api_FormEnctype, options: Api_FetchOptions) -&gt; u64</code></p>
+<p>Host: <code>api_host_fetch_start_form_data :: proc(c: ^Call, url: string, data: Api_FormData, callback: u32, user: i32, method: string, headers: string, enctype: Api_FormEnctype, options: Api_FetchOptions) -&gt; u64</code></p>
 <nav class="doc-seq" aria-label="Previous and next page">
 <a class="doc-prev" href="../../../docs/api/ext/windows/"><span>Previous</span><strong>chrome.windows</strong></a>
 <a class="doc-next" href="../../../docs/api/fontface/"><span>Next</span><strong>Module fontface</strong></a>
@@ -311,6 +311,7 @@ and options as Fetch_start.</p>
 <li><a href="../../../docs/releases/v0.17.0/">Wren 0.17.0</a></li>
 <li><a href="../../../docs/releases/v0.17.1/">V0.17.1</a></li>
 <li><a href="../../../docs/releases/v0.17.2/">V0.17.2</a></li>
+<li><a href="../../../docs/releases/v0.17.3/">V0.17.3</a></li>
 <li><a href="../../../docs/releases/v0.2.0/">Wren 0.2.0</a></li>
 <li><a href="../../../docs/releases/v0.2.1/">Wren 0.2.1</a></li>
 <li><a href="../../../docs/releases/v0.3.0/">Wren 0.3.0</a></li>

@@ -87,52 +87,52 @@ what was dropped: a path that leaves it ("..") is refused.</p>
 <div class="code"><pre><code>FsEntry DataTransfer_itemEntry(DataTransfer dt, i32 index) raises</code></pre></div>
 <p>item.webkitGetAsEntry(): the entry of a file item (0: a string item, or the data store is protected).</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>DataTransfer_itemEntry :: proc(c: ^Call, dt: Api_DataTransfer, index: i32) -&gt; (u64, Api_Error)</code></p>
+<p>Host: <code>api_host_data_transfer_item_entry :: proc(c: ^Call, dt: Api_DataTransfer, index: i32) -&gt; (u64, Api_Error)</code></p>
 <h3 id="fsentry-info"><a class="anchor" href="#fsentry-info" aria-hidden="true">#</a><code>FsEntry_info</code></h3>
 <div class="code"><pre><code>FsEntryInfo FsEntry_info(FsEntry entry)</code></pre></div>
 <p>isFile / isDirectory</p>
-<p>Host: <code>FsEntry_info :: proc(c: ^Call, entry: Api_FsEntry) -&gt; Api_FsEntryInfo</code></p>
+<p>Host: <code>api_host_fs_entry_info :: proc(c: ^Call, entry: Api_FsEntry) -&gt; Api_FsEntryInfo</code></p>
 <h3 id="fsentry-name"><a class="anchor" href="#fsentry-name" aria-hidden="true">#</a><code>FsEntry_name</code></h3>
 <div class="code"><pre><code>string FsEntry_name(FsEntry entry)</code></pre></div>
 <p>entry.name</p>
-<p>Host: <code>FsEntry_name :: proc(c: ^Call, entry: Api_FsEntry) -&gt; string</code></p>
+<p>Host: <code>api_host_fs_entry_name :: proc(c: ^Call, entry: Api_FsEntry) -&gt; string</code></p>
 <h3 id="fsentry-fullpath"><a class="anchor" href="#fsentry-fullpath" aria-hidden="true">#</a><code>FsEntry_fullPath</code></h3>
 <div class="code"><pre><code>string FsEntry_fullPath(FsEntry entry)</code></pre></div>
 <p>entry.fullPath ("/" then the dropped item's name and the path below it, "/" separated)</p>
-<p>Host: <code>FsEntry_fullPath :: proc(c: ^Call, entry: Api_FsEntry) -&gt; string</code></p>
+<p>Host: <code>api_host_fs_entry_full_path :: proc(c: ^Call, entry: Api_FsEntry) -&gt; string</code></p>
 <h3 id="fsentry-filesystemname"><a class="anchor" href="#fsentry-filesystemname" aria-hidden="true">#</a><code>FsEntry_filesystemName</code></h3>
 <div class="code"><pre><code>string FsEntry_filesystemName(FsEntry entry)</code></pre></div>
 <p>entry.filesystem.name</p>
-<p>Host: <code>FsEntry_filesystemName :: proc(c: ^Call, entry: Api_FsEntry) -&gt; string</code></p>
+<p>Host: <code>api_host_fs_entry_filesystem_name :: proc(c: ^Call, entry: Api_FsEntry) -&gt; string</code></p>
 <h3 id="fsentry-parent"><a class="anchor" href="#fsentry-parent" aria-hidden="true">#</a><code>FsEntry_parent</code></h3>
 <div class="code"><pre><code>FsEntry FsEntry_parent(FsEntry entry)</code></pre></div>
 <p>getParent(): the folder above (an entry is its own parent at the top of what was dropped).</p>
-<p>Host: <code>FsEntry_parent :: proc(c: ^Call, entry: Api_FsEntry) -&gt; u64</code></p>
+<p>Host: <code>api_host_fs_entry_parent :: proc(c: ^Call, entry: Api_FsEntry) -&gt; u64</code></p>
 <h3 id="fsentry-root"><a class="anchor" href="#fsentry-root" aria-hidden="true">#</a><code>FsEntry_root</code></h3>
 <div class="code"><pre><code>FsEntry FsEntry_root(FsEntry entry)</code></pre></div>
 <p>entry.filesystem.root: the entry of what was dropped (the top of the entry's tree).</p>
-<p>Host: <code>FsEntry_root :: proc(c: ^Call, entry: Api_FsEntry) -&gt; u64</code></p>
+<p>Host: <code>api_host_fs_entry_root :: proc(c: ^Call, entry: Api_FsEntry) -&gt; u64</code></p>
 <h3 id="fsentry-file"><a class="anchor" href="#fsentry-file" aria-hidden="true">#</a><code>FsEntry_file</code></h3>
 <div class="code"><pre><code>Promise FsEntry_file(FsEntry entry)</code></pre></div>
 <p>fileEntry.file(): a promise of the File (NotFoundError when it went away, TypeMismatchError for a folder).</p>
-<p>Host: <code>FsEntry_file :: proc(c: ^Call, entry: Api_FsEntry) -&gt; u64</code></p>
+<p>Host: <code>api_host_fs_entry_file :: proc(c: ^Call, entry: Api_FsEntry) -&gt; u64</code></p>
 <h3 id="fsentry-lookup"><a class="anchor" href="#fsentry-lookup" aria-hidden="true">#</a><code>FsEntry_lookup</code></h3>
 <div class="code"><pre><code>Promise FsEntry_lookup(FsEntry dir, string path, bool directory)</code></pre></div>
 <p>dirEntry.getFile(path) / getDirectory(path): a promise of the entry (NotFoundError, TypeMismatchError when it is
 the other kind, SecurityError for a path that leaves what was dropped).</p>
-<p>Host: <code>FsEntry_lookup :: proc(c: ^Call, dir: Api_FsEntry, path: string, directory: bool) -&gt; u64</code></p>
+<p>Host: <code>api_host_fs_entry_lookup :: proc(c: ^Call, dir: Api_FsEntry, path: string, directory: bool) -&gt; u64</code></p>
 <h3 id="fsentry-createreader"><a class="anchor" href="#fsentry-createreader" aria-hidden="true">#</a><code>FsEntry_createReader</code></h3>
 <div class="code"><pre><code>FsReader FsEntry_createReader(FsEntry dir)</code></pre></div>
 <p>dirEntry.createReader()</p>
-<p>Host: <code>FsEntry_createReader :: proc(c: ^Call, dir: Api_FsEntry) -&gt; u64</code></p>
+<p>Host: <code>api_host_fs_entry_create_reader :: proc(c: ^Call, dir: Api_FsEntry) -&gt; u64</code></p>
 <h3 id="fsreader-read"><a class="anchor" href="#fsreader-read" aria-hidden="true">#</a><code>FsReader_read</code></h3>
 <div class="code"><pre><code>Promise FsReader_read(FsReader reader)</code></pre></div>
 <p>reader.readEntries(): a promise of the number of entries of the next batch (0: the end), read with FsReader_entry.</p>
-<p>Host: <code>FsReader_read :: proc(c: ^Call, reader: Api_FsReader) -&gt; u64</code></p>
+<p>Host: <code>api_host_fs_reader_read :: proc(c: ^Call, reader: Api_FsReader) -&gt; u64</code></p>
 <h3 id="fsreader-entry"><a class="anchor" href="#fsreader-entry" aria-hidden="true">#</a><code>FsReader_entry</code></h3>
 <div class="code"><pre><code>FsEntry FsReader_entry(FsReader reader, i32 index)</code></pre></div>
 <p>The entries of the last batch.</p>
-<p>Host: <code>FsReader_entry :: proc(c: ^Call, reader: Api_FsReader, index: i32) -&gt; u64</code></p>
+<p>Host: <code>api_host_fs_reader_entry :: proc(c: ^Call, reader: Api_FsReader, index: i32) -&gt; u64</code></p>
 <nav class="doc-seq" aria-label="Previous and next page">
 <a class="doc-prev" href="../../../docs/api/encoding/"><span>Previous</span><strong>Module encoding</strong></a>
 <a class="doc-next" href="../../../docs/api/events/"><span>Next</span><strong>Module events</strong></a>
@@ -310,6 +310,7 @@ the other kind, SecurityError for a path that leaves what was dropped).</p>
 <li><a href="../../../docs/releases/v0.17.0/">Wren 0.17.0</a></li>
 <li><a href="../../../docs/releases/v0.17.1/">V0.17.1</a></li>
 <li><a href="../../../docs/releases/v0.17.2/">V0.17.2</a></li>
+<li><a href="../../../docs/releases/v0.17.3/">V0.17.3</a></li>
 <li><a href="../../../docs/releases/v0.2.0/">Wren 0.2.0</a></li>
 <li><a href="../../../docs/releases/v0.2.1/">Wren 0.2.1</a></li>
 <li><a href="../../../docs/releases/v0.3.0/">Wren 0.3.0</a></li>

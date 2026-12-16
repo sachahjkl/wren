@@ -100,92 +100,92 @@ resolved once the script ran (an unchanged script: at once; TypeError when it fa
 context, for another origin or a scope outside what the script may control.</p>
 <p>Odin: <code>serviceworker.register</code>.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>ServiceWorker_register :: proc(c: ^Call, script: string, scope: Maybe(string), update_via_cache: string, module: bool) -&gt; (u64, Api_Error)</code></p>
+<p>Host: <code>api_host_service_worker_register :: proc(c: ^Call, script: string, scope: Maybe(string), update_via_cache: string, module: bool) -&gt; (u64, Api_Error)</code></p>
 <h3 id="serviceworker-ready"><a class="anchor" href="#serviceworker-ready" aria-hidden="true">#</a><code>ServiceWorker_ready</code></h3>
 <div class="code"><pre><code>Promise ServiceWorker_ready()</code></pre></div>
 <p>navigator.serviceWorker.ready: a promise of the id of the active registration whose scope holds the page.</p>
 <p>Odin: <code>serviceworker.ready</code>.</p>
-<p>Host: <code>ServiceWorker_ready :: proc(c: ^Call) -&gt; u64</code></p>
+<p>Host: <code>api_host_service_worker_ready :: proc(c: ^Call) -&gt; u64</code></p>
 <h3 id="serviceworker-getregistration"><a class="anchor" href="#serviceworker-getregistration" aria-hidden="true">#</a><code>ServiceWorker_getRegistration</code></h3>
 <div class="code"><pre><code>u64 ServiceWorker_getRegistration(string client_url)</code></pre></div>
 <p>getRegistration(clientURL): the id of the registration matching the URL (0: none).</p>
 <p>Odin: <code>serviceworker.getRegistration</code>.</p>
-<p>Host: <code>ServiceWorker_getRegistration :: proc(c: ^Call, client_url: string) -&gt; u64</code></p>
+<p>Host: <code>api_host_service_worker_get_registration :: proc(c: ^Call, client_url: string) -&gt; u64</code></p>
 <h3 id="serviceworker-registrationids"><a class="anchor" href="#serviceworker-registrationids" aria-hidden="true">#</a><code>ServiceWorker_registrationIds</code></h3>
 <div class="code"><pre><code>string ServiceWorker_registrationIds()</code></pre></div>
 <p>getRegistrations(): the ids of the origin's registrations, "\n"-separated.</p>
 <p>Odin: <code>serviceworker.registrationIds</code>.</p>
-<p>Host: <code>ServiceWorker_registrationIds :: proc(c: ^Call) -&gt; string</code></p>
+<p>Host: <code>api_host_service_worker_registration_ids :: proc(c: ^Call) -&gt; string</code></p>
 <h3 id="serviceworker-controller"><a class="anchor" href="#serviceworker-controller" aria-hidden="true">#</a><code>ServiceWorker_controller</code></h3>
 <div class="code"><pre><code>u64 ServiceWorker_controller()</code></pre></div>
 <p>navigator.serviceWorker.controller: the id of the version controlling the page (0: none).</p>
 <p>Odin: <code>serviceworker.controller</code>.</p>
-<p>Host: <code>ServiceWorker_controller :: proc(c: ^Call) -&gt; u64</code></p>
+<p>Host: <code>api_host_service_worker_controller :: proc(c: ^Call) -&gt; u64</code></p>
 <h3 id="serviceworkerregistration-info"><a class="anchor" href="#serviceworkerregistration-info" aria-hidden="true">#</a><code>ServiceWorkerRegistration_info</code></h3>
 <div class="code"><pre><code>string ServiceWorkerRegistration_info(u64 id)</code></pre></div>
 <p>A registration ("" when it is gone), "\n"-separated: scope, updateViaCache, the installing, waiting and active
 versions' ids (0: none), navigation preload enabled (1 / 0), its header value.</p>
-<p>Host: <code>ServiceWorkerRegistration_info :: proc(c: ^Call, id: u64) -&gt; string</code></p>
+<p>Host: <code>api_host_service_worker_registration_info :: proc(c: ^Call, id: u64) -&gt; string</code></p>
 <h3 id="serviceworker-info"><a class="anchor" href="#serviceworker-info" aria-hidden="true">#</a><code>ServiceWorker_info</code></h3>
 <div class="code"><pre><code>string ServiceWorker_info(u64 version)</code></pre></div>
 <p>A version ("" when unknown): its state, then its script URL ("\n"-separated).</p>
 <p>Odin: <code>serviceworker.info</code>.</p>
-<p>Host: <code>ServiceWorker_info :: proc(c: ^Call, version: u64) -&gt; string</code></p>
+<p>Host: <code>api_host_service_worker_info :: proc(c: ^Call, version: u64) -&gt; string</code></p>
 <h3 id="serviceworkerregistration-unregisterid"><a class="anchor" href="#serviceworkerregistration-unregisterid" aria-hidden="true">#</a><code>ServiceWorkerRegistration_unregisterId</code></h3>
 <div class="code"><pre><code>bool ServiceWorkerRegistration_unregisterId(u64 id)</code></pre></div>
 <p>registration.unregister(): true when it was the origin's and is gone.</p>
-<p>Host: <code>ServiceWorkerRegistration_unregisterId :: proc(c: ^Call, id: u64) -&gt; bool</code></p>
+<p>Host: <code>api_host_service_worker_registration_unregister_id :: proc(c: ^Call, id: u64) -&gt; bool</code></p>
 <h3 id="serviceworkerregistration-updateid"><a class="anchor" href="#serviceworkerregistration-updateid" aria-hidden="true">#</a><code>ServiceWorkerRegistration_updateId</code></h3>
 <div class="code"><pre><code>Promise ServiceWorkerRegistration_updateId(u64 id) raises</code></pre></div>
 <p>registration.update(): a promise of the registration's id once its script was checked (a new version then
 installs). Invalid_State when the registration is gone.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>ServiceWorkerRegistration_updateId :: proc(c: ^Call, id: u64) -&gt; (u64, Api_Error)</code></p>
+<p>Host: <code>api_host_service_worker_registration_update_id :: proc(c: ^Call, id: u64) -&gt; (u64, Api_Error)</code></p>
 <h3 id="serviceworkerregistration-preload"><a class="anchor" href="#serviceworkerregistration-preload" aria-hidden="true">#</a><code>ServiceWorkerRegistration_preload</code></h3>
 <div class="code"><pre><code>string ServiceWorkerRegistration_preload(u64 id, i32 op, string header) raises</code></pre></div>
 <p>registration.navigationPreload: op 0 getState, 1 enable, 2 disable, 3 setHeaderValue(header). The state after:
 enabled (1 / 0), "\n", the header value. Invalid_State for enable / disable without an active version.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>ServiceWorkerRegistration_preload :: proc(c: ^Call, id: u64, op: i32, header: string) -&gt; (string, Api_Error)</code></p>
+<p>Host: <code>api_host_service_worker_registration_preload :: proc(c: ^Call, id: u64, op: i32, header: string) -&gt; (string, Api_Error)</code></p>
 <h3 id="serviceworker-posttoworker"><a class="anchor" href="#serviceworker-posttoworker" aria-hidden="true">#</a><code>ServiceWorker_postToWorker</code></h3>
 <div class="code"><pre><code>void ServiceWorker_postToWorker(u64 version, bytes data) raises</code></pre></div>
 <p>serviceWorker.postMessage(message): the serialized message to that version's worker (started if it stopped).</p>
 <p>Odin: <code>serviceworker.postToWorker</code>.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>ServiceWorker_postToWorker :: proc(c: ^Call, version: u64, data: []u8) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_service_worker_post_to_worker :: proc(c: ^Call, version: u64, data: []u8) -&gt; Api_Error</code></p>
 <h3 id="serviceworker-takemessage"><a class="anchor" href="#serviceworker-takemessage" aria-hidden="true">#</a><code>ServiceWorker_takeMessage</code></h3>
 <div class="code"><pre><code>bytes ServiceWorker_takeMessage() raises</code></pre></div>
 <p>The next message a service worker sent this page (Not_Found when none waits): the sender's version id (8 bytes)
 then the serialized message.</p>
 <p>Odin: <code>serviceworker.takeMessage</code>.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>ServiceWorker_takeMessage :: proc(c: ^Call) -&gt; ([]u8, Api_Error)</code></p>
+<p>Host: <code>api_host_service_worker_take_message :: proc(c: ^Call) -&gt; ([]u8, Api_Error)</code></p>
 <h3 id="serviceworkerglobalscope-registration"><a class="anchor" href="#serviceworkerglobalscope-registration" aria-hidden="true">#</a><code>ServiceWorkerGlobalScope_registration</code></h3>
 <div class="code"><pre><code>u64 ServiceWorkerGlobalScope_registration()</code></pre></div>
 <p>In a service worker's realm: its registration's id (0 in any other realm), its version's id, scope, script URL.</p>
-<p>Host: <code>ServiceWorkerGlobalScope_registration :: proc(c: ^Call) -&gt; u64</code></p>
+<p>Host: <code>api_host_service_worker_global_scope_registration :: proc(c: ^Call) -&gt; u64</code></p>
 <h3 id="serviceworkerglobalscope-version"><a class="anchor" href="#serviceworkerglobalscope-version" aria-hidden="true">#</a><code>ServiceWorkerGlobalScope_version</code></h3>
 <div class="code"><pre><code>u64 ServiceWorkerGlobalScope_version()</code></pre></div>
-<p>Host: <code>ServiceWorkerGlobalScope_version :: proc(c: ^Call) -&gt; u64</code></p>
+<p>Host: <code>api_host_service_worker_global_scope_version :: proc(c: ^Call) -&gt; u64</code></p>
 <h3 id="serviceworkerglobalscope-scope"><a class="anchor" href="#serviceworkerglobalscope-scope" aria-hidden="true">#</a><code>ServiceWorkerGlobalScope_scope</code></h3>
 <div class="code"><pre><code>string ServiceWorkerGlobalScope_scope()</code></pre></div>
-<p>Host: <code>ServiceWorkerGlobalScope_scope :: proc(c: ^Call) -&gt; string</code></p>
+<p>Host: <code>api_host_service_worker_global_scope_scope :: proc(c: ^Call) -&gt; string</code></p>
 <h3 id="serviceworkerglobalscope-scripturl"><a class="anchor" href="#serviceworkerglobalscope-scripturl" aria-hidden="true">#</a><code>ServiceWorkerGlobalScope_scriptURL</code></h3>
 <div class="code"><pre><code>string ServiceWorkerGlobalScope_scriptURL()</code></pre></div>
-<p>Host: <code>ServiceWorkerGlobalScope_scriptURL :: proc(c: ^Call) -&gt; string</code></p>
+<p>Host: <code>api_host_service_worker_global_scope_script_url :: proc(c: ^Call) -&gt; string</code></p>
 <h3 id="swevent-next"><a class="anchor" href="#swevent-next" aria-hidden="true">#</a><code>SwEvent_next</code></h3>
 <div class="code"><pre><code>SwEventInfo SwEvent_next()</code></pre></div>
 <p>The current event; its strings (0 URL / an answer's text, 1 method, 2 header lines), its body; done: the next one.</p>
-<p>Host: <code>SwEvent_next :: proc(c: ^Call) -&gt; Api_SwEventInfo</code></p>
+<p>Host: <code>api_host_sw_event_next :: proc(c: ^Call) -&gt; Api_SwEventInfo</code></p>
 <h3 id="swevent-text"><a class="anchor" href="#swevent-text" aria-hidden="true">#</a><code>SwEvent_text</code></h3>
 <div class="code"><pre><code>string SwEvent_text(i32 which)</code></pre></div>
-<p>Host: <code>SwEvent_text :: proc(c: ^Call, which: i32) -&gt; string</code></p>
+<p>Host: <code>api_host_sw_event_text :: proc(c: ^Call, which: i32) -&gt; string</code></p>
 <h3 id="swevent-body"><a class="anchor" href="#swevent-body" aria-hidden="true">#</a><code>SwEvent_body</code></h3>
 <div class="code"><pre><code>bytes SwEvent_body()</code></pre></div>
-<p>Host: <code>SwEvent_body :: proc(c: ^Call) -&gt; []u8</code></p>
+<p>Host: <code>api_host_sw_event_body :: proc(c: ^Call) -&gt; []u8</code></p>
 <h3 id="swevent-done"><a class="anchor" href="#swevent-done" aria-hidden="true">#</a><code>SwEvent_done</code></h3>
 <div class="code"><pre><code>void SwEvent_done()</code></pre></div>
-<p>Host: <code>SwEvent_done :: proc(c: ^Call)</code></p>
+<p>Host: <code>api_host_sw_event_done :: proc(c: ^Call)</code></p>
 <h3 id="serviceworkerglobalscope-reply"><a class="anchor" href="#serviceworkerglobalscope-reply" aria-hidden="true">#</a><code>ServiceWorkerGlobalScope_reply</code></h3>
 <div class="code"><pre><code>void ServiceWorkerGlobalScope_reply(i32 kind, u64 id, i64 code, string headers, string text, bytes body)</code></pre></div>
 <p>What the worker did: 1 install done (code 1 ok, 0 failed), 2 activate done, 3 respond (code = status, headers,
@@ -195,7 +195,7 @@ text = the response's URL, body), 4 fall back to the network, 5 fail (text: why)
 "includeUncontrolled TAB type"), 2 clients.get (text: id), 3 clients.openWindow (text: URL), 4 navigate (text: URL,
 headers: the client's id), 5 focus (text: the client's id), 6 registration.update, 7 registration.unregister),
 11 navigation preload (code = op as ServiceWorkerRegistration_preload, text = the header value).</p>
-<p>Host: <code>ServiceWorkerGlobalScope_reply :: proc(c: ^Call, kind: i32, id: u64, code: i64, headers: string, text: string, body: []u8)</code></p>
+<p>Host: <code>api_host_service_worker_global_scope_reply :: proc(c: ^Call, kind: i32, id: u64, code: i64, headers: string, text: string, body: []u8)</code></p>
 <nav class="doc-seq" aria-label="Previous and next page">
 <a class="doc-prev" href="../../../docs/api/scripts/"><span>Previous</span><strong>Module scripts</strong></a>
 <a class="doc-next" href="../../../docs/api/storage/"><span>Next</span><strong>Module storage</strong></a>
@@ -373,6 +373,7 @@ headers: the client's id), 5 focus (text: the client's id), 6 registration.updat
 <li><a href="../../../docs/releases/v0.17.0/">Wren 0.17.0</a></li>
 <li><a href="../../../docs/releases/v0.17.1/">V0.17.1</a></li>
 <li><a href="../../../docs/releases/v0.17.2/">V0.17.2</a></li>
+<li><a href="../../../docs/releases/v0.17.3/">V0.17.3</a></li>
 <li><a href="../../../docs/releases/v0.2.0/">Wren 0.2.0</a></li>
 <li><a href="../../../docs/releases/v0.2.1/">Wren 0.2.1</a></li>
 <li><a href="../../../docs/releases/v0.3.0/">Wren 0.3.0</a></li>

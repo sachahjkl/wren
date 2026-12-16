@@ -244,6 +244,7 @@
 <li><a href="../../../docs/releases/v0.17.0/">Wren 0.17.0</a></li>
 <li><a href="../../../docs/releases/v0.17.1/">V0.17.1</a></li>
 <li><a href="../../../docs/releases/v0.17.2/">V0.17.2</a></li>
+<li><a href="../../../docs/releases/v0.17.3/">V0.17.3</a></li>
 <li><a href="../../../docs/releases/v0.2.0/">Wren 0.2.0</a></li>
 <li><a href="../../../docs/releases/v0.2.1/">Wren 0.2.1</a></li>
 <li><a href="../../../docs/releases/v0.3.0/">Wren 0.3.0</a></li>
@@ -350,149 +351,149 @@ the page and set as the element's srcObject.</p>
 <div class="code"><pre><code>MediaSource MediaSource_create() raises</code></pre></div>
 <p>new MediaSource(): closed until an element attaches it (in a dedicated worker too; not in other workers).</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>MediaSource_create :: proc(c: ^Call) -&gt; (u64, Api_Error)</code></p>
+<p>Host: <code>api_host_media_source_create :: proc(c: ^Call) -&gt; (u64, Api_Error)</code></p>
 <h3 id="managedmediasource-create"><a class="anchor" href="#managedmediasource-create" aria-hidden="true">#</a><code>ManagedMediaSource_create</code></h3>
 <div class="code"><pre><code>MediaSource ManagedMediaSource_create() raises</code></pre></div>
 <p>new ManagedMediaSource(): a MediaSource whose user agent says when to stream (startstreaming / endstreaming).</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>ManagedMediaSource_create :: proc(c: ^Call) -&gt; (u64, Api_Error)</code></p>
+<p>Host: <code>api_host_managed_media_source_create :: proc(c: ^Call) -&gt; (u64, Api_Error)</code></p>
 <h3 id="managedmediasource-streaming"><a class="anchor" href="#managedmediasource-streaming" aria-hidden="true">#</a><code>ManagedMediaSource_streaming</code></h3>
 <div class="code"><pre><code>bool ManagedMediaSource_streaming(MediaSource source)</code></pre></div>
 <p>managedMediaSource.streaming: whether the user agent currently wants the page to append data.</p>
-<p>Host: <code>ManagedMediaSource_streaming :: proc(c: ^Call, source: Api_MediaSource) -&gt; bool</code></p>
+<p>Host: <code>api_host_managed_media_source_streaming :: proc(c: ^Call, source: Api_MediaSource) -&gt; bool</code></p>
 <h3 id="mediasource-registerobjecturl"><a class="anchor" href="#mediasource-registerobjecturl" aria-hidden="true">#</a><code>MediaSource_registerObjectURL</code></h3>
 <div class="code"><pre><code>void MediaSource_registerObjectURL(MediaSource source, string url) raises</code></pre></div>
 <p>URL.createObjectURL(mediaSource): the URL (of the page's origin) is registered, so that a media element whose src is
 that URL plays this source. Called by the engine with the URL it made. NotSupported for a worker's MediaSource.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>MediaSource_registerObjectURL :: proc(c: ^Call, source: Api_MediaSource, url: string) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_media_source_register_object_url :: proc(c: ^Call, source: Api_MediaSource, url: string) -&gt; Api_Error</code></p>
 <h3 id="mediasource-handle"><a class="anchor" href="#mediasource-handle" aria-hidden="true">#</a><code>MediaSource_handle</code></h3>
 <div class="code"><pre><code>MediaSourceHandle MediaSource_handle(MediaSource source) raises</code></pre></div>
 <p>mediaSource.handle: the same MediaSourceHandle each time (a dedicated worker's MediaSource; NotSupported else).</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>MediaSource_handle :: proc(c: ^Call, source: Api_MediaSource) -&gt; (u64, Api_Error)</code></p>
+<p>Host: <code>api_host_media_source_handle :: proc(c: ^Call, source: Api_MediaSource) -&gt; (u64, Api_Error)</code></p>
 <h3 id="mediasourcehandle-take"><a class="anchor" href="#mediasourcehandle-take" aria-hidden="true">#</a><code>MediaSourceHandle_take</code></h3>
 <div class="code"><pre><code>u64 MediaSourceHandle_take(MediaSourceHandle h) raises</code></pre></div>
 <p>A MediaSourceHandle in the transfer list of a message: the token the receiving realm adopts (DataClone when it
 was transferred before or its MediaSource is attached already).</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>MediaSourceHandle_take :: proc(c: ^Call, h: Api_MediaSourceHandle) -&gt; (u64, Api_Error)</code></p>
+<p>Host: <code>api_host_media_source_handle_take :: proc(c: ^Call, h: Api_MediaSourceHandle) -&gt; (u64, Api_Error)</code></p>
 <h3 id="mediasourcehandle-adopt"><a class="anchor" href="#mediasourcehandle-adopt" aria-hidden="true">#</a><code>MediaSourceHandle_adopt</code></h3>
 <div class="code"><pre><code>MediaSourceHandle MediaSourceHandle_adopt(u64 token) raises</code></pre></div>
 <p>The receiving realm's MediaSourceHandle for a token.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>MediaSourceHandle_adopt :: proc(c: ^Call, token: u64) -&gt; (u64, Api_Error)</code></p>
+<p>Host: <code>api_host_media_source_handle_adopt :: proc(c: ^Call, token: u64) -&gt; (u64, Api_Error)</code></p>
 <h3 id="mediasource-revokeobjecturl"><a class="anchor" href="#mediasource-revokeobjecturl" aria-hidden="true">#</a><code>MediaSource_revokeObjectURL</code></h3>
 <div class="code"><pre><code>void MediaSource_revokeObjectURL(string url)</code></pre></div>
 <p>URL.revokeObjectURL(url): the URL no longer names a Media Source (one already attached keeps playing).</p>
-<p>Host: <code>MediaSource_revokeObjectURL :: proc(c: ^Call, url: string)</code></p>
+<p>Host: <code>api_host_media_source_revoke_object_url :: proc(c: ^Call, url: string)</code></p>
 <h3 id="mediasource-istypesupported"><a class="anchor" href="#mediasource-istypesupported" aria-hidden="true">#</a><code>MediaSource_isTypeSupported</code></h3>
 <div class="code"><pre><code>bool MediaSource_isTypeSupported(string type)</code></pre></div>
 <p>MediaSource.isTypeSupported(type)</p>
-<p>Host: <code>MediaSource_isTypeSupported :: proc(c: ^Call, type: string) -&gt; bool</code></p>
+<p>Host: <code>api_host_media_source_is_type_supported :: proc(c: ^Call, type: string) -&gt; bool</code></p>
 <h3 id="mediasource-sourcebuffers"><a class="anchor" href="#mediasource-sourcebuffers" aria-hidden="true">#</a><code>MediaSource_sourceBuffers</code></h3>
 <div class="code"><pre><code>SourceBufferList MediaSource_sourceBuffers(MediaSource source)</code></pre></div>
 <p>source.sourceBuffers, activeSourceBuffers: the same object each time.</p>
-<p>Host: <code>MediaSource_sourceBuffers :: proc(c: ^Call, source: Api_MediaSource) -&gt; u64</code></p>
+<p>Host: <code>api_host_media_source_source_buffers :: proc(c: ^Call, source: Api_MediaSource) -&gt; u64</code></p>
 <h3 id="mediasource-activesourcebuffers"><a class="anchor" href="#mediasource-activesourcebuffers" aria-hidden="true">#</a><code>MediaSource_activeSourceBuffers</code></h3>
 <div class="code"><pre><code>SourceBufferList MediaSource_activeSourceBuffers(MediaSource source)</code></pre></div>
-<p>Host: <code>MediaSource_activeSourceBuffers :: proc(c: ^Call, source: Api_MediaSource) -&gt; u64</code></p>
+<p>Host: <code>api_host_media_source_active_source_buffers :: proc(c: ^Call, source: Api_MediaSource) -&gt; u64</code></p>
 <h3 id="mediasource-readystate"><a class="anchor" href="#mediasource-readystate" aria-hidden="true">#</a><code>MediaSource_readyState</code></h3>
 <div class="code"><pre><code>string MediaSource_readyState(MediaSource source)</code></pre></div>
 <p>source.readyState: "closed", "open" or "ended".</p>
-<p>Host: <code>MediaSource_readyState :: proc(c: ^Call, source: Api_MediaSource) -&gt; string</code></p>
+<p>Host: <code>api_host_media_source_ready_state :: proc(c: ^Call, source: Api_MediaSource) -&gt; string</code></p>
 <h3 id="mediasource-duration"><a class="anchor" href="#mediasource-duration" aria-hidden="true">#</a><code>MediaSource_duration</code></h3>
 <div class="code"><pre><code>f64 MediaSource_duration(MediaSource source)</code></pre></div>
-<p>Host: <code>MediaSource_duration :: proc(c: ^Call, source: Api_MediaSource) -&gt; f64</code></p>
+<p>Host: <code>api_host_media_source_duration :: proc(c: ^Call, source: Api_MediaSource) -&gt; f64</code></p>
 <h3 id="mediasource-set-duration"><a class="anchor" href="#mediasource-set-duration" aria-hidden="true">#</a><code>MediaSource_set_duration</code></h3>
 <div class="code"><pre><code>void MediaSource_set_duration(MediaSource source, f64 value) raises</code></pre></div>
 <p>source.duration = value: InvalidState unless open or updating buffers, Type for a negative value or NaN.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>MediaSource_set_duration :: proc(c: ^Call, source: Api_MediaSource, value: f64) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_media_source_set_duration :: proc(c: ^Call, source: Api_MediaSource, value: f64) -&gt; Api_Error</code></p>
 <h3 id="mediasource-addsourcebuffer"><a class="anchor" href="#mediasource-addsourcebuffer" aria-hidden="true">#</a><code>MediaSource_addSourceBuffer</code></h3>
 <div class="code"><pre><code>SourceBuffer MediaSource_addSourceBuffer(MediaSource source, string type) raises</code></pre></div>
 <p>source.addSourceBuffer(type): NotSupported, InvalidState (not open), Quota.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>MediaSource_addSourceBuffer :: proc(c: ^Call, source: Api_MediaSource, type: string) -&gt; (u64, Api_Error)</code></p>
+<p>Host: <code>api_host_media_source_add_source_buffer :: proc(c: ^Call, source: Api_MediaSource, type: string) -&gt; (u64, Api_Error)</code></p>
 <h3 id="mediasource-removesourcebuffer"><a class="anchor" href="#mediasource-removesourcebuffer" aria-hidden="true">#</a><code>MediaSource_removeSourceBuffer</code></h3>
 <div class="code"><pre><code>void MediaSource_removeSourceBuffer(MediaSource source, SourceBuffer buffer) raises</code></pre></div>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>MediaSource_removeSourceBuffer :: proc(c: ^Call, source: Api_MediaSource, buffer: Api_SourceBuffer) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_media_source_remove_source_buffer :: proc(c: ^Call, source: Api_MediaSource, buffer: Api_SourceBuffer) -&gt; Api_Error</code></p>
 <h3 id="mediasource-endofstream"><a class="anchor" href="#mediasource-endofstream" aria-hidden="true">#</a><code>MediaSource_endOfStream</code></h3>
 <div class="code"><pre><code>void MediaSource_endOfStream(MediaSource source, string error = "") raises</code></pre></div>
 <p>source.endOfStream(error): "" (none), "network" or "decode".</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>MediaSource_endOfStream :: proc(c: ^Call, source: Api_MediaSource, error: string) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_media_source_end_of_stream :: proc(c: ^Call, source: Api_MediaSource, error: string) -&gt; Api_Error</code></p>
 <h3 id="mediasource-setliveseekablerange"><a class="anchor" href="#mediasource-setliveseekablerange" aria-hidden="true">#</a><code>MediaSource_setLiveSeekableRange</code></h3>
 <div class="code"><pre><code>void MediaSource_setLiveSeekableRange(MediaSource source, f64 start, f64 end) raises</code></pre></div>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>MediaSource_setLiveSeekableRange :: proc(c: ^Call, source: Api_MediaSource, start: f64, end: f64) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_media_source_set_live_seekable_range :: proc(c: ^Call, source: Api_MediaSource, start: f64, end: f64) -&gt; Api_Error</code></p>
 <h3 id="mediasource-clearliveseekablerange"><a class="anchor" href="#mediasource-clearliveseekablerange" aria-hidden="true">#</a><code>MediaSource_clearLiveSeekableRange</code></h3>
 <div class="code"><pre><code>void MediaSource_clearLiveSeekableRange(MediaSource source) raises</code></pre></div>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>MediaSource_clearLiveSeekableRange :: proc(c: ^Call, source: Api_MediaSource) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_media_source_clear_live_seekable_range :: proc(c: ^Call, source: Api_MediaSource) -&gt; Api_Error</code></p>
 <h3 id="sourcebufferlist-length"><a class="anchor" href="#sourcebufferlist-length" aria-hidden="true">#</a><code>SourceBufferList_length</code></h3>
 <div class="code"><pre><code>u32 SourceBufferList_length(SourceBufferList list)</code></pre></div>
-<p>Host: <code>SourceBufferList_length :: proc(c: ^Call, list: Api_SourceBufferList) -&gt; u32</code></p>
+<p>Host: <code>api_host_source_buffer_list_length :: proc(c: ^Call, list: Api_SourceBufferList) -&gt; u32</code></p>
 <h3 id="sourcebufferlist-item"><a class="anchor" href="#sourcebufferlist-item" aria-hidden="true">#</a><code>SourceBufferList_item</code></h3>
 <div class="code"><pre><code>SourceBuffer SourceBufferList_item(SourceBufferList list, u32 index) raises</code></pre></div>
 <p>list[index]: Not_Found past the end (undefined).</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>SourceBufferList_item :: proc(c: ^Call, list: Api_SourceBufferList, index: u32) -&gt; (u64, Api_Error)</code></p>
+<p>Host: <code>api_host_source_buffer_list_item :: proc(c: ^Call, list: Api_SourceBufferList, index: u32) -&gt; (u64, Api_Error)</code></p>
 <h3 id="sourcebuffer-mode"><a class="anchor" href="#sourcebuffer-mode" aria-hidden="true">#</a><code>SourceBuffer_mode</code></h3>
 <div class="code"><pre><code>string SourceBuffer_mode(SourceBuffer buffer)</code></pre></div>
 <p>buffer.mode: "segments" or "sequence".</p>
-<p>Host: <code>SourceBuffer_mode :: proc(c: ^Call, buffer: Api_SourceBuffer) -&gt; string</code></p>
+<p>Host: <code>api_host_source_buffer_mode :: proc(c: ^Call, buffer: Api_SourceBuffer) -&gt; string</code></p>
 <h3 id="sourcebuffer-set-mode"><a class="anchor" href="#sourcebuffer-set-mode" aria-hidden="true">#</a><code>SourceBuffer_set_mode</code></h3>
 <div class="code"><pre><code>void SourceBuffer_set_mode(SourceBuffer buffer, string mode) raises</code></pre></div>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>SourceBuffer_set_mode :: proc(c: ^Call, buffer: Api_SourceBuffer, mode: string) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_source_buffer_set_mode :: proc(c: ^Call, buffer: Api_SourceBuffer, mode: string) -&gt; Api_Error</code></p>
 <h3 id="sourcebuffer-updating"><a class="anchor" href="#sourcebuffer-updating" aria-hidden="true">#</a><code>SourceBuffer_updating</code></h3>
 <div class="code"><pre><code>bool SourceBuffer_updating(SourceBuffer buffer)</code></pre></div>
-<p>Host: <code>SourceBuffer_updating :: proc(c: ^Call, buffer: Api_SourceBuffer) -&gt; bool</code></p>
+<p>Host: <code>api_host_source_buffer_updating :: proc(c: ^Call, buffer: Api_SourceBuffer) -&gt; bool</code></p>
 <h3 id="sourcebuffer-ranges"><a class="anchor" href="#sourcebuffer-ranges" aria-hidden="true">#</a><code>SourceBuffer_ranges</code></h3>
 <div class="code"><pre><code>bytes SourceBuffer_ranges(SourceBuffer buffer) raises</code></pre></div>
 <p>buffer.buffered as pairs of f64 (start, end), seconds (InvalidState for a removed buffer): the engine makes the TimeRanges.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>SourceBuffer_ranges :: proc(c: ^Call, buffer: Api_SourceBuffer) -&gt; ([]u8, Api_Error)</code></p>
+<p>Host: <code>api_host_source_buffer_ranges :: proc(c: ^Call, buffer: Api_SourceBuffer) -&gt; ([]u8, Api_Error)</code></p>
 <h3 id="sourcebuffer-timestampoffset"><a class="anchor" href="#sourcebuffer-timestampoffset" aria-hidden="true">#</a><code>SourceBuffer_timestampOffset</code></h3>
 <div class="code"><pre><code>f64 SourceBuffer_timestampOffset(SourceBuffer buffer)</code></pre></div>
-<p>Host: <code>SourceBuffer_timestampOffset :: proc(c: ^Call, buffer: Api_SourceBuffer) -&gt; f64</code></p>
+<p>Host: <code>api_host_source_buffer_timestamp_offset :: proc(c: ^Call, buffer: Api_SourceBuffer) -&gt; f64</code></p>
 <h3 id="sourcebuffer-set-timestampoffset"><a class="anchor" href="#sourcebuffer-set-timestampoffset" aria-hidden="true">#</a><code>SourceBuffer_set_timestampOffset</code></h3>
 <div class="code"><pre><code>void SourceBuffer_set_timestampOffset(SourceBuffer buffer, f64 value) raises</code></pre></div>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>SourceBuffer_set_timestampOffset :: proc(c: ^Call, buffer: Api_SourceBuffer, value: f64) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_source_buffer_set_timestamp_offset :: proc(c: ^Call, buffer: Api_SourceBuffer, value: f64) -&gt; Api_Error</code></p>
 <h3 id="sourcebuffer-appendwindowstart"><a class="anchor" href="#sourcebuffer-appendwindowstart" aria-hidden="true">#</a><code>SourceBuffer_appendWindowStart</code></h3>
 <div class="code"><pre><code>f64 SourceBuffer_appendWindowStart(SourceBuffer buffer)</code></pre></div>
-<p>Host: <code>SourceBuffer_appendWindowStart :: proc(c: ^Call, buffer: Api_SourceBuffer) -&gt; f64</code></p>
+<p>Host: <code>api_host_source_buffer_append_window_start :: proc(c: ^Call, buffer: Api_SourceBuffer) -&gt; f64</code></p>
 <h3 id="sourcebuffer-set-appendwindowstart"><a class="anchor" href="#sourcebuffer-set-appendwindowstart" aria-hidden="true">#</a><code>SourceBuffer_set_appendWindowStart</code></h3>
 <div class="code"><pre><code>void SourceBuffer_set_appendWindowStart(SourceBuffer buffer, f64 value) raises</code></pre></div>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>SourceBuffer_set_appendWindowStart :: proc(c: ^Call, buffer: Api_SourceBuffer, value: f64) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_source_buffer_set_append_window_start :: proc(c: ^Call, buffer: Api_SourceBuffer, value: f64) -&gt; Api_Error</code></p>
 <h3 id="sourcebuffer-appendwindowend"><a class="anchor" href="#sourcebuffer-appendwindowend" aria-hidden="true">#</a><code>SourceBuffer_appendWindowEnd</code></h3>
 <div class="code"><pre><code>f64 SourceBuffer_appendWindowEnd(SourceBuffer buffer)</code></pre></div>
-<p>Host: <code>SourceBuffer_appendWindowEnd :: proc(c: ^Call, buffer: Api_SourceBuffer) -&gt; f64</code></p>
+<p>Host: <code>api_host_source_buffer_append_window_end :: proc(c: ^Call, buffer: Api_SourceBuffer) -&gt; f64</code></p>
 <h3 id="sourcebuffer-set-appendwindowend"><a class="anchor" href="#sourcebuffer-set-appendwindowend" aria-hidden="true">#</a><code>SourceBuffer_set_appendWindowEnd</code></h3>
 <div class="code"><pre><code>void SourceBuffer_set_appendWindowEnd(SourceBuffer buffer, f64 value) raises</code></pre></div>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>SourceBuffer_set_appendWindowEnd :: proc(c: ^Call, buffer: Api_SourceBuffer, value: f64) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_source_buffer_set_append_window_end :: proc(c: ^Call, buffer: Api_SourceBuffer, value: f64) -&gt; Api_Error</code></p>
 <h3 id="sourcebuffer-appendbuffer"><a class="anchor" href="#sourcebuffer-appendbuffer" aria-hidden="true">#</a><code>SourceBuffer_appendBuffer</code></h3>
 <div class="code"><pre><code>void SourceBuffer_appendBuffer(SourceBuffer buffer, bytes data) raises</code></pre></div>
 <p>buffer.appendBuffer(data): InvalidState while updating or removed, Quota when full.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>SourceBuffer_appendBuffer :: proc(c: ^Call, buffer: Api_SourceBuffer, data: []u8) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_source_buffer_append_buffer :: proc(c: ^Call, buffer: Api_SourceBuffer, data: []u8) -&gt; Api_Error</code></p>
 <h3 id="sourcebuffer-abort"><a class="anchor" href="#sourcebuffer-abort" aria-hidden="true">#</a><code>SourceBuffer_abort</code></h3>
 <div class="code"><pre><code>void SourceBuffer_abort(SourceBuffer buffer) raises</code></pre></div>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>SourceBuffer_abort :: proc(c: ^Call, buffer: Api_SourceBuffer) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_source_buffer_abort :: proc(c: ^Call, buffer: Api_SourceBuffer) -&gt; Api_Error</code></p>
 <h3 id="sourcebuffer-changetype"><a class="anchor" href="#sourcebuffer-changetype" aria-hidden="true">#</a><code>SourceBuffer_changeType</code></h3>
 <div class="code"><pre><code>void SourceBuffer_changeType(SourceBuffer buffer, string type) raises</code></pre></div>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>SourceBuffer_changeType :: proc(c: ^Call, buffer: Api_SourceBuffer, type: string) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_source_buffer_change_type :: proc(c: ^Call, buffer: Api_SourceBuffer, type: string) -&gt; Api_Error</code></p>
 <h3 id="sourcebuffer-remove"><a class="anchor" href="#sourcebuffer-remove" aria-hidden="true">#</a><code>SourceBuffer_remove</code></h3>
 <div class="code"><pre><code>void SourceBuffer_remove(SourceBuffer buffer, f64 start, f64 end) raises</code></pre></div>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>SourceBuffer_remove :: proc(c: ^Call, buffer: Api_SourceBuffer, start: f64, end: f64) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_source_buffer_remove :: proc(c: ^Call, buffer: Api_SourceBuffer, start: f64, end: f64) -&gt; Api_Error</code></p>
 <nav class="doc-seq" aria-label="Previous and next page">
 <a class="doc-prev" href="../../../docs/api/mediatracks/"><span>Previous</span><strong>Module mediatracks</strong></a>
 <a class="doc-next" href="../../../docs/api/navigation/"><span>Next</span><strong>Module navigation</strong></a>

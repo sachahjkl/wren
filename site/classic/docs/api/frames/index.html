@@ -88,92 +88,92 @@ document (base.pool_insert_tagged), the browser routes the call to it and checks
 <h3 id="frame-self"><a class="anchor" href="#frame-self" aria-hidden="true">#</a><code>Frame_self</code></h3>
 <div class="code"><pre><code>u64 Frame_self()</code></pre></div>
 <p>The navigable of the calling document.</p>
-<p>Host: <code>Frame_self :: proc(c: ^Call) -&gt; u64</code></p>
+<p>Host: <code>api_host_frame_self :: proc(c: ^Call) -&gt; u64</code></p>
 <h3 id="frame-ofelement"><a class="anchor" href="#frame-ofelement" aria-hidden="true">#</a><code>Frame_ofElement</code></h3>
 <div class="code"><pre><code>u64 Frame_ofElement(u64 element)</code></pre></div>
 <p>The navigable of a frame element (&lt;iframe&gt;, &lt;frame&gt;) of the calling document; 0 when it has none (not
 connected, frames off).</p>
-<p>Host: <code>Frame_ofElement :: proc(c: ^Call, element: u64) -&gt; u64</code></p>
+<p>Host: <code>api_host_frame_of_element :: proc(c: ^Call, element: u64) -&gt; u64</code></p>
 <h3 id="frame-parent"><a class="anchor" href="#frame-parent" aria-hidden="true">#</a><code>Frame_parent</code></h3>
 <div class="code"><pre><code>u64 Frame_parent(u64 navigable)</code></pre></div>
 <p>The parent navigable; 0 for a top-level one, or one that is gone.</p>
-<p>Host: <code>Frame_parent :: proc(c: ^Call, navigable: u64) -&gt; u64</code></p>
+<p>Host: <code>api_host_frame_parent :: proc(c: ^Call, navigable: u64) -&gt; u64</code></p>
 <h3 id="frame-top"><a class="anchor" href="#frame-top" aria-hidden="true">#</a><code>Frame_top</code></h3>
 <div class="code"><pre><code>u64 Frame_top(u64 navigable)</code></pre></div>
 <p>The top-level navigable of its tab; 0 when it is gone.</p>
-<p>Host: <code>Frame_top :: proc(c: ^Call, navigable: u64) -&gt; u64</code></p>
+<p>Host: <code>api_host_frame_top :: proc(c: ^Call, navigable: u64) -&gt; u64</code></p>
 <h3 id="frame-length"><a class="anchor" href="#frame-length" aria-hidden="true">#</a><code>Frame_length</code></h3>
 <div class="code"><pre><code>u32 Frame_length(u64 navigable)</code></pre></div>
 <p>How many child navigables its document has (window.length).</p>
-<p>Host: <code>Frame_length :: proc(c: ^Call, navigable: u64) -&gt; u32</code></p>
+<p>Host: <code>api_host_frame_length :: proc(c: ^Call, navigable: u64) -&gt; u32</code></p>
 <h3 id="frame-child"><a class="anchor" href="#frame-child" aria-hidden="true">#</a><code>Frame_child</code></h3>
 <div class="code"><pre><code>u64 Frame_child(u64 navigable, u32 index)</code></pre></div>
 <p>Its document's index-th child navigable in tree order of their containers (window[index]); 0 when none.</p>
-<p>Host: <code>Frame_child :: proc(c: ^Call, navigable: u64, index: u32) -&gt; u64</code></p>
+<p>Host: <code>api_host_frame_child :: proc(c: ^Call, navigable: u64, index: u32) -&gt; u64</code></p>
 <h3 id="frame-named"><a class="anchor" href="#frame-named" aria-hidden="true">#</a><code>Frame_named</code></h3>
 <div class="code"><pre><code>u64 Frame_named(u64 navigable, string name)</code></pre></div>
 <p>Its document's child navigable named <code>name</code> (window[name], reachable across origins); 0 when none.</p>
-<p>Host: <code>Frame_named :: proc(c: ^Call, navigable: u64, name: string) -&gt; u64</code></p>
+<p>Host: <code>api_host_frame_named :: proc(c: ^Call, navigable: u64, name: string) -&gt; u64</code></p>
 <h3 id="frame-childnames"><a class="anchor" href="#frame-childnames" aria-hidden="true">#</a><code>Frame_childNames</code></h3>
 <div class="code"><pre><code>string Frame_childNames(u64 navigable)</code></pre></div>
 <p>The names of its document's child navigables, NUL separated (the WindowProxy's own property names).</p>
-<p>Host: <code>Frame_childNames :: proc(c: ^Call, navigable: u64) -&gt; string</code></p>
+<p>Host: <code>api_host_frame_child_names :: proc(c: ^Call, navigable: u64) -&gt; string</code></p>
 <h3 id="frame-closed"><a class="anchor" href="#frame-closed" aria-hidden="true">#</a><code>Frame_closed</code></h3>
 <div class="code"><pre><code>bool Frame_closed(u64 navigable)</code></pre></div>
 <p>window.closed: the navigable is gone, or has no document.</p>
-<p>Host: <code>Frame_closed :: proc(c: ^Call, navigable: u64) -&gt; bool</code></p>
+<p>Host: <code>api_host_frame_closed :: proc(c: ^Call, navigable: u64) -&gt; bool</code></p>
 <h3 id="frame-sameorigin"><a class="anchor" href="#frame-sameorigin" aria-hidden="true">#</a><code>Frame_sameOrigin</code></h3>
 <div class="code"><pre><code>bool Frame_sameOrigin(u64 navigable)</code></pre></div>
 <p>Whether its document is same origin with the calling one.</p>
-<p>Host: <code>Frame_sameOrigin :: proc(c: ^Call, navigable: u64) -&gt; bool</code></p>
+<p>Host: <code>api_host_frame_same_origin :: proc(c: ^Call, navigable: u64) -&gt; bool</code></p>
 <h3 id="frame-documentof"><a class="anchor" href="#frame-documentof" aria-hidden="true">#</a><code>Frame_documentOf</code></h3>
 <div class="code"><pre><code>u64 Frame_documentOf(u64 navigable)</code></pre></div>
 <p>Its document's Document node, when the calling document may reach it (same origin); 0 otherwise.
 iframe.contentDocument, otherWindow.document.</p>
-<p>Host: <code>Frame_documentOf :: proc(c: ^Call, navigable: u64) -&gt; u64</code></p>
+<p>Host: <code>api_host_frame_document_of :: proc(c: ^Call, navigable: u64) -&gt; u64</code></p>
 <h3 id="frame-elementof"><a class="anchor" href="#frame-elementof" aria-hidden="true">#</a><code>Frame_elementOf</code></h3>
 <div class="code"><pre><code>u64 Frame_elementOf(u64 navigable)</code></pre></div>
 <p>The frame element holding this navigable's document, when the calling document may reach it; 0 otherwise
 (window.frameElement).</p>
-<p>Host: <code>Frame_elementOf :: proc(c: ^Call, navigable: u64) -&gt; u64</code></p>
+<p>Host: <code>api_host_frame_element_of :: proc(c: ^Call, navigable: u64) -&gt; u64</code></p>
 <h3 id="frame-ofdocument"><a class="anchor" href="#frame-ofdocument" aria-hidden="true">#</a><code>Frame_ofDocument</code></h3>
 <div class="code"><pre><code>u64 Frame_ofDocument(u64 node)</code></pre></div>
 <p>The navigable whose document holds <code>node</code>, a node the calling document may reach; 0 otherwise
 (document.defaultView of another document).</p>
-<p>Host: <code>Frame_ofDocument :: proc(c: ^Call, node: u64) -&gt; u64</code></p>
+<p>Host: <code>api_host_frame_of_document :: proc(c: ^Call, node: u64) -&gt; u64</code></p>
 <h3 id="frame-target"><a class="anchor" href="#frame-target" aria-hidden="true">#</a><code>Frame_target</code></h3>
 <div class="code"><pre><code>bool Frame_target(u64 node)</code></pre></div>
 <p>The next import of the calling realm that names no node acts on the document holding <code>node</code>
 (document.createTextNode of another document). False when that document cannot be reached (gone, another origin).</p>
-<p>Host: <code>Frame_target :: proc(c: ^Call, node: u64) -&gt; bool</code></p>
+<p>Host: <code>api_host_frame_target :: proc(c: ^Call, node: u64) -&gt; bool</code></p>
 <h3 id="frame-windowtarget"><a class="anchor" href="#frame-windowtarget" aria-hidden="true">#</a><code>Frame_windowTarget</code></h3>
 <div class="code"><pre><code>u64 Frame_windowTarget(u64 navigable)</code></pre></div>
 <p>The browser's object for the window of this navigable (a target for events), when the calling document may reach it; 0 otherwise.</p>
-<p>Host: <code>Frame_windowTarget :: proc(c: ^Call, navigable: u64) -&gt; u64</code></p>
+<p>Host: <code>api_host_frame_window_target :: proc(c: ^Call, navigable: u64) -&gt; u64</code></p>
 <h3 id="frame-realmself"><a class="anchor" href="#frame-realmself" aria-hidden="true">#</a><code>Frame_realmSelf</code></h3>
 <div class="code"><pre><code>u64 Frame_realmSelf()</code></pre></div>
 <p>The realm of the calling document (a number for Frame_bridge).</p>
-<p>Host: <code>Frame_realmSelf :: proc(c: ^Call) -&gt; u64</code></p>
+<p>Host: <code>api_host_frame_realm_self :: proc(c: ^Call) -&gt; u64</code></p>
 <h3 id="frame-realmof"><a class="anchor" href="#frame-realmof" aria-hidden="true">#</a><code>Frame_realmOf</code></h3>
 <div class="code"><pre><code>u64 Frame_realmOf(u64 navigable)</code></pre></div>
 <p>The realm of the document this navigable shows, when the calling document may reach it; 0 otherwise.</p>
-<p>Host: <code>Frame_realmOf :: proc(c: ^Call, navigable: u64) -&gt; u64</code></p>
+<p>Host: <code>api_host_frame_realm_of :: proc(c: ^Call, navigable: u64) -&gt; u64</code></p>
 <h3 id="frame-bridge"><a class="anchor" href="#frame-bridge" aria-hidden="true">#</a><code>Frame_bridge</code></h3>
 <div class="code"><pre><code>u32 Frame_bridge(u64 realm, bytes request)</code></pre></div>
 <p>A request of the value bridge (native/js/odin/frames_bridge.odin) to another realm: the size of its reply, read
 with Frame_bridgeReply; 0 when that realm is gone or may not be reached.</p>
-<p>Host: <code>Frame_bridge :: proc(c: ^Call, realm: u64, request: []u8) -&gt; u32</code></p>
+<p>Host: <code>api_host_frame_bridge :: proc(c: ^Call, realm: u64, request: []u8) -&gt; u32</code></p>
 <h3 id="frame-bridgereply"><a class="anchor" href="#frame-bridgereply" aria-hidden="true">#</a><code>Frame_bridgeReply</code></h3>
 <div class="code"><pre><code>bytes Frame_bridgeReply()</code></pre></div>
 <p>The reply of the last Frame_bridge.</p>
-<p>Host: <code>Frame_bridgeReply :: proc(c: ^Call) -&gt; []u8</code></p>
+<p>Host: <code>api_host_frame_bridge_reply :: proc(c: ^Call) -&gt; []u8</code></p>
 <h3 id="frame-adoptnode"><a class="anchor" href="#frame-adoptnode" aria-hidden="true">#</a><code>Frame_adoptNode</code></h3>
 <div class="code"><pre><code>bytes Frame_adoptNode(u64 node, u64 into) raises</code></pre></div>
 <p>Moves <code>node</code>, of another document, to the document holding <code>into</code> (DOM "adopt"), as lone nodes: the handles of the
 nodes moved, each old one (u64) followed by its new one (the first pair is <code>node</code>'s). Security when one of the two
 cannot be reached.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>Frame_adoptNode :: proc(c: ^Call, node: u64, into: u64) -&gt; ([]u8, Api_Error)</code></p>
+<p>Host: <code>api_host_frame_adopt_node :: proc(c: ^Call, node: u64, into: u64) -&gt; ([]u8, Api_Error)</code></p>
 <h3 id="frame-postmessage"><a class="anchor" href="#frame-postmessage" aria-hidden="true">#</a><code>Frame_postMessage</code></h3>
 <div class="code"><pre><code>void Frame_postMessage(u64 navigable, bytes data, usvstring target_origin) raises</code></pre></div>
 <p>otherWindow.postMessage(message, targetOrigin): <code>data</code> is the message's structured serialization
@@ -181,13 +181,13 @@ cannot be reached.</p>
 if its document's origin then matches. Syntax for an invalid target origin, Data_Clone for a message over
 frames.max_message_bytes.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>Frame_postMessage :: proc(c: ^Call, navigable: u64, data: []u8, target_origin: string) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_frame_post_message :: proc(c: ^Call, navigable: u64, data: []u8, target_origin: string) -&gt; Api_Error</code></p>
 <h3 id="frame-navigate"><a class="anchor" href="#frame-navigate" aria-hidden="true">#</a><code>Frame_navigate</code></h3>
 <div class="code"><pre><code>void Frame_navigate(u64 navigable, usvstring url, bool replace) raises</code></pre></div>
 <p>otherWindow.location = url, location.href = url, location.replace(url): Security when the calling document may
 not navigate it (HTML "allowed to navigate", the sandbox; the console says why), Syntax for an invalid URL.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>Frame_navigate :: proc(c: ^Call, navigable: u64, url: string, replace: bool) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_frame_navigate :: proc(c: ^Call, navigable: u64, url: string, replace: bool) -&gt; Api_Error</code></p>
 <h3 id="frame-open"><a class="anchor" href="#frame-open" aria-hidden="true">#</a><code>Frame_open</code></h3>
 <div class="code"><pre><code>u64 Frame_open(usvstring url, string target, string features) raises</code></pre></div>
 <p>window.open(url, target, features): _self, _parent, _top, or the name of a frame or of a window of the calling
@@ -195,35 +195,35 @@ document's browsing context group is navigated and its navigable returned; _blan
 window (when the embedder can: src/page/auxiliary.odin) whose opener is the calling document, and gives its
 navigable. 0 when nothing was opened, and under the features noopener / noreferrer. Syntax for an invalid URL.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>Frame_open :: proc(c: ^Call, url: string, target: string, features: string) -&gt; (u64, Api_Error)</code></p>
+<p>Host: <code>api_host_frame_open :: proc(c: ^Call, url: string, target: string, features: string) -&gt; (u64, Api_Error)</code></p>
 <h3 id="frame-opener"><a class="anchor" href="#frame-opener" aria-hidden="true">#</a><code>Frame_opener</code></h3>
 <div class="code"><pre><code>u64 Frame_opener(u64 navigable)</code></pre></div>
 <p>window.opener: the navigable whose document opened this top-level one; 0 for a frame, a window opened with
 noopener, one whose opener relationship ended (Cross-Origin-Opener-Policy, opener = null), or once the opener is gone.</p>
-<p>Host: <code>Frame_opener :: proc(c: ^Call, navigable: u64) -&gt; u64</code></p>
+<p>Host: <code>api_host_frame_opener :: proc(c: ^Call, navigable: u64) -&gt; u64</code></p>
 <h3 id="frame-close"><a class="anchor" href="#frame-close" aria-hidden="true">#</a><code>Frame_close</code></h3>
 <div class="code"><pre><code>void Frame_close(u64 navigable)</code></pre></div>
 <p>window.close(): a window a script opened is closed (closed is true at once; its embedder closes it in a task). Any
 other window stays open (the console says why).</p>
-<p>Host: <code>Frame_close :: proc(c: ^Call, navigable: u64)</code></p>
+<p>Host: <code>api_host_frame_close :: proc(c: ^Call, navigable: u64)</code></p>
 <h3 id="frame-disown"><a class="anchor" href="#frame-disown" aria-hidden="true">#</a><code>Frame_disown</code></h3>
 <div class="code"><pre><code>void Frame_disown()</code></pre></div>
 <p>window.opener = null: the calling document's window has no opener any more.</p>
-<p>Host: <code>Frame_disown :: proc(c: ^Call)</code></p>
+<p>Host: <code>api_host_frame_disown :: proc(c: ^Call)</code></p>
 <h3 id="frame-postmessageports"><a class="anchor" href="#frame-postmessageports" aria-hidden="true">#</a><code>Frame_postMessagePorts</code></h3>
 <div class="code"><pre><code>void Frame_postMessagePorts(u64 navigable, bytes data, usvstring target_origin, u64[] ports) raises</code></pre></div>
 <p>otherWindow.postMessage(message, targetOrigin, [ports]): the same, with the MessagePorts of the transfer list
 shipped as port ends (Port_ship / Port_entangle): the receiver's MessageEvent.ports are bound to them.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>Frame_postMessagePorts :: proc(c: ^Call, navigable: u64, data: []u8, target_origin: string, ports: []u64) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_frame_post_message_ports :: proc(c: ^Call, navigable: u64, data: []u8, target_origin: string, ports: []u64) -&gt; Api_Error</code></p>
 <h3 id="window-get-name"><a class="anchor" href="#window-get-name" aria-hidden="true">#</a><code>Window_get_name</code></h3>
 <div class="code"><pre><code>string Window_get_name()</code></pre></div>
 <p>window.name: its navigable's name.</p>
-<p>Host: <code>Window_get_name :: proc(c: ^Call) -&gt; string</code></p>
+<p>Host: <code>api_host_window_get_name :: proc(c: ^Call) -&gt; string</code></p>
 <h3 id="window-set-name"><a class="anchor" href="#window-set-name" aria-hidden="true">#</a><code>Window_set_name</code></h3>
 <div class="code"><pre><code>void Window_set_name(string value)</code></pre></div>
 <p>window.name = value</p>
-<p>Host: <code>Window_set_name :: proc(c: ^Call, value: string)</code></p>
+<p>Host: <code>api_host_window_set_name :: proc(c: ^Call, value: string)</code></p>
 <nav class="doc-seq" aria-label="Previous and next page">
 <a class="doc-prev" href="../../../docs/api/forms/"><span>Previous</span><strong>Module forms</strong></a>
 <a class="doc-next" href="../../../docs/api/fs/"><span>Next</span><strong>Module fs</strong></a>
@@ -401,6 +401,7 @@ shipped as port ends (Port_ship / Port_entangle): the receiver's MessageEvent.po
 <li><a href="../../../docs/releases/v0.17.0/">Wren 0.17.0</a></li>
 <li><a href="../../../docs/releases/v0.17.1/">V0.17.1</a></li>
 <li><a href="../../../docs/releases/v0.17.2/">V0.17.2</a></li>
+<li><a href="../../../docs/releases/v0.17.3/">V0.17.3</a></li>
 <li><a href="../../../docs/releases/v0.2.0/">Wren 0.2.0</a></li>
 <li><a href="../../../docs/releases/v0.2.1/">Wren 0.2.1</a></li>
 <li><a href="../../../docs/releases/v0.3.0/">Wren 0.3.0</a></li>

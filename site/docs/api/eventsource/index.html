@@ -244,6 +244,7 @@
 <li><a href="../../../docs/releases/v0.17.0/">Wren 0.17.0</a></li>
 <li><a href="../../../docs/releases/v0.17.1/">V0.17.1</a></li>
 <li><a href="../../../docs/releases/v0.17.2/">V0.17.2</a></li>
+<li><a href="../../../docs/releases/v0.17.3/">V0.17.3</a></li>
 <li><a href="../../../docs/releases/v0.2.0/">Wren 0.2.0</a></li>
 <li><a href="../../../docs/releases/v0.2.1/">Wren 0.2.1</a></li>
 <li><a href="../../../docs/releases/v0.3.0/">Wren 0.3.0</a></li>
@@ -351,32 +352,32 @@
 <p>new EventSource(url, {withCredentials}). Syntax for an invalid URL.</p>
 <p>Odin: <code>eventsource.create</code>.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>EventSource_create :: proc(c: ^Call, url: string, with_credentials: bool) -&gt; (u64, Api_Error)</code></p>
+<p>Host: <code>api_host_event_source_create :: proc(c: ^Call, url: string, with_credentials: bool) -&gt; (u64, Api_Error)</code></p>
 <h3 id="eventsource-readystate"><a class="anchor" href="#eventsource-readystate" aria-hidden="true">#</a><code>EventSource_readyState</code></h3>
 <div class="code"><pre><code>EventSourceState EventSource_readyState(EventSource source)</code></pre></div>
 <p>Odin: <code>eventsource.readyState</code>.</p>
-<p>Host: <code>EventSource_readyState :: proc(c: ^Call, source: Api_EventSource) -&gt; Api_EventSourceState</code></p>
+<p>Host: <code>api_host_event_source_ready_state :: proc(c: ^Call, source: Api_EventSource) -&gt; Api_EventSourceState</code></p>
 <h3 id="eventsource-url"><a class="anchor" href="#eventsource-url" aria-hidden="true">#</a><code>EventSource_url</code></h3>
 <div class="code"><pre><code>string EventSource_url(EventSource source)</code></pre></div>
 <p>Odin: <code>eventsource.url</code>.</p>
-<p>Host: <code>EventSource_url :: proc(c: ^Call, source: Api_EventSource) -&gt; string</code></p>
+<p>Host: <code>api_host_event_source_url :: proc(c: ^Call, source: Api_EventSource) -&gt; string</code></p>
 <h3 id="eventsource-withcredentials"><a class="anchor" href="#eventsource-withcredentials" aria-hidden="true">#</a><code>EventSource_withCredentials</code></h3>
 <div class="code"><pre><code>bool EventSource_withCredentials(EventSource source)</code></pre></div>
 <p>Odin: <code>eventsource.withCredentials</code>.</p>
-<p>Host: <code>EventSource_withCredentials :: proc(c: ^Call, source: Api_EventSource) -&gt; bool</code></p>
+<p>Host: <code>api_host_event_source_with_credentials :: proc(c: ^Call, source: Api_EventSource) -&gt; bool</code></p>
 <h3 id="eventsource-close"><a class="anchor" href="#eventsource-close" aria-hidden="true">#</a><code>EventSource_close</code></h3>
 <div class="code"><pre><code>void EventSource_close(EventSource source)</code></pre></div>
 <p>source.close()</p>
 <p>Odin: <code>eventsource.close</code>.</p>
-<p>Host: <code>EventSource_close :: proc(c: ^Call, source: Api_EventSource)</code></p>
+<p>Host: <code>api_host_event_source_close :: proc(c: ^Call, source: Api_EventSource)</code></p>
 <h3 id="messageevent-origin"><a class="anchor" href="#messageevent-origin" aria-hidden="true">#</a><code>MessageEvent_origin</code></h3>
 <div class="code"><pre><code>string MessageEvent_origin(Event event)</code></pre></div>
 <p>MessageEvent.origin</p>
-<p>Host: <code>MessageEvent_origin :: proc(c: ^Call, event: Api_Event) -&gt; string</code></p>
+<p>Host: <code>api_host_message_event_origin :: proc(c: ^Call, event: Api_Event) -&gt; string</code></p>
 <h3 id="messageevent-lasteventid"><a class="anchor" href="#messageevent-lasteventid" aria-hidden="true">#</a><code>MessageEvent_lastEventId</code></h3>
 <div class="code"><pre><code>string MessageEvent_lastEventId(Event event)</code></pre></div>
 <p>MessageEvent.lastEventId ("" for messages that do not come from an EventSource).</p>
-<p>Host: <code>MessageEvent_lastEventId :: proc(c: ^Call, event: Api_Event) -&gt; string</code></p>
+<p>Host: <code>api_host_message_event_last_event_id :: proc(c: ^Call, event: Api_Event) -&gt; string</code></p>
 <nav class="doc-seq" aria-label="Previous and next page">
 <a class="doc-prev" href="../../../docs/api/events/"><span>Previous</span><strong>Module events</strong></a>
 <a class="doc-next" href="../../../docs/api/ext/"><span>Next</span><strong>Module ext</strong></a>

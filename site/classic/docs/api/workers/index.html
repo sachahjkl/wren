@@ -76,55 +76,55 @@ waiting, or a function of the other side (a page calling a worker function or th
 <div class="code"><pre><code>Worker Worker_create(string url, string name = "") raises</code></pre></div>
 <p>new Worker(url, {name}). Not_Allowed when the browser refuses it (the console says why).</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>Worker_create :: proc(c: ^Call, url: string, name: string) -&gt; (u64, Api_Error)</code></p>
+<p>Host: <code>api_host_worker_create :: proc(c: ^Call, url: string, name: string) -&gt; (u64, Api_Error)</code></p>
 <h3 id="worker-postmessage"><a class="anchor" href="#worker-postmessage" aria-hidden="true">#</a><code>Worker_postMessage</code></h3>
 <div class="code"><pre><code>void Worker_postMessage(Worker worker, string message, Buffer[] transfer) raises</code></pre></div>
 <p>worker.postMessage(message, transfer)</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>Worker_postMessage :: proc(c: ^Call, worker: Api_Object, message: string, transfer: []u64) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_worker_post_message :: proc(c: ^Call, worker: Api_Object, message: string, transfer: []u64) -&gt; Api_Error</code></p>
 <h3 id="worker-terminate"><a class="anchor" href="#worker-terminate" aria-hidden="true">#</a><code>Worker_terminate</code></h3>
 <div class="code"><pre><code>void Worker_terminate(Worker worker) raises</code></pre></div>
 <p>worker.terminate()</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>Worker_terminate :: proc(c: ^Call, worker: Api_Object) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_worker_terminate :: proc(c: ^Call, worker: Api_Object) -&gt; Api_Error</code></p>
 <h3 id="dedicatedworkerglobalscope-self"><a class="anchor" href="#dedicatedworkerglobalscope-self" aria-hidden="true">#</a><code>DedicatedWorkerGlobalScope_self</code></h3>
 <div class="code"><pre><code>WorkerGlobalScope DedicatedWorkerGlobalScope_self()</code></pre></div>
 <p>self, in a worker (null in a page).</p>
-<p>Host: <code>DedicatedWorkerGlobalScope_self :: proc(c: ^Call) -&gt; u64</code></p>
+<p>Host: <code>api_host_dedicated_worker_global_scope_self :: proc(c: ^Call) -&gt; u64</code></p>
 <h3 id="dedicatedworkerglobalscope-postmessage"><a class="anchor" href="#dedicatedworkerglobalscope-postmessage" aria-hidden="true">#</a><code>DedicatedWorkerGlobalScope_postMessage</code></h3>
 <div class="code"><pre><code>void DedicatedWorkerGlobalScope_postMessage(string message, Buffer[] transfer) raises</code></pre></div>
 <p>postMessage(message, transfer), in a worker.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>DedicatedWorkerGlobalScope_postMessage :: proc(c: ^Call, message: string, transfer: []u64) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_dedicated_worker_global_scope_post_message :: proc(c: ^Call, message: string, transfer: []u64) -&gt; Api_Error</code></p>
 <h3 id="dedicatedworkerglobalscope-close"><a class="anchor" href="#dedicatedworkerglobalscope-close" aria-hidden="true">#</a><code>DedicatedWorkerGlobalScope_close</code></h3>
 <div class="code"><pre><code>void DedicatedWorkerGlobalScope_close() raises</code></pre></div>
 <p>close(), in a worker.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>DedicatedWorkerGlobalScope_close :: proc(c: ^Call) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_dedicated_worker_global_scope_close :: proc(c: ^Call) -&gt; Api_Error</code></p>
 <h3 id="dedicatedworkerglobalscope-name"><a class="anchor" href="#dedicatedworkerglobalscope-name" aria-hidden="true">#</a><code>DedicatedWorkerGlobalScope_name</code></h3>
 <div class="code"><pre><code>string DedicatedWorkerGlobalScope_name() raises</code></pre></div>
 <p>self.name, in a worker.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>DedicatedWorkerGlobalScope_name :: proc(c: ^Call) -&gt; (string, Api_Error)</code></p>
+<p>Host: <code>api_host_dedicated_worker_global_scope_name :: proc(c: ^Call) -&gt; (string, Api_Error)</code></p>
 <h3 id="sharedworkerglobalscope-close"><a class="anchor" href="#sharedworkerglobalscope-close" aria-hidden="true">#</a><code>SharedWorkerGlobalScope_close</code></h3>
 <div class="code"><pre><code>void SharedWorkerGlobalScope_close() raises</code></pre></div>
 <p>close(), in a shared worker: no connect event any more; the worker stops after the current task.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>SharedWorkerGlobalScope_close :: proc(c: ^Call) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_shared_worker_global_scope_close :: proc(c: ^Call) -&gt; Api_Error</code></p>
 <h3 id="sharedworkerglobalscope-name"><a class="anchor" href="#sharedworkerglobalscope-name" aria-hidden="true">#</a><code>SharedWorkerGlobalScope_name</code></h3>
 <div class="code"><pre><code>string SharedWorkerGlobalScope_name() raises</code></pre></div>
 <p>self.name, in a shared worker.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>SharedWorkerGlobalScope_name :: proc(c: ^Call) -&gt; (string, Api_Error)</code></p>
+<p>Host: <code>api_host_shared_worker_global_scope_name :: proc(c: ^Call) -&gt; (string, Api_Error)</code></p>
 <h3 id="workerglobalscope-location"><a class="anchor" href="#workerglobalscope-location" aria-hidden="true">#</a><code>WorkerGlobalScope_location</code></h3>
 <div class="code"><pre><code>string WorkerGlobalScope_location() raises</code></pre></div>
 <p>location.href, in a worker: the script's URL.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>WorkerGlobalScope_location :: proc(c: ^Call) -&gt; (string, Api_Error)</code></p>
+<p>Host: <code>api_host_worker_global_scope_location :: proc(c: ^Call) -&gt; (string, Api_Error)</code></p>
 <h3 id="messageevent-transfer"><a class="anchor" href="#messageevent-transfer" aria-hidden="true">#</a><code>MessageEvent_transfer</code></h3>
 <div class="code"><pre><code>Buffer MessageEvent_transfer(Event event, i32 index)</code></pre></div>
 <p>The index-th buffer that came with a message event (null when none).</p>
-<p>Host: <code>MessageEvent_transfer :: proc(c: ^Call, event: Api_Event, index: i32) -&gt; u64</code></p>
+<p>Host: <code>api_host_message_event_transfer :: proc(c: ^Call, event: Api_Event, index: i32) -&gt; u64</code></p>
 <nav class="doc-seq" aria-label="Previous and next page">
 <a class="doc-prev" href="../../../docs/api/websocket/"><span>Previous</span><strong>Module websocket</strong></a>
 <a class="doc-next" href="../../../docs/portability/"><span>Next</span><strong>Portability: Linux (Wayland, X11), then macOS</strong></a>
@@ -302,6 +302,7 @@ waiting, or a function of the other side (a page calling a worker function or th
 <li><a href="../../../docs/releases/v0.17.0/">Wren 0.17.0</a></li>
 <li><a href="../../../docs/releases/v0.17.1/">V0.17.1</a></li>
 <li><a href="../../../docs/releases/v0.17.2/">V0.17.2</a></li>
+<li><a href="../../../docs/releases/v0.17.3/">V0.17.3</a></li>
 <li><a href="../../../docs/releases/v0.2.0/">Wren 0.2.0</a></li>
 <li><a href="../../../docs/releases/v0.2.1/">Wren 0.2.1</a></li>
 <li><a href="../../../docs/releases/v0.3.0/">Wren 0.3.0</a></li>

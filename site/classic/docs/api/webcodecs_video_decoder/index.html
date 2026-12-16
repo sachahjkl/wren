@@ -77,39 +77,39 @@ callbacks; a decoded VideoFrame is delivered through the output callback (user, 
 <div class="code"><pre><code>VideoDecoder VideoDecoder_create(VideoDecoderOutput output, i32 output_user, VideoDecoderError error, i32 error_user) raises</code></pre></div>
 <p>new VideoDecoder({output, error}).</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>VideoDecoder_create :: proc(c: ^Call, output: u32, output_user: i32, error: u32, error_user: i32) -&gt; (u64, Api_Error)</code></p>
+<p>Host: <code>api_host_video_decoder_create :: proc(c: ^Call, output: u32, output_user: i32, error: u32, error_user: i32) -&gt; (u64, Api_Error)</code></p>
 <h3 id="videodecoder-isconfigsupported"><a class="anchor" href="#videodecoder-isconfigsupported" aria-hidden="true">#</a><code>VideoDecoder_isConfigSupported</code></h3>
 <div class="code"><pre><code>bool VideoDecoder_isConfigSupported(string codec)</code></pre></div>
 <p>VideoDecoder.isConfigSupported(config.codec): honest — true only when src/media can decode the codec.</p>
-<p>Host: <code>VideoDecoder_isConfigSupported :: proc(c: ^Call, codec: string) -&gt; bool</code></p>
+<p>Host: <code>api_host_video_decoder_is_config_supported :: proc(c: ^Call, codec: string) -&gt; bool</code></p>
 <h3 id="videodecoder-configure"><a class="anchor" href="#videodecoder-configure" aria-hidden="true">#</a><code>VideoDecoder_configure</code></h3>
 <div class="code"><pre><code>void VideoDecoder_configure(VideoDecoder decoder, string codec, bytes description, u32 coded_w, u32 coded_h) raises</code></pre></div>
 <p>decoder.configure({codec, description, codedWidth, codedHeight}).</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>VideoDecoder_configure :: proc(c: ^Call, decoder: Api_VideoDecoder, codec: string, description: []u8, coded_w: u32, coded_h: u32) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_video_decoder_configure :: proc(c: ^Call, decoder: Api_VideoDecoder, codec: string, description: []u8, coded_w: u32, coded_h: u32) -&gt; Api_Error</code></p>
 <h3 id="videodecoder-decode"><a class="anchor" href="#videodecoder-decode" aria-hidden="true">#</a><code>VideoDecoder_decode</code></h3>
 <div class="code"><pre><code>void VideoDecoder_decode(VideoDecoder decoder, bool key, i64 timestamp, i64 duration, bool has_duration, bytes data) raises</code></pre></div>
 <p>decoder.decode(EncodedVideoChunk): the engine passes the chunk's fields and bytes.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>VideoDecoder_decode :: proc(c: ^Call, decoder: Api_VideoDecoder, key: bool, timestamp: i64, duration: i64, has_duration: bool, data: []u8) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_video_decoder_decode :: proc(c: ^Call, decoder: Api_VideoDecoder, key: bool, timestamp: i64, duration: i64, has_duration: bool, data: []u8) -&gt; Api_Error</code></p>
 <h3 id="videodecoder-flush"><a class="anchor" href="#videodecoder-flush" aria-hidden="true">#</a><code>VideoDecoder_flush</code></h3>
 <div class="code"><pre><code>void VideoDecoder_flush(VideoDecoder decoder) raises</code></pre></div>
 <p>decoder.flush(): drain the pipeline (the engine resolves the promise).</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>VideoDecoder_flush :: proc(c: ^Call, decoder: Api_VideoDecoder) -&gt; Api_Error</code></p>
+<p>Host: <code>api_host_video_decoder_flush :: proc(c: ^Call, decoder: Api_VideoDecoder) -&gt; Api_Error</code></p>
 <h3 id="videodecoder-reset"><a class="anchor" href="#videodecoder-reset" aria-hidden="true">#</a><code>VideoDecoder_reset</code></h3>
 <div class="code"><pre><code>void VideoDecoder_reset(VideoDecoder decoder)</code></pre></div>
-<p>Host: <code>VideoDecoder_reset :: proc(c: ^Call, decoder: Api_VideoDecoder)</code></p>
+<p>Host: <code>api_host_video_decoder_reset :: proc(c: ^Call, decoder: Api_VideoDecoder)</code></p>
 <h3 id="videodecoder-close"><a class="anchor" href="#videodecoder-close" aria-hidden="true">#</a><code>VideoDecoder_close</code></h3>
 <div class="code"><pre><code>void VideoDecoder_close(VideoDecoder decoder)</code></pre></div>
-<p>Host: <code>VideoDecoder_close :: proc(c: ^Call, decoder: Api_VideoDecoder)</code></p>
+<p>Host: <code>api_host_video_decoder_close :: proc(c: ^Call, decoder: Api_VideoDecoder)</code></p>
 <h3 id="videodecoder-decodequeuesize"><a class="anchor" href="#videodecoder-decodequeuesize" aria-hidden="true">#</a><code>VideoDecoder_decodeQueueSize</code></h3>
 <div class="code"><pre><code>u32 VideoDecoder_decodeQueueSize(VideoDecoder decoder)</code></pre></div>
-<p>Host: <code>VideoDecoder_decodeQueueSize :: proc(c: ^Call, decoder: Api_VideoDecoder) -&gt; u32</code></p>
+<p>Host: <code>api_host_video_decoder_decode_queue_size :: proc(c: ^Call, decoder: Api_VideoDecoder) -&gt; u32</code></p>
 <h3 id="videodecoder-state"><a class="anchor" href="#videodecoder-state" aria-hidden="true">#</a><code>VideoDecoder_state</code></h3>
 <div class="code"><pre><code>i32 VideoDecoder_state(VideoDecoder decoder)</code></pre></div>
 <p>0 unconfigured, 1 configured, 2 closed.</p>
-<p>Host: <code>VideoDecoder_state :: proc(c: ^Call, decoder: Api_VideoDecoder) -&gt; i32</code></p>
+<p>Host: <code>api_host_video_decoder_state :: proc(c: ^Call, decoder: Api_VideoDecoder) -&gt; i32</code></p>
 <nav class="doc-seq" aria-label="Previous and next page">
 <a class="doc-prev" href="../../../docs/api/webcodecs_image/"><span>Previous</span><strong>Module webcodecs_image</strong></a>
 <a class="doc-next" href="../../../docs/api/webgl/"><span>Next</span><strong>Module webgl</strong></a>
@@ -287,6 +287,7 @@ callbacks; a decoded VideoFrame is delivered through the output callback (user, 
 <li><a href="../../../docs/releases/v0.17.0/">Wren 0.17.0</a></li>
 <li><a href="../../../docs/releases/v0.17.1/">V0.17.1</a></li>
 <li><a href="../../../docs/releases/v0.17.2/">V0.17.2</a></li>
+<li><a href="../../../docs/releases/v0.17.3/">V0.17.3</a></li>
 <li><a href="../../../docs/releases/v0.2.0/">Wren 0.2.0</a></li>
 <li><a href="../../../docs/releases/v0.2.1/">Wren 0.2.1</a></li>
 <li><a href="../../../docs/releases/v0.3.0/">Wren 0.3.0</a></li>

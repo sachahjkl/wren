@@ -244,6 +244,7 @@
 <li><a href="../../../docs/releases/v0.17.0/">Wren 0.17.0</a></li>
 <li><a href="../../../docs/releases/v0.17.1/">V0.17.1</a></li>
 <li><a href="../../../docs/releases/v0.17.2/">V0.17.2</a></li>
+<li><a href="../../../docs/releases/v0.17.3/">V0.17.3</a></li>
 <li><a href="../../../docs/releases/v0.2.0/">Wren 0.2.0</a></li>
 <li><a href="../../../docs/releases/v0.2.1/">Wren 0.2.1</a></li>
 <li><a href="../../../docs/releases/v0.3.0/">Wren 0.3.0</a></li>
@@ -348,66 +349,66 @@ and completed's promises, and exposes the ImageTrackList / ImageTrack. One track
 a ReadableStream to bytes first), <code>mime</code> the <code>type</code> option. Quota past the image limits / page memory, Type for
 empty data, Not_Supported when WebCodecs is off.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>ImageDecoder_create :: proc(c: ^Call, data: []u8, mime: string, prefer_animation: bool) -&gt; (u64, Api_Error)</code></p>
+<p>Host: <code>api_host_image_decoder_create :: proc(c: ^Call, data: []u8, mime: string, prefer_animation: bool) -&gt; (u64, Api_Error)</code></p>
 <h3 id="imagedecoder-istypesupported"><a class="anchor" href="#imagedecoder-istypesupported" aria-hidden="true">#</a><code>ImageDecoder_isTypeSupported</code></h3>
 <div class="code"><pre><code>bool ImageDecoder_isTypeSupported(string mime)</code></pre></div>
 <p>ImageDecoder.isTypeSupported(type): honest — true only for a format we decode (not SVG).</p>
-<p>Host: <code>ImageDecoder_isTypeSupported :: proc(c: ^Call, mime: string) -&gt; bool</code></p>
+<p>Host: <code>api_host_image_decoder_is_type_supported :: proc(c: ^Call, mime: string) -&gt; bool</code></p>
 <h3 id="imagedecoder-type"><a class="anchor" href="#imagedecoder-type" aria-hidden="true">#</a><code>ImageDecoder_type</code></h3>
 <div class="code"><pre><code>string ImageDecoder_type(ImageDecoder decoder)</code></pre></div>
 <p>decoder.type.</p>
-<p>Host: <code>ImageDecoder_type :: proc(c: ^Call, decoder: Api_ImageDecoder) -&gt; string</code></p>
+<p>Host: <code>api_host_image_decoder_type :: proc(c: ^Call, decoder: Api_ImageDecoder) -&gt; string</code></p>
 <h3 id="imagedecoder-complete"><a class="anchor" href="#imagedecoder-complete" aria-hidden="true">#</a><code>ImageDecoder_complete</code></h3>
 <div class="code"><pre><code>bool ImageDecoder_complete(ImageDecoder decoder)</code></pre></div>
 <p>decoder.complete: the bytes are all available (always true for a BufferSource / Blob).</p>
-<p>Host: <code>ImageDecoder_complete :: proc(c: ^Call, decoder: Api_ImageDecoder) -&gt; bool</code></p>
+<p>Host: <code>api_host_image_decoder_complete :: proc(c: ^Call, decoder: Api_ImageDecoder) -&gt; bool</code></p>
 <h3 id="imagedecoder-framecount"><a class="anchor" href="#imagedecoder-framecount" aria-hidden="true">#</a><code>ImageDecoder_frameCount</code></h3>
 <div class="code"><pre><code>u32 ImageDecoder_frameCount(ImageDecoder decoder)</code></pre></div>
 <p>The decoded frame count (0 before a successful decode).</p>
-<p>Host: <code>ImageDecoder_frameCount :: proc(c: ^Call, decoder: Api_ImageDecoder) -&gt; u32</code></p>
+<p>Host: <code>api_host_image_decoder_frame_count :: proc(c: ^Call, decoder: Api_ImageDecoder) -&gt; u32</code></p>
 <h3 id="imagedecoder-decode"><a class="anchor" href="#imagedecoder-decode" aria-hidden="true">#</a><code>ImageDecoder_decode</code></h3>
 <div class="code"><pre><code>VideoFrame ImageDecoder_decode(ImageDecoder decoder, u32 frame_index) raises</code></pre></div>
 <p>decoder.decode({frameIndex}): the frame wrapped as a VideoFrame (the engine wraps it in the ImageDecodeResult and
 the promise). Range when frameIndex is past the frame count, Encoding when the image cannot be decoded,
 Invalid_State when the decoder is closed.</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>ImageDecoder_decode :: proc(c: ^Call, decoder: Api_ImageDecoder, frame_index: u32) -&gt; (u64, Api_Error)</code></p>
+<p>Host: <code>api_host_image_decoder_decode :: proc(c: ^Call, decoder: Api_ImageDecoder, frame_index: u32) -&gt; (u64, Api_Error)</code></p>
 <h3 id="imagedecoder-reset"><a class="anchor" href="#imagedecoder-reset" aria-hidden="true">#</a><code>ImageDecoder_reset</code></h3>
 <div class="code"><pre><code>void ImageDecoder_reset(ImageDecoder decoder)</code></pre></div>
 <p>decoder.reset() / close().</p>
-<p>Host: <code>ImageDecoder_reset :: proc(c: ^Call, decoder: Api_ImageDecoder)</code></p>
+<p>Host: <code>api_host_image_decoder_reset :: proc(c: ^Call, decoder: Api_ImageDecoder)</code></p>
 <h3 id="imagedecoder-close"><a class="anchor" href="#imagedecoder-close" aria-hidden="true">#</a><code>ImageDecoder_close</code></h3>
 <div class="code"><pre><code>void ImageDecoder_close(ImageDecoder decoder)</code></pre></div>
-<p>Host: <code>ImageDecoder_close :: proc(c: ^Call, decoder: Api_ImageDecoder)</code></p>
+<p>Host: <code>api_host_image_decoder_close :: proc(c: ^Call, decoder: Api_ImageDecoder)</code></p>
 <h3 id="imagedecoder-tracks"><a class="anchor" href="#imagedecoder-tracks" aria-hidden="true">#</a><code>ImageDecoder_tracks</code></h3>
 <div class="code"><pre><code>ImageTrackList ImageDecoder_tracks(ImageDecoder decoder)</code></pre></div>
 <p>decoder.tracks: the ImageTrackList (made on first access).</p>
-<p>Host: <code>ImageDecoder_tracks :: proc(c: ^Call, decoder: Api_ImageDecoder) -&gt; u64</code></p>
+<p>Host: <code>api_host_image_decoder_tracks :: proc(c: ^Call, decoder: Api_ImageDecoder) -&gt; u64</code></p>
 <h3 id="imagetracklist-length"><a class="anchor" href="#imagetracklist-length" aria-hidden="true">#</a><code>ImageTrackList_length</code></h3>
 <div class="code"><pre><code>u32 ImageTrackList_length(ImageTrackList list)</code></pre></div>
-<p>Host: <code>ImageTrackList_length :: proc(c: ^Call, list: Api_ImageTrackList) -&gt; u32</code></p>
+<p>Host: <code>api_host_image_track_list_length :: proc(c: ^Call, list: Api_ImageTrackList) -&gt; u32</code></p>
 <h3 id="imagetracklist-item"><a class="anchor" href="#imagetracklist-item" aria-hidden="true">#</a><code>ImageTrackList_item</code></h3>
 <div class="code"><pre><code>ImageTrack ImageTrackList_item(ImageTrackList list, u32 index) raises</code></pre></div>
 <p>list[index]: Not_Found past the end (one track).</p>
 <p>Raises: returns an <code>Error</code> (see <a href="../../../docs/api/web/">web</a>).</p>
-<p>Host: <code>ImageTrackList_item :: proc(c: ^Call, list: Api_ImageTrackList, index: u32) -&gt; (u64, Api_Error)</code></p>
+<p>Host: <code>api_host_image_track_list_item :: proc(c: ^Call, list: Api_ImageTrackList, index: u32) -&gt; (u64, Api_Error)</code></p>
 <h3 id="imagetracklist-selectedindex"><a class="anchor" href="#imagetracklist-selectedindex" aria-hidden="true">#</a><code>ImageTrackList_selectedIndex</code></h3>
 <div class="code"><pre><code>i32 ImageTrackList_selectedIndex(ImageTrackList list)</code></pre></div>
 <p>list.selectedIndex: -1 when none / not decoded yet.</p>
-<p>Host: <code>ImageTrackList_selectedIndex :: proc(c: ^Call, list: Api_ImageTrackList) -&gt; i32</code></p>
+<p>Host: <code>api_host_image_track_list_selected_index :: proc(c: ^Call, list: Api_ImageTrackList) -&gt; i32</code></p>
 <h3 id="imagetrack-animated"><a class="anchor" href="#imagetrack-animated" aria-hidden="true">#</a><code>ImageTrack_animated</code></h3>
 <div class="code"><pre><code>bool ImageTrack_animated(ImageTrack track)</code></pre></div>
-<p>Host: <code>ImageTrack_animated :: proc(c: ^Call, track: Api_ImageTrack) -&gt; bool</code></p>
+<p>Host: <code>api_host_image_track_animated :: proc(c: ^Call, track: Api_ImageTrack) -&gt; bool</code></p>
 <h3 id="imagetrack-framecount"><a class="anchor" href="#imagetrack-framecount" aria-hidden="true">#</a><code>ImageTrack_frameCount</code></h3>
 <div class="code"><pre><code>u32 ImageTrack_frameCount(ImageTrack track)</code></pre></div>
-<p>Host: <code>ImageTrack_frameCount :: proc(c: ^Call, track: Api_ImageTrack) -&gt; u32</code></p>
+<p>Host: <code>api_host_image_track_frame_count :: proc(c: ^Call, track: Api_ImageTrack) -&gt; u32</code></p>
 <h3 id="imagetrack-repetitioncount"><a class="anchor" href="#imagetrack-repetitioncount" aria-hidden="true">#</a><code>ImageTrack_repetitionCount</code></h3>
 <div class="code"><pre><code>i32 ImageTrack_repetitionCount(ImageTrack track)</code></pre></div>
 <p>track.repetitionCount: 0 play once, -1 the engine maps to Infinity (loops forever), else the repeat count.</p>
-<p>Host: <code>ImageTrack_repetitionCount :: proc(c: ^Call, track: Api_ImageTrack) -&gt; i32</code></p>
+<p>Host: <code>api_host_image_track_repetition_count :: proc(c: ^Call, track: Api_ImageTrack) -&gt; i32</code></p>
 <h3 id="imagetrack-selected"><a class="anchor" href="#imagetrack-selected" aria-hidden="true">#</a><code>ImageTrack_selected</code></h3>
 <div class="code"><pre><code>bool ImageTrack_selected(ImageTrack track)</code></pre></div>
-<p>Host: <code>ImageTrack_selected :: proc(c: ^Call, track: Api_ImageTrack) -&gt; bool</code></p>
+<p>Host: <code>api_host_image_track_selected :: proc(c: ^Call, track: Api_ImageTrack) -&gt; bool</code></p>
 <nav class="doc-seq" aria-label="Previous and next page">
 <a class="doc-prev" href="../../../docs/api/webcodecs_encoders/"><span>Previous</span><strong>Module webcodecs_encoders</strong></a>
 <a class="doc-next" href="../../../docs/api/webcodecs_video_decoder/"><span>Next</span><strong>Module webcodecs_video_decoder</strong></a>

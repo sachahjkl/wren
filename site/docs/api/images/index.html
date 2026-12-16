@@ -244,6 +244,7 @@
 <li><a href="../../../docs/releases/v0.17.0/">Wren 0.17.0</a></li>
 <li><a href="../../../docs/releases/v0.17.1/">V0.17.1</a></li>
 <li><a href="../../../docs/releases/v0.17.2/">V0.17.2</a></li>
+<li><a href="../../../docs/releases/v0.17.3/">V0.17.3</a></li>
 <li><a href="../../../docs/releases/v0.2.0/">Wren 0.2.0</a></li>
 <li><a href="../../../docs/releases/v0.2.1/">Wren 0.2.1</a></li>
 <li><a href="../../../docs/releases/v0.3.0/">Wren 0.3.0</a></li>
@@ -338,28 +339,28 @@ naturalHeight are density-corrected CSS pixels (0 until the image is available).
 <h2 id="functions"><a class="anchor" href="#functions" aria-hidden="true">#</a>Functions</h2>
 <h3 id="htmlimageelement-naturalwidth"><a class="anchor" href="#htmlimageelement-naturalwidth" aria-hidden="true">#</a><code>HTMLImageElement_naturalWidth</code></h3>
 <div class="code"><pre><code>i32 HTMLImageElement_naturalWidth(HTMLImageElement image)</code></pre></div>
-<p>Host: <code>HTMLImageElement_naturalWidth :: proc(c: ^Call, image: Api_HTMLImageElement) -&gt; i32</code></p>
+<p>Host: <code>api_host_html_image_element_natural_width :: proc(c: ^Call, image: Api_HTMLImageElement) -&gt; i32</code></p>
 <h3 id="htmlimageelement-naturalheight"><a class="anchor" href="#htmlimageelement-naturalheight" aria-hidden="true">#</a><code>HTMLImageElement_naturalHeight</code></h3>
 <div class="code"><pre><code>i32 HTMLImageElement_naturalHeight(HTMLImageElement image)</code></pre></div>
-<p>Host: <code>HTMLImageElement_naturalHeight :: proc(c: ^Call, image: Api_HTMLImageElement) -&gt; i32</code></p>
+<p>Host: <code>api_host_html_image_element_natural_height :: proc(c: ^Call, image: Api_HTMLImageElement) -&gt; i32</code></p>
 <h3 id="htmlimageelement-complete"><a class="anchor" href="#htmlimageelement-complete" aria-hidden="true">#</a><code>HTMLImageElement_complete</code></h3>
 <div class="code"><pre><code>bool HTMLImageElement_complete(HTMLImageElement image)</code></pre></div>
-<p>Host: <code>HTMLImageElement_complete :: proc(c: ^Call, image: Api_HTMLImageElement) -&gt; bool</code></p>
+<p>Host: <code>api_host_html_image_element_complete :: proc(c: ^Call, image: Api_HTMLImageElement) -&gt; bool</code></p>
 <h3 id="htmlimageelement-currentsrc"><a class="anchor" href="#htmlimageelement-currentsrc" aria-hidden="true">#</a><code>HTMLImageElement_currentSrc</code></h3>
 <div class="code"><pre><code>string HTMLImageElement_currentSrc(HTMLImageElement image)</code></pre></div>
 <p>The absolute URL of the chosen source ("" when none).</p>
-<p>Host: <code>HTMLImageElement_currentSrc :: proc(c: ^Call, image: Api_HTMLImageElement) -&gt; string</code></p>
+<p>Host: <code>api_host_html_image_element_current_src :: proc(c: ^Call, image: Api_HTMLImageElement) -&gt; string</code></p>
 <h3 id="htmlimageelement-decode"><a class="anchor" href="#htmlimageelement-decode" aria-hidden="true">#</a><code>HTMLImageElement_decode</code></h3>
 <div class="code"><pre><code>Promise HTMLImageElement_decode(HTMLImageElement image)</code></pre></div>
 <p>image.decode(): settles (value 0) once decoded at its natural size; rejected with Encoding when it is broken or its
 source changes first.</p>
-<p>Host: <code>HTMLImageElement_decode :: proc(c: ^Call, image: Api_HTMLImageElement) -&gt; u64</code></p>
+<p>Host: <code>api_host_html_image_element_decode :: proc(c: ^Call, image: Api_HTMLImageElement) -&gt; u64</code></p>
 <h3 id="image-decode"><a class="anchor" href="#image-decode" aria-hidden="true">#</a><code>Image_decode</code></h3>
 <div class="code"><pre><code>Promise&lt;Buffer&gt; Image_decode(Buffer data)</code></pre></div>
 <p>Decodes an image file (PNG, JPEG, GIF, BMP, ICO, TIFF, WebP / AVIF where the codecs exist) on the decoding
 threads: settles with a buffer of RGBA8 pixels (straight alpha, sRGB, rows top-down) as value and "&lt;width&gt;x&lt;height&gt;"
 as text (first frame of an animation). Rejected with Encoding (not an image, corrupt, over the limits) or Quota.</p>
-<p>Host: <code>Image_decode :: proc(c: ^Call, data: Api_Buffer) -&gt; u64</code></p>
+<p>Host: <code>api_host_image_decode :: proc(c: ^Call, data: Api_Buffer) -&gt; u64</code></p>
 <nav class="doc-seq" aria-label="Previous and next page">
 <a class="doc-prev" href="../../../docs/api/idb/"><span>Previous</span><strong>Module idb</strong></a>
 <a class="doc-next" href="../../../docs/api/js/"><span>Next</span><strong>Module js</strong></a>
