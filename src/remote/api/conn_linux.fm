@@ -80,7 +80,7 @@ read_line :: proc(c: ^Conn, deadline: time.Monotonic_Instant) -> (line: string, 
 		n, rerr := linux.recv(c.sock, buf, {.DONTWAIT})
 		if rerr == .EINTR || rerr == .EAGAIN do continue
 		if rerr != .NONE || n <= 0 do return "", .Closed
-		collections.append_slice(&c.pending, buf[:n])
+		_ = collections.append_slice(&c.pending, buf[:n])
 	}
 }
 

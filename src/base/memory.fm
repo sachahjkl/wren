@@ -316,10 +316,10 @@ tracker_proc :: proc(data: rawptr, mode: memory.Allocator_Mode, size, alignment:
 		if old_memory == nil do return nil, .None
 		if e, ok := collections.get(&t.live, old_memory); ok {
 			remove(t, old_memory, e)
-			collections.set(&t.freed, old_memory, {})
+			_ = collections.set(&t.freed, old_memory, {})
 		} else if collections.has(&t.freed, old_memory) {
 			#if POISON_MEMORY { sync.mutex_unlock(&t.lock); poison_fail("double free", old_memory, 0) }
-			collections.append(&t.bad, Bad_Free {old_memory, loc, stack})
+			_ = collections.append(&t.bad, Bad_Free {old_memory, loc, stack})
 			t.stats.bad_frees += 1
 			return nil, .None // a double free: refused, the heap stays sound
 		} else {
@@ -330,7 +330,7 @@ tracker_proc :: proc(data: rawptr, mode: memory.Allocator_Mode, size, alignment:
 	case .Resize, .Resize_Non_Zeroed:
 		e, known := collections.get(&t.live, old_memory)
 		if old_memory != nil && !known && collections.has(&t.freed, old_memory) {
-			collections.append(&t.bad, Bad_Free {old_memory, loc, stack})
+			_ = collections.append(&t.bad, Bad_Free {old_memory, loc, stack})
 			t.stats.bad_frees += 1
 			return nil, .Invalid_Pointer
 		}
@@ -341,7 +341,7 @@ tracker_proc :: proc(data: rawptr, mode: memory.Allocator_Mode, size, alignment:
 			remove(t, old_memory, e)
 			permanent = e.permanent
 		}
-		if raw_data(r) != old_memory && old_memory != nil { collections.set(&t.freed, old_memory, {}) }
+		if raw_data(r) != old_memory && old_memory != nil { _ = collections.set(&t.freed, old_memory, {}) }
 		if r != nil { add(t, raw_data(r), size, loc, permanent, stack) }
 		return r, err
 	case .Free_All, .Query_Features, .Query_Info:
@@ -352,7 +352,7 @@ tracker_proc :: proc(data: rawptr, mode: memory.Allocator_Mode, size, alignment:
 @(private)
 add :: proc(t: ^Tracker, p: rawptr, size: int, loc: Source_Place, permanent: bool, stack: Stack) {
 	collections.remove(&t.freed, p)
-	collections.set(&t.live, p, Entry {.size, .loc, .permanent, .stack})
+	_ = collections.set(&t.live, p, Entry {.size, .loc, .permanent, .stack})
 	t.stats.total_allocs += 1
 	if permanent {
 		t.stats.permanent_bytes += i64(size); t.stats.permanent_blocks += 1
@@ -389,6 +389,6 @@ want_stacks :: proc "contextless" () -> bool {
 write_stack :: proc(b: ^strings.Builder, stack: Stack) {
 	for addr in stack {
 		if addr == 0 do break
-		fmt.write(b, "    0x{:x}\n", u64(addr))
+		_, _ = fmt.write(b, "    0x{:x}\n", u64(addr))
 	}
 }

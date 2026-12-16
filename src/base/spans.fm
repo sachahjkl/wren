@@ -136,10 +136,10 @@ spans_write :: proc() {
 	defer strings.destroy(&b)
 
 	for s in spans.table[:n] {
-		fmt.write(&b, "{:.3f}\t{:.3f}\t{}\t{}\t{}", f64(s.start) / NS_PER_MS, f64(s.ns) / NS_PER_MS, s.thread, s.kind, s.label)
-		if s.line != 0 { fmt.write(&b, ":{}", s.line) }
-		if s.kind == .Task || s.kind == .Work || s.kind == .Origin || s.kind == .Realm { fmt.write(&b, "\t{}\t{}\t{}\t{}", s.work.class, s.work.page, s.work.origin, s.work.third_party) }
-		strings.builder_write_byte(&b, '\n')
+		_, _ = fmt.write(&b, "{:.3f}\t{:.3f}\t{}\t{}\t{}", f64(s.start) / NS_PER_MS, f64(s.ns) / NS_PER_MS, s.thread, s.kind, s.label)
+		if s.line != 0 { _, _ = fmt.write(&b, ":{}", s.line) }
+		if s.kind == .Task || s.kind == .Work || s.kind == .Origin || s.kind == .Realm { _, _ = fmt.write(&b, "\t{}\t{}\t{}\t{}", s.work.class, s.work.page, s.work.origin, s.work.third_party) }
+		_ = strings.builder_write_byte(&b, '\n')
 	}
 
 	_ = os.write_entire_file(spans.path, transmute([]byte) strings.to_string(&b))

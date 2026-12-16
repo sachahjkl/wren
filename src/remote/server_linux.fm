@@ -212,7 +212,7 @@ client_main :: proc(t: ^thread.Thread) {
 			n, err := linux.recv(c.sock, buf, {})
 			if err == .EINTR || err == .EAGAIN do continue
 			if err != .NONE || n <= 0 do return // the client closed
-			collections.append_slice(&pending, buf[:n])
+			_ = collections.append_slice(&pending, buf[:n])
 			if !take_lines(c, &pending) do return
 		}
 		if fds[1].revents != {} {

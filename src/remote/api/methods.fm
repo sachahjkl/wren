@@ -48,26 +48,26 @@ Params :: struct {
 params :: proc(loc: Source_Place) -> Params {
 	p  := Params {.loc}
 	p.b = strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_byte(&p.b, '{')
+	_ = strings.builder_write_byte(&p.b, '{')
 	return p
 }
 
 @(private)
 p_key :: proc(p: ^Params, name: string) {
-	if strings.builder_len(&p.b) > 1 { strings.builder_write_byte(&p.b, ',') }
-	base.write_json_string(&p.b, name)
-	strings.builder_write_byte(&p.b, ':')
+	if strings.builder_len(&p.b) > 1 { _ = strings.builder_write_byte(&p.b, ',') }
+	_ = base.write_json_string(&p.b, name)
+	_ = strings.builder_write_byte(&p.b, ':')
 }
 
-@(private) p_str :: proc(p: ^Params, name, v: string) { p_key(p, name); base.write_json_string(&p.b, v) }
+@(private) p_str :: proc(p: ^Params, name, v: string) { p_key(p, name); _ = base.write_json_string(&p.b, v) }
 
-@(private) p_int :: proc(p: ^Params, name: string, v: int) { p_key(p, name); fmt.write(&p.b, "{}", v) }
+@(private) p_int :: proc(p: ^Params, name: string, v: int) { p_key(p, name); _, _ = fmt.write(&p.b, "{}", v) }
 
-@(private) p_num :: proc(p: ^Params, name: string, v: f64) { p_key(p, name); fmt.write(&p.b, "{}", v) }
+@(private) p_num :: proc(p: ^Params, name: string, v: f64) { p_key(p, name); _, _ = fmt.write(&p.b, "{}", v) }
 
-@(private) p_bool :: proc(p: ^Params, name: string, v: bool) { p_key(p, name); strings.builder_write_string(&p.b, v ?"true": "false") }
+@(private) p_bool :: proc(p: ^Params, name: string, v: bool) { p_key(p, name); _, _ = strings.builder_write_string(&p.b, v ?"true": "false") }
 
-@(private) p_raw :: proc(p: ^Params, name, v: string) { p_key(p, name); strings.builder_write_string(&p.b, v) }
+@(private) p_raw :: proc(p: ^Params, name, v: string) { p_key(p, name); _, _ = strings.builder_write_string(&p.b, v) }
 
 @(private) p_tab :: proc(p: ^Params, s: ^Session) { if s.tab != 0 { p_int(p, "tabId", s.tab) } }
 
@@ -88,7 +88,7 @@ request :: proc(s: ^Session, method: string, p: ^Params) -> (json.Object, Error)
 	}
 	if s.window != 0 { p_int(p, "windowId", s.window) }
 	if s.idle_ms != 0 { p_int(p, "idleMs", s.idle_ms) }
-	strings.builder_write_byte(&p.b, '}')
+	_ = strings.builder_write_byte(&p.b, '}')
 	o, e := call_raw(s, method, strings.to_string(&p.b), limit)
 	if e != .None { call_failed(s, e, method, p.loc) }
 	return o, e
@@ -445,17 +445,17 @@ computed_style :: proc(s: ^Session, selector: string, properties: []string = nil
 		p_raw(&p, "properties", "null")
 	} else {
 		p_key(&p, "properties")
-		strings.builder_write_byte(&p.b, '[')
+		_ = strings.builder_write_byte(&p.b, '[')
 
-		for name, i in properties { if i > 0 { strings.builder_write_byte(&p.b, ',') }; base.write_json_string(&p.b, name) }
+		for name, i in properties { if i > 0 { _ = strings.builder_write_byte(&p.b, ',') }; _ = base.write_json_string(&p.b, name) }
 
-		strings.builder_write_byte(&p.b, ']')
+		_ = strings.builder_write_byte(&p.b, ']')
 	}
 	o        := request(s, "CSS.getComputedStyleForNode", &p) or_return
 	style, _ := remote.param_object(o, "computedStyle")
 	list     := collections.array_make(Style_Property, json.object_len(&style), context.temp_allocator)
 
-	for _me in json.object_entries(&style) { if _me.state != .Occupied do continue; name := _me.key; collections.array_append(&list, Style_Property { name, s_of(style, name) }) }
+	for _me in json.object_entries(&style) { if _me.state != .Occupied do continue; name := _me.key; _ = collections.array_append(&list, Style_Property { name, s_of(style, name) }) }
 
 	return collections.array_to_slice(&list), .None
 }
@@ -543,14 +543,14 @@ drag :: proc(s: ^Session, from, to: Point, o: Drag_Options = Drag_Options {}, lo
 	p_num(&p, "toX", to.x)
 	p_num(&p, "toY", to.y)
 	p_key(&p, "via")
-	strings.builder_write_byte(&p.b, '[')
+	_ = strings.builder_write_byte(&p.b, '[')
 
 	for v, i in o.via {
-		if i > 0 { strings.builder_write_byte(&p.b, ',') }
-		fmt.write(&p.b, "[{},{}]", v.x, v.y)
+		if i > 0 { _ = strings.builder_write_byte(&p.b, ',') }
+		_, _ = fmt.write(&p.b, "[{},{}]", v.x, v.y)
 	}
 
-	strings.builder_write_byte(&p.b, ']')
+	_ = strings.builder_write_byte(&p.b, ']')
 	p_int(&p, "steps", o.steps > 0 ?o.steps: DRAG_STEPS)
 	p_str(&p, "space", SPACE_NAMES[o.space])
 	p_bool(&p, "hold", o.hold)
@@ -572,11 +572,11 @@ drop :: proc(s: ^Session, at: Point, data: Drop_Data, space: Space = Space.Page,
 	p_num(&p, "y", at.y)
 	p_str(&p, "space", SPACE_NAMES[space])
 	p_key(&p, "files")
-	strings.builder_write_byte(&p.b, '[')
+	_ = strings.builder_write_byte(&p.b, '[')
 
-	for f, i in data.files { if i > 0 { strings.builder_write_byte(&p.b, ',') }; base.write_json_string(&p.b, f) }
+	for f, i in data.files { if i > 0 { _ = strings.builder_write_byte(&p.b, ',') }; _ = base.write_json_string(&p.b, f) }
 
-	strings.builder_write_byte(&p.b, ']')
+	_ = strings.builder_write_byte(&p.b, ']')
 	p_str(&p, "text", data.text)
 	p_str(&p, "url", data.url)
 	p_str(&p, "html", data.html)
@@ -626,7 +626,7 @@ p_shot :: proc(p: ^Params, o: Shot_Options) {
 	case .Rect:
 		p_str(p, "target", "rect")
 		p_key(p, "clip")
-		fmt.write(&p.b, `{{"x":{},"y":{},"width":{},"height":{}}}`, o.rect.x, o.rect.y, o.rect.w, o.rect.h)
+		_, _ = fmt.write(&p.b, `{{"x":{},"y":{},"width":{},"height":{}}}`, o.rect.x, o.rect.y, o.rect.w, o.rect.h)
 	case .Selector:
 		p_str(p, "target", "selector")
 		p_str(p, "selector", o.selector)
@@ -950,7 +950,7 @@ stats :: proc(s: ^Session, reset_latency: bool = false, reset_frames: bool = fal
 	why, _  := remote.param_object(bf, "reasons")
 	reasons := collections.array_make(Bfcache_Reason, json.object_len(&why), context.temp_allocator)
 
-	for _me in json.object_entries(&why) { if _me.state != .Occupied do continue; k := _me.key; collections.array_append(&reasons, Bfcache_Reason { k, i_of(why, k) }) }
+	for _me in json.object_entries(&why) { if _me.state != .Occupied do continue; k := _me.key; _ = collections.array_append(&reasons, Bfcache_Reason { k, i_of(why, k) }) }
 
 	cur, _ := remote.param_object(o, "cursor")
 	lo, _  := remote.param_object(o, "loop")

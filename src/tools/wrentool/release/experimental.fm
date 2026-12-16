@@ -105,9 +105,9 @@ run_experimental :: proc(args: []string) -> int {
 		_ = os.write_standard_output(fmt.to_string("wrentool build release ({}-{})\n", version, label))
 		if !builder.browser(o) { return fail("wrentool build release failed") }
 		base.remove_tree(DIST)
-		os.set_env("WREN_VERSION_LABEL", label)
+		_ = os.set_env("WREN_VERSION_LABEL", label)
 		code := run_package({})
-		os.unset_env("WREN_VERSION_LABEL")
+		_ = os.unset_env("WREN_VERSION_LABEL")
 		if code != 0 do return code
 	}
 	exe := fmt.temp("{}/{}.exe", DIST, name)
@@ -218,8 +218,8 @@ experimental_notes :: proc(f: tooling.Flags, version, label, name, commit: strin
 		if strings.has_prefix(line, "### ") { section = strings.trim_space(line[len("### "):]); continue }
 		if section == "" || !strings.has_prefix(line, "- ") do continue
 		list := (collections.get(&titles, section) or_else {})
-		collections.append(&list, entry_title(line[len("- "):]))
-		collections.set(&titles, section, list)
+		_ = collections.append(&list, entry_title(line[len("- "):]))
+		_ = collections.set(&titles, section, list)
 	}
 
 	known := KNOWN_LIMITS
@@ -230,33 +230,33 @@ experimental_notes :: proc(f: tooling.Flags, version, label, name, commit: strin
 	}
 	b := strings.builder_make(0, context.temp_allocator)
 	heading :: proc(b: ^strings.Builder, text: string, mark: string) {
-		fmt.write(b, "{}\n", text)
-		fmt.write(b, "{}\n", (strings.repeat(mark, len(text), context.temp_allocator) or_else ""))
+		_, _ = fmt.write(b, "{}\n", text)
+		_, _ = fmt.write(b, "{}\n", (strings.repeat(mark, len(text), context.temp_allocator) or_else ""))
 	}
 	heading(&b, fmt.temp("Wren {}, {}", version, label), "=")
-	fmt.write(&b, "Built {} from commit {}{}\n\n", today(), commit, dirty ?" (with uncommitted changes)": "")
+	_, _ = fmt.write(&b, "Built {} from commit {}{}\n\n", today(), commit, dirty ?" (with uncommitted changes)": "")
 	heading(&b, "To try it", "-")
-	fmt.write(&b, "1. Run {}.exe (nothing to install).\n", name)
+	_, _ = fmt.write(&b, "1. Run {}.exe (nothing to install).\n", name)
 	if embed {
-		strings.builder_write_string(&b, "2. Open about:settings#licence in the address bar: this build is pre-registered, the licence of \"Demo Supporter\" is already there and its card shows.\n   \"Remove the licence\" takes it off for good (it does not come back at the next start); to put it back, or to try another one,\n   paste the one line of demo-licence\\key.txt in the field and press Register, or open demo-licence\\WREN-DEMO.wrenlicense with Wren.\n")
+		_, _ = strings.builder_write_string(&b, "2. Open about:settings#licence in the address bar: this build is pre-registered, the licence of \"Demo Supporter\" is already there and its card shows.\n   \"Remove the licence\" takes it off for good (it does not come back at the next start); to put it back, or to try another one,\n   paste the one line of demo-licence\\key.txt in the field and press Register, or open demo-licence\\WREN-DEMO.wrenlicense with Wren.\n")
 	} else {
-		strings.builder_write_string(&b, "2. Open about:settings#licence in the address bar. To see the licence card, paste the one line of demo-licence\\key.txt in the field and press Register,\n   or open demo-licence\\WREN-DEMO.wrenlicense with Wren, or drop that file on its window. The licence is made out to \"Demo Supporter\".\n")
+		_, _ = strings.builder_write_string(&b, "2. Open about:settings#licence in the address bar. To see the licence card, paste the one line of demo-licence\\key.txt in the field and press Register,\n   or open demo-licence\\WREN-DEMO.wrenlicense with Wren, or drop that file on its window. The licence is made out to \"Demo Supporter\".\n")
 	}
-	strings.builder_write_string(&b, "3. The card follows the pointer; the sheen crosses it when it shows and when the pointer comes onto it.\n\n")
+	_, _ = strings.builder_write_string(&b, "3. The card follows the pointer; the sheen crosses it when it shows and when the pointer comes onto it.\n\n")
 	heading(&b, "To know", "-")
-	fmt.write(&b, "{}\n\n", strings.trim_right_space(known))
+	_, _ = fmt.write(&b, "{}\n\n", strings.trim_right_space(known))
 
 	for s in SECTION_NAMES {
 		list, has := collections.get(&titles, s)
 		if !has || list.count == 0 do continue
 		heading(&b, fmt.temp("{} since the last release ({})", s, list.count), "-")
 
-		for t in collections.to_slice(&list) { fmt.write(&b, "- {}\n", t) }
+		for t in collections.to_slice(&list) { _, _ = fmt.write(&b, "- {}\n", t) }
 
-		fmt.write(&b, "\n")
+		_, _ = fmt.write(&b, "\n")
 	}
 
 	heading(&b, "SHA-256", "-")
-	fmt.write(&b, "{}  {}.exe\n", sha, name)
+	_, _ = fmt.write(&b, "{}  {}.exe\n", sha, name)
 	return strings.to_string(&b)
 }

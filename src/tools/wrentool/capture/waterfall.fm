@@ -39,7 +39,7 @@ run_waterfall :: proc(args: []string) -> int {
 	if !ok do return EXIT_USAGE
 	urls := collections.array_make(string, 0, context.allocator)
 
-	for u in tooling.flag_list(f, "-Urls") { if u != "" { collections.append(&urls, (strings.clone(u, context.allocator) or_else "")) } }
+	for u in tooling.flag_list(f, "-Urls") { if u != "" { _ = collections.append(&urls, (strings.clone(u, context.allocator) or_else "")) } }
 
 	if list := tooling.flag(f, "-List"); list != "" {
 		data, err := os.read_entire_file(list, context.allocator)
@@ -47,7 +47,7 @@ run_waterfall :: proc(args: []string) -> int {
 
 		for raw in (strings.split_lines(string(data), context.allocator) or_else nil) {
 			line := strings.trim_space(raw)
-			if line != "" && !strings.has_prefix(line, "#") { collections.append(&urls, line) }
+			if line != "" && !strings.has_prefix(line, "#") { _ = collections.append(&urls, line) }
 		}
 	}
 	if urls.count == 0 { _ = os.write_standard_error("wrentool waterfall -Urls a,b | -List file [-OutDir dir] [-Exe path] [-Runs n] [-Pref a=b] [-LimitMs n] [-Cold] [-Warm]\n"); return EXIT_USAGE }
@@ -59,9 +59,9 @@ run_waterfall :: proc(args: []string) -> int {
 	limit  := time.Duration(tooling.flag_int(f, "-LimitMs", WATERFALL_LIMIT_MS)) * time.Millisecond
 	linger := time.Duration(tooling.flag_int(f, "-AfterMs", WATERFALL_AFTER_MS)) * time.Millisecond
 	prefs  := collections.array_make(string, 0, context.allocator)
-	collections.append_slice(&prefs, []string {"blocker.update.enabled=false", "blocker.welcome_toast=false"})
+	_ = collections.append_slice(&prefs, []string {"blocker.update.enabled=false", "blocker.welcome_toast=false"})
 
-	for p in tooling.flag_list(f, "-Pref") { if p != "" { collections.append(&prefs, (strings.clone(p, context.allocator) or_else "")) } }
+	for p in tooling.flag_list(f, "-Pref") { if p != "" { _ = collections.append(&prefs, (strings.clone(p, context.allocator) or_else "")) } }
 
 	_ = os.write_standard_output(fmt.to_string("{}\n", WATERFALL_HEADER))
 
@@ -133,7 +133,7 @@ waterfall_sums :: proc(n: ^api.Network) -> (r: Waterfall_Sums) {
 		}
 		if scheme := strings.index_string(q.url, "://"); scheme >= 0 {
 			path := strings.index_byte(q.url[scheme + 3:], '/')
-			collections.set(&hosts, path < 0 ?q.url: q.url[:scheme + 3 + path], true)
+			_ = collections.set(&hosts, path < 0 ?q.url: q.url[:scheme + 3 + path], true)
 		}
 		r.queued    += q.queued
 		r.max_queued = max(r.max_queued, q.queued)
@@ -163,11 +163,11 @@ waterfall_sums :: proc(n: ^api.Network) -> (r: Waterfall_Sums) {
 @(private = "file")
 waterfall_write :: proc(path: string, n: ^api.Network) {
 	b := strings.builder_make(0, context.temp_allocator)
-	fmt.write(&b, "{}\n", "start\tqueued\tdns\tconnect\ttls\tsending\tresponse\tdone\tms\tstatus\tprotocol\tcache\tdestination\tbytes\turl")
+	_, _ = fmt.write(&b, "{}\n", "start\tqueued\tdns\tconnect\ttls\tsending\tresponse\tdone\tms\tstatus\tprotocol\tcache\tdestination\tbytes\turl")
 
 	for q in n.requests {
 		tls := q.connect_end >= 0 && q.sending > q.connect_end ?q.sending - q.connect_end: 0
-		fmt.write(&b, "{:.0f}\t{:.0f}\t{:.0f}\t{:.0f}\t{:.0f}\t{:.0f}\t{:.0f}\t{:.0f}\t{:.0f}\t{}\t{}\t{}\t{}\t{}\t{}\n", q.start_ms, q.queued, q.dns_start >= 0 ?q.dns_end - q.dns_start: 0, q.connect_start >= 0 ?q.connect_end - q.connect_start: 0, tls, q.sending, q.response, q.done, q.ms, q.status, q.protocol, q.cache, q.destination, q.bytes, q.url)
+		_, _ = fmt.write(&b, "{:.0f}\t{:.0f}\t{:.0f}\t{:.0f}\t{:.0f}\t{:.0f}\t{:.0f}\t{:.0f}\t{:.0f}\t{}\t{}\t{}\t{}\t{}\t{}\n", q.start_ms, q.queued, q.dns_start >= 0 ?q.dns_end - q.dns_start: 0, q.connect_start >= 0 ?q.connect_end - q.connect_start: 0, tls, q.sending, q.response, q.done, q.ms, q.status, q.protocol, q.cache, q.destination, q.bytes, q.url)
 	}
 
 	_ = os.write_entire_file(path, transmute([]u8)(strings.to_string(&b)))

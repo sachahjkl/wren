@@ -126,7 +126,7 @@ work_leave :: proc(l: ^Loop, s: Work_Scope) {
 origin_number :: proc(l: ^Loop, origin: string) -> u32 {
 	if n, known := collections.get(&l.origins, origin); known { return n }
 	n := u32(l.origins.count + 1)
-	collections.set(&l.origins, (strings.clone(origin, base.process_allocator()) or_else ""), n)
+	_ = collections.set(&l.origins, (strings.clone(origin, base.process_allocator()) or_else ""), n)
 	base.span_add(.Origin, base.span_now(), origin, copy_label = true, work = {origin = n})
 	return n
 }
@@ -186,7 +186,7 @@ timer_entry_less :: #force_inline proc "contextless" (a, b: Timer_Entry) -> bool
 
 @(private = "file")
 timer_queue_push :: proc(q: ^collections.Array(Timer_Entry), e: Timer_Entry) {
-	collections.append(q, e)
+	_ = collections.append(q, e)
 	i := q.count - 1
 
 	for i > 0 {
@@ -301,7 +301,7 @@ discard_posted :: proc(l: ^Loop, fn: Task_Proc, discard: proc(data: rawptr)) {
 	w     := 0
 
 	for t in collections.to_slice(&l.posted) {
-		if t.fn == fn { collections.append(&taken, t.data) } else { l.posted.data[w] = t; w += 1 }
+		if t.fn == fn { _ = collections.append(&taken, t.data) } else { l.posted.data[w] = t; w += 1 }
 	}
 
 	_ = collections.resize(&l.posted, w)
@@ -318,7 +318,7 @@ post :: proc(l: ^Loop, fn: Task_Proc, data: rawptr, class: base.Work_Class = bas
 // Any thread. A task for someone other than who posts it.
 post_work :: proc(l: ^Loop, fn: Task_Proc, data: rawptr, work: base.Work, by := #caller_location) {
 	sync.mutex_lock(&l.mu)
-	collections.append(&l.posted, Task {fn, data, by, work})
+	_ = collections.append(&l.posted, Task {fn, data, by, work})
 	sync.mutex_unlock(&l.mu)
 	signal(l)
 }
@@ -360,7 +360,7 @@ scope_timers_link :: proc(l: ^Loop, scope: ^base.Scope, h: base.Handle, p: ^Time
 		st = (memory.new(Scope_Timers, base.process_allocator()) or_else nil)
 		st.l, st.scope = l, scope
 		st.cleanup     = base.on_close(scope, scope_timers_closed, st)
-		collections.set(&l.scoped, scope, st)
+		_ = collections.set(&l.scoped, scope, st)
 	}
 	p.scope, p.next = st, st.head
 	if old := base.pool_get(&l.timers, st.head); old != nil { old.prev = h }
@@ -418,7 +418,7 @@ compact_timers :: proc(l: ^Loop) {
 	keep := collections.array_make(Timer_Entry, int(l.timers.count), context.temp_allocator)
 
 	for e in collections.to_slice(&l.queue) {
-		if t := base.pool_get(&l.timers, e.handle); t != nil && t.deadline == e.deadline { collections.append(&keep, e) }
+		if t := base.pool_get(&l.timers, e.handle); t != nil && t.deadline == e.deadline { _ = collections.append(&keep, e) }
 	}
 
 	collections.clear(&l.queue)
@@ -464,7 +464,7 @@ ran_note :: proc(l: ^Loop, page: u32) {
 
 	for p in collections.to_slice(&l.ran_pages) { if p == page do return }
 
-	collections.append(&l.ran_pages, page)
+	_ = collections.append(&l.ran_pages, page)
 }
 
 @(private = "file")

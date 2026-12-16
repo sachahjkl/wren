@@ -190,9 +190,9 @@ testserver_stamp :: proc() -> string {
 	for f in collections.to_slice(&files) {
 		name, _ := strings.replace_all(f, "\\", "/", context.temp_allocator)
 		if at := strings.index_string(name, TESTSERVER_SOURCES); at >= 0 { name = name[at:] }
-		strings.builder_write_string(&all, name)
+		_, _ = strings.builder_write_string(&all, name)
 		data, _ := os.read_entire_file(f, context.temp_allocator)
-		strings.builder_write_bytes(&all, data)
+		_, _ = strings.builder_write_bytes(&all, data)
 	}
 
 	return toolbox.sha256_hex(transmute([]u8) strings.to_string(&all))

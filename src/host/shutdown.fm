@@ -149,18 +149,18 @@ shutdown_end :: proc() {
 		// the three steps that took longest, longest first
 		order := collections.array_make(int, 0, context.temp_allocator)
 
-		for i in 0..<sd.done_count { collections.append(&order, i) }
+		for i in 0..<sd.done_count { _ = collections.append(&order, i) }
 
 		for i in 1..<order.count {
 			for j := i; j > 0 && sd.done[order.data[j]].ms > sd.done[order.data[j - 1]].ms; j -= 1 { order.data[j], order.data[j - 1] = order.data[j - 1], order.data[j] }
 		}
 
 		b := strings.builder_make(0, context.temp_allocator)
-		fmt.write(&b, "shutdown: {:.2f} s in all; slowest steps:", elapsed / 1000)
+		_, _ = fmt.write(&b, "shutdown: {:.2f} s in all; slowest steps:", elapsed / 1000)
 
 		for i in 0..<min(3, order.count) {
 			d := &sd.done[order.data[i]]
-			fmt.write(&b, "{} {:q} {:.0f} ms", i > 0 ?",": "", string(d.name[:d.len]), d.ms)
+			_, _ = fmt.write(&b, "{} {:q} {:.0f} ms", i > 0 ?",": "", string(d.name[:d.len]), d.ms)
 		}
 
 		shutdown_line(strings.to_string(&b), .Info)
@@ -186,8 +186,8 @@ shutdown_joining :: proc(name: string) {
 shutdown_line :: proc(line: string, level: log.Level = log.Level.Warning) {
 	log.log(level, line)
 	if sd.log_path == "" do return
-	strings.builder_write_string(&sd.log, line)
-	strings.builder_write_byte(&sd.log, '\n')
+	_, _ = strings.builder_write_string(&sd.log, line)
+	_ = strings.builder_write_byte(&sd.log, '\n')
 	_ = os.write_entire_file(sd.log_path, transmute([]byte) strings.to_string(&sd.log))
 }
 
@@ -206,11 +206,11 @@ shutdown_watchdog :: proc(_: rawptr) {
 		in_step := time.duration_seconds(time.monotonic_since(sd.step_start))
 		sync.mutex_unlock(&sd.mu)
 		b := strings.builder_make(0, context.temp_allocator)
-		fmt.write(&b, "shutdown: {:.1f} s since the window closed; step {:q} for {:.1f} s", time.duration_seconds(elapsed), step, in_step)
-		if joining != "" { fmt.write(&b, "; waiting for thread {:q}", joining) }
-		fmt.write(&b, "{}", "; threads still running:")
+		_, _ = fmt.write(&b, "shutdown: {:.1f} s since the window closed; step {:q} for {:.1f} s", time.duration_seconds(elapsed), step, in_step)
+		if joining != "" { _, _ = fmt.write(&b, "; waiting for thread {:q}", joining) }
+		_, _ = fmt.write(&b, "{}", "; threads still running:")
 
-		for name in threads_running(context.temp_allocator) { fmt.write(&b, " {}", name) }
+		for name in threads_running(context.temp_allocator) { _, _ = fmt.write(&b, " {}", name) }
 
 		shutdown_line(strings.to_string(&b))
 		_ = sd.reports.add(1, .Acq_Rel)

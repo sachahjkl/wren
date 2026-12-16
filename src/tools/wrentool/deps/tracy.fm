@@ -51,11 +51,11 @@ TRACY_PROGRAMS :: ["tracy-profiler.exe", "tracy-capture.exe", "tracy-csvexport.e
 		env     := msvc_environment()
 		// /Z7: its debug information goes into the program's PDB (the profilers and crash reports name its functions)
 		cmd := collections.array_make(string, 0, context.temp_allocator)
-		collections.append_slice(&cmd, []string {msvc_tool(env, "cl.exe"), "/nologo", "/c", "/O2", "/MT", "/EHsc", "/std:c++17", "/Z7", "/W0", "/DNDEBUG"})
+		_ = collections.append_slice(&cmd, []string {msvc_tool(env, "cl.exe"), "/nologo", "/c", "/O2", "/MT", "/EHsc", "/std:c++17", "/Z7", "/W0", "/DNDEBUG"})
 
-		for d in defines { collections.append(&cmd, fmt.temp("/D{}", d)) }
+		for d in defines { _ = collections.append(&cmd, fmt.temp("/D{}", d)) }
 
-		collections.append_slice(&cmd, []string {fmt.temp("/Fo{}/", objects), fmt.temp("{}/public/TracyClient.cpp", source)})
+		_ = collections.append_slice(&cmd, []string {fmt.temp("/Fo{}/", objects), fmt.temp("{}/public/TracyClient.cpp", source)})
 		if tooling.run({ command = collections.to_slice(&cmd), .env, log = o.log }) != 0 { return fail(o, "the Tracy client does not compile") }
 		_ = os.remove(stamp_file)
 		if tooling.run({ command = { msvc_tool(env, "lib.exe"), "/nologo", fmt.temp("/OUT:{}", TRACY_LIB), fmt.temp("{}/TracyClient.obj", objects) }, .env, log = o.log }) != 0 { return fail(o, "lib failed") }

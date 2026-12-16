@@ -152,7 +152,7 @@ file_append :: proc(w: ^File_Writer, path: string, data: []byte, by := #caller_l
 	assert_off_interface(w, by)
 	f, err := os.open(path, {.Write, .Append})
 	if err != .None do return false
-	defer os.close(f)
+	defer _ = os.close(f)
 	rest := data
 
 	for len(rest) > 0 {
@@ -198,7 +198,7 @@ profile_file_init :: proc(f: ^Profile_File, w: ^File_Writer, path: string, flush
 	if f.path != "" do return
 	f.writer, f.flush, f.private = w, flush, private
 	f.path = (strings.clone(path, context.allocator) or_else "")
-	if w != nil && w.ready { collections.append(&w.files, f) }
+	if w != nil && w.ready { _ = collections.append(&w.files, f) }
 }
 
 // The file is to hold `text` (copied).
@@ -213,7 +213,7 @@ writer_file :: proc(w: ^File_Writer, path: string, flush: bool = false, private:
 	if f, ok := collections.get(&w.by_path, path); ok { return f }
 	f := (memory.new(Profile_File, context.allocator) or_else nil)
 	profile_file_init(f, w, path, flush, private)
-	collections.set(&w.by_path, f.path, f)
+	_ = collections.set(&w.by_path, f.path, f)
 	return f
 }
 

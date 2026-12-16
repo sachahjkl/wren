@@ -16,7 +16,7 @@ spans_keep_what_was_added_and_stop_at_their_room :: proc(t: ^testing.T) {
 	tmp_dir := os.temp_directory(context.temp_allocator) or_else "."
 	path    := fmt.to_string("{}/wren_spans_test_{}.tsv", tmp_dir, os.pid(), allocator = process_allocator())
 	defer memory.free(path, process_allocator())
-	defer os.remove(path)
+	defer _ = os.remove(path)
 	cloned_path, _ := strings.clone(path, process_allocator())
 	spans_open(cloned_path, TEST_SPANS, TEST_LABEL_BYTES)
 	defer spans_close()

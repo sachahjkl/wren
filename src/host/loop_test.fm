@@ -25,7 +25,7 @@ bump :: proc(data: rawptr) { c := (^Counter)(data); c.n += 1 }
 Tagged :: struct { c: ^Counter, tag: int }
 
 @(private = "file")
-record :: proc(data: rawptr) { t := (^Tagged)(data); collections.append(&t.c.order, t.tag) }
+record :: proc(data: rawptr) { t := (^Tagged)(data); _ = collections.append(&t.c.order, t.tag) }
 
 // The loop's clock is the test's: time moves only when the test says so (clock_move: nothing runs by itself).
 @(private = "file")
@@ -189,8 +189,8 @@ timer_set_by_a_posted_task_runs_after_what_it_posted :: proc(t: ^testing.T) {
 	s := State {l = &l, order = collections.array_make(string, 0, context.temp_allocator)}
 	post(&l, proc(data: rawptr) {
 			s := (^State)(data)
-			set_timer(s.l, 0, 0, proc(data: rawptr) { collections.append(&(^State)(data).order, "timer") }, s)
-			post(s.l, proc(data: rawptr) { collections.append(&(^State)(data).order, "posted") }, s)
+			set_timer(s.l, 0, 0, proc(data: rawptr) { _ = collections.append(&(^State)(data).order, "timer") }, s)
+			post(s.l, proc(data: rawptr) { _ = collections.append(&(^State)(data).order, "posted") }, s)
 		}, &s)
 
 	for _ in 0..<3 { run_ready(&l) }
@@ -525,7 +525,7 @@ clock_advance_fires_what_falls_due_without_waiting :: proc(t: ^testing.T) {
 	Seen :: struct { l: ^Loop, at: collections.Array(i64) }
 	seen := Seen {l = &l}
 	defer collections.destroy(&seen.at)
-	note :: proc(data: rawptr) { s := (^Seen)(data); collections.append(&s.at, now_ns(s.l)) }
+	note :: proc(data: rawptr) { s := (^Seen)(data); _ = collections.append(&s.at, now_ns(s.l)) }
 	set_timer(&l, CLOCK_TEST_DELAY_MS, 0, note, &seen)
 	h := set_timer(&l, CLOCK_TEST_PERIOD_MS, CLOCK_TEST_PERIOD_MS, note, &seen)
 	testing.expect_value(t, clock_advance(&l, CLOCK_TEST_TICKS * CLOCK_TEST_PERIOD_MS * time.Millisecond), CLOCK_TEST_TICKS)

@@ -83,9 +83,9 @@ command_line :: proc(args: []string) -> string {
 	line := strings.builder_make(0, context.temp_allocator)
 
 	for a, i in args {
-		if i > 0 { strings.builder_write_byte(&line, ' ') }
+		if i > 0 { _ = strings.builder_write_byte(&line, ' ') }
 		program, _ := strings.replace_all(a, "/", `\`, context.temp_allocator)
-		strings.builder_write_string(&line, quote_arg(i == 0 ?program: a))
+		_, _ = strings.builder_write_string(&line, quote_arg(i == 0 ?program: a))
 	}
 
 	return strings.to_string(&line)
@@ -149,12 +149,12 @@ environment_block :: proc(over: []string) -> [^]u16 {
 	outer: for v in vars {
 		for n in over { if strings.equal_fold(name_of(v), name_of(n)) do continue outer }
 
-		strings.builder_write_string(&b, v); strings.builder_write_byte(&b, 0)
+		_, _ = strings.builder_write_string(&b, v); _ = strings.builder_write_byte(&b, 0)
 	}
 
-	for n in over { if !strings.has_suffix(n, "=") { strings.builder_write_string(&b, n); strings.builder_write_byte(&b, 0) } }
+	for n in over { if !strings.has_suffix(n, "=") { _, _ = strings.builder_write_string(&b, n); _ = strings.builder_write_byte(&b, 0) } }
 
-	strings.builder_write_byte(&b, 0)
+	_ = strings.builder_write_byte(&b, 0)
 	return raw_data(tkbase.utf8_to_utf16(strings.to_string(&b), context.temp_allocator))
 }
 
@@ -170,7 +170,7 @@ process_output :: proc(p: ^Process, allocator: Allocator = context.temp_allocato
 			chunk := (memory.make_slice(byte, int(there), context.temp_allocator) or_else nil)
 			n: win.DWORD
 			if !win.ReadFile(pipe, raw_data(chunk), there, &n, nil) || n == 0 do break
-			strings.builder_write_bytes(&b, chunk[:n])
+			_, _ = strings.builder_write_bytes(&b, chunk[:n])
 		}
 
 		return strings.to_string(&b)

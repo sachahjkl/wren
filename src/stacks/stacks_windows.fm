@@ -125,13 +125,13 @@ process_text :: proc(pid: int, minidump: string = "") -> (text: string, ok: bool
 	code: win.DWORD
 	win.GetExitCodeProcess(process, &code)
 	// (a process with an exit code and threads left: it was told to end, and something it runs does not let it)
-	if code == STILL_ACTIVE { fmt.write(&b, "process {}, running\n", pid) } else { fmt.write(&b, "process {}, ending with code {}: these threads have not ended\n", pid, code) }
+	if code == STILL_ACTIVE { _, _ = fmt.write(&b, "process {}, running\n", pid) } else { _, _ = fmt.write(&b, "process {}, ending with code {}: these threads have not ended\n", pid, code) }
 	if minidump != "" { write_minidump(&b, process, pid, minidump) }
 
 	win.SymSetOptions(win.SYMOPT_LOAD_LINES | win.SYMOPT_DEFERRED_LOADS)
 	symbols := bool(win.SymInitialize(process, nil, true))
 	defer if symbols { SymCleanup(process) }
-	if !symbols { fmt.write(&b, "(no symbols: SymInitialize, error {})\n", win.GetLastError()) }
+	if !symbols { _, _ = fmt.write(&b, "(no symbols: SymInitialize, error {})\n", win.GetLastError()) }
 
 	mods  := modules_of(pid)
 	walks := threads_of(pid)
@@ -139,12 +139,12 @@ process_text :: proc(pid: int, minidump: string = "") -> (text: string, ok: bool
 	for &t in walks { walk_thread(process, &t) }
 
 	for &t in walks {
-		fmt.write(&b, "\nthread {} {:q}\n", t.id, t.name)
+		_, _ = fmt.write(&b, "\nthread {} {:q}\n", t.id, t.name)
 		switch t.state {
 		case .Read:
-		case .Cannot_Open: strings.builder_write_string(&b, "  (cannot open it)\n")
-		case .Cannot_Suspend: strings.builder_write_string(&b, "  (cannot suspend it)\n")
-		case .No_Context: strings.builder_write_string(&b, "  (cannot read its registers)\n")
+		case .Cannot_Open: _, _ = strings.builder_write_string(&b, "  (cannot open it)\n")
+		case .Cannot_Suspend: _, _ = strings.builder_write_string(&b, "  (cannot suspend it)\n")
+		case .No_Context: _, _ = strings.builder_write_string(&b, "  (cannot read its registers)\n")
 		}
 
 		for pc, i in t.frames[:t.count] { write_frame(&b, process, symbols, mods, i, pc) }
@@ -156,12 +156,12 @@ process_text :: proc(pid: int, minidump: string = "") -> (text: string, ok: bool
 @(private = "file")
 write_minidump :: proc(b: ^strings.Builder, process: win.HANDLE, pid: int, path: string) {
 	file := win.CreateFileW(tkbase.utf8_to_wstring(path, context.temp_allocator), win.GENERIC_WRITE, 0, nil, win.CREATE_ALWAYS, win.FILE_ATTRIBUTE_NORMAL, nil)
-	if file == win.INVALID_HANDLE_VALUE { fmt.write(b, "(cannot write {}, error {})\n", path, win.GetLastError()); return }
+	if file == win.INVALID_HANDLE_VALUE { _, _ = fmt.write(b, "(cannot write {}, error {})\n", path, win.GetLastError()); return }
 	defer win.CloseHandle(file)
 	if win.MiniDumpWriteDump(process, win.DWORD(pid), file, win.MINIDUMP_TYPE(MINIDUMP_FLAGS), nil, nil, nil) {
-		fmt.write(b, "minidump: {}\n", path)
+		_, _ = fmt.write(b, "minidump: {}\n", path)
 	} else {
-		fmt.write(b, "(no minidump, error {})\n", win.GetLastError())
+		_, _ = fmt.write(b, "(no minidump, error {})\n", win.GetLastError())
 	}
 }
 
@@ -188,7 +188,7 @@ modules_of :: proc(pid: int) -> []Module {
 
 		for p < len(e.szExePath) && e.szExePath[p] != 0 { p += 1 }
 
-		collections.array_append(&out, Module {base = u64(uintptr(e.modBaseAddr)), size = u64(e.modBaseSize), name = narrow(e.szModule[:n]), exe_path = narrow(e.szExePath[:p])})
+		_ = collections.array_append(&out, Module {base = u64(uintptr(e.modBaseAddr)), size = u64(e.modBaseSize), name = narrow(e.szModule[:n]), exe_path = narrow(e.szExePath[:p])})
 	}
 
 	return collections.array_to_slice(&out)
@@ -203,7 +203,7 @@ threads_of :: proc(pid: int) -> []Thread_Walk {
 	e := win.THREADENTRY32 {dwSize = size_of(win.THREADENTRY32)}
 
 	for more := win.Thread32First(snap, &e); more; more = win.Thread32Next(snap, &e) {
-		if int(e.th32OwnerProcessID) == pid { collections.array_append(&out, Thread_Walk { id = e.th32ThreadID }) }
+		if int(e.th32OwnerProcessID) == pid { _ = collections.array_append(&out, Thread_Walk { id = e.th32ThreadID }) }
 	}
 
 	return collections.array_to_slice(&out)
@@ -321,7 +321,7 @@ coff_load :: proc(m: ^Module) {
 
 				name = string(b[eo:eo + end])
 			}
-			if name != "" { collections.array_append(&syms, Coff_Sym { rva = u64(sec_va[int(sec) - 1]) + u64(val), .name }) }
+			if name != "" { _ = collections.array_append(&syms, Coff_Sym { rva = u64(sec_va[int(sec) - 1]) + u64(val), .name }) }
 		}
 		i += aux
 	}
@@ -350,7 +350,7 @@ coff_lookup :: proc(m: ^Module, rva: u64) -> (name: string, disp: u64, ok: bool)
 // offset, which wrentool symbolize and wrentool crash-symbolize read.
 @(private = "file")
 write_frame :: proc(b: ^strings.Builder, process: win.HANDLE, symbols: bool, mods: []Module, i: int, pc: u64) {
-	fmt.write(b, "  #{:02d} ", i)
+	_, _ = fmt.write(b, "  #{:02d} ", i)
 	mod_idx := -1
 
 	for m, mi in mods {
@@ -383,12 +383,12 @@ write_frame :: proc(b: ^strings.Builder, process: win.HANDLE, symbols: bool, mod
 		}
 	}
 	if has_sym {
-		fmt.write(b, "{}+0x{:X}", sym_name, sym_disp)
+		_, _ = fmt.write(b, "{}+0x{:X}", sym_name, sym_disp)
 	} else {
-		fmt.write(b, "0x{:X}", pc)
+		_, _ = fmt.write(b, "0x{:X}", pc)
 	}
 	if mod_idx >= 0 {
-		fmt.write(b, "  [{}+0x{:X}]", mods[mod_idx].name, pc - mods[mod_idx].base)
+		_, _ = fmt.write(b, "  [{}+0x{:X}]", mods[mod_idx].name, pc - mods[mod_idx].base)
 	}
 	if symbols {
 		line: win.IMAGEHLP_LINEW64
@@ -400,8 +400,8 @@ write_frame :: proc(b: ^strings.Builder, process: win.HANDLE, symbols: bool, mod
 
 			for n < FILE_NAME_CHARS && w[n] != 0 { n += 1 }
 
-			fmt.write(b, "  {}:{}", narrow(w[:n]), line.LineNumber)
+			_, _ = fmt.write(b, "  {}:{}", narrow(w[:n]), line.LineNumber)
 		}
 	}
-	strings.builder_write_byte(b, '\n')
+	_ = strings.builder_write_byte(b, '\n')
 }

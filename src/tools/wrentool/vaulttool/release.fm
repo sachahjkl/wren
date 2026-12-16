@@ -133,7 +133,7 @@ sign_release :: proc(product: update.Product, seed: [32]byte, dir, version, publ
 		if _, e := update.verify(product, bytes, sig, { .platform }, context.temp_allocator); e != .None { return fmt.temp("the manifest of {} does not verify: {}", platform, update.error_text(e)) }
 		path := fmt.temp("{}/{}", dir, update.manifest_name(platform, "", context.temp_allocator))
 		if os.write_entire_file(path, bytes) != .None || os.write_entire_file(fmt.temp("{}.sig", path), transmute([]u8)(fmt.temp("{}\n", sig))) != .None { return fmt.temp("cannot write {}", path) }
-		fmt.write(&sums, "{}  {}\n", m.sha256, name)
+		_, _ = fmt.write(&sums, "{}  {}\n", m.sha256, name)
 		_ = os.write_standard_output(fmt.to_string("{}: {}, {} bytes, sha256 {}, signed\n", path, name, m.size, m.sha256))
 	}
 
@@ -230,7 +230,7 @@ pin :: proc(args: []string) -> int {
 
 		manifest, _ := os.read_entire_file(paths[0], context.temp_allocator)
 		sig, _      := os.read_entire_file(paths[1], context.temp_allocator)
-		collections.append(&signed, Signed_Manifest {.platform, .manifest, signature = string(sig)})
+		_ = collections.append(&signed, Signed_Manifest {.platform, .manifest, signature = string(sig)})
 	}
 
 	p, problem := pin_of(vault_pin.PRODUCT, version, collections.to_slice(&signed), context.temp_allocator)

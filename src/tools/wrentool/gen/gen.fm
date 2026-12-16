@@ -69,17 +69,17 @@ NCLX_P3 := []u8 {0, 12, 0, 13}
 
 @(private) ffmpeg :: proc(args: ..[]string) -> bool {
 	cmd := collections.array_make(string, 0, context.temp_allocator)
-	collections.append_slice(&cmd, FFMPEG_QUIET)
+	_ = collections.append_slice(&cmd, FFMPEG_QUIET)
 
-	for a in args { collections.append_slice(&cmd, a) }
+	for a in args { _ = collections.append_slice(&cmd, a) }
 
 	return tooling.run({command = collections.to_slice(&cmd)}) == 0
 }
 
 @(private) magick :: proc(args: ..string) -> bool {
 	cmd := collections.array_make(string, 0, context.temp_allocator)
-	collections.append(&cmd, "magick")
-	collections.append_slice(&cmd, args)
+	_ = collections.append(&cmd, "magick")
+	_ = collections.append_slice(&cmd, args)
 	return tooling.run({command = collections.to_slice(&cmd)}) == 0
 }
 
@@ -206,7 +206,7 @@ rust_crates_text :: proc() -> (text: string, ok: bool) {
 	own        := collections.map_make(string, bool, 0, context.temp_allocator)
 	members, _ := (json.object_get(&root, "workspace_members") or_else nil).(json.Array)
 
-	for m in json.array_slice(&members) { collections.set(&own, m.(json.String) or_else "", true) }
+	for m in json.array_slice(&members) { _ = collections.set(&own, m.(json.String) or_else "", true) }
 
 	own_names   := collections.map_make(string, bool, 0, context.temp_allocator)
 	packages, _ := (json.object_get(&root, "packages") or_else nil).(json.Array)
@@ -215,7 +215,7 @@ rust_crates_text :: proc() -> (text: string, ok: bool) {
 
 	for p in json.array_slice(&packages) {
 		o, _ := p.(json.Object)
-		if (collections.get(&own, (json.object_get(&o, "id") or_else nil).(json.String) or_else "") or_else {}) { collections.set(&own_names, (json.object_get(&o, "name") or_else nil).(json.String) or_else "", true) }
+		if (collections.get(&own, (json.object_get(&o, "id") or_else nil).(json.String) or_else "") or_else {}) { _ = collections.set(&own_names, (json.object_get(&o, "name") or_else nil).(json.String) or_else "", true) }
 	}
 
 	for p in json.array_slice(&packages) {
@@ -226,14 +226,14 @@ rust_crates_text :: proc() -> (text: string, ok: bool) {
 		license    := (json.object_get(&o, "license") or_else nil).(json.String) or_else ""
 		repository := (json.object_get(&o, "repository") or_else nil).(json.String) or_else ""
 		if repository == "" { repository = fmt.temp("https://crates.io/crates/{}", name) }
-		collections.append(&lines, Line {name, version, fmt.temp("{} {}  [{}]  {}", name, version, license, repository)})
+		_ = collections.append(&lines, Line {name, version, fmt.temp("{} {}  [{}]  {}", name, version, license, repository)})
 	}
 
 	slice.sort_by(collections.to_slice(&lines), proc(a, b: Line) -> bool { return a.name != b.name ?a.name < b.name: a.version < b.version })
 	b := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_string(&b, RUST_CRATES_HEAD)
+	_, _ = strings.builder_write_string(&b, RUST_CRATES_HEAD)
 
-	for l in collections.to_slice(&lines) { fmt.write(&b, "{}\n", l.text) }
+	for l in collections.to_slice(&lines) { _, _ = fmt.write(&b, "{}\n", l.text) }
 
 	return strings.to_string(&b), true
 }
@@ -278,8 +278,8 @@ tool_run :: proc(dir, exe: string, also: []string, args: []string) -> int {
 	}
 	if stale && !tooling.formula_build_exe({ pkg = dir, out = exe }) do return 1
 	cmd := collections.array_make(string, 0, context.temp_allocator)
-	collections.append(&cmd, exe)
-	collections.append_slice(&cmd, args)
+	_ = collections.append(&cmd, exe)
+	_ = collections.append_slice(&cmd, args)
 	return tooling.run({command = collections.to_slice(&cmd)})
 }
 
@@ -287,8 +287,8 @@ tool_run :: proc(dir, exe: string, also: []string, args: []string) -> int {
 // (the toolkit's licence and paddle commands: `wrentool license <keygen | pubkey | issue | verify | secrets>`, `wrentool license paddle ...`)
 run_license :: proc(args: []string) -> int {
 	line := collections.array_make(string, 0, context.temp_allocator)
-	if len(args) == 0 || args[0] != "paddle" { collections.append(&line, "licence") }
-	collections.append_slice(&line, args)
+	if len(args) == 0 || args[0] != "paddle" { _ = collections.append(&line, "licence") }
+	_ = collections.append_slice(&line, args)
 	return tool_run("src/tools/license", "build/license" + tooling.EXE_SUFFIX, {"src/license"}, collections.to_slice(&line))
 }
 
@@ -297,13 +297,13 @@ run_docs :: proc(args: []string) -> int {
 	f, ok := tooling.parse_flags(args, "-Check -NoBuild -ChartUpdate")
 	if !ok do return EXIT_USAGE
 	pass := collections.array_make(string, 0, context.temp_allocator)
-	if tooling.flag_has(f, "-Check") { collections.append(&pass, "-check") }
-	if tooling.flag_has(f, "-ChartUpdate") { collections.append(&pass, "-chart-update") }
+	if tooling.flag_has(f, "-Check") { _ = collections.append(&pass, "-check") }
+	if tooling.flag_has(f, "-ChartUpdate") { _ = collections.append(&pass, "-chart-update") }
 	exe := "build/docsite" + tooling.EXE_SUFFIX
 	if tooling.flag_has(f, "-NoBuild") {
 		cmd := collections.array_make(string, 0, context.temp_allocator)
-		collections.append(&cmd, exe)
-		collections.append_slice(&cmd, collections.to_slice(&pass))
+		_ = collections.append(&cmd, exe)
+		_ = collections.append_slice(&cmd, collections.to_slice(&pass))
 		return tooling.run({command = collections.to_slice(&cmd)})
 	}
 	return tool_run("src/tools/docsite", exe, {"src/base", "ext/trame/src/site"}, collections.to_slice(&pass)) // (its pages are the toolkit's site package)
@@ -347,9 +347,9 @@ i18n_calls :: proc(line: string, file: string, line_no: int, into: ^collections.
 		a, after, has_first := literal_at(line, from)
 		if has_first {
 			if after < len(line) && line[after] == ',' {
-				if b, _, has_second := literal_at(line, after + 1); has_second { collections.append(into, I18n_Text { b, a, "", file, line_no }); continue }
+				if b, _, has_second := literal_at(line, after + 1); has_second { _ = collections.append(into, I18n_Text { b, a, "", file, line_no }); continue }
 			}
-			collections.append(into, I18n_Text {a, "", "", file, line_no})
+			_ = collections.append(into, I18n_Text {a, "", "", file, line_no})
 			continue
 		}
 		comma := from
@@ -360,7 +360,7 @@ i18n_calls :: proc(line: string, file: string, line_no: int, into: ^collections.
 			one, after_one, has_one := literal_at(line, comma + 1)
 			if has_one && after_one < len(line) && line[after_one] == ',' {
 				other, _, has_other := literal_at(line, after_one + 1)
-				if has_other { collections.append(into, I18n_Text { one, "", other, file, line_no }) }
+				if has_other { _ = collections.append(into, I18n_Text { one, "", other, file, line_no }) }
 			}
 		}
 	}
@@ -397,7 +397,7 @@ formula_sources :: proc(dir: string, into: ^collections.Array(string)) {
 
 	for e in entries {
 		if e.type == .Directory { if e.name != "i18n" { formula_sources(e.fullpath, into) }; continue }
-		if strings.has_suffix(e.name, ".fm") && !strings.has_suffix(e.name, "_test.fm") { collections.append(into, e.fullpath) }
+		if strings.has_suffix(e.name, ".fm") && !strings.has_suffix(e.name, "_test.fm") { _ = collections.append(into, e.fullpath) }
 	}
 }
 
@@ -426,13 +426,13 @@ run_i18n :: proc(args: []string) -> int {
 	if tooling.flag_has(f, "-Missing") { _ = os.write_standard_output(fmt.to_string("{} interface texts bypass tr\n", missing)); return 0 }
 	if path := tooling.flag(f, "-Json"); path != "" {
 		b := strings.builder_make(0, context.temp_allocator)
-		strings.builder_write_string(&b, "[\n")
+		_, _ = strings.builder_write_string(&b, "[\n")
 
 		for t, i in collections.to_slice(&found) {
-			fmt.write(&b, "{}  {{\"text\": {:q}, \"context\": {:q}, \"plural\": {:q}, \"file\": {:q}, \"line\": {}}}", i > 0 ?",\n": "", t.text, t.ctx, t.plural, t.file, t.line)
+			_, _ = fmt.write(&b, "{}  {{\"text\": {:q}, \"context\": {:q}, \"plural\": {:q}, \"file\": {:q}, \"line\": {}}}", i > 0 ?",\n": "", t.text, t.ctx, t.plural, t.file, t.line)
 		}
 
-		strings.builder_write_string(&b, "\n]\n")
+		_, _ = strings.builder_write_string(&b, "\n]\n")
 		_ = os.write_entire_file(path, transmute([]u8)(strings.to_string(&b)))
 		_ = os.write_standard_output(fmt.to_string("wrote {} ({} texts)\n", path, found.count))
 		return 0
@@ -466,7 +466,7 @@ packages_under :: proc(dir: string, into: ^collections.Array(string)) {
 		} else if strings.has_suffix(e.name, ".fm") { has = true }
 	}
 
-	if has { collections.append(into, dir) }
+	if has { _ = collections.append(into, dir) }
 }
 
 // Every Formula package of Wren and of the toolkit checked for another target (formula check): a table of what passes, with the errors in a package's own files. -Expect file: a package it lists that does not pass fails.
@@ -484,13 +484,13 @@ run_portability :: proc(args: []string) -> int {
 
 		for l in (strings.split_lines(string(data), context.temp_allocator) or_else nil) {
 			line := strings.trim_space(l)
-			if line != "" && !strings.has_prefix(line, "#") { collections.append(&list, line) }
+			if line != "" && !strings.has_prefix(line, "#") { _ = collections.append(&list, line) }
 		}
 
 		only = collections.to_slice(&list)
 	}
 	csv := strings.builder_make(0, context.temp_allocator)
-	strings.builder_write_string(&csv, "package,status,own,total\n")
+	_, _ = strings.builder_write_string(&csv, "package,status,own,total\n")
 	passed, count, failed := 0, 0, 0
 
 	for p in collections.to_slice(&packages) {
@@ -509,7 +509,7 @@ run_portability :: proc(args: []string) -> int {
 
 		status := code == 0 ?"ok": own > 0 ?"own": total > 0 ?"deps": "fail"
 		_       = os.write_standard_output(fmt.to_string("{:<48} {:<5} own {}, total {}\n", p, status, own, total))
-		fmt.write(&csv, "{},{},{},{}\n", p, status, own, total)
+		_, _ = fmt.write(&csv, "{},{},{},{}\n", p, status, own, total)
 		count += 1
 		if code == 0 { passed += 1 } else { failed += 1 }
 	}

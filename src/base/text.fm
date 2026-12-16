@@ -33,9 +33,9 @@ write_file_stem :: proc(b: ^strings.Builder, key: string) {
 	for i in 0..<len(key) {
 		c := key[i]
 		if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '-' {
-			strings.builder_write_byte(b, c)
+			_ = strings.builder_write_byte(b, c)
 		} else {
-			strings.builder_write_byte(b, '_'); strings.builder_write_byte(b, HEX[c >> 4]); strings.builder_write_byte(b, HEX[c & 15])
+			_ = strings.builder_write_byte(b, '_'); _ = strings.builder_write_byte(b, HEX[c >> 4]); _ = strings.builder_write_byte(b, HEX[c & 15])
 		}
 	}
 }
@@ -125,12 +125,12 @@ json_quote :: proc(s: string, allocator: Allocator = context.temp_allocator) -> 
 field_escape :: proc(sb: ^strings.Builder, s: string) {
 	for i in 0..<len(s) {
 		switch s[i] {
-		case '\\': strings.builder_write_string(sb, "\\\\")
-		case '\t': strings.builder_write_string(sb, "\\t")
-		case '\n': strings.builder_write_string(sb, "\\n")
-		case '\r': strings.builder_write_string(sb, "\\r")
-		case 0: strings.builder_write_string(sb, "\\0")
-		case: strings.builder_write_byte(sb, s[i])
+		case '\\': _, _ = strings.builder_write_string(sb, "\\\\")
+		case '\t': _, _ = strings.builder_write_string(sb, "\\t")
+		case '\n': _, _ = strings.builder_write_string(sb, "\\n")
+		case '\r': _, _ = strings.builder_write_string(sb, "\\r")
+		case 0: _, _ = strings.builder_write_string(sb, "\\0")
+		case: _ = strings.builder_write_byte(sb, s[i])
 		}
 	}
 }
@@ -146,14 +146,14 @@ field_unescape :: proc(s: string, allocator: Allocator = context.allocator) -> s
 	sb := strings.builder_make(0, allocator)
 
 	for i := 0; i < len(s); i += 1 {
-		if s[i] != '\\' || i + 1 >= len(s) { strings.builder_write_byte(&sb, s[i]); continue }
+		if s[i] != '\\' || i + 1 >= len(s) { _ = strings.builder_write_byte(&sb, s[i]); continue }
 		i += 1
 		switch s[i] {
-		case 't': strings.builder_write_byte(&sb, '\t')
-		case 'n': strings.builder_write_byte(&sb, '\n')
-		case 'r': strings.builder_write_byte(&sb, '\r')
-		case '0': strings.builder_write_byte(&sb, 0)
-		case: strings.builder_write_byte(&sb, s[i])
+		case 't': _ = strings.builder_write_byte(&sb, '\t')
+		case 'n': _ = strings.builder_write_byte(&sb, '\n')
+		case 'r': _ = strings.builder_write_byte(&sb, '\r')
+		case '0': _ = strings.builder_write_byte(&sb, 0)
+		case: _ = strings.builder_write_byte(&sb, s[i])
 		}
 	}
 
@@ -217,14 +217,14 @@ write_escaped :: proc(b: ^strings.Builder, s: string, also: Escapes = {}) {
 				i += 1
 				continue
 			}
-			strings.builder_write_string(b, s[start:i])
-			strings.builder_write_string(b, rep)
+			_, _ = strings.builder_write_string(b, s[start:i])
+			_, _ = strings.builder_write_string(b, rep)
 			i    += width
 			start = i
 		}
 	}
 
-	strings.builder_write_string(b, s[start:])
+	_, _ = strings.builder_write_string(b, s[start:])
 }
 
 @(private = "file") V16 :: #simd[16]u8

@@ -123,8 +123,8 @@ run :: proc(args: []string) -> int {
 		if err != .None { _ = os.write_standard_error(fmt.to_string("cannot read {}\n", path)); return 1 }
 		l := load_read(string(data))
 		if l.contentful < 0 && l.load_event < 0 { _ = os.write_standard_error(fmt.to_string("{}: no load in it\n", path)); continue }
-		collections.append(&loads, l)
-		collections.append(&reports, report_of(l))
+		_ = collections.append(&loads, l)
+		_ = collections.append(&reports, report_of(l))
 	}
 
 	print_report(collections.to_slice(&loads), collections.to_slice(&reports), tooling.flag_int(f, "-Top", TOP_ROWS), tooling.flag_has(f, "-Tasks"))
@@ -146,14 +146,14 @@ load_read :: proc(text: string) -> Load {
 		if len(cols) < COLUMNS_MIN do continue
 		start, _ := strconv.parse_f64(cols[0])
 		ms, _    := strconv.parse_f64(cols[1])
-		collections.append(&rows, Row {start, ms, cols[2], cols})
+		_ = collections.append(&rows, Row {start, ms, cols[2], cols})
 		if cols[3] == "Mark" && (cols[4] == MARK_LOAD || thread == "") { thread = cols[2] } // (the window thread says the load)
 	}
 
 	origins := collections.map_make(string, string, 0, context.temp_allocator)
 
 	for r in collections.to_slice(&rows) {
-		if r.thread == thread && r.cols[3] == "Origin" && len(r.cols) >= COLUMNS_OWNED { collections.set(&origins, r.cols[7], r.cols[4]) }
+		if r.thread == thread && r.cols[3] == "Origin" && len(r.cols) >= COLUMNS_OWNED { _ = collections.set(&origins, r.cols[7], r.cols[4]) }
 	}
 
 	l      := Load {navigate = -1, contentful = -1, largest = -1, load_event = -1, settled = -1}
@@ -171,13 +171,13 @@ load_read :: proc(text: string) -> Load {
 			case MARK_LOAD: if l.load_event < 0 { l.load_event = r.start }
 			}
 		case "Phase":
-			collections.append(&spans, Span {start = r.start, end = r.start + r.ms, kind = "Phase", label = r.cols[4]})
-			if r.cols[4] == PHASE_FRAME { collections.append(&frames, r.start) }
+			_ = collections.append(&spans, Span {start = r.start, end = r.start + r.ms, kind = "Phase", label = r.cols[4]})
+			if r.cols[4] == PHASE_FRAME { _ = collections.append(&frames, r.start) }
 		case "Task", "Work":
 			if len(r.cols) < COLUMNS_OWNED do continue
 			origin, known := collections.get(&origins, r.cols[7])
 			at := strings.last_index_string(r.cols[4], SOURCES)
-			collections.append(&spans, Span {start = r.start, end = r.start + r.ms, kind = r.cols[3], label = at >= 0 ?r.cols[4][at + len(SOURCES):]: r.cols[4],
+			_ = collections.append(&spans, Span {start = r.start, end = r.start + r.ms, kind = r.cols[3], label = at >= 0 ?r.cols[4][at + len(SOURCES):]: r.cols[4],
 					owner = Owner {r.cols[5], known ?origin: BROWSER_ORIGIN, r.cols[8] == "true"}})
 		}
 	}
@@ -201,7 +201,7 @@ segments_of :: proc(spans: []Span) -> (busy, waits: []Segment) {
 		if to <= from || len(stack) == 0 do return
 		top := stack[len(stack) - 1]
 		if top.kind == "Phase" && top.label == PHASE_IDLE do return
-		if top.kind == "Phase" && top.label == PHASE_WAIT { collections.append(&out.waits, Segment { start = from, end = to, phase = PHASE_WAIT }); return }
+		if top.kind == "Phase" && top.label == PHASE_WAIT { _ = collections.append(&out.waits, Segment { start = from, end = to, phase = PHASE_WAIT }); return }
 		s     := Segment {start = from, end = to, owner = Owner {CLASS_INPUT, BROWSER_ORIGIN, false}}
 		found := false
 
@@ -212,7 +212,7 @@ segments_of :: proc(spans: []Span) -> (busy, waits: []Segment) {
 		}
 
 		if found || s.task != "" { s.phase = "" } // (a task or a script inside a frame is theirs, not the frame's)
-		collections.append(&out.busy, s)
+		_ = collections.append(&out.busy, s)
 	}
 	at := 0.0
 
@@ -226,7 +226,7 @@ segments_of :: proc(spans: []Span) -> (busy, waits: []Segment) {
 
 		emit(&out, collections.to_slice(&stack), at, sp.start)
 		at = max(at, sp.start)
-		collections.append(&stack, sp)
+		_ = collections.append(&stack, sp)
 	}
 
 	for stack.count > 0 {
@@ -283,13 +283,13 @@ report_of :: proc(l: Load) -> (r: Report) {
 		add := within(l, from, settled, s.start, s.end)
 		if add.settled == 0 do continue
 		r.busy = sums_add(r.busy, add)
-		collections.set(&r.by_owner, s.owner, sums_add((collections.get(&r.by_owner, s.owner) or_else {}), add))
+		_ = collections.set(&r.by_owner, s.owner, sums_add((collections.get(&r.by_owner, s.owner) or_else {}), add))
 		k := Key {s.owner, s.task}
-		collections.set(&r.by_task, k, sums_add((collections.get(&r.by_task, k) or_else {}), add))
-		if s.phase != "" { collections.set(&r.by_phase, s.phase, sums_add((collections.get(&r.by_phase, s.phase) or_else {}), add)) }
+		_ = collections.set(&r.by_task, k, sums_add((collections.get(&r.by_task, k) or_else {}), add))
+		if s.phase != "" { _ = collections.set(&r.by_phase, s.phase, sums_add((collections.get(&r.by_phase, s.phase) or_else {}), add)) }
 	}
 
-	for s in l.waits { collections.set(&r.by_phase, s.phase, sums_add((collections.get(&r.by_phase, s.phase) or_else {}), within(l, from, settled, s.start, s.end))) }
+	for s in l.waits { _ = collections.set(&r.by_phase, s.phase, sums_add((collections.get(&r.by_phase, s.phase) or_else {}), within(l, from, settled, s.start, s.end))) }
 
 	for at in l.frames {
 		if at < from || at >= settled do continue
@@ -330,7 +330,7 @@ print_rows :: proc($K: typeid, reports: []Report, keys: collections.Map(K, bool)
 		for &r, i in reports { w[i] = get(&r, k).settled }
 
 		mid, _, _ := spread(w)
-		collections.append(&rows, Row {k, mid})
+		_ = collections.append(&rows, Row {k, mid})
 	}
 
 	slice.sort_by(collections.to_slice(&rows), proc(a, b: Row) -> bool { return a.weight > b.weight })
@@ -377,9 +377,9 @@ print_report :: proc(loads: []Load, reports: []Report, top: int, tasks: bool) {
 	for &r, i in reports {
 		bc[i], bs[i] = r.busy.contentful, r.busy.settled
 
-		for _me0 in r.by_owner.entries { if _me0.state != .Occupied do continue; o := _me0.key; collections.set(&owners, o, true); collections.set(&classes, Owner { class = o.class, third_party = o.third_party }, true) }
+		for _me0 in r.by_owner.entries { if _me0.state != .Occupied do continue; o := _me0.key; _ = collections.set(&owners, o, true); _ = collections.set(&classes, Owner { class = o.class, third_party = o.third_party }, true) }
 
-		for _me1 in r.by_task.entries { if _me1.state != .Occupied do continue; k := _me1.key; collections.set(&task_keys, k, true) }
+		for _me1 in r.by_task.entries { if _me1.state != .Occupied do continue; k := _me1.key; _ = collections.set(&task_keys, k, true) }
 	}
 
 	_ = os.write_standard_output(fmt.to_string("the thread busy: {} up to the paint, {} up to settled\n", cell(bc), cell(bs)))
@@ -402,7 +402,7 @@ print_report :: proc(loads: []Load, reports: []Report, top: int, tasks: bool) {
 	for &r, i in reports {
 		fc[i], fg[i], fs[i] = r.frames.contentful, r.frames.largest, r.frames.settled
 
-		for _me2 in r.by_phase.entries { if _me2.state != .Occupied do continue; p := _me2.key; collections.set(&phases, p, true) }
+		for _me2 in r.by_phase.entries { if _me2.state != .Occupied do continue; p := _me2.key; _ = collections.set(&phases, p, true) }
 	}
 
 	_ = os.write_standard_output("\n")
