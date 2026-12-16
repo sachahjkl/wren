@@ -1,7 +1,6 @@
 #module style
 
 #import "base:runtime"
-#import "std:reflect"
 #import "std:strings"
 #import "std:testing"
 #import "wb:base"
@@ -116,15 +115,16 @@ compile_declarations_of :: proc(e: ^Engine, text: string, a: Allocator) -> []Pre
 // Every name of `E` and its upper case found by the table and by a scan, at its index; with `_`, none.
 @(private = "file")
 keyword_check :: proc(t: ^testing.T, $E: typeid) {
-	names := reflect.enum_field_names(E)
+	variants := type_info(typeid_of(E)).variants
 
-	for n, i in names {
-		css_name   := base.ascii_lower(n, context.temp_allocator)
+	for variant, i in variants {
+		n        := variant.name
+		css_name := base.ascii_lower(n, context.temp_allocator)
 		css_name, _ = strings.replace_all(css_name, "_", "-", context.temp_allocator)
 
 		for id in ([2]string { css_name, base.ascii_upper(css_name, context.temp_allocator) }) {
 			got, ok       := keyword_index(id, E)
-			want, want_ok := keyword_scan(id, names)
+			want, want_ok := keyword_scan(id, variants)
 			testing.expectf(t, ok && got == i && want_ok && want == i, "keyword {}", id)
 		}
 

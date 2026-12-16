@@ -7,7 +7,6 @@ mem :: #import "std:memory"
 #import "wb:css"
 #import "std:collections"
 #import "std:os"
-#import "std:reflect"
 
 // Interpolation of computed values (CSS Values 4 §3, Transitions 1, Transforms 2 §10, Backgrounds 3, Filter Effects 1):
 // numbers, lengths (mixed units through calc()), colors (premultiplied, in sRGB or OKLab per preference), shadow lists,
@@ -79,8 +78,8 @@ interpolate_prop :: proc(dst, a, b: ^Computed, p: Prop, t: f64, ctx: ^Interp_Ctx
 	da, db := prop_fields(dst, p)
 	aa, ab := prop_fields(a, p)
 	ba, bb := prop_fields(b, p)
-	if !interp(da.data, aa.data, ba.data, reflect.type_info_of(da.id), t, ctx) { return false }
-	if db.data != nil && !interp(db.data, ab.data, bb.data, reflect.type_info_of(db.id), t, ctx) { return false }
+	if !interp(da.data, aa.data, ba.data, type_info(da.id), t, ctx) { return false }
+	if db.data != nil && !interp(db.data, ab.data, bb.data, type_info(db.id), t, ctx) { return false }
 	clamp_prop(dst, p)
 	return true
 }
@@ -125,7 +124,7 @@ lerp32 :: #force_inline proc(a, b: f32, t: f64) -> f32 { return f32(f64(a) + (f6
 // By type
 
 @(private)
-interp :: proc(dst, a, b: rawptr, ti: ^reflect.Type_Info, t: f64, ctx: ^Interp_Ctx) -> bool {
+interp :: proc(dst, a, b: rawptr, ti: ^Type_Info, t: f64, ctx: ^Interp_Ctx) -> bool {
 	switch ti.id {
 	case Length: return interp_length((^Length)(dst), (^Length)(a)^, (^Length)(b)^, t, ctx)
 	case css.Color:
@@ -184,64 +183,67 @@ interp :: proc(dst, a, b: rawptr, ti: ^reflect.Type_Info, t: f64, ctx: ^Interp_C
 		x, y := (^^Clip_Path)(a)^, (^^Clip_Path)(b)^
 		if x == nil || y == nil { (^^Clip_Path)(dst)^ = x; return x == y }
 		r := (mem.new(Clip_Path, ctx.alloc) or_else nil)
-		if !interp(r, x, y, reflect.type_info_of(typeid_of(Clip_Path)), t, ctx) { return false }
+		if !interp(r, x, y, type_info(typeid_of(Clip_Path)), t, ctx) { return false }
 		(^^Clip_Path)(dst)^ = r
 		return true
 	case Easing, Image, ^Gradient, Content, Transition_Prop:
 		if deep_equal(a, b, ti) { intrinsics.mem_copy(dst, a, ti.size); return true }
 		return false
 	}
-	base := reflect.type_info_base(ti)
-	#partial switch v in base.variant {
-	case reflect.Type_Info_Float:
+	shape := value_shape(ti)
+	#partial switch shape.kind {
+	case .Float:
 		switch ti.size {
 		case 4: (^f32)(dst)^ = lerp32((^f32)(a)^, (^f32)(b)^, t)
 		case 8: (^f64)(dst)^ = lerp64((^f64)(a)^, (^f64)(b)^, t)
 		case: return false
 		}
 		return true
-	case reflect.Type_Info_Integer:
+	case .Int:
 		x, y: f64
 		switch ti.size {
-		case 1: x, y = v.signed ?f64((^i8)(a)^): f64((^u8)(a)^), v.signed ?f64((^i8)(b)^): f64((^u8)(b)^)
-		case 2: x, y = v.signed ?f64((^i16)(a)^): f64((^u16)(a)^), v.signed ?f64((^i16)(b)^): f64((^u16)(b)^)
-		case 4: x, y = v.signed ?f64((^i32)(a)^): f64((^u32)(a)^), v.signed ?f64((^i32)(b)^): f64((^u32)(b)^)
-		case 8: x, y = v.signed ?f64((^i64)(a)^): f64((^u64)(a)^), v.signed ?f64((^i64)(b)^): f64((^u64)(b)^)
+		case 1: x, y = shape.signed ?f64((^i8)(a)^): f64((^u8)(a)^), shape.signed ?f64((^i8)(b)^): f64((^u8)(b)^)
+		case 2: x, y = shape.signed ?f64((^i16)(a)^): f64((^u16)(a)^), shape.signed ?f64((^i16)(b)^): f64((^u16)(b)^)
+		case 4: x, y = shape.signed ?f64((^i32)(a)^): f64((^u32)(a)^), shape.signed ?f64((^i32)(b)^): f64((^u32)(b)^)
+		case 8: x, y = shape.signed ?f64((^i64)(a)^): f64((^u64)(a)^), shape.signed ?f64((^i64)(b)^): f64((^u64)(b)^)
 		case: return false
 		}
 		r := math.round(lerp64(x, y, t))
 		switch ti.size {
-		case 1: if v.signed { (^i8)(dst)^ = i8(clamp(r, -128, 127)) } else { (^u8)(dst)^ = u8(clamp(r, 0, 255)) }
-		case 2: if v.signed { (^i16)(dst)^ = i16(clamp(r, -32768, 32767)) } else { (^u16)(dst)^ = u16(clamp(r, 0, 65535)) }
-		case 4: if v.signed { (^i32)(dst)^ = i32(clamp(r, -2e9, 2e9)) } else { (^u32)(dst)^ = u32(clamp(r, 0, 4e9)) }
-		case 8: if v.signed { (^i64)(dst)^ = i64(r) } else { (^u64)(dst)^ = u64(max(r, 0)) }
+		case 1: if shape.signed { (^i8)(dst)^ = i8(clamp(r, -128, 127)) } else { (^u8)(dst)^ = u8(clamp(r, 0, 255)) }
+		case 2: if shape.signed { (^i16)(dst)^ = i16(clamp(r, -32768, 32767)) } else { (^u16)(dst)^ = u16(clamp(r, 0, 65535)) }
+		case 4: if shape.signed { (^i32)(dst)^ = i32(clamp(r, -2e9, 2e9)) } else { (^u32)(dst)^ = u32(clamp(r, 0, 4e9)) }
+		case 8: if shape.signed { (^i64)(dst)^ = i64(r) } else { (^u64)(dst)^ = u64(max(r, 0)) }
 		}
 		return true
-	case reflect.Type_Info_Struct:
-		for i in 0..<int(v.field_count) {
-			off := v.offsets[i]
-			if !interp(rawptr(uintptr(dst) + off), rawptr(uintptr(a) + off), rawptr(uintptr(b) + off), v.types[i], t, ctx) { return false }
-		}
-
-		return true
-	case reflect.Type_Info_Array:
-		for i in 0..<v.count {
-			off := uintptr(i * v.elem_size)
-			if !interp(rawptr(uintptr(dst) + off), rawptr(uintptr(a) + off), rawptr(uintptr(b) + off), v.elem, t, ctx) { return false }
+	case .Struct:
+		for field in shape.fields {
+			off := uintptr(field.offset)
+			if !interp(rawptr(uintptr(dst) + off), rawptr(uintptr(a) + off), rawptr(uintptr(b) + off), type_info(field.type), t, ctx) { return false }
 		}
 
 		return true
-	case reflect.Type_Info_Slice:
+	case .Array:
+		element := type_info(shape.element)
+
+		for i in 0..<shape.count {
+			off := uintptr(i * element.size)
+			if !interp(rawptr(uintptr(dst) + off), rawptr(uintptr(a) + off), rawptr(uintptr(b) + off), element, t, ctx) { return false }
+		}
+
+		return true
+	case .Slice:
 		sa, sb := (^_Raw_Slice)(a), (^_Raw_Slice)(b)
 		if sa.len != sb.len { return false }
 		if sa.len == 0 { (^_Raw_Slice)(dst)^ = sa^; return true }
-		raw_bytes, err := mem.allocate_bytes(sa.len * v.elem_size, v.elem.align, ctx.alloc)
+		element        := type_info(shape.element)
+		raw_bytes, err := mem.allocate_bytes(sa.len * element.size, element.align, ctx.alloc)
 		data := raw_data(raw_bytes)
 		if err != .None { return false }
 
 		for i in 0..<sa.len {
-			off := uintptr(i * v.elem_size)
-			if !interp(rawptr(uintptr(data) + off), rawptr(uintptr(sa.data) + off), rawptr(uintptr(sb.data) + off), v.elem, t, ctx) { return false }
+			off := uintptr(i * element.size)
+			if !interp(rawptr(uintptr(data) + off), rawptr(uintptr(sa.data) + off), rawptr(uintptr(sb.data) + off), element, t, ctx) { return false }
 		}
 
 		(^_Raw_Slice)(dst)^ = _Raw_Slice {data = data, len = sa.len}
@@ -509,7 +511,7 @@ interp_transforms :: proc(a_in, b_in: []Transform_Op, t: f64, ctx: ^Interp_Ctx) 
 @(private)
 clone_ops :: proc(ops: []Transform_Op, a: Allocator) -> []Transform_Op {
 	s := ops
-	deep_clone(&s, reflect.type_info_of(typeid_of([]Transform_Op)), a)
+	deep_clone(&s, type_info(typeid_of([]Transform_Op)), a)
 	return s
 }
 
@@ -623,14 +625,14 @@ add_prop :: proc(dst, underlying, value: ^Computed, p: Prop, ctx: ^Interp_Ctx) -
 	ua, ub := prop_fields(underlying, p)
 	va, vb := prop_fields(value, p)
 	if db.data != nil && p != .Color { return false } // `color` adds in both color schemes
-	if !add_values(da.data, ua.data, va.data, reflect.type_info_of(da.id), ctx) { return false }
-	if db.data != nil && !add_values(db.data, ub.data, vb.data, reflect.type_info_of(db.id), ctx) { return false }
+	if !add_values(da.data, ua.data, va.data, type_info(da.id), ctx) { return false }
+	if db.data != nil && !add_values(db.data, ub.data, vb.data, type_info(db.id), ctx) { return false }
 	clamp_prop(dst, p)
 	return true
 }
 
 @(private)
-add_values :: proc(dst, a, b: rawptr, ti: ^reflect.Type_Info, ctx: ^Interp_Ctx) -> bool {
+add_values :: proc(dst, a, b: rawptr, ti: ^Type_Info, ctx: ^Interp_Ctx) -> bool {
 	switch ti.id {
 	case f32: (^f32)(dst)^ = (^f32)(a)^ + (^f32)(b)^; return true
 	case i32: (^i32)(dst)^ = (^i32)(a)^ + (^i32)(b)^; return true
@@ -653,22 +655,25 @@ add_values :: proc(dst, a, b: rawptr, ti: ^reflect.Type_Info, ctx: ^Interp_Ctx) 
 		(^Length)(dst)^ = Length {kind = .Calc, calc = sum}
 		return true
 	}
-	base := reflect.type_info_base(ti)
-	#partial switch v in base.variant {
-	case reflect.Type_Info_Array:
-		for i in 0..<v.count {
-			off := uintptr(i * v.elem_size)
-			if !add_values(rawptr(uintptr(dst) + off), rawptr(uintptr(a) + off), rawptr(uintptr(b) + off), v.elem, ctx) { return false }
+	shape := value_shape(ti)
+	#partial switch shape.kind {
+	case .Array:
+		element := type_info(shape.element)
+
+		for i in 0..<shape.count {
+			off := uintptr(i * element.size)
+			if !add_values(rawptr(uintptr(dst) + off), rawptr(uintptr(a) + off), rawptr(uintptr(b) + off), element, ctx) { return false }
 		}
 
 		return true
-	case reflect.Type_Info_Struct:
-		for i in 0..<int(v.field_count) {
-			off        := v.offsets[i]
+	case .Struct:
+		for field in shape.fields {
+			off        := uintptr(field.offset)
 			pa, pb, pd := rawptr(uintptr(a) + off), rawptr(uintptr(b) + off), rawptr(uintptr(dst) + off)
-			if add_values(pd, pa, pb, v.types[i], ctx) { continue }
-			if !deep_equal(pa, pb, v.types[i]) { return false } // a field that does not add must agree (kinds, flags)
-			intrinsics.mem_copy(pd, pa, v.types[i].size)
+			field_type := type_info(field.type)
+			if add_values(pd, pa, pb, field_type, ctx) { continue }
+			if !deep_equal(pa, pb, field_type) { return false } // a field that does not add must agree (kinds, flags)
+			intrinsics.mem_copy(pd, pa, field_type.size)
 		}
 
 		return true

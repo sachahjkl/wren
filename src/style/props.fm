@@ -7,7 +7,6 @@ virtual :: #import "std:os"
 #import "std:sync"
 #import "wb:base"
 #import "std:collections"
-#import "std:reflect"
 
 // Generic access to the computed value of one longhand: `prop_fields` maps a property to the field(s) of `Computed` that
 // hold it, and reflection over the field types gives copying, comparing and deep cloning (and, in interpolate.odin,
@@ -57,23 +56,23 @@ ps_of :: proc "contextless" (props: ..Prop) -> (r: Prop_Set) {
 @(private) inherited_list: [69]Prop
 
 // A field of a Computed: in the struct itself (group Main) or in one of its groups, at `offset` from the group's start.
-Field_Info :: struct {
+Computed_Field :: struct {
 	group:  Group,
 	offset: uintptr,
 	size:   int,
-	ti:     ^reflect.Type_Info,
+	ti:     ^Type_Info,
 	plain:  bool, // no pointers and no padding: equal exactly when the bytes are
 	name:   string,
 }
 
 // Every field, group by group (the group pointers themselves left out); `group_fields[g]` is the run of group g.
-@(private) computed_fields: collections.Array(Field_Info)
-@(private) group_fields: [Group][]Field_Info
+@(private) computed_fields: collections.Array(Computed_Field)
+@(private) group_fields: [Group][]Computed_Field
 
 // Where each property lives in a Computed: its group, and one or two (offset, size) pairs in it, so copying needs no
 // dispatch.
 @(private)
-Prop_Slot :: struct { group: Group, off: [2]uintptr, size: [2]int, ti: [2]^reflect.Type_Info }
+Prop_Slot :: struct { group: Group, off: [2]uintptr, size: [2]int, ti: [2]^Type_Info }
 @(private) prop_slots: [Prop]Prop_Slot
 
 // The groups of the initial values, shared by every style that sets none of a group's properties: read-only pages, so
@@ -101,13 +100,15 @@ props_init :: proc() {
 			for p in Prop {
 				a, b := prop_fields(&probe, p)
 				sl   := &prop_slots[p]
-				sl.group, sl.off[0]  = group_of(&probe, &probe_groups, a.data)
-				sl.size[0], sl.ti[0] = reflect.type_info_of(a.id).size, reflect.type_info_of(a.id)
+				sl.group, sl.off[0] = group_of(&probe, &probe_groups, a.data)
+				sl.ti[0]   = type_info(a.id)
+				sl.size[0] = sl.ti[0].size
 				if b.data != nil {
 					g: Group
 					g, sl.off[1] = group_of(&probe, &probe_groups, b.data)
 					assert(g == sl.group, "the two fields of a property in two groups")
-					sl.size[1], sl.ti[1] = reflect.type_info_of(b.id).size, reflect.type_info_of(b.id)
+					sl.ti[1]   = type_info(b.id)
+					sl.size[1] = sl.ti[1].size
 				}
 			}
 
@@ -119,17 +120,16 @@ props_init :: proc() {
 
 			for p in Prop { assert((prop_slots[p].group == .Inherited) == inherited_table[p], "an inherited property outside the inherited group, or the reverse") }
 
-			computed_fields = collections.array_make(Field_Info, 0, base.permanent_allocator())
+			computed_fields = collections.array_make(Computed_Field, 0, base.permanent_allocator())
 			starts: [Group]int
 
 			for g in Group {
 				starts[g] = computed_fields.count
-				st       := reflect.type_info_base(group_type(g)).variant.(reflect.Type_Info_Struct)
 
-				for i in 0..<int(st.field_count) {
-					if g == .Main && len(st.names[i]) >= 6 && st.names[i][len(st.names[i]) - 6:] == "_group" { continue } // (Main: the group pointers)
-					ft := st.types[i]
-					collections.array_append(&computed_fields, Field_Info {group = g, offset = st.offsets[i], size = ft.size, ti = ft, plain = is_plain(ft), name = st.names[i]})
+				for field in group_type(g).fields {
+					if g == .Main && len(field.name) >= 6 && field.name[len(field.name) - 6:] == "_group" { continue } // (Main: the group pointers)
+					field_type := type_info(field.type)
+					collections.array_append(&computed_fields, Computed_Field {group = g, offset = uintptr(field.offset), size = field_type.size, ti = field_type, plain = is_plain(field_type), name = field.name})
 				}
 			}
 
@@ -143,19 +143,19 @@ props_init :: proc() {
 @(private) GROUP_MAX_BYTES :: 1024
 
 @(private)
-group_type :: proc(g: Group) -> ^reflect.Type_Info {
+group_type :: proc(g: Group) -> ^Type_Info {
 	switch g {
-	case .Main: return reflect.type_info_of(typeid_of(Computed))
-	case .Inherited: return reflect.type_info_of(typeid_of(Inherited_Group))
-	case .Background: return reflect.type_info_of(typeid_of(Background_Group))
-	case .Transform: return reflect.type_info_of(typeid_of(Transform_Group))
-	case .Motion: return reflect.type_info_of(typeid_of(Motion_Group))
-	case .Grid: return reflect.type_info_of(typeid_of(Grid_Group))
-	case .Mask: return reflect.type_info_of(typeid_of(Mask_Group))
-	case .Decor: return reflect.type_info_of(typeid_of(Decor_Group))
-	case .Box_Extra: return reflect.type_info_of(typeid_of(Box_Extra_Group))
-	case .Flex: return reflect.type_info_of(typeid_of(Flex_Group))
-	case .Rare: return reflect.type_info_of(typeid_of(Rare_Group))
+	case .Main: return type_info(typeid_of(Computed))
+	case .Inherited: return type_info(typeid_of(Inherited_Group))
+	case .Background: return type_info(typeid_of(Background_Group))
+	case .Transform: return type_info(typeid_of(Transform_Group))
+	case .Motion: return type_info(typeid_of(Motion_Group))
+	case .Grid: return type_info(typeid_of(Grid_Group))
+	case .Mask: return type_info(typeid_of(Mask_Group))
+	case .Decor: return type_info(typeid_of(Decor_Group))
+	case .Box_Extra: return type_info(typeid_of(Box_Extra_Group))
+	case .Flex: return type_info(typeid_of(Flex_Group))
+	case .Rare: return type_info(typeid_of(Rare_Group))
 	}
 	return nil
 }
@@ -281,23 +281,36 @@ reset_noninherited :: proc(dst, initial: ^Computed) {
 
 is_inherited :: #force_inline proc(p: Prop) -> bool { return inherited_table[p] }
 
+// Structural walks use the representation of distinct and atomic values.
+@(private)
+value_shape :: proc "contextless" (info: ^Type_Info) -> ^Type_Info {
+	shape := info
+
+	for shape.kind == .Distinct || shape.kind == .Atomic {
+		shape = type_info(shape.element)
+	}
+
+	return shape
+}
+
 // No pointer anywhere inside, and no padding: byte comparison is value comparison.
 @(private)
-is_plain :: proc(ti: ^reflect.Type_Info) -> bool {
-	t := reflect.type_info_base(ti)
-	#partial switch v in t.variant {
-	case reflect.Type_Info_Integer, reflect.Type_Info_Enum, reflect.Type_Info_Boolean, reflect.Type_Info_Bit_Set:
+is_plain :: proc(ti: ^Type_Info) -> bool {
+	t := value_shape(ti)
+	#partial switch t.kind {
+	case .Int, .Enum, .Bool, .Bit_Set:
 		return true
-	case reflect.Type_Info_Float:
+	case .Float:
 		return false // -0 == 0
-	case reflect.Type_Info_Array:
-		return is_plain(v.elem)
-	case reflect.Type_Info_Struct:
+	case .Array:
+		return is_plain(type_info(t.element))
+	case .Struct:
 		sum := 0
 
-		for i in 0..<int(v.field_count) {
-			if !is_plain(v.types[i]) { return false }
-			sum += v.types[i].size
+		for field in t.fields {
+			field_type := type_info(field.type)
+			if !is_plain(field_type) { return false }
+			sum += field_type.size
 		}
 
 		return sum == t.size
@@ -563,7 +576,7 @@ prop_fields :: proc(c: ^Computed, p: Prop) -> (a: any, b: any) {
 }
 
 @(private)
-field_size :: #force_inline proc(a: any) -> int { return reflect.type_info_of(a.id).size }
+field_size :: #force_inline proc(a: any) -> int { return type_info(a.id).size }
 
 // Copies one property from `src` into `dst` (inherit, initial, unset and inheritance itself all use it). Shallow: pointers
 // are shared, which is right inside one `Styled` arena. A property of a group: `dst` owns its group (cx_take,
@@ -596,8 +609,8 @@ clone_prop :: proc(dst, src: ^Computed, p: Prop, alloc: Allocator) {
 	prop_take(dst, p, alloc)
 	copy_prop(dst, src, p)
 	da, db := prop_fields(dst, p)
-	deep_clone(da.data, reflect.type_info_of(da.id), alloc)
-	if db.data != nil { deep_clone(db.data, reflect.type_info_of(db.id), alloc) }
+	deep_clone(da.data, type_info(da.id), alloc)
+	if db.data != nil { deep_clone(db.data, type_info(db.id), alloc) }
 }
 
 ////////////////////////////////
@@ -605,97 +618,102 @@ clone_prop :: proc(dst, src: ^Computed, p: Prop, alloc: Allocator) {
 
 // Structural equality: slices and strings by content, pointers by what they point to (computed styles and custom
 // properties by their own comparisons), floats by value.
-deep_equal :: proc(a, b: rawptr, ti: ^reflect.Type_Info) -> bool {
+deep_equal :: proc(a, b: rawptr, ti: ^Type_Info) -> bool {
 	if a == b { return true }
-	t := reflect.type_info_base(ti)
-	#partial switch v in t.variant {
-	case reflect.Type_Info_Struct:
-		for i in 0..<int(v.field_count) {
-			off := v.offsets[i]
-			if !deep_equal(rawptr(uintptr(a) + off), rawptr(uintptr(b) + off), v.types[i]) { return false }
+	t := value_shape(ti)
+	#partial switch t.kind {
+	case .Struct:
+		for field in t.fields {
+			off := uintptr(field.offset)
+			if !deep_equal(rawptr(uintptr(a) + off), rawptr(uintptr(b) + off), type_info(field.type)) { return false }
 		}
 
 		return true
-	case reflect.Type_Info_Array:
-		if is_plain(v.elem) { return mem.bytes_compare(([^]u8)(a)[:int(t.size)], ([^]u8)(b)[:int(t.size)]) == 0 }
+	case .Array:
+		element := type_info(t.element)
+		if is_plain(element) { return mem.bytes_compare(([^]u8)(a)[:t.size], ([^]u8)(b)[:t.size]) == 0 }
 
-		for i in 0..<v.count {
-			off := uintptr(i * v.elem_size)
-			if !deep_equal(rawptr(uintptr(a) + off), rawptr(uintptr(b) + off), v.elem) { return false }
+		for i in 0..<t.count {
+			off := uintptr(i * element.size)
+			if !deep_equal(rawptr(uintptr(a) + off), rawptr(uintptr(b) + off), element) { return false }
 		}
 
 		return true
-	case reflect.Type_Info_Slice:
+	case .Slice:
 		sa, sb := (^_Raw_Slice)(a), (^_Raw_Slice)(b)
 		if sa.len != sb.len { return false }
 		if sa.data == sb.data || sa.len == 0 { return true }
+		element := type_info(t.element)
 
 		for i in 0..<sa.len {
-			off := uintptr(i * v.elem_size)
-			if !deep_equal(rawptr(uintptr(sa.data) + off), rawptr(uintptr(sb.data) + off), v.elem) { return false }
+			off := uintptr(i * element.size)
+			if !deep_equal(rawptr(uintptr(sa.data) + off), rawptr(uintptr(sb.data) + off), element) { return false }
 		}
 
 		return true
-	case reflect.Type_Info_String:
+	case .String:
 		return (^string)(a)^ == (^string)(b)^
-	case reflect.Type_Info_Pointer:
+	case .Pointer:
 		pa, pb := (^rawptr)(a)^, (^rawptr)(b)^
 		if pa == pb { return true }
-		if pa == nil || pb == nil || v.elem == nil { return false }
-		switch v.elem.id {
+		if pa == nil || pb == nil || t.element == nil { return false }
+		switch t.element {
 		case Computed: return computed_equal((^Computed)(pa), (^Computed)(pb))
 		case Custom_Props: return custom_equal((^Custom_Props)(pa), (^Custom_Props)(pb))
 		}
-		return deep_equal(pa, pb, v.elem)
-	case reflect.Type_Info_Float:
+		return deep_equal(pa, pb, type_info(t.element))
+	case .Float:
 		switch t.size {
 		case 4: return (^f32)(a)^ == (^f32)(b)^
 		case 8: return (^f64)(a)^ == (^f64)(b)^
 		}
-	case reflect.Type_Info_Union:
+	case .Union:
 		return false // not used in computed values; conservative
 	}
-	return mem.bytes_compare(([^]u8)(a)[:int(t.size)], ([^]u8)(b)[:int(t.size)]) == 0
+	return mem.bytes_compare(([^]u8)(a)[:t.size], ([^]u8)(b)[:t.size]) == 0
 }
 
 // Replaces every pointer reachable from `p` by a copy in `alloc` (strings, slices, calc trees, gradients...). Computed
 // styles and custom property maps are left shared: they are not part of a property value.
-deep_clone :: proc(p: rawptr, ti: ^reflect.Type_Info, alloc: Allocator) {
-	t := reflect.type_info_base(ti)
-	#partial switch v in t.variant {
-	case reflect.Type_Info_Struct:
-		for i in 0..<int(v.field_count) { deep_clone(rawptr(uintptr(p) + v.offsets[i]), v.types[i], alloc) }
-	case reflect.Type_Info_Array:
-		if is_plain(v.elem) { return }
+deep_clone :: proc(p: rawptr, ti: ^Type_Info, alloc: Allocator) {
+	t := value_shape(ti)
+	#partial switch t.kind {
+	case .Struct:
+		for field in t.fields { deep_clone(rawptr(uintptr(p) + uintptr(field.offset)), type_info(field.type), alloc) }
+	case .Array:
+		element := type_info(t.element)
+		if is_plain(element) { return }
 
-		for i in 0..<v.count { deep_clone(rawptr(uintptr(p) + uintptr(i * v.elem_size)), v.elem, alloc) }
-	case reflect.Type_Info_Slice:
+		for i in 0..<t.count { deep_clone(rawptr(uintptr(p) + uintptr(i * element.size)), element, alloc) }
+	case .Slice:
 		s := (^_Raw_Slice)(p)
 		if s.len == 0 || s.data == nil { s.data = nil; s.len = 0; return }
-		n := s.len * v.elem_size
-		raw_bytes, _ := mem.allocate_bytes(n, v.elem.align, alloc)
+		element := type_info(t.element)
+		n       := s.len * element.size
+		raw_bytes, _ := mem.allocate_bytes(n, element.align, alloc)
 		data         := raw_data(raw_bytes)
 		intrinsics.mem_copy(data, s.data, n)
 		s.data = data
 
-		for i in 0..<s.len { deep_clone(rawptr(uintptr(data) + uintptr(i * v.elem_size)), v.elem, alloc) }
-	case reflect.Type_Info_String:
+		for i in 0..<s.len { deep_clone(rawptr(uintptr(data) + uintptr(i * element.size)), element, alloc) }
+	case .String:
 		s := (^string)(p)
 		if len(s^) == 0 { s^ = ""; return }
 		b := (mem.make_slice(u8, len(s^), alloc) or_else nil)
 		copy(b, s^)
 		s^ = string(b)
-	case reflect.Type_Info_Pointer:
+	case .Pointer:
 		pp := (^rawptr)(p)
-		if pp^ == nil || v.elem == nil { return }
-		switch v.elem.id {
+		if pp^ == nil || t.element == nil { return }
+		switch t.element {
 		case Computed, Custom_Props: return
 		}
-		raw_bytes, _ := mem.allocate_bytes(v.elem.size, v.elem.align, alloc)
+		element      := type_info(t.element)
+		raw_bytes, _ := mem.allocate_bytes(element.size, element.align, alloc)
 		data         := raw_data(raw_bytes)
-		intrinsics.mem_copy(data, pp^, v.elem.size)
+		intrinsics.mem_copy(data, pp^, element.size)
 		pp^ = data
-		deep_clone(data, v.elem, alloc)
+		deep_clone(data, element, alloc)
 	}
 }
 

@@ -1,6 +1,5 @@
 #module style
 
-#import "std:reflect"
 #import "std:sync"
 
 // The keywords of the enums that name CSS values (`Space_Between` is written `space-between`), in one hash table made
@@ -71,12 +70,12 @@ keyword_table_build :: proc() {
 	used := 0
 
 	for t in KEYWORD_ENUMS {
-		names := reflect.enum_field_names(t)
+		variants := type_info(t).variants
 
-		for n, i in names { keyword_insert(t, n, u16(i)) }
+		for variant, i in variants { keyword_insert(t, variant.name, u16(i)) }
 
 		keyword_insert(t, KEYWORD_LISTED, KEYWORD_LISTED_VALUE)
-		used += len(names) + 1
+		used += len(variants) + 1
 	}
 
 	assert(used * 2 <= KEYWORD_SLOTS, "the keyword table is more than half full: make KEYWORD_SLOTS larger")
@@ -86,7 +85,7 @@ keyword_table_build :: proc() {
 @(private)
 keyword_index :: proc(id: string, $E: typeid) -> (int, bool) {
 	sync.once_do(&keyword_once, keyword_table_build)
-	names     := reflect.enum_field_names(E)
+	variants  := type_info(typeid_of(E)).variants
 	h         := keyword_hash(E, id, false)
 	listed    := keyword_hash(E, KEYWORD_LISTED, true)
 	is_listed := false
@@ -94,7 +93,7 @@ keyword_index :: proc(id: string, $E: typeid) -> (int, bool) {
 	for i := int(h) & (KEYWORD_SLOTS - 1); keyword_table[i].enum_type != nil; i = (i + 1) & (KEYWORD_SLOTS - 1) {
 		s := &keyword_table[i]
 		if s.enum_type != E { continue }
-		if s.hash == h && s.value != KEYWORD_LISTED_VALUE && names_equal(id, names[s.value]) { return int(s.value), true }
+		if s.hash == h && s.value != KEYWORD_LISTED_VALUE && names_equal(id, variants[s.value].name) { return int(s.value), true }
 	}
 
 	// a miss: no keyword of a listed enum; an enum that is not listed is read name by name
@@ -104,13 +103,13 @@ keyword_index :: proc(id: string, $E: typeid) -> (int, bool) {
 	}
 
 	if is_listed { return 0, false }
-	return keyword_scan(id, names)
+	return keyword_scan(id, variants)
 }
 
 // keyword_index by comparing every name: the reference of the table, and the reading of an enum that is not listed.
 @(private)
-keyword_scan :: proc(id: string, names: []string) -> (int, bool) {
-	for n, i in names { if names_equal(id, n) { return i, true } }
+keyword_scan :: proc(id: string, variants: []Field_Info) -> (int, bool) {
+	for variant, i in variants { if names_equal(id, variant.name) { return i, true } }
 
 	return 0, false
 }

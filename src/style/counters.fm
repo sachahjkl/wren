@@ -8,7 +8,6 @@
 #import "std:collections"
 #import "std:memory"
 #import "std:os"
-#import "std:reflect"
 
 // CSS counters (CSS Lists 3 §4) and quotes (CSS Generated Content 3), resolved while a full style pass walks the document
 // in tree order, so that `content.items` and `marker_text` are text ready to display. Counter styles are the predefined
@@ -573,15 +572,15 @@ counters_carry_over :: proc(s: ^Styled, doc: ^dom.Document, h: base.Handle, old,
 		// (a style thread cannot look at the following siblings' styles, which other threads write: the counters are resolved again)
 		if (old.display == .None) != (c.display == .None) && (in_task || subtree_feeds_counters(s, doc, h, old, c)) { return false }
 		if (old.display == .List_Item) != (c.display == .List_Item) { return false }
-		if !deep_equal(&old.counter_reset, &c.counter_reset, reflect.type_info_of(typeid_of([]Counter_Op))) ||
-		!deep_equal(&old.counter_increment, &c.counter_increment, reflect.type_info_of(typeid_of([]Counter_Op))) ||
-		!deep_equal(&old.counter_set, &c.counter_set, reflect.type_info_of(typeid_of([]Counter_Op))) {
+		if !deep_equal(&old.counter_reset, &c.counter_reset, type_info(typeid_of([]Counter_Op))) ||
+		!deep_equal(&old.counter_increment, &c.counter_increment, type_info(typeid_of([]Counter_Op))) ||
+		!deep_equal(&old.counter_set, &c.counter_set, type_info(typeid_of([]Counter_Op))) {
 			return false
 		}
 	}
 	if c.display == .List_Item {
 		if marker_needs_counter(c.list_style) {
-			if old.display != .List_Item || !deep_equal(&old.list_style, &c.list_style, reflect.type_info_of(typeid_of(List_Marker_Style))) { return false }
+			if old.display != .List_Item || !deep_equal(&old.list_style, &c.list_style, type_info(typeid_of(List_Marker_Style))) { return false }
 			c.marker_text = old.marker_text // (a numbered marker: never a shared record)
 		} else {
 			set_marker(c, marker_for(c.list_style, 0, context.temp_allocator), alloc)
@@ -598,9 +597,9 @@ counters_carry_over :: proc(s: ^Styled, doc: ^dom.Document, h: base.Handle, old,
 			resolve_content(nil, doc, h, &n.content, n, alloc)
 			continue
 		}
-		if used && (!deep_equal(&o.counter_reset, &n.counter_reset, reflect.type_info_of(typeid_of([]Counter_Op))) ||
-			!deep_equal(&o.counter_increment, &n.counter_increment, reflect.type_info_of(typeid_of([]Counter_Op))) ||
-			!deep_equal(&o.counter_set, &n.counter_set, reflect.type_info_of(typeid_of([]Counter_Op)))) {
+		if used && (!deep_equal(&o.counter_reset, &n.counter_reset, type_info(typeid_of([]Counter_Op))) ||
+			!deep_equal(&o.counter_increment, &n.counter_increment, type_info(typeid_of([]Counter_Op))) ||
+			!deep_equal(&o.counter_set, &n.counter_set, type_info(typeid_of([]Counter_Op)))) {
 			return false
 		}
 		if !carry_content(doc, h, &o.content, &n.content, o, n, alloc) { return false }
@@ -619,8 +618,8 @@ counters_carry_over :: proc(s: ^Styled, doc: ^dom.Document, h: base.Handle, old,
 carry_content :: proc(doc: ^dom.Document, h: base.Handle, old, ct: ^Content, old_owner, owner: ^Computed, alloc: Allocator) -> bool {
 	if ct.kind != .Items { return true }
 	if !content_needs_state(ct.parts) { resolve_content(nil, doc, h, ct, owner, alloc); return true }
-	if old.kind != .Items || !deep_equal(&old.parts, &ct.parts, reflect.type_info_of(typeid_of([]Content_Part))) { return false }
-	if !deep_equal(&old_owner.quotes, &owner.quotes, reflect.type_info_of(typeid_of(Quotes))) { return false }
+	if old.kind != .Items || !deep_equal(&old.parts, &ct.parts, type_info(typeid_of([]Content_Part))) { return false }
+	if !deep_equal(&old_owner.quotes, &owner.quotes, type_info(typeid_of(Quotes))) { return false }
 	ct.items = old.items // (content with counters or quotes: never a shared record)
 	return true
 }

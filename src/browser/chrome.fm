@@ -19,7 +19,6 @@ i18n :: #import "trame:i18n"
 #import "wb:url"
 #import "std:collections"
 #import "std:os"
-#import "std:reflect"
 
 Tone :: enum u8 { Weak, Good, Warn, Bad }
 
@@ -593,12 +592,10 @@ info_row :: proc(label, value, id: string, width: f32) {
 
 @(private)
 enum_name :: proc(v: $E) -> string {
-	names  := reflect.enum_field_names(typeid_of(E))
-	vals   := reflect.enum_field_values(typeid_of(E))
 	target := i64(v)
 
-	for val, i in vals {
-		if val == target && i < len(names) { return names[i] }
+	for variant in type_info(typeid_of(E)).variants {
+		if variant.value == target { return variant.name }
 	}
 
 	return ""

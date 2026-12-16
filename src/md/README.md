@@ -27,6 +27,9 @@ Wasm, run by Wasmtime. The window, the widgets, the settings, the install and th
 - **Keep docked developer tools visible.** A single view needs a permanent header for its controls.
   Rendering comparisons need the same glyphs on both paths. Finish queued raster jobs after warming
   the atlas, including after a reset, before comparing pictures with direct drawing.
+- **Walk computed styles with Formula type descriptors.** Keep exact type IDs for CSS-specific animation rules.
+  Use the descriptor shape for structural comparison, cloning and interpolation. Follow field and element type IDs
+  for nested values. Keep declaration order for keyword tables whose entries store enum indices.
 - **Track imports in code.** A source sample in a raw string can name a different collection.
   Only import directives in the enclosing source affect the test cache.
 - **Match Unicode case exceptions within one source line.** The allowlist keeps the source path and a contiguous

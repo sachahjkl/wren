@@ -575,6 +575,27 @@ gradients_and_backgrounds :: proc(t: ^testing.T) {
 	testing.expect(t, node(f, "g").background_image.grad == nil, "said twice: invalid")
 }
 
+@(test)
+clone_background_image_property :: proc(t: ^testing.T) {
+	f := fixture_load(`<div id=a style="background-image:linear-gradient(red, blue), url(tile.png)"></div>`)
+	defer fixture_unload(f)
+	source := node(f, "a")
+	cloned: Computed
+	clone_prop(&cloned, source, .Background_Image, context.temp_allocator)
+	testing.expect(t, prop_equal(&cloned, source, .Background_Image), "both fields keep their values")
+
+	original_gradient := source.background_image.grad
+	cloned_gradient   := cloned.background_image.grad
+	if cloned_gradient == nil || cloned_gradient == original_gradient {
+		testing.fail_now(t, "the gradient must have its own storage")
+	}
+	testing.expect(t, raw_data(cloned_gradient.stops) != raw_data(original_gradient.stops), "the cloned stops have their own storage")
+	testing.expect(t, raw_data(cloned.background_images) != raw_data(source.background_images), "the cloned layers have their own storage")
+	testing.expect(t, raw_data(cloned.background_images[1].url) != raw_data(source.background_images[1].url), "the cloned URL has its own storage")
+	cloned_gradient.stops[0].color = {0, 0, 0, 1}
+	testing.expect(t, !prop_equal(&cloned, source, .Background_Image), "a changed color stop changes the property")
+}
+
 // -webkit-gradient(): the legacy syntax goes into the same model (linear keeps its two points).
 @(test)
 webkit_gradients :: proc(t: ^testing.T) {

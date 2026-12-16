@@ -41,7 +41,7 @@ LAYOUT_ONLY_PROPS :: [68]Prop {
 // one memcmp first.
 @(private) Field_Run :: struct { group: Group, offset: uintptr, size: int, first, count: int }
 @(private) layout_runs: collections.Array(Field_Run)
-@(private) extra_fields: collections.Array(Field_Info) // layout fields no property owns (resolved values)
+@(private) extra_fields: collections.Array(Computed_Field) // layout fields no property owns (resolved values)
 
 @(private)
 change_init :: proc() {
@@ -72,7 +72,7 @@ change_init :: proc() {
 				for k in 0..<2 { if sl.size[k] > 0 { collections.map_set(&covered, { sl.group, sl.off[k] }, true) } }
 			}
 
-			extra_fields = collections.array_make(Field_Info, 8, base.permanent_allocator())
+			extra_fields = collections.array_make(Computed_Field, 8, base.permanent_allocator())
 
 			for f in collections.array_to_slice(&layout_fields) {
 				if !(collections.map_get(&covered, { f.group, f.offset }) or_else {}) && !is_pseudo_field(f) { collections.array_append(&extra_fields, f) }
@@ -81,7 +81,7 @@ change_init :: proc() {
 }
 
 @(private)
-is_pseudo_field :: #force_inline proc(f: Field_Info) -> bool {
+is_pseudo_field :: #force_inline proc(f: Computed_Field) -> bool {
 	return f.group == .Main && (f.offset == offset_of(Computed, before) || f.offset == offset_of(Computed, after) || f.offset == offset_of(Computed, backdrop))
 }
 

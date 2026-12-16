@@ -13,7 +13,6 @@
 
 fmt :: #import "std:format"
 #import "std:math"
-#import "std:reflect"
 #import "std:text/strconv"
 #import "std:strings"
 #import "wb:base"
@@ -531,12 +530,10 @@ css_color :: proc(col: css.Color) -> string {
 
 @(private)
 css_keyword :: proc(v: $E) -> string {
-	names  := reflect.enum_field_names(typeid_of(E))
-	vals   := reflect.enum_field_values(typeid_of(E))
 	target := i64(v)
 
-	for val, i in vals {
-		if val == target && i < len(names) { return style.dashed(names[i]) }
+	for variant in type_info(typeid_of(E)).variants {
+		if variant.value == target { return style.dashed(variant.name) }
 	}
 
 	return ""

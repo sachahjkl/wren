@@ -13,7 +13,6 @@ mem :: #import "std:memory"
 #import "wb:host"
 #import "std:collections"
 #import "std:os"
-#import "std:reflect"
 
 // The steps of a chain of revert-layer and revert (each one leaves a layer or an origin behind).
 REVERT_CHAIN_MAX_STEPS :: 64
@@ -949,7 +948,7 @@ build_style :: proc(p: ^Pass, h: base.Handle, parent: ^Computed, entries: []Entr
 
 		for d, i in collections.array_to_slice(&var_decls) { list[i] = d^ }
 
-		deep_clone(&list, reflect.type_info_of(typeid_of([]Pre_Decl)), a)
+		deep_clone(&list, type_info(typeid_of([]Pre_Decl)), a)
 		c.anim_vars = list
 	}
 	if len(c.position_try_fallbacks) > 0 && (c.position == .Absolute || c.position == .Fixed) { try_options_resolve(&cx, &env, e, p.mc.doc, h) }

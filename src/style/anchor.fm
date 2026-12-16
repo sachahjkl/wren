@@ -1,6 +1,5 @@
 #module style
 
-#import "std:reflect"
 #import "std:strings"
 #import "wb:base"
 #import "wb:css"
@@ -247,11 +246,8 @@ area_keyword :: proc(v: css.Value) -> (Area_Keyword, bool) {
 	if v.kind != .Token || v.tok.kind != .Ident { return .None, false }
 	id := base.ascii_lower(v.tok.text)
 	if id == "none" { return .None, false }
-	names := reflect.enum_field_names(Area_Keyword)
-
-	for n, i in names { if names_equal(id, n) { return Area_Keyword(i), true } }
-
-	return .None, false
+	index, found := keyword_scan(id, type_info(typeid_of(Area_Keyword)).variants)
+	return Area_Keyword(index), found
 }
 
 @(private)

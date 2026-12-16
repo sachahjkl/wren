@@ -49,7 +49,7 @@ PAINT_PROPS :: [101]Prop {
 @(private) paint_set: Prop_Set
 // Fields of Computed compared by layout_equal: every field except those of paint-only properties and bookkeeping
 // that layout never reads (the inherited-from-parent set, custom properties: their effect is in the other values).
-@(private) layout_fields: collections.Array(Field_Info)
+@(private) layout_fields: collections.Array(Computed_Field)
 
 @(private)
 tiers_init :: proc() {
@@ -73,7 +73,7 @@ tiers_init :: proc() {
 			// (painted only: their colors, the placeholder's font)
 			collections.map_set(&skip, {.Main, offset_of(Computed, highlights)}, true)
 			collections.map_set(&skip, {.Main, offset_of(Computed, placeholder)}, true)
-			layout_fields = collections.array_make(Field_Info, computed_fields.count, base.permanent_allocator())
+			layout_fields = collections.array_make(Computed_Field, computed_fields.count, base.permanent_allocator())
 
 			for f in collections.array_to_slice(&computed_fields) { if !(collections.map_get(&skip, { f.group, f.offset }) or_else {}) { collections.array_append(&layout_fields, f) } }
 		})
